@@ -9,6 +9,7 @@
 //! - A hit, a teleport or the end of the mount lets the rider go; it keeps the mount's speed. A save made in the saddle puts
 //!   the rider beside it ([`Carried::rest`]).
 //! - A mount that stands without a rider is not stepped. Off (`mounts.enabled`): nobody rides and nothing is drawn.
+//! - **Called** ([`Whistle`], `call.rs`): the mount its caller rode last comes, along the navmesh where there is one, and waits.
 //! - Whoever else wants to steer a mount without a rider writes [`Mount::reins`] before [`MountSystems`].
 
 use std::collections::HashMap;
@@ -26,16 +27,18 @@ use sf_coords::WorldPos;
 use sf_interaction::data::ObjectFacts;
 use sf_interaction::{Frame, TagId};
 use sf_interaction_bevy::{ActivationSystems, IndexChange, InteractionData, InteractInput, InteractionStateTags, InteractionUser, Resolved, UseApproved};
-use sf_mount::{Ahead, Reins, Ride, Side, dares, get_off, seat, settings as s};
+use sf_mount::{Ahead, Reins, Ride, Side, dares, get_off, knelt, seat, settings as s};
 use sf_records::RecordId;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{PlacementId, WorldspaceId};
 use sf_world_bevy::ActiveWorldspace;
 
+mod call;
 mod stand_in;
 #[cfg(test)]
 mod tests;
 
+pub use call::{Answer, Answered, Comes, LastMount, Whistle};
 pub use sf_mount;
 pub use stand_in::{Coat, spawn};
 
@@ -62,6 +65,9 @@ pub struct MountSettings {
     pub hips: f32,
     pub stride: f32,
     pub swing_deg: f32,
+    pub call_m: f32,
+    pub give_up_s: f32,
+    pub whistle_hold_s: f32,
 }
 
 impl Default for MountSettings {
@@ -72,6 +78,9 @@ impl Default for MountSettings {
             hips: s::MOUNTS_HIPS.default_value(),
             stride: s::MOUNTS_STRIDE.default_value(),
             swing_deg: s::MOUNTS_SWING_DEG.default_value(),
+            call_m: s::MOUNTS_CALL_M.default_value(),
+            give_up_s: s::MOUNTS_GIVE_UP_S.default_value(),
+            whistle_hold_s: s::MOUNTS_WHISTLE_HOLD_S.default_value(),
         }
     }
 }
@@ -90,6 +99,8 @@ pub struct Mount {
     rider: Option<Entity>,
     prev: TickPose,
     curr: TickPose,
+    /// How far it has lowered its back, m, at the last two ticks.
+    knelt: [f32; 2],
 }
 
 impl Mount {
@@ -105,7 +116,7 @@ impl Mount {
             max_slope_deg: kind.slope_deg,
             ..MoverParams::default()
         };
-        Self { kind, placement, worldspace, loco, reins: Reins::default(), params, ride: Ride::default(), rider: None, prev: pose, curr: pose }
+        Self { kind, placement, worldspace, loco, reins: Reins::default(), params, ride: Ride::default(), rider: None, prev: pose, curr: pose, knelt: [0.0; 2] }
     }
 
     #[must_use]
@@ -197,9 +208,11 @@ impl<G: GroundProbe + Resource> Plugin for MountPlugin<G> {
         bind(app);
         let on = |s: Res<MountSettings>| s.enabled;
         app.add_message::<RideReport>()
+            .add_message::<Whistle>()
+            .add_message::<Answer>()
             .configure_sets(FixedUpdate, MountSystems.in_set(ActionSystems::Command))
-            .add_systems(Update, (offer, climb_on.after(ActivationSystems::Default).run_if(on)))
-            .add_systems(FixedUpdate, (steer::<G>, step::<G>, carry).chain().in_set(MountSystems))
+            .add_systems(Update, (offer, (climb_on.after(ActivationSystems::Default), call::hear).run_if(on)))
+            .add_systems(FixedUpdate, (steer::<G>, call::come, step::<G>, carry).chain().in_set(MountSystems))
             .add_systems(FixedUpdate, struck.after(ActionSystems::Step).before(ActionSystems::Move))
             .add_systems(FixedUpdate, block.after(ListOthers).before(ActionSystems::Move).run_if(on))
             .add_systems(RunFixedMainLoop, stand_in::draw.in_set(ActionSystems::Interpolate));
@@ -214,6 +227,9 @@ fn bind(app: &mut App) {
     let _ = app.add_tunable(&s::MOUNTS_HIPS).bind_resource(|s: &mut S, v| s.hips = v);
     let _ = app.add_tunable(&s::MOUNTS_STRIDE).bind_resource(|s: &mut S, v| s.stride = v);
     let _ = app.add_tunable(&s::MOUNTS_SWING_DEG).bind_resource(|s: &mut S, v| s.swing_deg = v);
+    let _ = app.add_tunable(&s::MOUNTS_CALL_M).bind_resource(|s: &mut S, v| s.call_m = v);
+    let _ = app.add_tunable(&s::MOUNTS_GIVE_UP_S).bind_resource(|s: &mut S, v| s.give_up_s = v);
+    let _ = app.add_tunable(&s::MOUNTS_WHISTLE_HOLD_S).bind_resource(|s: &mut S, v| s.whistle_hold_s = v);
     app.add_feature_switch(&s::MOUNTS);
 }
 
@@ -272,7 +288,7 @@ fn climb_on(
         let near = |s: &Side| mount.beside(*s, body.params.radius).delta_f32(from).length();
         let side = mount.kind.sides.iter().copied().min_by(|a, b| near(a).total_cmp(&near(b))).unwrap_or(Side::Left);
         let phase = RidePhase::On { from, yaw: body.loco.motion.yaw, t_s: 0.0 };
-        commands.entity(rider).insert((Riding { mount: e, phase, side, put: None }, Operated));
+        commands.entity(rider).insert((Riding { mount: e, phase, side, put: None }, Operated, LastMount(e)));
         reports.write(RideReport { rider, mount: e, step: RideStep::On });
     }
 }
@@ -355,16 +371,16 @@ fn steer<G: GroundProbe + Resource>(
     }
 }
 
-/// The ground along the way `mount` faces, as far as it needs to stop.
-fn ahead(mount: &Mount, ground: &dyn GroundProbe, out: &mut Vec<Ahead>) {
+/// The ground along the way `mount` faces, `aside` of its middle, as far as it needs to stop.
+fn ahead(mount: &Mount, aside: f32, ground: &dyn GroundProbe, out: &mut Vec<Ahead>) {
     let k = &mount.kind;
     let far = mount.speed().powi(2) / (2.0 * k.brake) + k.shy + 0.5 * k.length + LOOK_M;
-    let (steep, way) = (k.slope_deg.to_radians().tan(), mount.turned() * Vec3::Z);
+    let (steep, way, side) = (k.slope_deg.to_radians().tan(), mount.turned() * Vec3::Z, mount.turned() * Vec3::X * aside);
     out.clear();
     let mut at = LOOK_M;
     while at <= far {
         let up = k.height + at * steep;
-        let hit = ground.probe_one(ProbeQuery::down(mount.loco.position.offset(way * at + Vec3::Y * up), 2.0 * up + k.drop));
+        let hit = ground.probe_one(ProbeQuery::down(mount.loco.position.offset(way * at + side + Vec3::Y * up), 2.0 * up + k.drop));
         out.push(Ahead { at, height: hit.map(|h| up - h.distance) });
         at += LOOK_M;
     }
@@ -388,6 +404,9 @@ fn step<G: GroundProbe + Resource>(
             m.rider = None;
             tags.remove(m.placement, RIDDEN);
         }
+        if m.rider.is_none() && m.knelt.iter().any(|k| *k > 0.0) {
+            m.knelt = [m.knelt[1], 0.0];
+        }
         let idle = m.reins == Reins::default() && m.ride.gait().is_none() && m.speed() <= STILL && m.loco.grounded.is_some();
         if idle || !settings.enabled || active.is_some() && here != Some(&m.worldspace) {
             if m.prev != m.curr {
@@ -404,8 +423,13 @@ fn step<G: GroundProbe + Resource>(
         let grounded = m.loco.grounded.is_some();
         let going = m.ride.gait().is_some() || m.reins != Reins::default();
         let dared = if grounded && going {
-            ahead(m, &*ground, &mut looked);
-            dares(&m.kind, &looked)
+            // Under both its flanks too: turning away along an edge it would else walk over it sideways.
+            let mut least = f32::INFINITY;
+            for aside in [0.0, m.kind.radius, -m.kind.radius] {
+                ahead(m, aside, &*ground, &mut looked);
+                least = least.min(dares(&m.kind, &looked));
+            }
+            least
         } else {
             f32::INFINITY
         };
@@ -441,15 +465,23 @@ fn carry(
     mut commands: Commands,
     (time, settings): (Res<Time>, Res<MountSettings>),
     mut riders: Query<(Entity, &mut Riding, &mut ActionBody)>,
-    mounts: Query<&Mount>,
+    mut mounts: Query<&mut Mount>,
     mut reports: MessageWriter<RideReport>,
 ) {
     let dt = time.delta_secs();
     for (rider, mut r, mut body) in &mut riders {
-        let Ok(mount) = mounts.get(r.mount) else { continue };
+        let Ok(mut mount) = mounts.get_mut(r.mount) else { continue };
+        let climb_s = settings.climb_s * mount.kind.climb;
+        let lowered = match r.phase {
+            RidePhase::On { t_s, .. } | RidePhase::Off { t_s, .. } => knelt(&mount.kind, share(t_s + dt, climb_s)),
+            RidePhase::Up | RidePhase::Stopping => 0.0,
+        };
+        if lowered > 0.0 || mount.knelt.iter().any(|k| *k > 0.0) {
+            mount.knelt = [mount.knelt[1], lowered];
+        }
         let yaw = mount.loco.motion.yaw;
         let up = settings.hips * body.params.height;
-        let origin = mount.loco.render_position();
+        let origin = mount.loco.render_position().offset(Vec3::NEG_Y * lowered);
         let saddle = origin.offset(seat(&mount.kind, Vec3::ZERO, mount.turned()) - Vec3::Y * up);
         let beside = |side| mount.beside(side, body.params.radius);
         let blend = |a: WorldPos, b: WorldPos, k: f32| a.offset(a.delta_f32(b) * k);
@@ -457,7 +489,7 @@ fn carry(
             RidePhase::Up | RidePhase::Stopping => (saddle, yaw),
             RidePhase::On { from, yaw: from_yaw, t_s } => {
                 *t_s += dt;
-                let k = share(*t_s, settings.climb_s);
+                let k = share(*t_s, climb_s);
                 let to = (blend(*from, saddle, k), wrap_angle(*from_yaw + wrap_angle(yaw - *from_yaw) * k));
                 if k >= 1.0 {
                     r.phase = RidePhase::Up;
@@ -466,13 +498,13 @@ fn carry(
             }
             RidePhase::Off { side, t_s } => {
                 let side = *side;
-                if share(*t_s, settings.climb_s) >= 1.0 {
+                if share(*t_s, climb_s) >= 1.0 {
                     let_go(&mut commands, rider, Some(&mut body), Vec3::ZERO);
                     reports.write(RideReport { rider, mount: r.mount, step: RideStep::Off(side) });
                     continue;
                 }
                 *t_s += dt;
-                (blend(saddle, beside(side), share(*t_s, settings.climb_s)), yaw)
+                (blend(saddle, beside(side), share(*t_s, climb_s)), yaw)
             }
         };
         r.put = Some(feet);

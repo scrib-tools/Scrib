@@ -16,14 +16,9 @@ Do the legs fit the way they go? The other one is the sample's figure in a colou
 - `sf_coords`: a position from the wire outside the grid is a read error, no panic. `sf_action_bevy`: public set `ListOthers`.
 
 ## What ran
-- `sf_net_bevy` 5 and, in `sf_sample` with the feature, the 7 in `net::` (new: each sees the other's legs walk, jump and rest, both sides) and 4 in `bodies::`.
-  `pause::` and `start::` green without the feature too. `sf_net` 25, `sf_coords` 10, `sf_save_bevy` 42 and `sf_world` 50 by name, `body_block` 3: before the last merges.
-- Clippy `-D warnings` with and without the feature, the census scripts, hakari. `cargo deny check` ok (after slice 2).
-- One real run of two processes (Xvfb, software Vulkan), read from the logs only: Ben joined, was killed, came back to the same place, and heard that the line broke when the host
-  was killed.
-- A second real run, one after the other walking and jumping by sent keys: each side's log had the other's clips at 4.57 m/s, in the air, and at rest again. It ran at ~14 pictures a second,
-  with a log line that is not in the commit. At 3 a second the guest saw the host glide (BG-586).
-- Not run: CI, two computers, Windows, a rough line (delay, loss) over a socket.
+- By name: `sf_ui_screens` whole, `sf_net_bevy` 7, `sf_sample` with the feature `net::`, `menu::`, `pause::`, `start::`; clippy `-D warnings` with the feature and `mw_rpg_bevy`; the census scripts.
+- Earlier: real runs of two processes on one machine, read from the logs only (walking, jumping, coming back; before the menus).
+- Not run: CI, two computers, Windows, a rough line (delay, loss) over a socket; nobody has seen the two windows drawn.
 
 ## Known gaps
 - BG-586: on a guest a swimmer shows the falling clip; legs stop when poses are late.
@@ -32,12 +27,18 @@ Do the legs fit the way they go? The other one is the sample's figure in a colou
 - Creatures, items, doors and jobs are not shared: `--host start` works, but each has their own.
 - Hosting is IPv4 only. A generated world is refused.
 
-## Next
-1. The owner's look. Then `net.*` by eye: all values are guesses.
-2. **The owner's page is written and waits for answers:** `docs/reviews/sheet-together-2026-12-25.html` (how friends find each other, what is seen of somebody who left, names over
-   heads). Its comparison with other games is still owed: their pages could not be opened from the cloud.
-3. BG-586: a pose that says who swims.
-4. N3: replay instead of shift. N4: hits, creatures.
+## Next: the owner's answers (25 December, 15:19: A, A, A; spec "First build", "Owner")
+Built: the engine's part of 1 (`near.rs` in both crates: `look_near`, `look_away`, `NearGames`, `HostConfig::near`; the sample's open games answer). 
+Built since (`net/screens.rs`, `SheetField` in `sheet_screen.rs`): 1. "Join a game" in the main menu (near by, played before, a line for the address), 2. "Play together" in the pause
+menu (who is here; let others join, close, leave), 3. a visit is never saved (`net.rs`, `visit`). **Try it with the feature `net` and no other word:** New game, Esc, Play together, Let others join; the
+second copy: Join a game. On one computer give the second `--name Ben`. **Look for:** does the other game appear in the list? Are the words clear?
+Next, each its own commit:
+4. **Names** (3A): `sf_ui_screens/src/name_tags.rs`, `NameTag { text, lift }` on an entity, `NameTagsPlugin<C>` for the camera with `C`; projected as `sf_combat_bevy/src/bar_nodes.rs` does; shown when the look passes within
+   `ui.names.look_deg` of the body or it is further than `ui.names.far_m`, fading over `ui.names.fade_s`; under every menu.
+5. Research still owed: two more opened sources (spec, "Industry comparison").
+6. The owner's look at two walking together; `net.*` by eye. BG-586. N3: replay instead of shift. N4: hits, creatures.
+
+A cloud machine needs `apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev` before the sample builds.
 
 ## Question for the owner
 May `xxhash-rust` (Boost licence, compatible with ours) be added to the exceptions in `deny.toml`? `bevy_replicon` needs it; N4 and N5 want that crate. N2 does not.

@@ -101,7 +101,7 @@ impl OldBody {
     }
 
     /// For each old joint the human's: its own bone's, or its nearest ancestor's.
-    pub(super) fn to_human(&self, human: &HumanModel, map: &JointMap) -> Vec<Option<usize>> {
+    pub(crate) fn to_human(&self, human: &HumanModel, map: &JointMap) -> Vec<Option<usize>> {
         let of_bone = |bone: HumanoidBone| map.bones.iter().find(|(_, b)| *b == bone).and_then(|(name, _)| human.joint(name)).map(usize::from);
         let mut out: Vec<Option<usize>> = Vec::with_capacity(self.joints.len());
         for joint in &self.joints {

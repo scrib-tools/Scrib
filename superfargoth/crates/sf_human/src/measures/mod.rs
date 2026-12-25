@@ -7,6 +7,7 @@
 mod book;
 pub(crate) mod fit;
 pub(crate) mod ruler;
+mod shaping;
 pub(crate) mod solve;
 
 #[cfg(test)]
@@ -18,3 +19,4 @@ pub use book::{
 };
 pub use fit::{FittedMeasure, FittedSlider, Proof, Sliders, fit};
 pub use ruler::Ruler;
+pub use shaping::{Shaping, Start};

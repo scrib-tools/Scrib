@@ -681,3 +681,13 @@ weather against RDR2 references by live tuning.
   clear, how large, how much snow, press the rows again. F11: your own body.
 - **Questions:** all five kinds told apart? Left and right mirrored? Do the people leave their own feet? Size and depth right?
 - **Reach:** `level/prints_tests.rs`: snow under every print, all of them in the ring near the camera, the panel binds.
+
+### SW-10 Moss on stones, walls and posts (2026-12-25, awaiting owner)
+
+- **Scene:** `scene level-moss` (camera "both sides", 11:00, clear, `surface.moss.enabled` on; it is off in the game). All made up.
+- **Look for:** left damp, right dry, the same things on both: three stones, a block, a wall, three posts. Moss on the tops and on the side
+  towards you on the left, none on the right. The orange crates and the stone the panel rolls past stay bare. Panel (Insert): the
+  switch, cameras (one on the sunny side), how much, how much on the shady side, bare gaps, size of the patches.
+- **Questions:** moss on the damp things and none on the dry? Does it look grown? Crate and rolling stone bare? Is the amount right?
+- **Reach:** `level/moss_tests.rs`: look loaded, moss on the tops and shady faces of all eight damp things, none on the dry ones, no mark on what moves.
+- **Log:** `surface cover moss: drawn (ok)`, no shader error. Never run in a window.

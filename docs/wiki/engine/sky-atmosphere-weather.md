@@ -59,6 +59,7 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   its phase and the transmittance; the single moonlight (and its white atmosphere halo) is unchanged. Raster or Solari path switch: `path.rs`; DLSS/TAA: `upscale.rs`.
 - **Sun glare over silhouettes** (off, `sky.sun_glare.enabled`): after the upscaler a one-pixel measurement of how much of the disk is seen, then
   light added over what stands before the sun (`superfargoth/crates/sf_sky_bevy/src/sun_glare.rs`; spec sun-glare.md).
+  The glow in the sky itself has the player's switch and strength (Options, Graphics: `sky.sun_glow.*`, resource `SunGlow`).
 - **Clouds and fog.** `CloudsPlugin` (`sf_atmos_bevy/src/lib.rs:229`): a half-res raymarch lit through the atmosphere
   LUTs, temporal resolve, depth-aware composite after the water (Bevy's transmissive pass) and `render_sky`, before
   transparents; the trace and composite read a depth that holds the water, so weather covers sea like land (W-ORDER,
@@ -179,6 +180,7 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
 Tunables (T5a, quality level at `Preset`): `sky.clouds.map_per_sample` (live, into `Clouds.settings.quality`), `surface.puddles`
 and `surface.shelter` (live, `SurfaceSettings`; `--off puddles|shelter` at `CommandLine`), declared in
 `mw_environment_bevy/src/quality_tunables.rs`, bound by `quality_presets::bind_live`.
+Moss (`surface.moss.*`, off; `sf_surface_bevy/src/moss.rs`, `layer.wesl` `surface_moss_amount`): a third cover look, how much from `Climate.moss` in layer 1 of the cells texture; grows only on the ground and on meshes marked `SurfaceGrowthReceiver`. Its look: record `mw_surface/moss` (`bevyrrowind/base/weather/surface-looks.ron`, a picture drawn from noise, live on save: `mw_exterior_bevy/src/surface_looks.rs`). Scene `level-moss`.
 Puddle water level is a share of the surface's own relief (terrain: `surface.wesl` `relief`, from each layer's mean and p90 height), capped under the tops; hollows flood from `surface.puddle.flood_start_m`, terrain keeps `surface.wet.ground_film` of the wet film (uniform slot `puddle`). Cap: `surface.puddle.level_cap` (0.6, `sf_surface_bevy/src/puddle.rs`,
 uniform `misc.z`), lifted by terrain hollows (`layer.wesl` `surface_puddle`); twin `sf_surface::layer::puddle_level`.
 

@@ -1,0 +1,124 @@
+//! Fitted sliders beside a model: on it when they are its own, limited, and never those of another body.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use sf_human::measures::{Axis, Book, Measure, Population, Reading, Slider, Sliders, Unit, fit};
+use sf_human::{HumanModel, HumanShape, evaluate, sample};
+
+use crate::library::ReadyModel;
+use crate::make::{Made, Wish, make};
+use crate::{HumanLibrary, MADE_UP};
+
+/// One slider, `quux_tall`, whose page ends at 2.
+fn book() -> Book {
+    let height = Measure { of: vec![Reading::Extent(Axis::Up)], unit: Unit::Metre, average: (1.5, 1.9) };
+    let tall = Slider { page: "body".to_owned(), changes: BTreeMap::from([("height".to_owned(), 1.0)]), holds: Vec::new(), uses: vec!["skel_*".to_owned()], range: (-3.0, 3.0) };
+    Book {
+        measures: BTreeMap::from([("height".to_owned(), height)]),
+        sliders: BTreeMap::from([("quux_tall".to_owned(), tall)]),
+        population: Population { numbers: vec!["skel_*".to_owned()], bodies: 60, farthest: 2.0 },
+        ..Book::default()
+    }
+}
+
+/// `quux.sfhuman` in the folder, and a library that reads there.
+fn folder(at: &Path, model: &HumanModel, sliders: Option<&str>) -> HumanLibrary {
+    std::fs::write(at.join("quux.sfhuman"), model.to_bytes().unwrap()).unwrap();
+    if let Some(text) = sliders {
+        std::fs::write(at.join("quux.sliders.ron"), text).unwrap();
+    }
+    let mut library = HumanLibrary::default();
+    library.set_folder(at);
+    library
+}
+
+fn model() -> HumanModel {
+    HumanModel { name: "quux".to_owned(), ..sample::made_up() }
+}
+
+fn has(model: &HumanModel) -> bool {
+    model.mixes.iter().any(|m| m.name == "quux_tall")
+}
+
+fn made(library: &HumanLibrary, tall: f32) -> Made {
+    let shape = HumanShape(vec![("quux_tall".to_owned(), tall)]);
+    make(library, Wish { model: "quux".to_owned(), shape, worn: Vec::new(), member: None, on: None, version: 0 }).unwrap()
+}
+
+#[test]
+fn the_sliders_beside_a_model_shape_its_people_up_to_their_limit() {
+    let (tmp, model) = (tempfile::tempdir().unwrap(), model());
+    let sliders = fit(&model, &book());
+    assert_eq!(sliders.sliders.len(), 1, "{:?}", sliders.left_out);
+    let library = folder(tmp.path(), &model, Some(&sliders.to_text().unwrap()));
+    let ReadyModel { model: ready, told, .. } = library.model("quux");
+    assert_eq!((has(&ready), told), (true, None));
+
+    // Hips in the place of a person's height: the first joint stands on the longer legs.
+    let hips = |tall: f32| {
+        let made = made(&library, tall);
+        assert!(made.told.is_empty(), "{:?}", made.told);
+        made.joints[0].y
+    };
+    let (plain, one, two, three) = (hips(0.0), hips(1.0), hips(2.0), hips(3.0));
+    assert!(one > plain + 0.01 && two > one + 0.01, "{plain} {one} {two}");
+    assert!((three - two).abs() < 1e-3, "no farther than people are: {two} {three}");
+    // Without the limit it would have gone on.
+    let free = evaluate(&ready, &HumanShape(vec![("quux_tall".to_owned(), 3.0)])).joints[0][1];
+    assert!(free > three + 0.01, "{three} {free}");
+}
+
+#[test]
+fn the_sliders_of_another_body_and_a_broken_file_are_refused_and_told() {
+    let (tmp, model) = (tempfile::tempdir().unwrap(), model());
+    let text = fit(&model, &book()).to_text().unwrap();
+    // The same names, and other shapes under them.
+    let mut other = model.clone();
+    let turned = other.shapes.iter().position(|s| s.name == "body_000").unwrap();
+    other.shapes[turned].vertices = other.shapes[0].vertices.clone();
+    let cases = [(&other, text.as_str(), "another body"), (&model, "(sliders: [", "quux.sliders.ron")];
+    for (model, text, why) in cases {
+        let library = folder(tmp.path(), model, Some(text));
+        let ready = library.model("quux");
+        assert_eq!((ready.model.name.as_str(), has(&ready.model), ready.sliders), ("quux", false, None));
+        assert!(ready.told.is_some_and(|t| t.contains(why)), "{why}");
+        let made = made(&library, 1.0);
+        assert!(made.told.iter().any(|t| t.contains(why)) && !made.parts.is_empty(), "the person is shown: {:?}", made.told);
+    }
+}
+
+#[test]
+fn a_model_without_the_file_is_whole_and_a_missing_one_is_the_made_up_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let library = folder(tmp.path(), &model(), None);
+    let ready = library.model("quux");
+    assert_eq!((ready.model.name.as_str(), ready.sliders, ready.told), ("quux", None, None));
+    let missing = library.model("zorp");
+    assert_eq!(missing.model.shapes, library.model(MADE_UP).model.shapes);
+    assert!(missing.told.is_some_and(|t| t.contains("zorp")));
+}
+
+/// A file from before it knew its body: taken, there is nothing to tell it by.
+#[test]
+fn an_older_sliders_file_is_still_read() {
+    let (tmp, model) = (tempfile::tempdir().unwrap(), model());
+    let text = fit(&model, &book()).to_text().unwrap();
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim_start().starts_with("body: \"")).collect();
+    assert_eq!(lines.len() + 1, text.lines().count());
+    let old = lines.join("\n");
+    assert_eq!(Sliders::from_text(&old).unwrap().fits(&model), None);
+    assert!(has(&folder(tmp.path(), &model, Some(&old)).model("quux").model));
+}
+
+/// A face file beside the models gives its numbers, none past its own farthest; a name never leaves the folder.
+#[test]
+fn a_found_face_is_read_by_the_name_of_its_head() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join("faces")).unwrap();
+    let text = r#"(source: "x", numbers: [("face_000", 1.5), ("face_001", -9.0)], colours: {}, size: 1.0, sure: 0.5, error: (0.0, 0.0), fits: true, farthest: 2.0, notes: [])"#;
+    std::fs::write(tmp.path().join("faces/zz old head.face.ron"), text).unwrap();
+    let library = folder(tmp.path(), &model(), None);
+    assert_eq!(library.face("zz old head").unwrap().0, [("face_000".to_owned(), 1.5), ("face_001".to_owned(), -2.0)]);
+    assert!(library.face("nobody").is_err() && library.face("../quux").is_err() && HumanLibrary::default().face("zz old head").is_err());
+}

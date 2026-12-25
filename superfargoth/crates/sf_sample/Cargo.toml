@@ -62,7 +62,7 @@ sf_net = { workspace = true, optional = true }
 sf_net_bevy = { workspace = true, optional = true }
 sf_physics.workspace = true
 # `CharacterCapsule`: doors stop for the character.
-sf_physics_bevy = { workspace = true, features = ["controller"] }
+sf_physics_bevy = { workspace = true, features = ["controller", "ragdoll"] }
 sf_menu_bevy.workspace = true
 sf_model.workspace = true
 sf_model_bevy.workspace = true
@@ -98,6 +98,7 @@ sf_world.workspace = true
 sf_world_bevy.workspace = true
 # A generated world's folder instead of a level.
 sf_world_host_bevy.workspace = true
+smallvec.workspace = true
 toml.workspace = true
 workspace-hack.workspace = true
 

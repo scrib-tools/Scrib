@@ -345,6 +345,13 @@ SOFTWARE.
   which we altered: the `superfargoth patch` hunks carry upstream pull request #320 (commit `7372b438f`), which links
   imported modules in a fixed order.
 
+## infinitier_bik_decoder (vendored, altered)
+
+- Source: infinitier_bik_decoder 0.1.0 (crates.io; https://github.com/ufoscout/infinitier), a port of FFmpeg's Bink decoder.
+- Licence: GPL-3.0-or-later (our own licence text, `LICENSE`). Holder: Francesco Cina.
+- Used in: `crates/sf_video` (video.md), through the copy in `vendor/infinitier_bik_decoder`, which we altered: the
+  `superfargoth patch` hunk in `src/video.rs` refuses a block outside its plane.
+
 ## navmesh-rs / recastnavigation (vendored, altered)
 
 - Source: navmesh-rs 0.2.6 (crates.io; https://github.com/Tavrin/navmesh-rs), a translation of recastnavigation
@@ -546,6 +553,7 @@ copyright and licence texts are in the two projects' sections of this file.
 ## Crest Ocean System (foam cut and bubble layer, through bevy-aqua)
 
 - Source: https://github.com/wave-harmonic/crest, as reimplemented by bevy-aqua `98d755f` `crates/bevy-aqua-foam/src/{shade,foam}.wgsl`; here `sf_water_bevy` `water_foam.wesl`, `water_foam_field.wesl`, `sf_water` `foam_pattern.rs`.
+- Read directly at `03cad68`: `OceanEmission.hlsl` "Approximate subsurface scattering", ported in `sf_water_bevy` `water_crest_light.wesl`.
 
 ```text
 MIT License
@@ -754,7 +762,7 @@ THE SOFTWARE.
 
 - Source: https://quaternius.itch.io/universal-animation-library, the copy in `bevyrrowind/assets/animation/quaternius/` (`UAL1_RM.glb`, its `PROVENANCE.md`).
 - Licence: CC0 1.0 Universal (public domain dedication); credit is not asked for and gladly given.
-- Used as: `crates/sf_sample/base/assets/models/person.glb`, the figure and seven of its clips, cut down by `tools/make_sample_person.py`.
+- Used as: `crates/sf_sample/base/assets/models/person.glb`, the figure and eight of its clips, cut down by `tools/make_sample_person.py`.
 
 ## Community Shaders (skin and hair light)
 

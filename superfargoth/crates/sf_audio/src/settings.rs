@@ -52,6 +52,12 @@ pub const IMPACT_ENABLED: Def<bool> = def!(bool "audio.impact.enabled" = false)
     .help("Thrown, knocked and dropped things are heard when they hit something (off until the owner passed it)")
     .source(Source::Guess);
 
+/// `audio.event.enabled`: the switch of the sounds of locks, traps, chests and raised skills.
+// spec: superfargoth/docs/specs/event-sounds.md
+pub const EVENT_ENABLED: Def<bool> = def!(bool "audio.event.enabled" = false)
+    .help("A locked door, a lock picked or not, a trap, an opened chest and a raised skill are heard (off until the owner passed it)")
+    .source(Source::Guess);
+
 /// `audio.step.enabled`: the switch of the ground, the landings, the strokes and the loudness of steps.
 // spec: superfargoth/docs/specs/step-sounds.md
 pub const STEP_ENABLED: Def<bool> = def!(bool "audio.step.enabled" = false)
@@ -72,6 +78,7 @@ step! {
     STEP_LAND_MIN_MPS: "audio.step.land_min_mps" = 2.0, 0.1..20.0, Unit::None, land_min_mps, "A landing at a slower fall is silent";
     STEP_LAND_FULL_MPS: "audio.step.land_full_mps" = 9.0, 0.2..60.0, Unit::None, land_full_mps, "A landing at this fall speed is at full volume";
     STEP_RANGE_M: "audio.step.range_m" = 15.0, 1.0..100.0, Unit::Meters, range_m, "Steps and landings are heard this far from the listener";
+    STEP_SNEAK_VOLUME: "audio.step.sneak_volume" = 0.0, 0.0..1.0, Unit::Ratio, sneak_volume, "Volume of a sneaking body's steps and landings; 0 silent (owner 2026-12-25)";
 }
 
 macro_rules! impact {
@@ -131,6 +138,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &SCRIPT_SOUND,
     &SCRIPT_OVERTIME_S,
     &SCRIPT_LINE_MAX_S,
+    &EVENT_ENABLED,
     &IMPACT_ENABLED,
     &IMPACT_MIN_SPEED,
     &IMPACT_FULL_SPEED,
@@ -153,4 +161,5 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &STEP_LAND_MIN_MPS,
     &STEP_LAND_FULL_MPS,
     &STEP_RANGE_M,
+    &STEP_SNEAK_VOLUME,
 ];

@@ -286,6 +286,7 @@ What items do by themselves (`src/meters.rs`; decided by the agents, owner to co
 | `assets/records/loot.ron` | what containers and dead creatures hold: weights, numbers, lists in lists, conditions |
 | `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
 | `assets/records/jobs.ron` | jobs: what each asks for step by step, who gives it, what moves it on, what it pays |
+| `assets/records/yard.ron` | a whole quest in one file: two people, a thief, his key, a door that asks for it, the steps, every line ([sample-quest.md](sample-quest.md)) |
 | `assets/records/swimming.ron`, `assets/levels/pool.ron` | who drowns and who sinks, how long a breath lasts and what drowning takes; the pool and what stands in it |
 | `assets/records/creatures.ron` | creatures: size, colour, health, attack, poise, moveset, senses (with them it attacks), what it throws and how many (`throws`), what it has on it (`search`); the same for how the player fights |
 | `assets/combat/*.ron` | moveset sheets: moves, when each hits, how hard, what follows it, reactions; a draw and what it lets fly (`fling.ron`) |
@@ -314,10 +315,12 @@ One more benchmark, box, lamp, door, item, meter, container, loot list, person, 
 7. **Dying and coming back** (built, awaiting the owner's look).
 8. **Save and load** (built, awaiting the owner's look).
 9. **A small job** with a reward (built, awaiting the owner's look): Ben wants the brute beaten and pays with a medal.
+   **The locked yard** (built, awaiting the owner's look): Finn, his sister, the thief with the key, and what one tells Finn at the end ([sample-quest.md](sample-quest.md)).
 10. **Menu.** 10a (built, awaiting the owner's look): main menu, pause, list of saves. 10b (built,
     awaiting the owner's look): options and keys, from both menus, kept between runs.
 11. **Starter guide** (built, awaiting the owner's look): [starter-guide.md](../starter-guide.md), from an empty folder to a room with
-    one item and one person, by files alone; a test follows its files.
+    one item and one person, by files alone; a test follows its files. Its second page, [change-guide.md](../change-guide.md): seven small
+    changes to the sample itself and what one sees after each; `tests/it/changes.rs` makes each and looks.
     **Making** (CR4 of [crafting.md](crafting.md), built, awaiting the owner's look): a table, the making screen, the notebook; `levels/making.ron`.
 12. **Benchmark scene** (built, awaiting the owner's look and the laptop's numbers): `--bench town`, a big level from a short file, with `sf_diag`'s report.
 13. **A pool** (built, awaiting the owner's look): swim, dive, breath, drown, get out; `cargo run -p sf_sample pool`.

@@ -78,6 +78,11 @@
     align-items: center;
 }
 
+/* The keyboard on the screen: ten letters in a row. */
+.sf-type-key.letter {
+    min-width: 2.2rem;
+}
+
 /* Popups over other parts stay readable: opaque (`MW_DialogNoTransp`) or panel black. */
 .sf-question,
 .sf-dialogue-submenu-panel,
@@ -630,6 +635,7 @@
     border-color: var(--quiet-muted);
 }
 
+.sf-hud-stealth-lid.searched,
 .sf-hud-stealth-lid.detected {
     border-color: var(--quiet-accent);
 }
@@ -638,6 +644,7 @@
     background-color: var(--quiet-text);
 }
 
+.sf-hud-stealth-pupil.searched,
 .sf-hud-stealth-pupil.detected {
     background-color: var(--quiet-accent);
 }

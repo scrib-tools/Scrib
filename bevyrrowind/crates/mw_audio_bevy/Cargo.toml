@@ -47,6 +47,8 @@ mw_walkers_bevy = { workspace = true, optional = true }
 mw_world.workspace = true
 # The player and fighters walk as action bodies, everybody else as movers.
 sf_action_bevy.workspace = true
+# Whether a body sneaks: its steps are silent.
+sf_action.workspace = true
 # Who fights whom, and the player's death: the music's moods.
 sf_ai.workspace = true
 sf_ai_bevy.workspace = true
@@ -57,6 +59,9 @@ sf_audio_bevy = { workspace = true, features = ["settings"] }
 sf_character_bevy = { workspace = true, features = ["world"] }
 sf_combat_bevy.workspace = true
 sf_controller_bevy.workspace = true
+# What became of a try at a lock or a trap (`events.rs`).
+sf_crime.workspace = true
+sf_crime_bevy.workspace = true
 sf_death_bevy.workspace = true
 sf_interaction_bevy.workspace = true
 sf_records.workspace = true
@@ -65,6 +70,8 @@ sf_rpg = { workspace = true, optional = true }
 sf_save_bevy.workspace = true
 sf_script.workspace = true
 sf_script_bevy.workspace = true
+# A raised skill (`events.rs`).
+sf_stats_bevy.workspace = true
 # Whose feet are in the water.
 sf_swim_bevy.workspace = true
 sf_tunables_bevy.workspace = true

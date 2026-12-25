@@ -314,6 +314,9 @@ pub struct Actor {
     /// How it bends what it answers (the host's temperament name, `freeze`: struck, it does not hit back); none: its record's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperament: Option<String>,
+    /// How gladly it takes cover when it shoots (the host's name of a style); none: its record's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
     /// A step list (see [`Step`]): run in order, back to back, then again from the first. No
     /// `path`, `action` or `ai` with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1068,3 +1071,6 @@ impl Shape {
         }
     }
 }
+
+#[cfg(test)]
+mod tests_damage;

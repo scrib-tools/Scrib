@@ -2,10 +2,15 @@
 
 # world-reacts (lane items, branch `claude/after-world-reacts`)
 
-**Researched (2026-12-25, after the building).** Page for the owner, waits: `docs/reviews/sheet-world-reacts-2026-12-25.html` (A as built, B wild, C spells only).
+**Next, first of all: burning grass** (owner, 25th 15:19: A, fire burns friends too, "burning grass early", frozen lakes later).
+The design is in `superfargoth/docs/specs/reacting-world.md`, "Burning grass": start with the cells in `sf_reactions_bevy`. **No code of it exists.**
+Friends burn too: read in the code (neither the bolts nor the reactions ask who is a friend) and tested, `a_friend_burns_too`: from your own bolt and from a crate you lit.
+Not tested: whether a friend you burn turns on you.
+
+**Researched (2026-12-25, after the building).** Page for the owner, answered: `docs/reviews/sheet-world-reacts-2026-12-25.html` (A as built, B wild, C spells only).
 What the comparison changed: every lake, river and sea puts out who burns (`place.water`, `Bathed`), before only a level's puddle did.
 All tests of `mw_exterior_bevy`, `mw_environment_bevy`, `sf_reactions_bevy`, `sf_burning_things_bevy` and their clippy were green at 16:00.
-MERGED: `claude/after-world-reacts`. Until the answer: nothing that only B or C needs. Zelda, Divinity, Baldur's Gate 3 and Far Cry 2 could not be opened from here.
+MERGED: `claude/after-world-reacts`. Zelda, Divinity, Baldur's Gate 3 and Far Cry 2 could not be opened from here.
 
 **State (2026-12-25):** all steps done, awaiting the owner's look (check CB-REACTS, `bevyrrowind/docs/visual-checks/combat.md`).
 **Nobody has seen it:** no window was opened. How fire, steam, drips, ice and burnt crates look, and every number (times, reach, grip, damage), are guesses. **CI never ran.**
@@ -37,5 +42,5 @@ Spec: `superfargoth/docs/specs/reacting-world.md`; wiki: `docs/wiki/engine/rpg-a
 - ROADMAP: world-reacts `[~]`, built, awaiting owner (CB-REACTS).
 
 ## After this slice
-The owner's three answers first (reacting-world.md, "Next"). Fire that things catch from hands and lamps is lane `hands` (fire-and-things.md).
+Fire that things catch from hands and lamps is lane `hands` (fire-and-things.md).
 States in saves; the game's old fire and frost effects tagged by data; real objects tagged by their material; touch spells, torches and lightning as stimuli; people who react to fire; a look for ice and burnt surfaces.

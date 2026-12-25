@@ -2,7 +2,7 @@
 // `at` is the middle of an object's bottom, `yaw` in degrees (0 faces -z). One more box is one more line in `objects`.
 (
     name: "start",
-    description: "Ground, boxes to walk around and jump on, a ramp and stairs, a lamp, a door in a wall, two items, a chest, someone to talk to, someone with a job, something to hit, something that hits back",
+    description: "Ground, boxes to walk around and jump on, a ramp and stairs, a lamp, a door in a wall, two items, a chest, someone to talk to, someone with a job, someone locked in a yard and a thief with the key, something to hit, something that hits back",
     hour: Some(10.0),
     cameras: [(name: "overview", eye: (12.0, 8.0, 14.0), target: (0.0, 1.0, 0.0))],
     // The character starts at `start`.
@@ -18,6 +18,10 @@
         (id: "sample/post", at: (-2.5, 0.0, -1.0), yaw: 180.0),
         // Beyond the ramp and the stairs, where it does not see who starts.
         (id: "sample/brute", at: (0.0, 0.0, -22.0), yaw: 180.0),
+        // The yard in the west (records/yard.ron): who asks, who is locked in, and behind it, looking away, who has the key.
+        (id: "sample/finn", at: (-12.5, 0.0, 10.5), yaw: 270.0),
+        (id: "sample/gwen", at: (-19.0, 0.0, 8.0), yaw: 270.0),
+        (id: "sample/thief", at: (-25.0, 0.0, 8.0), yaw: 90.0),
     ],
     objects: [
         (name: "ground", shape: Ground(size: (80.0, 80.0)), at: (0.0, 0.0, 0.0), material: Floor),
@@ -32,5 +36,12 @@
         (name: "wall-left", shape: Box(size: (1.0, 2.2, 0.2)), at: (1.4, 0.0, 1.0), material: Grey),
         (name: "wall-right", shape: Box(size: (1.0, 2.2, 0.2)), at: (3.6, 0.0, 1.0), material: Grey),
         (name: "door", shape: Box(size: (1.2, 2.2, 0.1)), at: (2.5, 0.0, 1.0), material: Dark, interact: Some("sample/door")),
+        // The yard: four walls 2.6 m high, too high to jump, with a gap to the east, and in it a door that needs its key.
+        (name: "yard-north", shape: Box(size: (5.0, 2.6, 0.2)), at: (-18.0, 0.0, 5.4), material: Grey),
+        (name: "yard-south", shape: Box(size: (5.0, 2.6, 0.2)), at: (-18.0, 0.0, 10.6), material: Grey),
+        (name: "yard-west", shape: Box(size: (0.2, 2.6, 5.4)), at: (-20.6, 0.0, 8.0), material: Grey),
+        (name: "yard-east-left", shape: Box(size: (0.2, 2.6, 2.1)), at: (-15.4, 0.0, 6.35), material: Grey),
+        (name: "yard-east-right", shape: Box(size: (0.2, 2.6, 2.1)), at: (-15.4, 0.0, 9.65), material: Grey),
+        (name: "yard-door", shape: Box(size: (1.2, 2.2, 0.1)), at: (-15.4, 0.0, 8.0), yaw: 90.0, material: Red, interact: Some("sample/yard_door")),
     ],
 )

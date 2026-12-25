@@ -1,6 +1,6 @@
 # Mounts: get on an animal and ride it
 
-Status 2026-12-25: `sf_mount` (rules) and `sf_mount_bevy` (body, getting on and off, plain stand-in) built; no scene yet. Replaces section 8 of
+Status 2026-12-25: `sf_mount` (rules) and `sf_mount_bevy` (body, getting on and off, plain stand-in) built; scene `level-ride` (RIDE-1, awaiting owner). Replaces section 8 of
 [interaction-vehicles.md](interaction-vehicles.md) where they differ; decks and ships stay there and in [ships.md](ships.md).
 
 ## Industry comparison
@@ -11,6 +11,8 @@ Status 2026-12-25: `sf_mount` (rules) and `sf_mount_bevy` (body, getting on and 
 | Veloren, [mounting.rs](https://github.com/veloren/veloren/blob/master/common/src/mounting.rs) | A link with create, persist, delete: refused when either is taken or the rider is dead; ends with either; the rider is put in free space, else on the ground below | One rider per mount, ends with either; sides tried in order, none free: stays on |
 | Veloren, [states/utils.rs](https://github.com/veloren/veloren/blob/master/common/src/states/utils.rs) `base_ori_rate` | One turn rate per kind of body, not per speed | A turn rate per gait: the faster, the wider the arc |
 | Luanti, [boats/init.lua](https://github.com/luanti-org/minetest_game/blob/master/mods/boats/init.lua) | Keys turn the vehicle left and right, whatever the camera does | Not taken: the stick is a direction, as the owner chose |
+| Eugene's Whistle & Spur, a Minecraft mod, [its page](https://github.com/kltyton/eugenes_horse_whistle) (no code read) | H whistles; the saddled horse answers, is teleported closer if need be and comes the rest of the way | H; ours comes all the way by itself, or says that it cannot |
+| Whistlebound Horse, a Minecraft mod, [README](https://github.com/thiagotellescontato-hue/whistlebound-horse/blob/main/README.md) (no code read) | H calls the one horse picked in a menu; put in a safe place beside the player, a warning when there is none | The one ridden last, no menu; a line on the screen for every reason it does not come |
 | [Horse Riding Simulator](https://github.com/Lakshman-YT/Horse-Riding-Simulator) (Godot, its description; no code there was read) | The rider walks to the nearer saddle point; left or right mounting by where one stands | Sides from the file, the nearer free one |
 
 Not opened, their hosts are blocked here: Rockstar's GDC 2021 slides on the horses of Red Dead Redemption 2 (`gta.com.ua`), GameSpot,
@@ -31,7 +33,8 @@ Game Developer, Wikipedia. Nothing here is quoted from them. Open them first whe
 - 2026-11-11: mounts are a general mechanic: go to one, climb on, ride; fighting from it later.
 - 2026-11-25: steering like the horses of Red Dead Redemption 2 (speed, inertia, legs that follow the ground); one may always leave, anywhere.
 - 2026-12-25 (`ride.md` on `claude/orders`): walk, trot, gallop over uneven ground, jump a ditch, get off anywhere safe, whistle for it.
-- Page with options: `docs/reviews/sheet-mounts-2026-12-25.html`, no answer yet. Until then B, which holds what every option needs.
+- 2026-12-25 15:19, the answer to the page `docs/reviews/sheet-mounts-2026-12-25.html`: "the speed and radius turn and even the way to get on them wuold depend on the mount I suppose. B recommendation is
+  okay. Special key / gamepad button would work for the whistle". So: B; each kind has its own speeds, turning and way of getting on; the whistle has its own key and a pad button.
 
 ## Design
 
@@ -44,15 +47,19 @@ Game Developer, Wikipedia. Nothing here is quoted from them. Open them first whe
   - Getting on is the verb `ride` of the record `mount/<kind>`. The link is the pair `Riding` / `Mount::rider`, not a claim: a claim is measured from where its object stood and would end as the mount moves.
   - The use key again: it stops, then the rider gets off on the first free side; none free: it stays on. A hit throws the rider off at the mount's speed. (Decided by the agents, owner to confirm.)
   - One that stands without a rider is not stepped; one whose ground is not loaded waits.
-- Existing keys only: use (on and off), stick, sprint (faster), sneak (slower), jump. The whistle needs a key or a place in a menu: the owner's pick (page, question 2).
+- **The way of getting on** is the kind's: its sides, how long the climb takes (`climb`), how far it kneels for it (`kneel`). Two made-up kinds: a quick strider, a big hauler that kneels and turns wide.
+- **Called** (`Whistle`, `sf_mount_bevy/src/call.rs`): the mount its caller rode last comes at its `comes` gait and stops `waits` before them. It takes the reins itself (`sf_mount::come`), along the
+  `NavCorridor` of the navmesh; without a path there, straight, as far as it dares. No headway for `mounts.give_up_s`: it stops and says so. Never teleported (decided by the agents, owner to confirm).
+- Existing keys: use (on and off), stick, sprint (faster), sneak (slower), jump. The whistle: H. Every pad button is taken in play, so on a pad it is D-pad left held; a tap stays the next spell, now when the
+  button is let go (only while mounts are on; decided by the agents, owner to confirm).
 - Nothing runs without a mount in the world. Switch `mounts.enabled`, off in the game, on in its scene.
 - Net: input as `Reins`, state is plain data, the mount is host state like any character.
 
 ## Slices
 
 1. `sf_mount`: the rules. **Built**, 7 tests.
-2. `ride-seat` + `ride-steer`: `sf_mount_bevy` **built**, 4 tests; open: the scene `level-ride` (hills, a ditch, a cliff, a wall), get on and off, ride; saved: a rider loads standing beside its mount, the mount where it stood.
+2. `ride-seat` + `ride-steer`: `sf_mount_bevy` **built**, 5 tests, and the scene `level-ride` (hills, a ditch, a cliff, a wall); open: saved: a rider loads standing beside its mount, the mount where it stood.
 3. The rider sits: pose, hands, feet by IK; the body leans with the ground from its front and hind feet.
-4. `ride-call`: whistle, it comes round obstacles (navmesh) and waits; follows a road.
+4. `ride-call`: whistle, it comes round obstacles (navmesh) and waits: **built**. Open: a sound for the whistle, a navmesh class as wide as the mount (it uses the walkers' one), following a road.
 5. Legs that follow the ground, stamina, throwing the rider off (only if the owner picks C).
 6. `ride-people`: a character's operator writes the same `Reins`.

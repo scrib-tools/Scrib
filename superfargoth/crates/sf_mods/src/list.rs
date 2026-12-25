@@ -10,11 +10,12 @@ use std::path::{Path, PathBuf};
 use sf_vfs::VfsPath;
 
 use crate::repo::is_mod;
-use crate::archive::{is_any_archive, unpack};
+use crate::archive::{is_archive, unpack};
 use crate::{ContentAdapter, IssueKind, ModId, ModManifest, ModRepository, Profile, Severity, resolve_load_order};
 
 /// One mod of a [`ModList`].
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools, reason = "a row of a list: each is a mark of its own")]
 pub struct ModRow {
     pub id: ModId,
     pub name: String,
@@ -30,6 +31,8 @@ pub struct ModRow {
     pub files: usize,
     /// Mods it needs that are off or not there.
     pub needs: Vec<ModId>,
+    /// Those of them that are not there at all, by the names a player knows ([`ModManifest::names`]).
+    pub absent: Vec<String>,
     /// Mods that are on and it refuses to run with.
     pub refuses: Vec<ModId>,
     /// Mods that load after it and win a file it has too.
@@ -38,6 +41,10 @@ pub struct ModRow {
     pub errors: Vec<String>,
     /// What of it this game does nothing with.
     pub unused: Vec<String>,
+    /// So much of it is unused that a page asks before it switches it on ([`IssueKind::NotUsed`]).
+    pub asks: bool,
+    /// The folder of a download that holds more than this mod.
+    pub download: Option<PathBuf>,
     /// Made by an adapter of the game's own files.
     adapter: Option<String>,
 }
@@ -50,10 +57,15 @@ pub struct ModChanges {
 }
 
 /// Whether a mod nobody has decided about is on; none: it is no folder of the player's. A folder was put there to be used. One that needs
-/// another of the same folder is a choice in it, often an alternative to the next: the player makes it. So is a part ([`ModManifest::choice`]).
+/// another of the same folder is a choice in it, often an alternative to the next: the player makes it, unless it is the only one. So is a part ([`ModManifest::choice`]), and one that asks ([`ModRow::asks`]).
 fn new_is_on(repo: &ModRepository, manifest: &ModManifest) -> Option<bool> {
     let root = manifest.root.as_ref()?;
-    Some(!manifest.choice && !manifest.dependencies.keys().any(|d| repo.get(d).is_some_and(|m| m.root.as_ref() == Some(root))))
+    let leans = |m: &ModManifest| m.dependencies.keys().any(|d| repo.get(d).is_some_and(|other| other.root.as_ref() == Some(root)));
+    let rivals = || repo.manifests().iter().filter(|m| m.id != manifest.id && m.root.as_ref() == Some(root) && !m.choice && leans(m)).count();
+    let doubt = |id: &ModId| repo.issues.iter().any(|i| i.mod_id.as_ref() == Some(id) && matches!(i.kind, IssueKind::NotUsed { asks: true, .. }));
+    // What needs the one in doubt waits with it.
+    let waits = doubt(&manifest.id) || manifest.dependencies.keys().any(|d| doubt(d) && repo.get(d).is_some_and(|m| m.root.as_ref() == Some(root)));
+    Some(!waits && !manifest.choice && (!leans(manifest) || rivals() == 0))
 }
 
 /// Module docs.
@@ -65,6 +77,8 @@ pub struct ModList {
     /// The host's own: not for a page.
     fixed: BTreeSet<ModId>,
     saved: Vec<(ModId, bool)>,
+    /// Which mods of a download were on when all of it was switched off, by its folder.
+    rested: BTreeMap<PathBuf, Vec<ModId>>,
 }
 
 impl ModList {
@@ -135,10 +149,13 @@ impl ModList {
             missing: manifest.is_none(),
             files: files.len(),
             needs: Vec::new(),
+            absent: Vec::new(),
             refuses: Vec::new(),
             loses_to: Vec::new(),
             errors: errors.map(|i| i.kind.to_string()).collect(),
+            asks: unused.clone().any(|i| matches!(i.kind, IssueKind::NotUsed { asks: true, .. })),
             unused: unused.map(|i| i.kind.to_string()).collect(),
+            download: repo.download(id).map(Path::to_path_buf),
             adapter: manifest.filter(|m| m.root.is_none()).and_then(|m| m.adapter.clone()),
         };
         self.files.insert(id.clone(), files);
@@ -154,6 +171,8 @@ impl ModList {
             let Some(manifest) = repo.get(&row.id) else { continue };
             let fits = |id: &ModId, wants: &semver::VersionReq| on.contains(id) && repo.get(id).is_some_and(|m| wants.matches(&m.version));
             row.needs = manifest.dependencies.iter().filter(|(id, wants)| !fits(id, wants)).map(|(id, _)| id.clone()).collect();
+            let absent = row.needs.iter().filter(|id| repo.get(id).is_none());
+            row.absent = absent.map(|id| manifest.names.get(id).cloned().unwrap_or_else(|| id.to_string())).collect();
             row.refuses = manifest.conflicts.iter().filter(|(id, wants)| fits(id, wants)).map(|(id, _)| id.clone()).collect();
             let later = order.iter().skip_while(|id| **id != row.id).skip(1);
             let own = &self.files[&row.id];
@@ -187,13 +206,92 @@ impl ModList {
         true
     }
 
-    /// Changes places with the next mod a page shows, `down` or up; the host's own between them stay. Returns whether it moved.
+    /// The places in the list of what a page shows, in blocks: the mods of one download that stand together, or one mod.
+    fn blocks(&self) -> Vec<Vec<usize>> {
+        let mut blocks: Vec<Vec<usize>> = Vec::new();
+        for (i, row) in self.rows.iter().enumerate().filter(|(_, r)| !self.fixed.contains(&r.id)) {
+            match blocks.last_mut() {
+                Some(block) if row.download.is_some() && self.rows[block[0]].download == row.download => block.push(i),
+                _ => blocks.push(vec![i]),
+            }
+        }
+        blocks
+    }
+
+    /// The player's mods in blocks: those of one download that stand together, else one alone.
+    #[must_use]
+    pub fn downloads(&self) -> Vec<Vec<&ModRow>> {
+        self.blocks().into_iter().map(|block| block.into_iter().map(|i| &self.rows[i]).collect()).collect()
+    }
+
+    /// Switches the whole download off that the mod `id` stands in, or on again: what was on before, else what is on in a new one, else the
+    /// first. Returns whether that changed something.
+    pub fn set_download(&mut self, id: &ModId, on: bool, repo: &ModRepository) -> bool {
+        let Some(block) = self.blocks().into_iter().find(|b| b.iter().any(|&i| self.rows[i].id == *id)) else { return false };
+        let Some(folder) = self.rows[block[0]].download.clone() else { return self.set(id, on, repo) };
+        let mut wanted: Vec<ModId> = Vec::new();
+        if on {
+            let here = |ids: &[ModId]| block.iter().map(|&i| &self.rows[i].id).filter(|id| ids.contains(id)).cloned().collect::<Vec<_>>();
+            wanted = self.rested.get(&folder).map(|ids| here(ids)).unwrap_or_default();
+            if wanted.is_empty() {
+                // One that asks was asked about: it counts as one that does not.
+                wanted = block.iter().map(|&i| &self.rows[i].id).filter(|id| repo.get(id).is_some_and(|m| !m.choice)).cloned().collect();
+                let leans = |id: &ModId| repo.get(id).is_some_and(|m| m.dependencies.keys().any(|d| wanted.contains(d)));
+                let leaning: Vec<ModId> = wanted.iter().filter(|id| leans(id)).cloned().collect();
+                if leaning.len() > 1 {
+                    // Several on the same ground are a choice, as in a new download.
+                    wanted.retain(|id| !leaning.contains(id));
+                }
+            }
+            if wanted.is_empty() {
+                wanted.push(self.rows[block[0]].id.clone());
+            }
+        } else {
+            let rest = block.iter().filter(|&&i| self.rows[i].on).map(|&i| self.rows[i].id.clone()).collect();
+            self.rested.insert(folder, rest);
+        }
+        let mut changed = false;
+        for i in block {
+            let to = wanted.contains(&self.rows[i].id);
+            // Switched on, what the player has on already stays.
+            if self.rows[i].on != to && (!on || to) {
+                self.rows[i].on = to;
+                changed = true;
+            }
+        }
+        self.look(repo);
+        changed
+    }
+
+    /// Changes places with the next mod a page shows, `down` or up; the host's own between them stay. One of a download stays in it, and
+    /// one beside a download goes past all of it. Returns whether it moved.
     pub fn shift(&mut self, id: &ModId, down: bool, repo: &ModRepository) -> bool {
-        let shown: Vec<usize> = (0..self.rows.len()).filter(|&i| !self.fixed.contains(&self.rows[i].id)).collect();
-        let Some(at) = shown.iter().position(|&i| self.rows[i].id == *id) else { return false };
+        let blocks = self.blocks();
+        let Some(block) = blocks.iter().find(|b| b.iter().any(|&i| self.rows[i].id == *id)) else { return false };
+        if block.len() == 1 {
+            return self.shift_download(id, down, repo);
+        }
+        let Some(at) = block.iter().position(|&i| self.rows[i].id == *id) else { return false };
+        let Some(&other) = block.get(if down { at + 1 } else { at.wrapping_sub(1) }) else { return false };
+        self.rows.swap(block[at], other);
+        self.look(repo);
+        true
+    }
+
+    /// [`Self::shift`] of the whole download the mod `id` stands in.
+    pub fn shift_download(&mut self, id: &ModId, down: bool, repo: &ModRepository) -> bool {
+        let mut blocks = self.blocks();
+        let places = blocks.concat();
+        let Some(at) = blocks.iter().position(|b| b.iter().any(|&i| self.rows[i].id == *id)) else { return false };
         let other = if down { at + 1 } else { at.wrapping_sub(1) };
-        let Some(&other) = shown.get(other) else { return false };
-        self.rows.swap(shown[at], other);
+        if other >= blocks.len() {
+            return false;
+        }
+        blocks.swap(at, other);
+        let rows: Vec<ModRow> = blocks.concat().into_iter().map(|i| self.rows[i].clone()).collect();
+        for (place, row) in places.into_iter().zip(rows) {
+            self.rows[place] = row;
+        }
         self.look(repo);
         true
     }
@@ -313,7 +411,7 @@ pub fn add_mods(from: &Path, mods: &Path, adapters: &[&dyn ContentAdapter]) -> s
 /// added, in words.
 pub fn add_archives(mods: &Path, adapters: &[&dyn ContentAdapter]) -> Vec<String> {
     let files = std::fs::read_dir(mods).into_iter().flatten().filter_map(Result::ok).map(|e| e.path());
-    let mut archives: Vec<PathBuf> = files.filter(|p| p.is_file() && is_any_archive(p) && !p.with_extension("").is_dir()).collect();
+    let mut archives: Vec<PathBuf> = files.filter(|p| p.is_file() && is_archive(p) && !p.with_extension("").is_dir()).collect();
     archives.sort();
     let told = |p: &PathBuf| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
     archives.iter().filter_map(|p| add_mods(p, mods, adapters).err().map(|e| format!("{}: {e}", told(p)))).collect()

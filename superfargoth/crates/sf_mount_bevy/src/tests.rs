@@ -167,9 +167,12 @@ fn it_stops_at_the_ditch_and_jumps_it_when_asked() {
     r.run(12.0);
     let z = r.at().z;
     assert!((37.0..40.0).contains(&z) && r.at().y.abs() < 0.05 && r.mount().speed() < 0.2, "it stands before the ditch: {} {}", r.at(), r.mount().speed());
-    // Back for a run-up, then over.
+    // Back for a run-up, then over. It does not step over the edge as it turns.
     r.stick(0.0, -1.0);
-    r.run(4.0);
+    for _ in 0..200 {
+        r.run(0.02);
+        assert!(r.at().z < 40.0 && r.at().y.abs() < 0.05, "{}", r.at());
+    }
     r.stick(0.0, 1.0);
     while r.at().z < 36.0 {
         r.run(0.02);
@@ -221,4 +224,65 @@ fn the_interact_key_of_the_player_gets_off_and_the_press_that_got_on_does_not() 
     press(&mut r, ME);
     r.run(1.5);
     assert!(!r.on());
+}
+
+/// Called from where its rider walked to, it comes and waits there; nobody else's whistle brings it, nor one it cannot hear.
+#[test]
+fn a_whistle_brings_the_one_ridden_last() {
+    #[derive(Resource, Default)]
+    struct Said(Vec<Answered>);
+    let mut r = Rig::new();
+    r.app.init_resource::<Said>().add_systems(Update, |mut a: MessageReader<Answer>, mut s: ResMut<Said>| s.0.extend(a.read().map(|a| a.answer)));
+    let whistle = |r: &mut Rig, seconds| {
+        let rider = r.me;
+        r.app.world_mut().write_message(Whistle { rider });
+        r.run(seconds);
+        std::mem::take(&mut r.app.world_mut().resource_mut::<Said>().0)
+    };
+    assert_eq!(whistle(&mut r, 0.2), [Answered::NoMount], "it rode none yet");
+    r.ride();
+    r.press(ActionClass::Interact);
+    r.run(3.0);
+    assert!(!r.on());
+    let put = |r: &mut Rig, z: f32| {
+        let me = r.me;
+        r.app.world_mut().get_mut::<ActionBody>(me).expect("a body").loco.position = WorldPos::ORIGIN.offset(Vec3::new(4.0, 0.0, z));
+        r.run(0.1);
+    };
+    put(&mut r, -30.0);
+    assert_eq!(whistle(&mut r, 15.0), [Answered::Comes]);
+    let off = r.at().distance(r.feet());
+    let (waits, radius) = (r.mount().kind.waits, r.mount().kind.radius);
+    assert!(off <= waits && off > radius + 0.3 && r.mount().speed() < 0.05, "beside its caller: {off} m");
+    assert!(!r.app.world().entity(r.beast).contains::<Comes>(), "it waits");
+    r.ride();
+    assert!(r.on(), "and lets them up again");
+    r.press(ActionClass::Interact);
+    r.run(3.0);
+    // Beyond the ditch: as near as it dares, and it says so.
+    put(&mut r, 60.0);
+    assert_eq!(whistle(&mut r, 40.0), [Answered::Comes, Answered::NoWay]);
+    assert!(r.at().z < 40.0 && r.at().y.abs() < 0.05, "{}", r.at());
+    put(&mut r, 500.0);
+    assert_eq!(whistle(&mut r, 0.2), [Answered::TooFar]);
+}
+
+/// A big one lowers its back for the climb and stands up with its rider.
+#[test]
+fn one_that_kneels_is_up_again_with_its_rider() {
+    let mut r = Rig::new();
+    let mut kind = (*r.mount().kind).clone();
+    (kind.kneel, kind.climb) = (0.8, 2.0);
+    r.app.world_mut().get_mut::<Mount>(r.beast).expect("the mount").kind = Arc::new(kind);
+    let use_it = ActivateCommand { user: ME, actor: PLAYER, target: BEAST, verb: Some(RIDE), slot: None, priority: 200, tags: SmallVec::new() };
+    r.app.world_mut().write_message(use_it);
+    let mut lowest = 0.0_f32;
+    for _ in 0..50 {
+        r.run(0.02);
+        lowest = lowest.max(r.mount().knelt[1]);
+    }
+    assert!(lowest > 0.7, "{lowest}");
+    r.run(1.5);
+    assert!(r.on() && r.mount().knelt.iter().all(|k| k.abs() < 1e-6));
+    assert!((r.feet().y - (1.55 - 0.9)).abs() < 0.05, "{}", r.feet());
 }

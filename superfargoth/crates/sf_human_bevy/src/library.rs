@@ -1,19 +1,33 @@
 //! Which human models there are, and how they are drawn.
 
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use sf_human::fit::{BoundGarment, Garment, Wardrobe, bind};
-use sf_human::{HumanLook, HumanModel, JointMap, ModelError, Parts, sample};
+use sf_human::faces::Likeness;
+use sf_human::measures::Sliders;
+use sf_human::races::Races;
+use sf_human::{HumanLook, HumanModel, HumanShape, JointMap, ModelError, Parts, sample};
 
 /// The model that is always there ([`sample::made_up`]).
 pub const MADE_UP: &str = "made-up";
 
-/// A model with its parts named, made ready once by whichever build needs it first; or why it could not be.
-type Slot = Arc<OnceLock<Result<Arc<HumanModel>, String>>>;
+/// A model as people are made of it: its parts named, its sliders in it.
+#[derive(Clone)]
+pub(crate) struct ReadyModel {
+    pub model: Arc<HumanModel>,
+    /// Of the file beside the model: what keeps a person among the people there are.
+    pub sliders: Option<Arc<Sliders>>,
+    /// Something of it is not as wished: for the log.
+    pub told: Option<String>,
+}
+
+/// A model made ready once by whichever build needs it first; or why it could not be.
+type Slot = Arc<OnceLock<Result<ReadyModel, String>>>;
 
 /// A garment tied to a model, by the names of both, made by whichever build needs it first.
 type Tied = Arc<OnceLock<Result<Arc<BoundGarment>, String>>>;
@@ -26,6 +40,7 @@ pub struct HumanLibrary {
     wardrobe: Arc<Wardrobe>,
     joints: Arc<JointMap>,
     parts: Arc<Parts>,
+    races: Arc<Races>,
     /// Garments a game hands over, before the wardrobe's.
     garments: HashMap<String, Arc<Garment>>,
     tied: Arc<Mutex<HashMap<(String, String), Tied>>>,
@@ -63,7 +78,11 @@ impl HumanLibrary {
             warn!("the parts of humans: {e}");
             Parts::default()
         });
-        Self { look: Arc::new(look), wardrobe: Arc::new(wardrobe), parts: Arc::new(parts), joints: Arc::new(joints), garments: HashMap::new(), tied: Arc::default(), given: HashMap::from([(MADE_UP.to_owned(), Arc::new(sample::made_up()))]), folder: None, read: Arc::default(), version: 0 }
+        let races = Races::framework().unwrap_or_else(|e| {
+            warn!("the rule for peoples: {e}");
+            Races::default()
+        });
+        Self { look: Arc::new(look), races: Arc::new(races), wardrobe: Arc::new(wardrobe), parts: Arc::new(parts), joints: Arc::new(joints), garments: HashMap::new(), tied: Arc::default(), given: HashMap::from([(MADE_UP.to_owned(), Arc::new(sample::made_up()))]), folder: None, read: Arc::default(), version: 0 }
     }
 
     #[must_use]
@@ -85,6 +104,17 @@ impl HumanLibrary {
     /// In place of the framework's own, as the host read it through its VFS.
     pub fn set_joints(&mut self, joints: JointMap) {
         self.joints = Arc::new(joints);
+        self.version += 1;
+    }
+
+    #[must_use]
+    pub fn races(&self) -> &Arc<Races> {
+        &self.races
+    }
+
+    /// The peoples there are, from the host's records.
+    pub fn set_races(&mut self, races: Races) {
+        self.races = Arc::new(races);
         self.version += 1;
     }
 
@@ -141,7 +171,7 @@ impl HumanLibrary {
         Ok(())
     }
 
-    /// Where `<name>.sfhuman` stands for every other model. What was read before is read again.
+    /// Where `<name>.sfhuman` stands for every other model, and `<name>.sliders.ron` with its fitted sliders beside it. What was read before is read again.
     pub fn set_folder(&mut self, folder: impl Into<PathBuf>) {
         self.folder = Some(folder.into());
         self.read = Arc::default();
@@ -150,38 +180,79 @@ impl HumanLibrary {
     }
 
     /// The model called `name`, read from the folder when it must be (so off the frame). One that is not there: the made-up human, and why.
-    pub(crate) fn model(&self, name: &str) -> (Arc<HumanModel>, Option<String>) {
-        match self.ready(name) {
-            Ok(model) => (model, None),
-            Err(why) => {
-                let stand_in = self.ready(MADE_UP).unwrap_or_else(|_| Arc::new(sample::made_up()));
-                (stand_in, Some(format!("human model {name:?}: {why}; the made-up one is shown")))
-            }
-        }
+    pub(crate) fn model(&self, name: &str) -> ReadyModel {
+        self.ready(name).unwrap_or_else(|why| {
+            let told = Some(format!("human model {name:?}: {why}; the made-up one is shown"));
+            let stand_in = self.ready(MADE_UP).unwrap_or_else(|_| ReadyModel { model: Arc::new(sample::made_up()), sliders: None, told: None });
+            ReadyModel { told, ..stand_in }
+        })
     }
 
-    fn ready(&self, name: &str) -> Result<Arc<HumanModel>, String> {
+    fn ready(&self, name: &str) -> Result<ReadyModel, String> {
         let slot = Arc::clone(self.read.lock().unwrap_or_else(PoisonError::into_inner).entry(name.to_owned()).or_default());
         slot.get_or_init(|| {
-            let mut model = match self.given.get(name) {
-                Some(given) => HumanModel::clone(given),
-                None => self.load(name)?,
+            let (mut model, sliders) = if let Some(given) = self.given.get(name) {
+                (HumanModel::clone(given), Ok(None))
+            } else {
+                let path = self.path(name)?;
+                let mut model = load(&path)?;
+                let sliders = load_sliders(&path.with_extension("sliders.ron"), &mut model);
+                (model, sliders)
             };
             model.add_parts(&self.parts);
-            Ok(Arc::new(model))
+            // Better a person whose sliders do nothing than none.
+            let (sliders, told) = sliders.map_or_else(|why| (None, Some(why)), |s| (s.map(Arc::new), None));
+            Ok(ReadyModel { model: Arc::new(model), sliders, told })
         })
         .clone()
     }
 
-    fn load(&self, name: &str) -> Result<HumanModel, String> {
+    /// The face found for an old head called `name` (`faces/<name>.face.ron` beside the models), as weights of the model it was found for.
+    ///
+    /// # Errors
+    /// No such file, or it is none; the reason in words.
+    pub fn face(&self, name: &str) -> Result<HumanShape, String> {
+        let path = self.file(name, "faces", "face.ron")?;
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Likeness::from_text(&text).map(|found| found.shown()).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// The file of the model called `name`.
+    fn path(&self, name: &str) -> Result<PathBuf, String> {
+        self.file(name, "", "sfhuman")
+    }
+
+    fn file(&self, name: &str, below: &str, ending: &str) -> Result<PathBuf, String> {
         let folder = self.folder.as_ref().ok_or("no folder of human models is set")?;
         // A name from a level or a save stays inside the folder.
         let plain = Path::new(name).components().all(|c| matches!(c, Component::Normal(_)));
         if !plain || name.is_empty() || name.contains(['/', '\\']) {
             return Err("that is no name of a file".to_owned());
         }
-        let path = folder.join(format!("{name}.sfhuman"));
-        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        HumanModel::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+        Ok(folder.join(below).join(format!("{name}.{ending}")))
     }
+}
+
+fn load(path: &Path) -> Result<HumanModel, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    HumanModel::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Gives the model the sliders fitted to it (`docs/specs/human-measures.md`); none when nobody fitted any. Those of another body would turn
+/// its shapes at random, so they are refused.
+fn load_sliders(path: &Path, model: &mut HumanModel) -> Result<Option<Sliders>, String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    let sliders = Sliders::from_text(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    if sliders.fits(model) == Some(false) {
+        return Err(format!("{}: made for another body, fit the sliders again", path.display()));
+    }
+    // All of them or none: a copy takes them first.
+    let mut with = model.clone();
+    sliders.add_to(&mut with).map_err(|e| format!("{}: {e}", path.display()))?;
+    *model = with;
+    Ok(Some(sliders))
 }

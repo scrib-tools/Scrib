@@ -43,6 +43,9 @@ sf_model.workspace = true
 sf_model_bevy.workspace = true
 # WorldPos: the origin the near trees' slots are placed from.
 sf_coords.workspace = true
+# SheddingCrowns: which near trees shed their leaves (`src/crowns.rs`), asked for by a `sf.fx.shed` record's id; no renderer behind it.
+sf_fx = { workspace = true, features = ["bevy"] }
+sf_records.workspace = true
 # DiagCounters: `bigworld/*`.
 sf_diag_bevy.workspace = true
 # CanopyLayer, ClipmapWrites, TerrainCamera, TerrainOrigin: what the plugin fills and follows.

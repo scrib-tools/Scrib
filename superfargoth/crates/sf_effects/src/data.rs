@@ -15,7 +15,7 @@ use crate::facts::Conditions;
 use crate::settings::Limits;
 use crate::trigger::{Toward, When};
 use crate::words::{Words, compile};
-use crate::world::{REACTION_RECORD, ReactionData, STATE_RECORD, StateData};
+use crate::world::{REACTION_RECORD, ReactionData, STATE_RECORD, StateData, THING_RECORD, ThingData};
 
 /// The record kind of [`EffectData`].
 pub const EFFECT_RECORD: &str = "sf.effects.effect";
@@ -155,6 +155,33 @@ pub enum Shape {
     Touch,
     /// A projectile record of the game.
     Bolt(String),
+    /// Everybody round the caster. This and what follows strikes at once (magic.md "Travel shapes"); lengths in m, and an entry's
+    /// area makes the shape bigger.
+    Around { radius_m: f32 },
+    /// Everybody in front; `angle_deg` from side to side.
+    Cone { angle_deg: f32, length_m: f32 },
+    /// Everybody along a line, up to the first wall.
+    Beam { length_m: f32, radius_m: f32 },
+    /// Everybody round the point aimed at.
+    AtPoint { range_m: f32, radius_m: f32 },
+}
+
+impl Shape {
+    fn check(&self) -> Result<(), String> {
+        match *self {
+            Self::OnSelf | Self::Touch | Self::Bolt(_) => Ok(()),
+            Self::Around { radius_m } => over_0("radius_m", radius_m),
+            Self::Cone { angle_deg, length_m } => {
+                over_0("angle_deg", angle_deg)?;
+                if angle_deg > 180.0 {
+                    return Err(format!("angle_deg: must be 180 or less, not {angle_deg}; `Around` strikes on every side"));
+                }
+                over_0("length_m", length_m)
+            }
+            Self::Beam { length_m, radius_m } => over_0("length_m", length_m).and(over_0("radius_m", radius_m)),
+            Self::AtPoint { range_m, radius_m } => over_0("range_m", range_m).and(over_0("radius_m", radius_m)),
+        }
+    }
 }
 
 /// One number a word changes: `(it + plus) x times`.
@@ -215,7 +242,8 @@ pub struct SpellData {
     pub tags: Vec<Tag>,
 }
 
-/// Registers [`EFFECT_RECORD`], [`WORD_RECORD`], [`SPELL_RECORD`], [`STATE_RECORD`] and [`REACTION_RECORD`].
+/// Registers [`EFFECT_RECORD`], [`WORD_RECORD`], [`SPELL_RECORD`], [`STATE_RECORD`], [`REACTION_RECORD`] and
+/// [`THING_RECORD`].
 ///
 /// # Errors
 /// A kind of that name that is there already.
@@ -224,7 +252,8 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<WordData>(WORD_RECORD)?;
     db.register_serde::<SpellData>(SPELL_RECORD)?;
     db.register_serde::<StateData>(STATE_RECORD)?;
-    db.register_serde::<ReactionData>(REACTION_RECORD)
+    db.register_serde::<ReactionData>(REACTION_RECORD)?;
+    db.register_serde::<ThingData>(THING_RECORD)
 }
 
 /// A record that was left out, and why. Shown: kind, record, field and cure.
@@ -382,7 +411,7 @@ fn check_word(data: &WordData, effects: &EffectTable, stats: &StatTable) -> Resu
     let known = |effect: &str| effects.get(&EffectKey::new(effect)).ok_or_else(|| format!("effect `{effect}` is not defined"));
     all_not_below_0(&[("cost", data.cost), ("cost_times", data.cost_times)])?;
     match &data.word {
-        Word::Travels { casting, .. } => casting.as_ref().map_or(Ok(()), check_casting),
+        Word::Travels { shape, casting } => shape.check().map_err(|e| format!("shape: {e}")).and(casting.as_ref().map_or(Ok(()), check_casting)),
         Word::Does { effect, arg, magnitude: (low, high), duration_s, area_m } => {
             all_not_below_0(&[("magnitude", *low), ("magnitude", *high), ("duration_s", *duration_s), ("area_m", *area_m)])?;
             if low > high {

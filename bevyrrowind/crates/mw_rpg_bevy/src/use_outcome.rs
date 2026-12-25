@@ -22,6 +22,7 @@ use bevy_math::IVec3;
 use mw_game_core::player::HOST_KEY;
 use mw_player_bevy::Focus;
 use mw_player_bevy::use_gesture::UseGestureAsked;
+use mw_player_bevy::whistle::RideWord;
 use sf_audio_bevy::{AudioBank, AudioCues, PlaySound, SoundAt};
 use mw_rpg::gold_as_001;
 use sf_coords::WorldPos;
@@ -47,7 +48,7 @@ use crate::inventory::{ItemRecords, TakeKind, give};
 use crate::stats::MwStats;
 
 /// The refusals the game words itself: reason and text key (`move_*`, `climb_*`: `mw_interaction_bevy`).
-const REASONS: [(&str, &str); 11] = [
+const REASONS: [(&str, &str); 15] = [
     ("locked", "use-refused-locked"),
     ("trap_sprung", "use-refused-trap"),
     (UNPAID, UNPAID),
@@ -59,6 +60,10 @@ const REASONS: [(&str, &str); 11] = [
     ("climb_seated", "use-refused-move-seated"),
     ("climb_in_use", "use-refused-climb-in-use"),
     ("climb_climbing", "use-refused-climb-climbing"),
+    ("ride_carrying", "use-refused-ride-carrying"),
+    ("ride_seated", "use-refused-move-seated"),
+    ("ride_climbing", "use-refused-climb-climbing"),
+    ("ride_riding", "use-refused-ride-riding"),
 ];
 const UNPAID: &str = "use-refused-unpaid";
 
@@ -91,6 +96,7 @@ pub fn add(app: &mut App) {
     let _ = app.add_tunable(&FX_USES).bind_resource(|s: &mut UsesShow, v| s.0 = v);
     app.init_resource::<UseScreens>()
         .add_message::<UseScreenAsked>()
+        .add_message::<RideWord>()
         .add_message::<PlaySound>()
         .add_message::<StatCommand>()
         .add_message::<FxRequest>()
@@ -156,7 +162,10 @@ pub(crate) fn toast((toasts, localizer): &mut Texts<'_>, key: &str) {
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn tell(mut refused: MessageReader<UseRefused>, data: Res<InteractionData>, mut texts: Texts) {
+fn tell(mut refused: MessageReader<UseRefused>, mut mounts: MessageReader<RideWord>, data: Res<InteractionData>, mut texts: Texts) {
+    for word in mounts.read() {
+        toast(&mut texts, word.0);
+    }
     for r in refused.read().filter(|r| r.activation.actor == PLAYER) {
         let own = || REASONS.iter().find(|(reason, _)| TagId::of(reason) == r.reason).map(|(_, key)| *key);
         if let Some(key) = data.reason_text(r.reason).or_else(own) {

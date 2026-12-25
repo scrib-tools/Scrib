@@ -231,7 +231,7 @@ fn a_second_file_adds_a_word_and_a_spell() {
     );
     let mut r = rig(true, &[&file], &["thrifty_breath"]);
     let made = tes3::esp::Spell { id: "made".into(), ..Default::default() };
-    crate::effects::show_made_spells(r.app.world_mut(), &[(RecordId::new("made"), made)]);
+    crate::effects::show_made_spells(r.app.world_mut(), &[(RecordId::new("made"), made)], Vec::new());
     let full = r.magicka();
     assert!(r.press("thrifty_breath"));
     assert!((full - r.magicka() - 1.2).abs() < 1e-3, "costs {}", full - r.magicka());
@@ -380,4 +380,37 @@ fn a_bolt_of_fire_sets_a_made_up_state_going_on_the_body_it_strikes() {
         (carries(&r, r.rat), r.rat_health() < struck, r.app.world().get::<ActionBody>(r.rat).unwrap().params.pace < 1.0)
     };
     assert_eq!((after(true), after(false)), ((true, true, true), (false, false, false)));
+}
+
+/// The shipped shapes that strike at once, the rat 5 m ahead: its side is within the breath's 5 m and not within the ring's 4.
+#[test]
+fn a_shape_strikes_whom_it_reaches_on_the_tick_it_leaves() {
+    const SHAPES: [&str; 4] = ["ember_ring", "ember_breath", "ember_ray", "ember_fall"];
+    const WIDE_RING: &str = r#"[define(kind: "sf.effects.spell", id: "wide_ring", value: (title: "spell-ember-ring", words: ["around", "flame", "wide"], casting: Instant))]"#;
+    for (spell, hurt) in SHAPES.into_iter().zip([false, true, true, true]).chain([("wide_ring", true)]) {
+        let mut rig = rig(true, &[WIDE_RING], &[spell]);
+        let (well, full, own) = (rig.rat_health(), rig.magicka(), stat(&rig.app, rig.hero, "health").1);
+        assert!(rig.press(spell), "{spell} is offered");
+        rig.ticks(100);
+        assert_eq!(rig.rat_health() < well, hurt, "{spell}");
+        assert!(rig.magicka() < full, "{spell} is paid");
+        assert_eq!(stat(&rig.app, rig.hero, "health").1.to_bits(), own.to_bits(), "{spell} spares its caster");
+        assert!(rig.app.world().resource::<crate::cast::bolts::BoltsInFlight>().is_empty(), "{spell} leaves nothing behind");
+    }
+}
+
+/// Held, the breath strikes again and again; a wall between shields.
+#[test]
+fn a_held_breath_strikes_at_every_pulse_and_not_through_a_wall() {
+    let lost = |wall: Option<f32>, ticks: usize| {
+        let mut rig = rig(true, &[], &["ember_breath"]);
+        rig.app.insert_resource(Wall(wall));
+        let well = rig.rat_health();
+        assert!(rig.press("ember_breath"));
+        rig.ticks(ticks);
+        well - rig.rat_health()
+    };
+    let (once, more) = (lost(None, 30), lost(None, 100));
+    assert!(once > 0.0 && more > once * 2.0, "{once}, then {more}");
+    assert_eq!(lost(Some(2.0), 100).to_bits(), 0.0_f32.to_bits());
 }

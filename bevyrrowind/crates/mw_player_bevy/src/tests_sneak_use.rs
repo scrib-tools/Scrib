@@ -226,6 +226,29 @@ fn the_worst_observer_wins_at_any_distance_and_the_dead_no_longer_count() {
     assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Shut));
 }
 
+/// A guard who lost the player and looks for them: the eye says so, neither half open nor open.
+#[test]
+fn whoever_searches_shows_as_searched_for() {
+    let (mut app, player) = eyed(true);
+    let cfg = AwarenessConfig::default();
+    let mut meter = alerted();
+    // Long past the hold of the alert and the last sight of the player: down to the search.
+    let mut tick = NOW;
+    while meter.band(HOST) == AwarenessBand::Alerted && tick < NOW + 60 * 120 {
+        tick += 1;
+        meter.update(&cfg, clock(tick));
+    }
+    assert_eq!(meter.band(HOST), AwarenessBand::Searching, "the fixture");
+    app.insert_resource(AiPerceptClock { tick, tick_s: TICK_S });
+    let guard = onlooker(&mut app, player, 1, 6.0, meter);
+    app.world_mut().entity_mut(guard).insert(perception::AiWatchful);
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Searched));
+    onlooker(&mut app, player, 2, 9.0, suspicious());
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Searched), "worse than somebody who only wonders");
+    onlooker(&mut app, player, 3, 30.0, alerted());
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Open), "and better than being seen");
+}
+
 #[test]
 fn a_follower_never_opens_the_eye() {
     let (mut app, player) = eyed(true);

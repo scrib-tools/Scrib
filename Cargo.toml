@@ -157,6 +157,9 @@ navmesh-rs = { version = "=0.2.6", default-features = false, features = ["libm",
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 rayon = "1.12"
 # Playing together (net.md "Crate decision"): messages, and UDP under them. sf_net_bevy only.
+# Downloaded mods in rar (`sf_mods`): Apache-2.0, a young reader; without what writes, repairs or unlocks. UnRAR's own code does not fit the GPL.
+# Held at 0.13.1: from 0.13.2 on it pulls `chrono` on Windows, unmaintained (RUSTSEC-2026-0543), which `deny.toml` refuses.
+rars = { version = "=0.13.1", default-features = false }
 renet = "=2.0.1"
 renet_netcode = "=2.0.1"
 # Same version Bevy 0.20 uses (bevy_asset, bevy_reflect): one copy in the tree. Graph assets (sf_anim_graph).
@@ -264,6 +267,7 @@ sf_controller_bevy = { path = "superfargoth/crates/sf_controller_bevy", version 
 sf_coords = { path = "superfargoth/crates/sf_coords", version = "0.1.0" }
 sf_crime = { path = "superfargoth/crates/sf_crime", version = "0.1.0" }
 sf_crime_bevy = { path = "superfargoth/crates/sf_crime_bevy", version = "0.1.0" }
+sf_damage = { path = "superfargoth/crates/sf_damage", version = "0.1.0" }
 sf_death_bevy = { path = "superfargoth/crates/sf_death_bevy", version = "0.1.0" }
 sf_interaction = { path = "superfargoth/crates/sf_interaction", version = "0.1.0" }
 sf_interaction_bevy = { path = "superfargoth/crates/sf_interaction_bevy", version = "0.1.0", features = ["physics"] }
@@ -278,6 +282,7 @@ sf_fx = { path = "superfargoth/crates/sf_fx", version = "0.1.0" }
 sf_fx_bevy = { path = "superfargoth/crates/sf_fx_bevy", version = "0.1.0" }
 sf_gi = { path = "superfargoth/crates/sf_gi", version = "0.1.0" }
 sf_gi_bevy = { path = "superfargoth/crates/sf_gi_bevy", version = "0.1.0" }
+sf_gltf = { path = "superfargoth/crates/sf_gltf", version = "0.1.0" }
 sf_groundcover = { path = "superfargoth/crates/sf_groundcover", version = "0.1.0" }
 sf_groundcover_bevy = { path = "superfargoth/crates/sf_groundcover_bevy", version = "0.1.0" }
 sf_heat = { path = "superfargoth/crates/sf_heat", version = "0.1.0" }
@@ -479,6 +484,9 @@ dlss_wgpu = { path = "superfargoth/vendor/dlss_wgpu" }
 # navmesh-rs 0.2.6, own patch (superfargoth/vendor/README.md): `DetachedQuery` public, so sf_nav_recast keeps each
 # sliced A* in its own job. Drop when upstream exposes detached (or self-owned) sliced A* state.
 navmesh-rs = { path = "superfargoth/vendor/navmesh-rs" }
+# infinitier_bik_decoder 0.1.0, own patch (superfargoth/vendor/README.md): what a damaged Bink stream asks for outside the
+# picture is an error, not a panic. Drop when upstream checks it.
+infinitier_bik_decoder = { path = "superfargoth/vendor/infinitier_bik_decoder" }
 # wgpu-core 30.0.2, own patch (superfargoth/vendor/README.md, docs/research/wgpu-pass-rewalk-2026-11-17.md): an
 # opt-in, default-off switch so a render pass walks each bind group's textures once (`command::bind_group_walk`),
 # plus walk counters. Drop when upstream stops re-walking bind groups on rebind (gfx-rs/wgpu#9738).

@@ -585,6 +585,11 @@ impl Compiler<'_> {
         let compiled = match &spec {
             NodeSpec::Clip { clip, rate, looping, start, sync, root_motion, distance } => 'clip: {
                 let Some(slot) = self.clip_slot(scope, clip).map_err(at)? else { break 'clip None };
+                // An optional clip that goes nowhere (cooked in place) has no way to match: it drops as a missing one does.
+                let optional = self.scopes[scope].asset.clips.get(clip).is_some_and(|c| c.optional);
+                if distance.is_some() && optional && self.clips[usize::from(slot)].find_curve(DISTANCE_CURVE).is_none() {
+                    break 'clip None;
+                }
                 let distance = match distance {
                     Some(d) => Some(self.distance_match(slot, clip, d, sync.is_some()).map_err(at)?),
                     None => None,
@@ -713,14 +718,17 @@ impl Compiler<'_> {
                     }
                     let from = if t.from == "*" { None } else { Some(state_index(&t.from)?) };
                     let to = state_index(&t.to)?;
-                    let when = t.when.iter().map(|c| self.condition(c)).collect::<R<Vec<_>>>().map_err(at)?;
+                    let when = t.when.iter().map(|c| self.condition(c, compiled[usize::from(to)].node)).collect::<R<Vec<_>>>().map_err(at)?;
+                    if t.at.is_some_and(|x| !(0.0..=1.0).contains(&x)) {
+                        return Err(at(format!("{:?} -> {:?} begins at {:?}, not a part of a cycle (0 to 1)", t.from, t.to, t.at)));
+                    }
                     let blend = match &t.blend {
                         BlendMode::Inertialize(d) => Blend::Inertialize(d.max(0.0)),
                         BlendMode::Crossfade(d) => Blend::Crossfade(d.max(0.0)),
                         BlendMode::Join(name) => Blend::Join(self.join(scope, name).map_err(at)?),
                         BlendMode::Cut => Blend::Cut,
                     };
-                    ts.push(Transition { from, to, when, blend, interruptible: t.interruptible });
+                    ts.push(Transition { from, to, when, blend, interruptible: t.interruptible, at: t.at });
                 }
                 Some((NodeKind::StateMachine(Machine { states: compiled, initial, transitions: ts }), additive.unwrap_or(false)))
             }
@@ -849,7 +857,8 @@ impl Compiler<'_> {
         Ok(Some((NodeKind::Player(player), additive)))
     }
 
-    fn condition(&mut self, c: &ConditionSpec) -> R<Condition> {
+    /// `to`: the node of the state the transition goes to.
+    fn condition(&mut self, c: &ConditionSpec, to: u32) -> R<Condition> {
         Ok(match c {
             ConditionSpec::IsTrue(p) => Condition::IsTrue(self.value(&ValueSpec::Param(p.clone()))?),
             ConditionSpec::IsFalse(p) => Condition::IsFalse(self.value(&ValueSpec::Param(p.clone()))?),
@@ -862,6 +871,11 @@ impl Compiler<'_> {
                 Condition::Event(Self::intern(&mut self.out.events, e, "events")?)
             }
             ConditionSpec::PhaseAtLeast(x) => Condition::PhaseAtLeast(*x),
+            ConditionSpec::PhaseNear(x, within) => Condition::PhaseNear(*x, *within),
+            ConditionSpec::WayFits(share) => match &self.out.nodes[to as usize].kind {
+                NodeKind::Player(PlayerNode { distance: Some(_), .. }) => Condition::WayFits { node: to, share: *share },
+                _ => return Err("WayFits needs a target state that is one distance-matched clip".into()),
+            },
             ConditionSpec::TimeLeft(x) => Condition::TimeLeft(*x),
             ConditionSpec::Finished => Condition::Finished,
             ConditionSpec::StateTime(x) => Condition::StateTime(*x),

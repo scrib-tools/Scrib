@@ -1,28 +1,35 @@
 # Handoff: mounts (lane `ride`, branch `claude/after-ride-seat`)
 
-**For the owner:** nothing to see yet; the scene is the next step. The page with the options: `docs/reviews/sheet-mounts-2026-12-25.html` (two questions). Researched: yes, but Rockstar's own slides are blocked here.
-Spec: `superfargoth/docs/specs/mounts.md`. CI never ran.
+**For the owner:** `bevyrrowind scene level-ride`. Three plain block animals stand ahead of you; the big grey one is slow, turns wide and kneels to let you on. Get off, walk away and press H (on a pad hold D-pad left): the one you rode last comes and waits. Walk to one, press Use at "Ride", push the stick, tap Sprint for a faster gait, Sneak for a slower one, Jump over the ditch; Use again gets you off. It must stop by itself before the ditch and at the edge of the grey block. Insert opens the panel with the switch "Mounts" (`mounts.enabled`: on in the scene, off in the game). The rider **stands** in the saddle: there is no sitting pose yet. Your answer of 15:19 is built: option B, each kind its own speed, turning and way of getting on, a key and a pad button for the whistle.
+Spec: `superfargoth/docs/specs/mounts.md`. Check: RIDE-1 in `bevyrrowind/docs/visual-checks/interaction.md`. CI never ran.
 
-## Built
-- `sf_mount` (no Bevy): the rules, `mounts.toml`, the tunables `mounts.*` (`mounts.enabled` off). All numbers are guesses.
-- `sf_mount_bevy`: `MountPlugin<G>`, `Mount`, `Riding`, `spawn` (blocks). Headless over flat ground with a ditch: get on, walk, get off; stops before the ditch, jumps it when asked; the mount gone: the rider falls; switched off: nothing.
-  **No game uses it yet**, and nobody has seen it.
+## Works (headless, over the scene's real ground, record, texts, focus ray and interact key)
+- On foot towards the mount, the prompt "Ride / Strider", up, no prompt while riding; it stops before the ditch, jumps it when asked, goes up the ramp, stands at the cliff's edge, the rider gets off beside it and on again.
+- Written and compiled, without a test of their own: who carries, sits or climbs may not get on (with a reason on the screen); the weapon goes away.
+- Mended on the way: a mount went down a steep bank in small steps, and sideways over an edge while turning.
 
-## Next: the scene `level-ride`
-1. `bevyrrowind/crates/mw_exterior_bevy/src/exterior.rs`, beside `WildlifePlugin`: `sf_mount_bevy::MountPlugin::<sf_physics_bevy::Physics>::default()`, after the action, interaction and tunables plugins.
-2. `level/ride.rs` after the pattern of `level/wildlife.rs`: reads `levels/ride.mounts.toml` (which mount stands where, its colours), calls `sf_mount_bevy::spawn` on `OnEnter(WorldAlive)` after the level's `spawn`; the entities go with the world's root.
-3. The record: `bevyrrowind/base/records/mounts.ron` with the verb `ride` ("Ride") and the def `mount/strider` (both are in `sf_mount_bevy/src/tests.rs`, `RECORDS`); the name `object-mount-strider` in `l10n/en/bevyrrowind.ftl`.
-4. **Aiming at it** (without it the prompt never shows): `mw_player_bevy/src/lib.rs` `Aimable::actor_shapes` takes `AimBody` capsules: add one per `Mount::circles()`, handle `ScriptHandle(placement.0)`. `update_focus` then looks the placement up in
-   `FocusBodies::of`, which only knows things with a physics body: give it a list of placements without one.
-5. A gate like `mw_interaction_bevy/src/ladder.rs`: who carries or sits may not get on; a rider uses nothing else; the weapon goes away. The use key reaches the mount through `Command` (`ActionClass::Interact`): check that the game binds it there.
-6. `wildlife.ron`, `wildlife.kit.ron`, the `level-wildlife` entry of `scenes.ron` and `wildlife_tests.rs` are the patterns: hills, a ditch 2 m wide, a cliff, a wall; `mounts.enabled` on the panel; `("sf_mount", sf_mount::settings::TUNABLES)` in `CATALOG` (`mw_devtools_bevy/src/perf/tunables.rs`); visual check RIDE-1.
-7. Townspeople walk through a mount: add its circles to `BlockingBodies` as `sf_physics_bevy/src/body_block.rs` does. The player and fighters are blocked already.
-8. The mount's place is not saved; a rider's save puts it beside the mount.
+- Whistle: it comes from anywhere within `mounts.call_m`, stops beside its caller, stops at a ditch and says that it cannot come. A tap or a hold of the shared pad button.
+- The player is told when there is no room to get off, no mount to call, or that it does not hear or cannot come.
 
-Then: the sitting pose with hands and feet by IK (the rider stands in the saddle now), leaning with the ground, whistle, people who ride (slices 3 to 6 of the spec).
+## To confirm by the owner
+All pad buttons are taken, so the whistle shares D-pad left with the next spell (tap: spell, hold: whistle), only while mounts are on. H stands in the key list of the game also while mounts are off.
 
-A cloud session needs `apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev` before the first build.
+## Nobody has seen or tried
+The look, the camera on a mount, the real keys (the test writes the rider's stick, sprint and jump itself; only the use key goes the game's way), the cost. Every number is a guess.
+
+## Next
+1. The rider sits: an existing sitting clip, after the pattern of `mw_player_bevy/src/ladder_climb.rs`; hands and feet by IK (slice 3 of the spec).
+2. The path along a navmesh was not tried: the tests have none, there it comes straight. No whistle sound.
+3. Townspeople walk through a mount: its circles into `BlockingBodies`, as `sf_physics_bevy/src/body_block.rs` does.
+4. The mount's place is not saved; a rider's save puts it beside the mount.
+5. A mod cannot change `mounts.toml` yet: `MountFile::shipped` reads the framework's folder, not `sf_vfs`.
+6. Leaning with the ground, following a road, people who ride.
+7. `level-hosts-home` (`direction.md` 17:50): the host `mw_exterior_bevy/src/level/ride.rs` needs of `mw_*` only `PlayerBody` (`mw_game_core`) and `FocusBodies` (`mw_player_bevy`), and `super::file_text`.
+
+One more mount in the scene: a `[[stands]]` in `bevyrrowind/base/levels/ride.mounts.toml`. One more kind: a `[[mount]]`, a def in `records/mounts.ron`, a name `object-mount-<kind>`.
+`cargo hakari` and `cargo deny` did not run; `sf_mount_bevy` now also depends on `sf_nav`, `sf_nav_bevy`, `sf_controller_bevy`, `sf_ids`.
+Tests 2026-12-25: all of the mount crates, controls and interaction; all of player and rpg before the last merges; of the level tests all pass but `level::human` (`all_walk_on_the_ground...`), which needs the Git LFS clips the cloud lacks.
 
 ## Lines for others
-- ROADMAP: `ride-seat` and `ride-steer` `[~]`: engine half built, scene next.
+- ROADMAP: `ride-seat` and `ride-steer` `[~]`: scene built, awaiting the owner.
 - `interaction-vehicles.md` section 8: mounts are in `mounts.md` now.

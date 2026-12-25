@@ -313,6 +313,15 @@ fn the_hash_is_the_usual_one_and_every_surface_has_a_name() {
     assert_eq!(known().surfaces.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), TILES.map(|t| t.0));
 }
 
+/// For `human_convert` itself, where the real file cannot be had: `target/human/made_up.npz`.
+#[test]
+#[ignore = "tool: writes the made-up archive to disk for human_convert"]
+fn write_the_made_up_archive() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/human");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("made_up.npz"), arrays(&known(), |p| p).zip()).unwrap();
+}
+
 /// The known body many times over, with as many vertices, triangles and shapes as the real file.
 #[test]
 #[ignore = "measurement: a body of the real one's size, time and memory"]

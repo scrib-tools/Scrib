@@ -490,11 +490,14 @@ impl Harbour {
                 on: row.on,
                 new: row.new,
                 missing: false,
+                absent: Vec::new(),
                 needs: named(def.needs.iter().filter(|id| !runs(id)).collect()),
                 refuses: named(def.refuses.iter().filter(|id| runs(id)).collect()),
                 loses_to: named(self.mods[n + 1..].iter().filter(wins).map(|m| &m.id).collect()),
                 errors: Vec::new(),
                 unused: Vec::new(),
+                asks: false,
+                parts: Vec::new(),
             })
         };
         self.mods.iter().enumerate().filter_map(row).collect()

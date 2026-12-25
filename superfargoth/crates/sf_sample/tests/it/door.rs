@@ -12,9 +12,9 @@ const WALL_Z: f32 = 1.0;
 const WALK: KeyCode = KeyCode::CapsLock;
 
 impl Run {
-    /// How far each door is open, 0 to 1, by its place west to east.
+    /// How far each door near the start is open, 0 to 1, by its place west to east; the yard's is `yard.rs`'s.
     fn doors(&self) -> Vec<f32> {
-        let mut all: Vec<_> = self.app.world().resource::<Doors>().iter().map(|(_, d)| (d.object.translation.x, d.state.t)).collect();
+        let mut all: Vec<_> = self.app.world().resource::<Doors>().iter().map(|(_, d)| (d.object.translation.x, d.state.t)).filter(|d| d.0 > -10.0).collect();
         all.sort_by(|a, b| a.0.total_cmp(&b.0));
         all.into_iter().map(|(_, open)| open).collect()
     }

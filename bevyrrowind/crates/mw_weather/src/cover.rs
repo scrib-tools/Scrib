@@ -26,6 +26,9 @@ pub const SNOW_LAYER: &str = "mw_surface/snow";
 /// The ash layer record.
 pub const ASH_LAYER: &str = "mw_surface/ash";
 
+/// The moss look's record. The game has no moss picture for stones, so the base game's file [`crate::SURFACE_LOOKS`] draws one.
+pub const MOSS_LAYER: &str = "mw_surface/moss";
+
 /// Preferred snow `LTEX` ids, in order (Bloodmoon).
 pub const SNOW_LTEX: &[&str] = &["Tx_BM_snow_01.dds", "Tx_BM_snow_02.dds", "Tx_BM_snow_03.dds", "Tx_BM_snow_04.dds", "Tx_BM_snow_05.dds"];
 /// Preferred ash `LTEX` ids, in order (Morrowind's Ashlands).
@@ -64,10 +67,10 @@ pub fn cover_layers(db: &RecordDb) -> Vec<(RecordId, SurfaceLayer)> {
     out
 }
 
-/// The adapter's pick: [`SNOW_LAYER`] and [`ASH_LAYER`] everywhere (a missing record draws no
+/// The adapter's pick: [`SNOW_LAYER`], [`ASH_LAYER`] and [`MOSS_LAYER`] everywhere (a missing record draws no
 /// cover look on its channel).
 pub fn active_layers() -> ActiveLayers {
-    ActiveLayers { default: [Some(RecordId::new(SNOW_LAYER)), Some(RecordId::new(ASH_LAYER))], ..ActiveLayers::default() }
+    ActiveLayers { default: [Some(RecordId::new(SNOW_LAYER)), Some(RecordId::new(ASH_LAYER)), Some(RecordId::new(MOSS_LAYER))], ..ActiveLayers::default() }
 }
 
 /// The first of `preferred` that is loaded, else [`keyword_ltex`].

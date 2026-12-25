@@ -21,7 +21,10 @@ Repaired on the way: `golden_windows_on_the_smallest` was red in `claude/after` 
 - Game: `mw_boot_bevy/src/ui_frames.rs` makes `ui/themes/golden/frames/<set>.css` for each set. Specs: `ui-golden.md` "Frame sets", `ui.md` "Frame sets".
 - Nobody has seen it: no window and no Morrowind here.
 
+Checked again 2026-12-25, 18:06, on `claude/after` as merged in 55b17af30: `sf_ui` (176), `sf_ui_screens` (491), `mw_rpg_bevy` (856 and 8) whole green.
+Clippy of the whole workspace was clean at c87972838, one merge earlier. `mw_boot_bevy` changed by five lines since c2afe69f3 and was not run again. Nothing to repair.
+
 Left: a set added while the game runs is in the list, but has frames only after a restart. The block is 30 px high; a lower row draws its edge a little thinner (Bevy).
-Night camp's page (`docs/reviews/sheet-night-visitors-2026-12-25.html`) still waits for its answer.
+**Owner, 25th about 19:00:** "Closest" and its black and white form may go into the public project, our own drawing only. Both sets are in `claude/after`, drawn by `ui/frames/draw_frames.py`.
 
 CHANGELOG: "Window frames are sets one can choose in Options and add with a folder and a record". ROADMAP, DECISIONS: nothing.

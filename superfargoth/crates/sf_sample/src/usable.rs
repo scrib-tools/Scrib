@@ -11,7 +11,7 @@ use sf_coords::WorldPos;
 use sf_ids::PlayerKey;
 use sf_interaction_bevy::aim::{Facing, by_facing};
 use sf_interaction_bevy::sf_interaction::data::Vocabulary;
-use sf_interaction_bevy::sf_interaction::{Button, Frame, GestureInput, LightState, UserKey};
+use sf_interaction_bevy::sf_interaction::{Button, Frame, GestureInput, LightState, TagId, UserKey};
 use sf_interaction_bevy::{
     ActivateCommand, ActivationSystems, Door, DoorRest, Doors, FocusCandidates, FocusState, InteractInput, InteractionData, InteractionPlugin, InteractionSettings, InteractionSystems,
     InteractionUser, LightRest, Lights, ObjectStatesRest, PlayerFocus, rebuild_interaction_data,
@@ -36,6 +36,9 @@ const LIT: &str = "lit"; // content: code (the engine's light state)
 /// The same for a door that is open or opening.
 const DOOR_OPEN: &str = "door.open"; // content: code (the engine's door state)
 
+/// Whoever carries an item has this state with the item's id behind it, so a record can ask for a key: `has.<item>`.
+const HAS: &str = "has."; // content: code (a state kept here)
+
 /// A level object that names a kind (`interact`), or an item that lies in the world.
 pub(crate) struct Usable {
     /// Its place in the level's `objects`; an item has none.
@@ -45,8 +48,8 @@ pub(crate) struct Usable {
     min: Vec3,
     max: Vec3,
     pub body: Option<BodyId>,
-    /// A prop, whose body moves: how far the body's middle is above its foot.
-    lift: Option<f32>,
+    /// What a body carries about: its foot, as that body sees it.
+    foot: Option<Vec3>,
     /// The item it is, if it is one.
     pub item: Option<RecordId>,
     /// What the prompt calls it: a key of `l10n/`, or the words themselves.
@@ -57,13 +60,18 @@ impl Usable {
     pub fn new(object: Option<usize>, placement: PlacementId, frame: Frame, shape: &Shape) -> Self {
         let vertices = shape.mesh().positions;
         let corner = |pick: fn(Vec3, Vec3) -> Vec3| vertices.iter().map(|p| Vec3::from(*p)).reduce(pick).unwrap_or_default();
-        Self { object, placement, frame, min: corner(Vec3::min), max: corner(Vec3::max), body: None, lift: None, item: None, name: None }
+        Self { object, placement, frame, min: corner(Vec3::min), max: corner(Vec3::max), body: None, foot: None, item: None, name: None }
+    }
+
+    /// A part of `body`, `foot` in that body's frame.
+    pub fn carried(self, body: BodyId, foot: Vec3) -> Self {
+        Self { body: Some(body), foot: Some(foot), ..self }
     }
 
     /// Where it is now.
     fn place(&self, world: Option<&PhysicsWorld>) -> Frame {
-        let body = || Some((world?.pose(self.body?)?, self.lift?));
-        body().map_or(self.frame, |(pose, lift)| Frame { translation: WorldPos::ORIGIN.delta_f32(pose.pos) - pose.rotation * (Vec3::Y * lift), rotation: pose.rotation })
+        let body = || Some((world?.pose(self.body?)?, self.foot?));
+        body().map_or(self.frame, |(pose, foot)| Frame { translation: WorldPos::ORIGIN.delta_f32(pose.pos) + pose.rotation * foot, rotation: pose.rotation })
     }
 }
 
@@ -76,10 +84,10 @@ impl Usables {
         Self(named.zip(sf_level_bevy::points::points(level)).map(|((i, object), p)| Usable::new(Some(i), p.placement, p.object, &object.shape)).collect())
     }
 
-    /// `lift`: of a prop ([`Usable`]).
+    /// `lift`: a prop's, how far the body's middle is above its foot.
     pub fn set_body(&mut self, object: usize, body: BodyId, lift: Option<f32>) {
         if let Some(u) = self.0.iter_mut().find(|u| u.object == Some(object)) {
-            (u.body, u.lift) = (Some(body), lift);
+            (u.body, u.foot) = (Some(body), lift.map(|l| Vec3::NEG_Y * l));
         }
     }
 }
@@ -92,6 +100,7 @@ pub(crate) fn add(app: &mut App, content: &Content) {
     app.add_plugins((ScriptsPlugin, InteractionPlugin));
     let mut words = Vocabulary::default();
     words.tags.extend([LIT, DOOR_OPEN, crate::pot::TAKES, crate::pot::NEAR, crate::pot::FILLED].map(str::to_owned));
+    words.tags.extend(content.items.0.keys().map(|item| format!("{HAS}{item}")));
     rebuild_interaction_data(app.world_mut(), &content.records, &words);
     for issue in app.world().resource::<InteractionData>().issues() {
         warn!("{issue:?}");
@@ -102,6 +111,7 @@ pub(crate) fn add(app: &mut App, content: &Content) {
         .init_resource::<HudView>()
         .init_resource::<InteractLatch>()
         .add_systems(RunFixedMainLoop, latch.in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop))
+        .add_systems(FixedUpdate, carry.run_if(resource_changed::<Belongings>.or_else(any_match_filter::<Added<InteractionUser>>)).before(aim))
         .add_systems(FixedUpdate, aim.after(ActionSystems::Move).before(InteractionSystems::Focus))
         .add_systems(FixedUpdate, (list_open, press).after(InteractionSystems::Focus).before(InteractionSystems::Activate))
         .add_systems(Update, prompt.after(ActivationSystems::Default).after(crate::items::lay).before(ScreenSystems::Sync));
@@ -124,6 +134,13 @@ fn latch(
     mut latch: ResMut<InteractLatch>,
 ) {
     latch.gather(&buttons, players.iter().any(|a| **a), &settings.0, time.delta_secs());
+}
+
+/// What the player has, as states a verb can ask for.
+fn carry(has: Res<Belongings>, mut users: Query<&mut InteractionUser, With<Player>>) {
+    for mut user in &mut users {
+        user.tags = has.0.loadout.inventory().stacks().iter().map(|s| TagId::of(&format!("{HAS}{}", s.item))).collect();
+    }
 }
 
 /// The list's keys are live while it is open.
