@@ -7,6 +7,8 @@
 //! - **On its way** it follows its [`NavCorridor`], looking where it runs; the last steps, and every step between its hide and the
 //!   place beside it, it goes sideways with its face to the foe. [`crate::fighter`] keeps it engaged and leaves its steer alone,
 //!   [`crate::chase`] leaves it its corridor.
+//! - **It loses its foe** (`Search`): its cover stays, with the foe where it was last seen; it comes out, looks there, and without a
+//!   sight lets the place go and searches like anybody. A search begins no cover.
 //! - **Its shots** are combat's own: it only holds its fire ([`HoldsFire`]) on its way and while nobody sees it, and goes back when
 //!   the brain says its shot left.
 //! - **Order**: after [`engage_fighters`], before [`chase_targets`]. Nobody who may use cover shoots at anybody: nothing runs.
@@ -378,7 +380,12 @@ pub(crate) fn take_cover<G: GroundProbe + Resource>(
     for (entity, actor, (fight, uses, cover), (character, body, combatant, observer), (launcher, brain), mut nav, busy, (steer, look, holds)) in &mut shooters {
         let (lent, walked, flight, operated) = busy;
         let own = !lent && !walked && flight.is_none_or(|f| f.over) && !combatant.is_some_and(|c| c.fighter.dead());
-        let foe = fight.filter(|f| own && f.method == CombatMethod::Engage).and_then(|f| foes.get(&f.target.target)).copied();
+        let lost = fight.is_some_and(|f| f.method == CombatMethod::Search);
+        let foe = fight.filter(|f| own && (f.method == CombatMethod::Engage || (lost && cover.is_some()))).and_then(|f| {
+            let foe = *foes.get(&f.target.target)?;
+            // Lost, it knows only where it last saw it.
+            Some(if lost { Foe { feet: f.goal, ..foe } } else { foe })
+        });
         let style = uses.and_then(|u| styles.0.get(u.0));
         let (Some(foe), Some(style), Some(launcher), Some(probe), true) = (foe, style, launcher, probe.as_deref(), ways.ready()) else {
             if cover.is_some() {
@@ -409,7 +416,7 @@ pub(crate) fn take_cover<G: GroundProbe + Resource>(
             band_m: (style.leave_m, far_m),
             held: cover.run.held(),
         };
-        let hide_seen = cover.run.place().filter(|_| cover.run.looks(clock.tick)).map(|p| {
+        let hide_seen = cover.run.place().filter(|_| !lost && cover.run.looks(clock.tick)).map(|p| {
             ask.hides(p.hide).into_iter().any(|(eye, at)| {
                 looked += 1;
                 flies(probe, eye, at, 0.0)
@@ -423,6 +430,7 @@ pub(crate) fn take_cover<G: GroundProbe + Resource>(
             shooting: brain.is_some_and(|b| b.shot.is_some()),
             shot: cover.shot,
             no_way: cover.asked.is_some() && !nav.awaits_tiles() && (nav.failed.is_some() || nav.falls_short().is_some()),
+            lost,
         };
         cover.run.step(&seen, &cfg.cover, clock, desk);
         if !desk.is_idle() && matches!(cover.run.phase(), CoverPhase::Seek | CoverPhase::Hidden) {
@@ -466,9 +474,10 @@ pub(crate) fn take_cover<G: GroundProbe + Resource>(
         if steer != Some(&want) {
             e.insert(want);
         }
-        // Without a look it faces its foe.
-        cover.looks = ahead.is_some();
-        match ahead {
+        // Without a look it faces its foe; one that lost it is engaged with nobody, and looks where it last saw it.
+        let look_at = ahead.or_else(|| lost.then_some(NpcLook(foe.feet)));
+        cover.looks = look_at.is_some();
+        match look_at {
             Some(ahead) if look != Some(&ahead) => {
                 e.insert(ahead);
             }

@@ -2,14 +2,15 @@
 
 How a character's skin, eyes and hair answer to light, for any game's character. Rows `human-looks`, `human-lod` of the ready-made
 human (`parametric-human.md`). Status 2026-12-25: material and lighting built, off (`character.looks.enabled`), on in the scenes `level-looks` and
-`level-human`; nobody has seen it.
+`level-human` and `level-human-races`; nobody has seen it.
 
 ## Owner
 - 2026-12-25: no rounder old bodies, "we'll provide humanoit - like solution"; Morrowind's heads shall become "the realistic looking
   version".
 - Page with the ways: `docs/reviews/sheet-human-looks-2026-12-25.html` (repo root). Answer of 2026-12-25, 15:19: "we should offer
   between Natural (default) and Painted I think": ways 1 and 2, the player's choice, 1 by default. Way 3 (a blur on the screen) was not mentioned: not
-  built. The question about the eyes was not answered: Natural keeps them true to life, Painted has the brighter ones its text on the page promised.
+  built. Eyes, answered 19:12: "a little brighter, so they read
+  from across a room": the iris of both looks is 1.25 times its colour in life (a guess); Painted 1.28 times that, as bright as it was.
 
 ## Industry comparison
 Opened 2026-12-25:
@@ -59,6 +60,8 @@ Not reachable from the build machine: Epic's, Unity's and Jimenez' own pages. No
   one. The options row "Skin" is there only while the switch is on.
 - **On a person**: a surface of `human.ron` or a garment of `wardrobe.ron` names its look in `light`; `sf_human_bevy` puts `BodyPart` on the mesh before
   `SkinSystems` of the same frame, so a new mesh never shows without. `hidden` leaves a surface out.
+- **On a copy** (stage, view model): it takes the part's own material, `Undressed` or not, and its `BodyPart`; `SkinSystems` runs after the copies, so
+  a copy wears the look in its first frame. The first-person view model has a shader of its own and shows the plain material.
 
 ## Limits
 - Scattered light behind the shadow line is cut by the shadow map, as it hides what faces away.
