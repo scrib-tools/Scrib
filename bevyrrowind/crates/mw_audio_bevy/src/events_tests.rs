@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bevy_app::{App, Update};
+use bevy_app::App;
 use bevy_ecs::message::{Message, Messages};
 use bevy_math::Vec3;
 use bevy_transform::components::GlobalTransform;
@@ -50,13 +50,16 @@ fn app(on: bool) -> App {
         .init_resource::<sf_audio_bevy::AudioCues>()
         .add_message::<PlaySound>();
     add(&mut app, &db);
-    app.world_mut().resource_mut::<EventAudio>().on = on;
     let placed = |record: &str, z: f64| Placed { record: record.into(), worldspace: "test".into(), position: [100.0, 5.0, z], radius: 0.0 };
     let mut placements = ScriptPlacements { player: Some(placed("player", -40.0)), ..Default::default() };
     placements.loaded.insert(Handle(DOOR), placed("zorp_door", -43.0));
     placements.loaded.insert(Handle(BOX), placed("zorp_box", -42.0));
     app.insert_resource(placements);
     app.world_mut().spawn((mw_doors_bevy::DoorUser, GlobalTransform::from_translation(CAM)));
+    // The first frame puts the switch at its default: off.
+    app.update();
+    assert!(!app.world().resource::<EventAudio>().on);
+    app.world_mut().resource_mut::<EventAudio>().on = on;
     app
 }
 
