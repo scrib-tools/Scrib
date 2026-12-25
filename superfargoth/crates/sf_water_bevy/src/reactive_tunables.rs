@@ -145,6 +145,14 @@ pub const WATER_REACTIVE_CLEAR_M: Def<f32> = def!(float "water.reactive.clear_m"
     .source(Source::Guess)
     .group(Group::Water);
 
+/// `water.reactive.held_lift`.
+pub const WATER_REACTIVE_HELD_LIFT: Def<f32> = def!(float "water.reactive.held_lift" = 0.0)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Reacting water: how far ripples raise a river or lake inside the shore square (0 = by light only, as outside it; 1 = like the sea)")
+    .source(Source::Guess)
+    .group(Group::Water);
+
 /// The settings (bound from [`crate::TUNABLES`] by the host; live both ways).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct WaterReactiveSettings {
@@ -166,6 +174,7 @@ pub struct WaterReactiveSettings {
     pub foam_start_mps: f32,
     pub foam_full_mps: f32,
     pub clear_m: f32,
+    pub held_lift: f32,
 }
 
 impl Default for WaterReactiveSettings {
@@ -189,6 +198,7 @@ impl Default for WaterReactiveSettings {
             foam_start_mps: WATER_REACTIVE_FOAM_START_MPS.default_value(),
             foam_full_mps: WATER_REACTIVE_FOAM_FULL_MPS.default_value(),
             clear_m: WATER_REACTIVE_CLEAR_M.default_value(),
+            held_lift: WATER_REACTIVE_HELD_LIFT.default_value(),
         }
     }
 }

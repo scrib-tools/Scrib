@@ -249,6 +249,33 @@ fn moving_and_skinned_casters_redraw_only_their_faces() {
     assert!(room.map().static_rects[0].is_some(), "the static faces keep their layer");
 }
 
+/// FS-L4, `shadow.lamp.mover_redraw.enabled` off: a walking and an animated caster cost no draw, their shadows stay as
+/// they were; on again, both are drawn every frame, at once.
+#[test]
+fn with_the_mover_redraw_off_nothing_is_drawn_for_who_walks() {
+    let mut room = room(true);
+    let walker = caster(&mut room.app, Vec3::new(0.0, 3.0, 0.0)); // face 2
+    let skinned = caster(&mut room.app, Vec3::new(0.0, 0.0, 3.0)); // face 5
+    room.app.world_mut().entity_mut(skinned).insert(SkinnedMesh::default());
+    room.run(10);
+    let walk = |room: &mut Room| -> Vec<(u8, u8)> {
+        (0..10)
+            .flat_map(|_| {
+                room.translate(walker, Vec3::new(0.01, 0.0, 0.0));
+                room.run(1)
+            })
+            .collect()
+    };
+    set(&mut room.app, &sf_sky::local_shadows::MOVER_REDRAW, false);
+    let held = walk(&mut room);
+    assert!(held[2..].iter().all(|(draw, _)| *draw == 0), "at most one last draw: {held:?}");
+    assert!(room.map().live_rects[2].is_some() && room.map().live_rects[5].is_some(), "their shadows stay");
+    set(&mut room.app, &sf_sky::local_shadows::MOVER_REDRAW, true);
+    let again = walk(&mut room);
+    assert!(again[1..].iter().all(|drawn| *drawn == (0b10_0100, 0b10_0100)), "both, every frame: {again:?}");
+    assert!(room.ready());
+}
+
 /// BG-235: an animated NPC in front of a wall (face 0 redraws its live layer every frame). The wall's
 /// static layer is drawn once when the lamp enters, once more when its tile is resized (fewer
 /// texels per pixel), each reported, and never again. Before, the live draw of the same frame replaced

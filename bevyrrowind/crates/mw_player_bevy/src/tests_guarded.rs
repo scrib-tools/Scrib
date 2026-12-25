@@ -37,7 +37,7 @@ fn stage(view: ViewChoice, guards: bool) -> (App, Entity, Entity) {
         told.sounds.extend(s.read().map(|p| p.cue.as_str().to_owned()));
         told.effects.extend(f.read().filter_map(|r| match r {
             FxRequest::Play(p) => Some((p.effect.as_str().to_owned(), p.at)),
-            FxRequest::Stop(_) => None,
+            FxRequest::Stop(_) | FxRequest::Amount(..) => None,
         }));
         told.lit.extend(bars.target.and_then(|t| t.taken));
     });

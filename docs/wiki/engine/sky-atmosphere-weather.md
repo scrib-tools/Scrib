@@ -114,6 +114,7 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   `mw_weather::EXTRA_PRESETS`, `bevyrrowind/base/weather/extra-presets.ron`); `--weather`, the C key and BRP `set weather` take
   any preset name or record id (`mw_environment_bevy::weather::parse_weather`).
   A redraw counts only once its meshes were drawn (`sf_sky_bevy` sun_view.rs `SunViewReport`: Bevy skips meshes whose shadow pipeline is building).
+  `weather.precip.enabled` off (live): what falls is not drawn and its map not redrawn, the weather goes on (`sf_precip_bevy` `PRECIP`).
   Shelter (`sf_surface_bevy` shelter.rs, exposure.rs) and precip occlusion (`sf_precip_bevy` occlusion.rs) are top-down caster maps
   around a world-texel-snapped centre; every caster draws its level at a fixed LOD distance (vendored `bevy_render`
   `RenderViewLodDistances`: 0 m near, 150 m far level), whatever the camera, and cover exposure eases toward each redraw (~2 s,

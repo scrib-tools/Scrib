@@ -1,0 +1,20 @@
+// New flames and smoke in place of those inside the models (`sf.fx.stand_in`, superfargoth/docs/specs/particles.md "Standing"), with
+// `mw.particles.gpu` and `mw.particles.stand_ins` on. A record knows an emitter by its picture and by how high it reaches.
+//
+// `pictures`: paths of the emitters' pictures, `*` and `?` allowed, e.g. "textures/tx_*fire*". The first record (by id) that names a
+// picture decides. `play`, in any order: the step with the highest `from_m` (metres, 0 if left out) the emitter reaches; below all of
+// them the model keeps its own. `effect`: a file in `fx/` whose emitters are streams (`Rate`), or "none": the emitter is not seen
+// (sparks or smoke the new effect brings along). `height_m`: how high that effect is as its file says; it is played as high as the
+// emitter was. Which pictures the models have, how often and how high: the test `every_emitter_of_the_models` in
+// bevyrrowind/crates/mw_assets/tests/emitters_install.rs prints them.
+[
+  // The made-up models of the level `fire-lab`: a torch 0.6 m high, a fire 1.2 m, smoke 5.2 m, all with one picture.
+  define(kind: "sf.fx.stand_in", id: "made_up_models", value: (
+    pictures: ["mw_exterior_bevy/level/soft_card.png"],
+    play: [
+      (effect: "torch_flame", height_m: 0.55),
+      (from_m: 1.0, effect: "campfire", height_m: 0.9),
+      (from_m: 3.0, effect: "smoke_column", height_m: 5.0),
+    ],
+  )),
+]

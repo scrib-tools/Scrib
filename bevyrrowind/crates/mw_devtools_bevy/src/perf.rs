@@ -29,10 +29,7 @@ use sf_world::{IndexedPlacement, Level, PlacementClass};
 // Moved to `mw_game_core` (app-split.md slice 1); the old paths keep working.
 pub use mw_game_core::perf::{Off, Part};
 
-pub mod console_ab;
-pub mod console_ab_model;
-pub mod flip_ab;
-pub mod machine;
+pub use sf_devpanel_bevy::{build_label, console_ab, flip_ab, machine};
 pub mod tunables;
 
 /// Default benchmark window, physical pixels (the stored baselines).
@@ -260,10 +257,6 @@ impl Perf {
         app.insert_resource(self.off);
         Ok(())
     }
-}
-
-pub fn build_label() -> &'static str {
-    if cfg!(debug_assertions) { "dev" } else { "release" }
 }
 
 /// Puts the GPU and the actual window size into the report's metadata
