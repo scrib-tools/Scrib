@@ -54,6 +54,16 @@ pub fn any(level: &Level) -> bool {
     !level.volumes.is_empty() || !level.dry.is_empty()
 }
 
+/// Binds the volumes' tunables, so that the console knows them where no level has any; a second call does nothing.
+pub fn bind(app: &mut App) {
+    if app.world().contains_resource::<Settings>() {
+        return;
+    }
+    app.insert_resource(Settings { on: VOLUMES.default_value(), reach: VOLUME_REACH_M.default_value() });
+    let _on = app.add_tunable(&VOLUMES).bind_resource(|s: &mut Settings, v| s.on = v);
+    let _reach = app.add_tunable(&VOLUME_REACH_M).bind_resource(|s: &mut Settings, v| s.reach = v);
+}
+
 /// Hands the volumes and dry rooms of `level` to its water, now and should it come anew; nothing for a level without. A shape that
 /// does not close is left out and named in the log. Needs [`crate::add`].
 pub fn add(app: &mut App, level: &Level, worldspace: &WorldspaceId, look: WaterLook) {
@@ -71,9 +81,7 @@ pub fn add(app: &mut App, level: &Level, worldspace: &WorldspaceId, look: WaterL
         }
     }
     info!("level: {} water volumes, {rooms} dry rooms", wet.len());
-    app.insert_resource(Settings { on: VOLUMES.default_value(), reach: VOLUME_REACH_M.default_value() });
-    let _on = app.add_tunable(&VOLUMES).bind_resource(|s: &mut Settings, v| s.on = v);
-    let _reach = app.add_tunable(&VOLUME_REACH_M).bind_resource(|s: &mut Settings, v| s.reach = v);
+    bind(app);
     app.insert_resource(LevelVolumes { worldspace: worldspace.clone(), look, wet, dry, told: None })
         .add_systems(Update, (hand_over, draw))
         .add_systems(PostUpdate, place.in_set(WaterHostSystems::Frame).before(WaterSystems::Drive));
