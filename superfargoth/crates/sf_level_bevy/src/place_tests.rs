@@ -75,6 +75,7 @@ fn each_object_becomes_what_its_fields_say() {
         assert_eq!(world.get::<ChildOf>(p.entity).map(ChildOf::parent), Some(entry.root), "{}", p.name);
         assert_eq!(world.get::<RenderLayers>(p.entity), Some(&RenderLayers::layer(entry.layer)), "{}", p.name);
         assert!(world.get::<Mesh3d>(p.entity).is_none(), "without assets nothing is drawn");
+        assert_eq!(world.get::<SurfaceGrowthReceiver>(p.entity).is_some(), p.kind == PlacedAs::Still, "moss only on what stands still: {}", p.name);
     }
     let physics = world.resource::<Physics>().world(&ws()).expect("its physics");
     let middle = physics.pose_at(crate_.body.expect("a body"), 1.0).expect("a pose").pos;
