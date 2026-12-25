@@ -371,7 +371,6 @@ fn dialogue_syncs_entries_topics_and_choices_by_key() {
     assert!(kinds.iter().any(|c| c.contains("notice")), "{kinds:?}");
 }
 
-/// What the host tells beside the talk is a line of the log, in its words and the notice look.
 /// More topics than fit: a mark at the list's edge says so and follows it; with few there is none.
 #[test]
 fn a_long_list_of_topics_shows_that_there_is_more() {
@@ -392,6 +391,30 @@ fn a_long_list_of_topics_shows_that_there_is_more() {
             let Val::Percent(top) = ui.world_mut().get::<Node>(mark).unwrap().top else { panic!("a share of the list") };
             assert!(top > 1.0 && top < 50.0, "{top}");
         }
+    }
+}
+
+/// Scrolled as far as they go, the topics end at the list's edge and the words at the log's: no empty room below the last one.
+#[test]
+fn a_talk_does_not_scroll_past_its_last_line() {
+    let mut ui = Ui::new();
+    let open = demo::sizes::amounts::AMOUNTS.iter().find(|c| c.name == "dialogue fifty").expect("the demo has it").open;
+    let root = open(ui.world_mut(), false);
+    for i in 0..40 {
+        let said = format!("{i}: the river rose in the night, and the ferry at the old crossing has not come back since then, so the traders wait on this side.");
+        ui.world_mut().get_mut::<DialogueScreen>(root).unwrap().view.notice(said);
+    }
+    ui.frames(5);
+    let (list, log, topic, entry) = {
+        let parts = dialogue(&ui, root).1;
+        let topic = parts.topics().last().unwrap().1;
+        (ui.world().get::<ChildOf>(ui.world().get::<ChildOf>(topic).unwrap().parent()).unwrap().parent(), parts.log(), topic, parts.entries().last().unwrap().1)
+    };
+    for (area, last) in [(list, topic), (log, entry)] {
+        ui.world_mut().get_mut::<ScrollPosition>(area).unwrap().y = 1.0e6;
+        ui.frames(5);
+        let end = |e: Entity| ui.world().get::<UiGlobalTransform>(e).unwrap().translation.y + ui.world().get::<ComputedNode>(e).unwrap().size().y / 2.0;
+        assert!((end(area) - end(last)).abs() < 2.0, "the list ends at {}, its last line at {}", end(area), end(last));
     }
 }
 
@@ -442,6 +465,7 @@ fn a_long_list_has_one_mark_and_ends_at_its_last_row() {
     assert!(marks(&mut ui).is_empty(), "it fits again");
 }
 
+/// What the host tells beside the talk is a line of the log, in its words and the notice look.
 #[test]
 fn dialogue_draws_a_hosts_notice() {
     let mut ui = Ui::new();
@@ -4325,6 +4349,27 @@ mod slide_tests {
         for old in slide.leaving() {
             let gap = (x_of(ui, old) - x_of(ui, current)).abs();
             assert!((gap - f32::from(u16::try_from(TARGET.x).unwrap_or(0))).abs() < 0.01, "the pages are {gap} apart");
+        }
+    }
+
+    /// No slide (its time at 0, or no row at all): the new page stands in its place at once, with reduced motion too.
+    #[test]
+    fn without_a_slide_the_new_page_is_there_at_once() {
+        for (row, reduce) in [(true, false), (true, true), (false, false), (false, true)] {
+            let (mut ui, root) = dressed(0.0);
+            let mut feel = ui.world_mut().resource_mut::<UiFeel>();
+            feel.style.reduce = reduce;
+            if !row {
+                feel.table = FeelTable::default();
+            }
+            for to in [InventoryLayout::Wear, InventoryLayout::Carry] {
+                ui.tap(GamepadButton::LeftTrigger2);
+                ui.frames(3);
+                assert_eq!(layout(&ui, root), to);
+                let slide = ui.world().get::<ViewSlide>(root).unwrap();
+                assert!(slide.leaving().is_empty(), "the old page went at once");
+                assert!(x_of(&ui, slide.current().unwrap()).abs() < 0.01, "{to:?} is off the screen (a row: {row}, reduced: {reduce})");
+            }
         }
     }
 

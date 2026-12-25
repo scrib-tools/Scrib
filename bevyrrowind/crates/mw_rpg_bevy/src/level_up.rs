@@ -15,7 +15,7 @@
 //!   `menu_entry` (`mw_exterior_bevy::pause_menu`, no key: CONTRIBUTING "Avoid keys").
 //! - **Cue** (`level.cue`): the HUD's quiet mark ([`HudMarks`] id [`LEVEL_UP`], `level-up-mark`) while ready, and one
 //!   toast when it becomes ready, worded for the way in the rule allows (`level-up-ready-menu`, `-sleep`, `-other`;
-//!   the sleep text is `OpenMW`'s `sLevelUpMsg` idea).
+//!   the sleep text is `OpenMW`'s `sLevelUpMsg` idea). The toast goes when the screen is offered or the level is taken.
 //! - **Apply** ([`LevelUpChosen`]): the picks go to the player's sheet as `StatOp::LevelUp` (cause `Rules`); the
 //!   rule set checks them (refused picks change nothing) and resets the tally.
 
@@ -23,7 +23,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use mw_game_core::player::HOST_KEY;
-use sf_ui::{FluentArgs, FluentValue, Localizer};
+use sf_ui::{FluentArgs, FluentValue, Localizer, ToastId};
 use sf_vfs::VfsPath;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{HudMarks, LevelUpRow, LevelUpScreen, LevelUpScreenEvent, LevelUpScreenModel, ListDetail, ScreenSystems};
@@ -188,16 +188,23 @@ fn track_ready(
     }
 }
 
-/// The cue (module docs): the HUD mark while shown, one toast when it turns on.
+/// The cue (module docs): the HUD mark while shown, one toast when it turns on. The toast goes when the level-up is offered: it says how to get there.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn cue(
     state: Res<LevelUpState>,
     settings: Res<LevelUpSettings>,
     mut marks: ResMut<HudMarks>,
     localizer: Option<Res<UiLocalizer>>,
-    toasts: Option<ResMut<Toasts>>,
-    mut shown: Local<bool>,
+    mut toasts: Option<ResMut<Toasts>>,
+    mut offered: MessageReader<LevelUpOffered>,
+    (mut shown, mut told): (Local<bool>, Local<Option<ToastId>>),
 ) {
+    let over = offered.read().count() > 0 || (*shown && !state.cue);
+    if over
+        && let (Some(toasts), Some(id)) = (toasts.as_mut(), told.take())
+    {
+        toasts.dismiss(id);
+    }
     if state.cue == *shown {
         return;
     }
@@ -215,9 +222,7 @@ fn cue(
     } else {
         "level-up-ready-other"
     };
-    if let Some(mut toasts) = toasts {
-        toasts.push(tr(l, key, &[]));
-    }
+    *told = toasts.map(|mut toasts| toasts.push(tr(l, key, &[])));
 }
 
 /// A rest that ended → an ask (sleep or wait).
@@ -247,6 +252,10 @@ pub(crate) fn about(l: Option<&Localizer>, key: &str) -> Option<String> {
 pub(crate) fn class_picture(db: &RecordDb, class: &RecordId, there: impl Fn(&str) -> bool) -> Option<String> {
     let mut steps = db.iter::<ChargenFlow>().flat_map(|(_, flow)| &flow.steps).filter(|s| matches!(&s.source, Some(StepSource::Host(p)) if p == "class"));
     let id = class.as_str().to_lowercase();
+    // Nobody's class (no character was made) is in every file's name.
+    if id.is_empty() {
+        return None;
+    }
     // A name without `{id}` stands in for every class but the one it names.
     let own = |step: &ChargenStep, file: &str| file.contains(&id) || !step.pictures.iter().any(|p| p == file);
     steps.find_map(|step| picture_file(db, step, &id, |file| own(step, file) && there(file)))

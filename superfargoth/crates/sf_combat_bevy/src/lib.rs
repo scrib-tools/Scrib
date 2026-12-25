@@ -174,8 +174,10 @@ impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
 pub struct CombatData {
     pub movesets: Movesets,
     pub sockets: SocketTracks,
-    /// The active difficulty row (C28; set by the settings bridge, C28c). `None`: no damage scaling.
+    /// The active difficulty row (C28; set by the settings bridge, C28c). `None`: no scaling of damage or windups.
     pub difficulty: Option<sf_combat::difficulty::DifficultyRow>,
+    /// How strong the assists are (`combat.assist.*`; set by the same bridge).
+    pub assist: sf_combat::difficulty::AssistTuning,
     /// Whether and how fast fighters lean into their swings (`combat.lean.*`, copied in by the host); the default: never.
     pub lean: sf_combat::LeanRules,
     /// The last step's events (tests, overlays); cleared each tick.
@@ -417,12 +419,22 @@ fn gate<R: CombatRules + Resource>(
     }
 }
 
+/// One fighter of the step; the last pair slows a foe's windup: the assists of a player, whom an AI fights.
+type FighterRow = (
+    Entity,
+    &'static mut Combatant,
+    &'static mut ActionCharacter,
+    &'static ActionBody,
+    Has<PlayerControls>,
+    (Option<&'static settings::CombatAssists>, Option<&'static npc::NpcBrain>),
+);
+
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines)] // system parameters
 fn step<R: CombatRules + Resource>(
     tick: Res<ActionTick>,
     mut data: ResMut<CombatData>,
     rules: Res<R>,
-    mut fighters: Query<(Entity, &mut Combatant, &mut ActionCharacter, &ActionBody, Has<PlayerControls>)>,
+    mut fighters: Query<FighterRow>,
     names: Query<&Name>,
     mut hits: MessageWriter<HitLanded>,
     mut deaths: MessageWriter<CombatantDied>,
@@ -433,20 +445,20 @@ fn step<R: CombatRules + Resource>(
 ) {
     let mut rows: Vec<_> = fighters.iter_mut().collect();
     // Deterministic order (co-op, replays): by character id, not by archetype iteration.
-    rows.sort_by_key(|(_, _, c, _, _)| c.id);
-    let Some(anchor) = rows.first().map(|(_, _, _, b, _)| b.loco.position) else { return };
+    rows.sort_by_key(|(_, _, c, ..)| c.id);
+    let Some(anchor) = rows.first().map(|(_, _, _, b, ..)| b.loco.position) else { return };
     let entities: Vec<Entity> = rows.iter().map(|(e, ..)| *e).collect();
     // A gate refusal this tick flashes the stamina bar.
     flashes.write_batch(rows.iter().filter(|(_, _, c, ..)| c.output.refusals.iter().any(|r| r.reason == Refused::Gate)).map(|(who, ..)| StaminaFlash { who: *who }));
     let mut units: Vec<Unit<'_>> = rows
         .iter_mut()
-        .map(|(_, combatant, character, body, player)| {
+        .map(|(_, combatant, character, body, player, (assists, brain))| {
             let (pos, yaw) = (body.loco.position, body.loco.motion.yaw);
             let (prev_pos, prev_yaw) = combatant.last.unwrap_or((pos, yaw));
             let body = Body { pos: anchor.delta_f32(pos), yaw, prev_pos: anchor.delta_f32(prev_pos), prev_yaw };
             combatant.last = Some((pos, yaw));
             let (combatant, character) = (&mut **combatant, &mut **character);
-            Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body, swing_pitch: character.command.swing_pitch, player: *player }
+            Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body, swing_pitch: character.command.swing_pitch, player: *player, assists: assists.map_or_else(Default::default, |a| a.0), foe: brain.and_then(|b| b.target) }
         })
         .collect();
     let mut shooters: HashMap<_, Entity> = HashMap::new();
@@ -458,7 +470,7 @@ fn step<R: CombatRules + Resource>(
             Some(sf_combat::ShotContact { shot: l.shot.clone(), defender: units[i].fighter.id, point: anchor.delta_f32(l.at), direction: l.direction })
         })
         .collect();
-    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref(), lean: data.lean, shots: &shots, trace: data.trace };
+    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref(), assist: data.assist, lean: data.lean, shots: &shots, trace: data.trace };
     let mut out = CombatOutput::default();
     // What each fighter was doing as the blow came (a hit's log line): the step forces its reaction over it.
     let doing: Vec<_> = units.iter().map(|u| (u.fighter.id, (u.action.mov, u.output.clock.0, u.action.lock.is_some()))).collect();
