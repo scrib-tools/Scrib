@@ -266,25 +266,36 @@ pub struct GroundCell {
     pub bounds: Aabb,
 }
 
-/// The ground over `[min, max]` (absolute x and z, meters), one cell to a column: it lies at the middle of the ground's heights
-/// there, and its bounds hold all of them. `heights` gives the lowest and the highest ground between two corners.
+/// The ground over `[min, max]` (absolute x and z, meters): every cell it passes through, so a place on the ground always lies
+/// in one. `heights` gives the lowest and the highest ground between two corners.
 pub fn ground_cells(partition: Partition, [min, max]: [DVec2; 2], heights: &dyn Fn([DVec2; 2]) -> [f32; 2]) -> Vec<GroundCell> {
-    let ground = |corners: [DVec2; 2]| {
-        let [lo, hi] = heights(corners).map(f64::from);
-        let [a, b] = corners;
-        let mid = (a + b) * 0.5;
-        let cell = partition.cell_of(WorldPos::from_f64(DVec3::new(mid.x, (lo + hi) * 0.5, mid.y)));
-        let origin = partition.cell_origin(cell).to_f64();
-        let local = |c: DVec2, y: f64| (DVec3::new(c.x, y, c.y) - origin).as_vec3();
-        GroundCell { cell, bounds: Aabb { min: local(a, lo), max: local(b, hi) } }
-    };
     if min.cmpge(max).any() {
         return Vec::new();
     }
-    let Some(edge) = partition.cell_extent().map(f64::from) else { return vec![ground([min, max])] };
-    let (first, end) = ((min / edge).floor().as_i64vec2(), (max / edge).ceil().as_i64vec2());
-    let corner = |x: i64, z: i64| glam::I64Vec2::new(x, z).as_dvec2() * edge;
-    (first.x..end.x).flat_map(|x| (first.y..end.y).map(move |z| (x, z))).map(|(x, z)| ground([corner(x, z), corner(x + 1, z + 1)])).collect()
+    let place = |c: DVec2, y: f64| DVec3::new(c.x, y, c.y);
+    let Some(edge) = partition.cell_extent().map(f64::from) else {
+        let [lo, hi] = heights([min, max]).map(f64::from);
+        let bounds = Aabb { min: place(min, lo).as_vec3(), max: place(max, hi).as_vec3() };
+        return vec![GroundCell { cell: IVec3::ZERO, bounds }];
+    };
+    let cell_of = |p: DVec3| partition.cell_of(WorldPos::from_f64(p));
+    let (first, last) = (cell_of(place(min, 0.0)), cell_of(place(max, 0.0)));
+    let mut cells = Vec::new();
+    for (x, z) in (first.x..=last.x).flat_map(|x| (first.z..=last.z).map(move |z| (x, z))) {
+        let corner = |y: i32| partition.cell_origin(IVec3::new(x, y, z)).to_f64();
+        let a = DVec2::new(corner(0).x, corner(0).z);
+        // The extent ends where this cell begins.
+        if a.cmpge(max).any() {
+            continue;
+        }
+        let [lo, hi] = heights([a, a + edge]).map(f64::from);
+        for y in cell_of(place(a, lo)).y..=cell_of(place(a, hi)).y {
+            let floor = corner(y).y;
+            let bounds = Aabb { min: place(DVec2::ZERO, (lo - floor).max(0.0)).as_vec3(), max: place(DVec2::splat(edge), (hi - floor).min(edge)).as_vec3() };
+            cells.push(GroundCell { cell: IVec3::new(x, y, z), bounds });
+        }
+    }
+    cells
 }
 
 /// Builds index pages from placements. Deterministic: the output doesn't

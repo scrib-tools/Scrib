@@ -181,22 +181,24 @@ fn slope([a, b]: [DVec2; 2]) -> [f32; 2] {
     [(a.x * 0.5) as f32, (b.x * 0.5) as f32]
 }
 
-/// Every place on the ground lies in the bounds of a cell, though almost nothing stands there; the placement keeps its cell,
-/// and an index nobody gave a ground stays as it was.
+/// Every place on the ground lies in a cell with that ground in its bounds, though almost nothing stands there; the placement
+/// keeps its cell, and an index nobody gave a ground stays as it was.
 #[test]
 fn bare_ground_has_cells_that_hold_its_heights() {
     let params = IndexParams::default();
     let ground = ground_cells(params.partition, [DVec2::new(-300.0, 0.0), DVec2::new(1000.0, 256.0)], &slope);
-    // x: -384 to 1024, z: 0 to 256, 128 m each.
-    assert_eq!(ground.len(), 11 * 2);
+    let columns: BTreeSet<_> = ground.iter().map(|g| (g.cell.x, g.cell.z)).collect();
+    // 1300 by 256 m: eleven cells by two, their corners on multiples of 128 m.
+    assert_eq!(columns.len(), 11 * 2);
     let stone = placement("stone", DVec3::new(40.0, 10.0, 40.0), Some("small.mesh"), PlacementClass::Static);
     let (pages, stats) = build_pages_over(&params, [stone.clone()], &models, &ground);
-    assert_eq!((stats.cells, stats.placements), (22, 1));
+    assert_eq!((stats.cells, stats.placements), (ground.len(), 1));
     let directory = build_directory(ws("world"), &params, &pages);
     for x in (-299..1000).step_by(13) {
-        let at = DVec3::new(f64::from(x), f64::from(x) * 0.5, 130.0);
-        let point = |c: &CellSummary| Aabb::point(params.partition.cell_origin(c.cell).delta_f32(WorldPos::from_f64(at)));
-        assert!(directory.cells.iter().any(|c| c.bounds.contains(&point(c), 1e-3)), "no cell at {at}");
+        let at = WorldPos::from_f64(DVec3::new(f64::from(x), f64::from(x) * 0.5, 130.0));
+        let cell = params.partition.cell_of(at);
+        let there = &directory.cells[directory.find(cell).unwrap_or_else(|| panic!("no cell at x {x}"))];
+        assert!(there.bounds.contains(&Aabb::point(params.partition.cell_origin(cell).delta_f32(at)), 1e-3), "x {x}: {:?}", there.bounds);
     }
     let full: Vec<_> = pages.iter().flat_map(|p| &p.cells).filter(|c| !c.placements.is_empty()).collect();
     assert_eq!(full.len(), 1);
