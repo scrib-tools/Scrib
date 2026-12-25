@@ -84,7 +84,7 @@ Open, smallest first:
 2. Jumps of a quarter of the stack in the amount box (see "Sources"): an idea, not asked for.
 3. The old small window (`InventoryLayout::Window`): the game never opens it (`inventory_ui.rs`:413 opens Carry and Wear), so the pictures' fault on `inventory` and `inventory count`
    (a name runs into its count) reaches no player. Only an example, the demo and tests use the window: it can go, after version 1.
-**The two faults the picture table (`pictures.md`, fd8925491) names for `items`: nothing to repair** (looked at 25th, 10:00 Bangkok).
+**The two faults the picture table (`pictures.md`, fd8925491) names for `items`: nothing to repair** (looked at 25th, 09:52 Bangkok).
 - "The large number is in another typeface" (`carry`, `wear`, `container`): it is not. Enlarged from the page's picture of `carry` and laid beside a "6" drawn from `MysticCards.ttf`, it is the same
   sign: that font's digits are plain, its letters are not. `ui-style.md` "One font, the theme's" holds. `wear` and `container` use the same part (`carry.rs`), not compared one by one.
 - `inventory`, `inventory count`: the old small window, point 3 above; no player reaches it.
