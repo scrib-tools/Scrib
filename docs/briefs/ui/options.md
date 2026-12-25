@@ -61,8 +61,11 @@ Full screen, groups, one line per action, keyboard and mouse beside the pad; how
   and the last line in sight are whole: the list gives up the part row's room below (its lower margin) and moves on to the next row above. While the stick is held it glides
   freely. A line of more than half the list (a long text) may still be cut. Test `a_list_at_rest_shows_whole_lines_only`: every screen of the demo, 1920x1080 and 1280x720, text at 100 and 150 %.
   Not covered: lists that do not come from `kit::list` (talk, bag, crate, `compose`, setup, the save's details).
+  Checked on 8a8be5faa (cloud): `sf_ui_screens` (its 431 unit tests; the clip tests one lint commit earlier) and clippy. The pictures of all 98 screens, same code: faults only on
+  screens that had some before (`compose`, `inventory`, `hud edit`, hover notes); not compared line by line. `ui_theme` not run again. Not seen: the game.
 - Left as it is: a heading can stand alone as the last line (Options at 1280x720, "Help").
-- After that: `claude/after-setup` (from 16:00 Bangkok only merge and compile).
+- **Next:** repairs named here for `life`; else `claude/after-setup` (from 16:00 Bangkok only merge and compile). A trial merge with `claude/ui` at ae91bbeca's time: 9 files in conflict, among
+  them `setup_app.rs`, `bake.rs`, `main.rs`, `sf_mods/src/lib.rs`, `demo/sizes.rs`; one or two hunks in each of the six counted.
 - Checked on 363db33bf (cloud): clippy of `sf_ui_screens`, `mw_boot_bevy` `ui_theme` (36), pictures without a finding; `mw_exterior_bevy` `prepare_again` (3) one commit
   before. On the merge eb6fc50b0, now in `claude/ui`: `sf_ui_screens` (427) only.
 - No key cancels a capture; one waits 5 s (`CAPTURE_TIMEOUT`, `sf_ui/src/rebind.rs`). The words say so. A key for it is a new feature: the owner's.
