@@ -214,6 +214,18 @@ fn stone_carries_a_big_road_over_wide_water_on_open_arches() {
 }
 
 #[test]
+fn a_kind_may_ask_for_the_width_of_the_road() {
+    // The made-up road is 3 m wide.
+    let pick = |row: &str| {
+        let kinds = BridgesFile::parse_toml(&KINDS.replacen("classes = [\"trail\"]\nmax_water_m = 5", row, 1)).unwrap();
+        kinds.build(&mut road("track"), &river(10.0, -0.4), &valley(10.0, 0.0))[0].kind
+    };
+    for (row, kind) in [("min_road_m = 2.9", 0), ("min_road_m = 3.1", 1), ("max_road_m = 3.1", 0), ("max_road_m = 2.9", 1)] {
+        assert_eq!(pick(row), kind, "{row}");
+    }
+}
+
+#[test]
 fn a_track_and_a_brook_never_get_stone() {
     let kinds = with_stone();
     for (class, width, name) in [("trail", 3.0, "zorp_planks"), ("track", 20.0, "zorp_timber"), ("main", 5.0, "zorp_timber"), ("main", 9.0, "zorp_stone")] {

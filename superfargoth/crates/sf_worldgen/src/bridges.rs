@@ -61,6 +61,12 @@ pub struct Kind {
     /// Roads it carries; empty: every road.
     #[serde(default)]
     pub classes: Vec<RoadClass>,
+    /// The narrowest road it carries.
+    #[serde(default)]
+    pub min_road_m: f64,
+    /// The widest road it carries; none: any.
+    #[serde(default)]
+    pub max_road_m: Option<f64>,
     /// The shortest water under it.
     #[serde(default)]
     pub min_water_m: f64,
@@ -92,8 +98,11 @@ pub struct Kind {
 }
 
 impl Kind {
-    fn fits(&self, class: RoadClass, water_m: f64) -> bool {
-        (self.classes.is_empty() || self.classes.contains(&class)) && water_m >= self.min_water_m && self.max_water_m.is_none_or(|m| water_m <= m)
+    fn fits(&self, road: &Segment, water_m: f64) -> bool {
+        (self.classes.is_empty() || self.classes.contains(&road.class))
+            && road.width_m >= self.min_road_m
+            && self.max_road_m.is_none_or(|m| road.width_m <= m)
+            && water_m >= self.min_water_m && self.max_water_m.is_none_or(|m| water_m <= m)
     }
 
     /// From the deck's top to the underside of what carries it, over the middle of the water.
@@ -110,7 +119,7 @@ impl Kind {
 
     fn check(&self) -> Result<()> {
         let over = [self.thickness_m, self.board_m, self.post_every_m, self.post_m, self.rail_height_m, self.grade_max];
-        let from = [self.clear_m, self.margin_m, self.post_foot_m, self.rail_from_m, self.min_water_m, self.max_water_m.unwrap_or(0.0)];
+        let from = [self.clear_m, self.margin_m, self.post_foot_m, self.rail_from_m, self.min_road_m, self.max_road_m.unwrap_or(0.0), self.min_water_m, self.max_water_m.unwrap_or(0.0)];
         let arch = self.arch.as_ref().is_none_or(|a| [a.span_m, a.ring_m, a.pier_m].iter().all(|v| v.is_finite() && *v > 0.0));
         let ok = arch && !self.name.is_empty() && over.iter().all(|v| v.is_finite() && *v > 0.0) && from.iter().all(|v| v.is_finite() && *v >= 0.0);
         if !ok {
@@ -260,7 +269,7 @@ impl BridgesFile {
                 if reach.to <= covered {
                     continue;
                 }
-                let Some(kind) = self.kind.iter().position(|b| b.fits(seg.class, reach.water_m)) else {
+                let Some(kind) = self.kind.iter().position(|b| b.fits(seg, reach.water_m)) else {
                     kept.push(c);
                     continue;
                 };

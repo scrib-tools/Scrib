@@ -1,5 +1,5 @@
 # What carries a generated world's roads over water (sf_worldgen::bridges; spec superfargoth/docs/specs/worldgen-bridges.md).
-# The first kind that fits a crossing is taken: `classes` (highway, main, local, track, trail; none: every road) and
+# The first kind that fits a crossing is taken: `classes` (highway, main, local, track, trail; none: every road), `min_road_m` to `max_road_m`, how wide the road is, and
 # `min_water_m` to `max_water_m`, the stretch of water under it. A kind with an `arch` table is of stone: arches of at most
 # `span_m` on piers in place of posts, a wall in place of the railing. `rail_from_m`: a railing only where a fall is that deep. Metres. Every number is a Guess: nobody has judged the look yet.
 format = 1
@@ -11,8 +11,8 @@ share_m = 12
 
 [[kind]]
 name = "planks"
-classes = ["track", "trail"]
-max_water_m = 5
+# A path: whoever walks here walks one behind the other.
+max_road_m = 2.0
 clear_m = 0.35
 thickness_m = 0.12
 margin_m = 0.35
@@ -28,7 +28,8 @@ wood_color = [0.32, 0.25, 0.18]
 
 [[kind]]
 name = "stone"
-classes = ["highway", "main"]
+# Two carts pass, or nearly.
+min_road_m = 3.5
 min_water_m = 8
 clear_m = 1.2
 thickness_m = 0.3
