@@ -2,12 +2,20 @@
 
 **Everything of this branch is in `claude/after`** (af3672bf7, pushed 11:45 UTC). Nothing is left to take.
 
-## Evening run (from 12:00 UTC): what will meet
-Every pair of the 19 open `after-*` branches was merged on paper at 12:03 UTC. Only two things clash:
-- **`after-world` (races) with `after-weather` (faces)**: `level/human.rs`, `sf_human_bevy` `library.rs`, `sf_level` `human.rs` and `tests.rs`, `test-levels.md`. Both sides stay, nothing to decide:
-  a person has `race`, `person` **and** `head`; in `level/human.rs` build `shape` from the found face first (what the file asks for itself wins), then `Human { .., shape: HumanShape(shape), member }`;
-  in `sf_level` two `else if`, one for each empty name; the test's second person has all three words, its first `head: None, race: None, person: 0`, and both bad lines stay.
-- `after-moss` with everybody: `CHANGELOG.md` only, both lines stay.
+## Evening run (12:00 to 12:55 UTC)
+**`claude/after` at d56c190cd: clippy of the workspace, all targets, green (12:50 UTC), all five gates too.** Tests on Linux: `mw_rpg_bevy` 862 and `sf_sample` 195 green at 84712c95c; the 50 theme tests of
+`mw_boot_bevy` green at bf9f39c36.
+
+**Fifteen open branches merged together in a local trial (12:55 UTC): the lanes do not break each other.** What is red belongs to one lane each; **repair it before you merge**:
+- `sun-glare`: `sf_sky_bevy` `night.rs`:143 has 8 arguments (put `weather` and `glow` in one tuple); `sun_glare.rs`:79 `share(self, ..)`, not `&self`; `sun_glare_tests.rs`:96 compares floats with `==`.
+- `step-sounds`: `sf_audio` `cue_records.rs`:48 `names` too like `named` (call it `absent`); `mw_rpg_bevy` `shot_sound_tests.rs`:6 `FlightSound` is not used.
+- `ship-aboard`, **tests do not compile**: `"true".into()` has no type in `sf_ship_bevy` `tests_crew.rs`:182 and `sf_sample` `tests/it/ship.rs`:168 (pass `"true"`).
+- `water-below`: `sf_water_fx_bevy` `below.rs`:96 `under` always returns `Some`.
+- `net-spike`: `sf_ui_screens` `tests_name_tags.rs`:39 a cast, 89 and 99 floats compared with `==`.
+Not reached behind these: crates that stand on `sf_water_fx_bevy`, and the tests named.
+
+Conflicts, both lines stay: `sample-guide` in `sf_sample` `tests/it/main.rs` (`mod callouts;` and `mod changes;`), `water-below` in `CHANGELOG.md`.
+Clean together: `call-outs`, `human-points`, `law-table`, `magic-words`, `minds`, `moves-start-stop`, `sea`, `world`, `world-life`.
 
 ## Repaired, for tonight's cut
 Red in `ci/after15` and `ci/b20c`:
