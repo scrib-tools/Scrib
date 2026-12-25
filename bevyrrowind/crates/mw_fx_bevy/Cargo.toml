@@ -20,6 +20,8 @@ bevy_log.workspace = true
 mw_boot_bevy.workspace = true
 # The builtin mod's records, for apps without a profile.
 mw_mods.workspace = true
+# `mw.light.heat`: which placed fires have hot air over them.
+mw_world.workspace = true
 sf_fx_bevy.workspace = true
 sf_heat_bevy.workspace = true
 sf_records.workspace = true

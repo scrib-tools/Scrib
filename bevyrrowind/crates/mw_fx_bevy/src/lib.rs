@@ -1,7 +1,7 @@
 //! Particle effects in the game (superfargoth `docs/specs/particles.md`): [`FxPlugin`] with its library filled from the loaded
 //! records (`sf.fx.effect`, by custom one file each in `records/fx/`), again after a records reload, so saving a file shows on what
 //! runs. Off until `fx.enabled` is on. The eye is the game's camera (`sf_view_bevy::GameView`), the wind the game's field.
-//! Heat haze the same way: [`GameHeatPlugin`].
+//! Heat haze the same way: [`GameHeatPlugin`], and over the fires of the world: [`FireLight`].
 
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ mod heat;
 #[cfg(test)]
 mod tests;
 
-pub use heat::GameHeatPlugin;
+pub use heat::{FireLight, GameHeatPlugin};
 
 /// Plays the effects of these records (`None`: the builtin mod's). After the renderer's plugins.
 pub struct GameFxPlugin(pub Option<Arc<RecordDb>>);

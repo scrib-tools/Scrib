@@ -694,3 +694,24 @@ fn a_mods_record_makes_one_more_object_breakable() {
     profile.enabled.push(ModId::new("kettle_breaks").unwrap());
     assert_eq!(class(&profile, "quux_kettle").as_deref(), Some("pottery"));
 }
+
+/// Which fires have hot air over them is records: a mod's file adds one and patches a shipped one, through the game's own load.
+#[test]
+fn a_mods_file_adds_and_patches_the_heat_of_a_light() {
+    use mw_world::light_heat::LightHeat;
+    let of = |db: &RecordDb| -> BTreeMap<RecordId, LightHeat> { db.iter::<LightHeat>().map(|(id, heat)| (id.clone(), heat.clone())).collect() };
+    let base = of(&base_record_db());
+    let shipped = base.keys().next().expect("a shipped row").clone();
+    let rows = format!(
+        r#"[
+        define(kind: "mw.light.heat", id: "quux_fire", value: (source: "torch")),
+        patch(kind: "mw.light.heat", id: "{}", set: {{ "size": 3.0 }}),
+    ]"#,
+        shipped.as_str()
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let mut got = of(&with_a_record_file(dir.path(), "quux_fires", &rows));
+    assert_eq!(got.remove(&RecordId::new("quux_fire")), Some(LightHeat { source: RecordId::new("torch"), size: 1.0 }));
+    assert_eq!(got.remove(&shipped), Some(LightHeat { size: 3.0, ..base[&shipped].clone() }));
+    assert_eq!(got.len() + 1, base.len());
+}

@@ -3,15 +3,20 @@
 ## What it does
 
 Plumes over fires and vents, layers over lava and hot ground: the picture behind them shimmers. Presentation only. Built in the framework,
-**off** (`heat.enabled`). The game has it since HH-2, but only the scene `level-heat-haze` shows it: no fire of the world has one yet. Nobody has looked at it.
+**off** (`heat.enabled`). With it on, the scene `level-heat-haze` and the fires of the world that a record names have it. Nobody has looked at it.
 
 ## How it works
 
 - **Record** `sf.heat.source` (`HeatDef`, `superfargoth/crates/sf_heat/src/def.rs:19`): a `Plume` or a `Layer`. A wrong number is refused at its line.
 - **In the world:** `HeatSource` (record id, size, area) on any entity, `HotGround` for the land under the sun (`superfargoth/crates/sf_heat_bevy/src/lib.rs:37`).
   The host fills `HeatLibrary`: the game from `bevyrrowind/base/records/heat.ron` and any mod's records, again on a live edit
-  (`GameHeatPlugin`, `bevyrrowind/crates/mw_fx_bevy/src/heat.rs:18`). A hidden source (`InheritedVisibility`) or one whose `RenderLayers` the camera does not see has no haze.
+  (`GameHeatPlugin`, `bevyrrowind/crates/mw_fx_bevy/src/heat.rs:49`). A hidden source (`InheritedVisibility`) or one whose `RenderLayers` the camera does not see has no haze.
 - **In a level:** its word `heat` (`superfargoth/crates/sf_level/src/heat.rs:10`), spawned by `bevyrrowind/crates/mw_exterior_bevy/src/level/heat.rs:26`.
+- **Fires of the world** (HH-2b): record `mw.light.heat` (`LightHeat`, `bevyrrowind/crates/mw_world/src/light_heat.rs:14`), its id the light's record id, its value a
+  source and a size; rows in `heat.ron`. `NifSpawner::spawn_light` (`bevyrrowind/crates/mw_exterior_bevy/src/exterior.rs:1049`) marks the light of a placed
+  light with the FIRE flag with `FireLight`; an observer on the mark adds the `HeatSource`, a records reload goes over the marks again
+  (`bevyrrowind/crates/mw_fx_bevy/src/heat.rs:26`). No row, no haze. A light that is put out is hidden (`mw_interaction_bevy/src/light.rs`), so its haze is gone
+  until it is lit. Held torches have none.
 - **Choice:** `choose` (`superfargoth/crates/sf_heat/src/choose.rs:130`) takes what the picture shows, the most visible first, and fades what nears the
   end of the list, the smallest size or the picture's edge. More *equally* visible sources than `heat.max_sources` all fade: they cannot all stay.
 - **Relative to the eye:** `HeatPicture` (`superfargoth/crates/sf_heat_bevy/src/pass.rs:52`) holds everything the shader reads, camera included; no world position reaches it.
