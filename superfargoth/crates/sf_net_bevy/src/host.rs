@@ -13,10 +13,11 @@ use sf_action::TICK_HZ;
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionTick};
 use sf_net::tunables::SILENCE_S;
 use sf_net::wire::{Poses, decode, decode_first, encode, encode_first, tidy_name};
-use sf_net::{Hello, HostFeed, News, Place, PlayerId, PlayerKey, Pose, Refusal, Taken, Welcome};
+use sf_net::{Hello, HostFeed, MAX_PLAYERS, News, Notice, Place, PlayerId, PlayerKey, Pose, Refusal, Taken, Welcome};
 use sf_tunables_bevy::Tunables;
 
 use crate::line::{FAST, SURE, channels, listen as open};
+use crate::near::Beacon;
 use crate::{Arrival, Happened, HostConfig, OwnBody, Person, settings, value};
 
 struct Visitor {
@@ -32,6 +33,8 @@ struct Visitor {
 pub(crate) struct Host {
     server: RenetServer,
     transport: NetcodeServerTransport,
+    port: u16,
+    beacon: Option<Beacon>,
     config: HostConfig,
     /// Connected and not in the game: nothing said yet, or refused. For how long.
     knocking: HashMap<ClientId, Duration>,
@@ -54,7 +57,8 @@ impl Host {
         let (transport, port) = open(config.port)?;
         info!("net: hosting on port {port}");
         let server = RenetServer::new(channels());
-        Ok((Self { server, transport, config, knocking: HashMap::new(), guests: Vec::new(), places: HashMap::new(), due: 0.0 }, port))
+        let beacon = config.near.as_ref().and_then(Beacon::open);
+        Ok((Self { server, transport, port, beacon, config, knocking: HashMap::new(), guests: Vec::new(), places: HashMap::new(), due: 0.0 }, port))
     }
 
     /// The answer to what a stranger said first.
@@ -67,6 +71,13 @@ impl Host {
         let taken: Vec<_> = std::iter::once(me).chain(self.guests.iter().map(|g| Taken { player: g.player, key: g.key })).collect();
         let player = self.config.stage.admit(&hello, &taken)?;
         Ok((hello, player))
+    }
+
+    /// What this game tells of itself to who looks for one.
+    fn notice(&self, id: u64) -> Notice {
+        let stage = &self.config.stage;
+        let here = u8::try_from(1 + self.guests.len()).unwrap_or(MAX_PLAYERS);
+        Notice { id, name: self.config.name.clone(), level: stage.level.name.clone(), build: stage.build.clone(), here, most: MAX_PLAYERS, port: self.port }
     }
 
     fn start(&self, player: PlayerId, key: PlayerKey) -> Place {
@@ -96,6 +107,9 @@ pub(crate) fn listen(
     host.server.update(dt);
     if let Err(e) = host.transport.update(dt, &mut host.server) {
         warn!("net: {e}");
+    }
+    if let Some(beacon) = &host.beacon {
+        beacon.answer(|id| host.notice(id));
     }
     while let Some(event) = host.server.get_event() {
         match event {

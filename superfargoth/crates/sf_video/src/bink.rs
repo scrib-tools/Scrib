@@ -46,6 +46,37 @@ fn is_bink2(header: &[u8]) -> bool {
     header.len() >= 3 && &header[..3] == b"KB2"
 }
 
+/// The fixed part of the header; the tables of the tracks and the frames follow.
+const HEADER_LEN: usize = 44; // tunables: const (file layout)
+/// One track in the three tables after the header.
+const TRACK_LEN: u64 = 12; // tunables: const (file layout)
+/// Luma pixels of the largest picture, 8192 x 8192: the decoder holds about 14 bytes for each, 26 in version `b`.
+const MAX_PIXELS: u64 = 1 << 26; // tunables: const (a memory guard, far above any video of this format)
+/// Seconds one frame may stay: the player pads the sound to the picture's length.
+const LONGEST_FRAME: u64 = 3600; // tunables: const (a guard against a damaged rate)
+
+/// Holds the counts of the header against the file: the decoder reserves room for what they say before it reads on.
+/// Returns the file's length.
+fn check_header(reader: &mut dyn VideoReader) -> Result<u64> {
+    let length = reader.seek(SeekFrom::End(0))?;
+    reader.seek(SeekFrom::Start(0))?;
+    let mut head = [0u8; HEADER_LEN];
+    reader.read_exact(&mut head)?;
+    let field = |at: usize| u64::from(u32::from_le_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]));
+    let (frames, width, height, tracks) = (field(8), field(20), field(24), field(40));
+    let (rate, per) = (field(28), field(32));
+    if HEADER_LEN as u64 + tracks * TRACK_LEN + frames * 4 > length {
+        return Err(VideoError::Decode(format!("{tracks} audio tracks and {frames} frames do not fit into {length} bytes")));
+    }
+    if width * height > MAX_PIXELS {
+        return Err(VideoError::Decode(format!("a picture of {width}x{height} pixels")));
+    }
+    if per > rate.saturating_mul(LONGEST_FRAME) {
+        return Err(VideoError::Decode(format!("{per}/{rate} seconds for one frame")));
+    }
+    Ok(length)
+}
+
 fn decode_err(e: BikError) -> VideoError {
     match e {
         BikError::Io(e) => VideoError::Io(e),
@@ -57,6 +88,8 @@ fn decode_err(e: BikError) -> VideoError {
 /// An open Bink 1 stream.
 struct BinkSource {
     reader: Box<dyn VideoReader>,
+    /// Bytes in the file.
+    length: u64,
     header: BikHeader,
     info: VideoInfo,
     video: VideoDecoder,
@@ -78,6 +111,7 @@ impl BinkSource {
         if !is_bink1(&magic) {
             return Err(VideoError::UnknownFormat);
         }
+        let length = check_header(&mut *reader)?;
         let header = parse_header(&mut reader).map_err(decode_err)?;
         let video = VideoDecoder::new(&header).map_err(decode_err)?;
         let audio = open_audio(&header)?;
@@ -96,9 +130,11 @@ impl BinkSource {
             // limited (MPEG).
             full_range: header.signature[3] == b'k',
         };
-        let packet = Vec::with_capacity(header.max_frame_size as usize);
+        // The header's largest frame is a promise: a packet grows with the frames the file holds.
+        let packet = Vec::new();
         Ok(Self {
             reader,
+            length,
             header,
             info,
             video,
@@ -136,6 +172,9 @@ impl VideoSource for BinkSource {
         let Some(entry) = self.header.frames.get(self.next).copied() else {
             return Ok(None);
         };
+        if u64::from(entry.pos) + u64::from(entry.size) > self.length {
+            return Err(VideoError::Decode(format!("frame {} lies outside the file", self.next)));
+        }
         self.packet.resize(entry.size as usize, 0);
         self.reader.seek(SeekFrom::Start(u64::from(entry.pos)))?;
         self.reader.read_exact(&mut self.packet)?;
@@ -246,3 +285,7 @@ mod tests {
         assert!(matches!(err, VideoError::Io(_) | VideoError::Decode(_)), "{err}");
     }
 }
+
+#[cfg(test)]
+#[path = "tests_damage.rs"]
+mod tests_damage;

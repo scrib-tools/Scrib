@@ -26,6 +26,12 @@ const CONTENT: &str = r#"[
   define(kind: "sf.effects.reaction", id: "light", value: (on: ["heat"], has: ["fuel"], lacks: ["state"], gives: Some("glowing"))),
   define(kind: "sf.effects.reaction", id: "kindle", value: (on: ["heat"], has: ["lantern"], gives: Some("wick"))),
   define(kind: "sf.effects.reaction", id: "douse", value: (on: ["water"], has: ["state"], takes: ["state"])),
+  define(kind: "sf.effects.thing", id: "reed", value: (material: Some("reed"), tags: ["fuel"])),
+  define(kind: "sf.effects.thing", id: "lamps", value: (lamp: true, tags: ["lantern"])),
+  define(kind: "sf.interact.def", id: "hamper", value: (material: Some("reed"), destructible: Some((health: 6.0, ignore_external: false, loot: None, salvage: [],
+    stages: [(at: 0.0, model: None, debris: [], chunks: None, effect: None, on_break: None)])))),
+  define(kind: "sf.interact.def", id: "anvil", value: (material: Some("iron"), destructible: Some((health: 6.0, ignore_external: false, loot: None, salvage: [],
+    stages: [(at: 0.0, model: None, debris: [], chunks: None, effect: None, on_break: None)])))),
   define(kind: "sf.interact.def", id: "chest", value: (destructible: Some((health: 6.0, ignore_external: false, loot: None, salvage: [],
     stages: [(at: 0.0, model: None, debris: [], chunks: None, effect: None, on_break: None)])))),
   define(kind: "sf.interact.def", id: "lantern", value: (slots: { "flame": Some((kind: Light((radius_m: 4.0, intensity: 1.0, lit_default: true)), verb: "snuff")) },
@@ -76,6 +82,7 @@ fn app(on: bool) -> App {
             seen.lights.extend(l.read().map(|l| (l.0.lit, l.1)));
         });
     let mut vocabulary = Vocabulary::default();
+    vocabulary.materials.extend(["reed".to_owned(), "iron".to_owned()]);
     vocabulary.add_verb("snuff", sf_interaction::data::VerbData { label: "Snuff".into(), ..Default::default() });
     rebuild_interaction_data(app.world_mut(), &db, &vocabulary);
     app.update();
@@ -217,4 +224,49 @@ fn a_thing_that_is_gone_leaves_no_tag_and_switched_off_nothing_burns() {
     wait(&mut app, 3.0);
     assert!(!tagged(&app, SECOND, "state.glowing"));
     assert_eq!(app.world().resource::<Seen>().broken, []);
+}
+
+/// An object of the index alone, as a game's cells bring them.
+fn index(app: &mut App, id: PlacementId, def: &str, x: f32) {
+    let facts = ObjectFacts { record: RecordId::new(def), model: None, class: TagId::of("yard") };
+    let Resolved::Data(found) = app.world_mut().resource_mut::<InteractionData>().resolve(&facts, None) else { panic!("no def {def}") };
+    let owner = app.world_mut().run_system_once(|mut commands: Commands, mut registry: ResMut<WorldspaceRegistry>| {
+        let (cell, transform) = to_grid(WorldPos::ORIGIN);
+        let root = registry.ensure(&mut commands, &WorldspaceId::new("yard")).root;
+        commands.spawn((cell, transform, ChildOf(root))).id()
+    });
+    let object = Frame { translation: Vec3::X * x, ..Frame::default() };
+    let change = IndexChange::Insert { placement: id, def: Arc::new(found.def.clone()), object, owner: owner.unwrap(), disabled: std::iter::empty().collect() };
+    app.world_mut().write_message(change);
+    wait(app, 0.1);
+}
+
+fn stands(app: &App, id: PlacementId) -> bool {
+    app.world().resource::<Things>().0.contains_key(&id)
+}
+
+#[test]
+fn objects_of_the_index_burn_by_what_their_def_is_made_of() {
+    let mut app = app(false);
+    app.insert_resource(Bodies(|_, ids| vec![Some(Body { on: None, middle: Vec3::Y * 0.5, half: Vec3::splat(0.5) }); ids.len()]));
+    index(&mut app, FIRST, "hamper", 0.0);
+    index(&mut app, SECOND, "anvil", 1.2);
+    index(&mut app, LANTERN, "lantern", -1.2);
+    assert!(!stands(&app, FIRST), "switched off there is none");
+    switch(&mut app, true);
+    assert_eq!([FIRST, SECOND, LANTERN].map(|id| stands(&app, id)), [true, false, true], "iron does not react; listed: {:?}", app.world().resource::<stand::Listed>());
+    assert!(tagged(&app, LANTERN, "state.wick"), "a lamp that is lit");
+    used(&mut app, FIRST, "heat");
+    assert!(tagged(&app, FIRST, "state.glowing"));
+    // Moved: indexed again elsewhere, and burns on there.
+    index(&mut app, FIRST, "hamper", 4.0);
+    assert!(tagged(&app, FIRST, "state.glowing"));
+    let who = app.world().resource::<Things>().0[&FIRST];
+    let at = app.world_mut().run_system_once(move |at: WorldPosOf| at.get(who).unwrap().to_f64().x).unwrap();
+    assert!((at - 4.0).abs() < 1e-3, "{at}");
+    app.world_mut().write_message(IndexChange::unload(FIRST));
+    wait(&mut app, 0.1);
+    assert!(!stands(&app, FIRST) && !tagged(&app, FIRST, "state.glowing"));
+    switch(&mut app, false);
+    assert!(!stands(&app, LANTERN) && lit(&app));
 }

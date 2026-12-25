@@ -289,6 +289,15 @@ hands the mover a lower copy of its params. Straight sprinting builds up speed (
 The body shows the slot's clip (`mw_player_bevy/src/avatar.rs` `driven_clip`): loops wrap, a move of one clip and a fixed `time` plays all of it in that time, a wall run
 takes `<slot>.left` / `.right` by the side of the wall and keeps the record's `gap` from it. No baked clip: the graph's own states show. Scene: `level-parkour`.
 
+## Mounts
+Off in the game (`mounts.enabled`), on in the scene `level-ride`. Kinds: `superfargoth/base/framework/mounts/mounts.toml`; a record `mount/<kind>` offers the verb `ride`.
+- `sf_mount_bevy/src/lib.rs:258` `climb_on`: an approved use links rider and mount; `:315` `steer`: the rider's command becomes `Reins`, the use key gets off;
+  `:375` `step`: the mount's own `KinematicMover`; `:445` `carry`: the rider is `Carried` at the saddle.
+- Rules without Bevy: gaits `sf_mount/src/reins.rs:58`, stopping before a drop `sf_mount/src/ground.rs:18` (looked at under its middle and both flanks).
+- The game: a mount has no physics body, so the focus ray gets its circles (`mw_player_bevy/src/lib.rs:1450`) and its name from `FocusBodies::insert_loose`;
+  who may not get on: `mw_interaction_bevy/src/ride.rs:52`; a level's mounts: `mw_exterior_bevy/src/level/ride.rs:53`.
+- Limits: the rider stands in the saddle, townspeople walk through a mount, its place is not saved.
+
 ## Bevy features used
 `FixedUpdate` and `Time<Fixed>`, `RunFixedMainLoop` sets, `bevy_enhanced_input`, `big_space` grids for `WorldPos`.
 Own: mover, chooser, camera rig (Bevy has no character controller).
