@@ -1,0 +1,26 @@
+// What locks, traps, chests and a raised skill sound like (superfargoth docs/specs/event-sounds.md). `sf.audio.event`, the id is the event:
+// `cue` on anything, `on: { "<thing>": "<cue>" }` on one of them: `door`, `container`, or the id of its record; "none" is silent. Events:
+// locked, opened, lock.opened, lock.failed, lock.tool_broken, lock.impossible, lock.jammed, lock.forced, lock.struck, trap.disarmed,
+// trap.sprung, skill.raised. One more sound is one more line here. Heard while `audio.event.enabled` is on (off in the game).
+// Morrowind's own sounds for these; volumes measured on the laptop (all at one loudness), heard by nobody yet.
+[
+  define(kind: "sf.audio.cue", id: "door_locked", value: (sounds: ["LockedDoor"], pitch: (0.95, 1.05), volume: (0.616, 0.752))),
+  define(kind: "sf.audio.cue", id: "chest_locked", value: (sounds: ["LockedChest"], pitch: (0.95, 1.05), volume: (1.228, 1.501))),
+  define(kind: "sf.audio.cue", id: "chest_opens", value: (sounds: ["chest open"], pitch: (0.95, 1.05), volume: (1.030, 1.259))),
+  define(kind: "sf.audio.cue", id: "lock_opened", value: (sounds: ["Open Lock"], pitch: (0.95, 1.05), volume: (0.660, 0.806))),
+  define(kind: "sf.audio.cue", id: "lock_failed", value: (sounds: ["Open Lock Fail"], pitch: (0.95, 1.05), volume: (0.616, 0.752))),
+  define(kind: "sf.audio.cue", id: "trap_disarmed", value: (sounds: ["Disarm Trap"], pitch: (0.95, 1.05), volume: (0.462, 0.564))),
+  define(kind: "sf.audio.cue", id: "trap_sprung", value: (sounds: ["Disarm Trap Fail"], pitch: (0.95, 1.05))),
+  define(kind: "sf.audio.cue", id: "skill_raised", value: (sounds: ["skillraise"], volume: (0.574, 0.702))),
+
+  define(kind: "sf.audio.event", id: "locked", value: (cue: "door_locked", on: { "container": "chest_locked" })),
+  define(kind: "sf.audio.event", id: "opened", value: (on: { "container": "chest_opens" })),
+  define(kind: "sf.audio.event", id: "lock.opened", value: (cue: "lock_opened")),
+  define(kind: "sf.audio.event", id: "lock.failed", value: (cue: "lock_failed")),
+  define(kind: "sf.audio.event", id: "lock.tool_broken", value: (cue: "lock_failed")),
+  define(kind: "sf.audio.event", id: "lock.impossible", value: (cue: "lock_failed")),
+  define(kind: "sf.audio.event", id: "lock.forced", value: (cue: "lock_opened")),
+  define(kind: "sf.audio.event", id: "trap.disarmed", value: (cue: "trap_disarmed")),
+  define(kind: "sf.audio.event", id: "trap.sprung", value: (cue: "trap_sprung")),
+  define(kind: "sf.audio.event", id: "skill.raised", value: (cue: "skill_raised")),
+]

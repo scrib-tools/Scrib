@@ -127,14 +127,34 @@ depth), so rule 1 counts it. A trigger that did not fire (chance, conditions, a 
 
 ### Travel shapes
 
-| Shape | On what it stands | When |
+| Shape | Who is struck | Stands on |
 |---|---|---|
-| `OnSelf`, `Touch` | `Range` (`op.rs`) | exists |
-| `Bolt(projectile)` | `Range::Target` + an `sf.combat.projectile` record named by the source | exists; the field that names it is slice 1 |
-| `Around(radius)`, `Cone(angle, length)`, `Beam(length)`, `AtPoint(range)` | `sf_combat::area::reach` and its wall test; the last with an aim point in the cast command | slice 4 |
+| `OnSelf`, `Touch` | the caster; whoever stands in front | `Range` (`op.rs`) |
+| `Bolt(projectile)` | the body it hits, and by an entry's area whoever is near | an `sf.combat.projectile` record |
+| `Around(radius_m)` | everybody round the caster's middle | `sf_combat::field` |
+| `Cone(angle_deg, length_m)` | everybody in front, as far as it goes | the same |
+| `Beam(length_m, radius_m)` | everybody along a line, up to the first wall | the same |
+| `AtPoint(range_m, radius_m)` | everybody round the point aimed at: the first body or wall, else the ground under the end of the range | the same |
 
-Each ends in the existing `Delivery::inflict` per body struck. **Friendly fire** follows the table and the host switch of combat-delivery.md "Friendly fire";
-a spell may add `spares: [Allies, Caster]`, default empty (agents). A shape only names who is struck; it never lands effects itself.
+- The last four, **fields**, strike on the tick of the release: nothing flies. Each ends in the existing `Delivery::inflict` per body, every entry in full, once per release.
+- **An entry's area makes the field bigger** for that entry (radius, length, thickness), as it does a bolt's burst. So `wide` needs no second meaning.
+- The nearest part of a body counts, not its feet; walls shield; whoever dodges is spared; at most `combat.delivery.area.max_candidates`, the nearest first. `combat.delivery.area.*` rule fields and bursts alike.
+- `Around`, `Cone` and `Beam` spare their caster. `AtPoint` treats them as a bolt's burst does (`magic.bolt.burst_hits_caster`). Allies are struck (combat-delivery.md "Friendly fire"); `spares` is not built.
+- With `Held` a field strikes at every pulse, along the aim of that moment. Released by a trigger, it points at whom it answers.
+- A shape only names who is struck; it never lands effects itself.
+
+**Industry comparison** (files opened 2026-12-25; the hosts of the Path of Exile and D&D rules were blocked, so nothing is said of them):
+
+| Source | What it does | Us |
+|---|---|---|
+| Spell Engine, [`Spell.java`](https://github.com/ZsoltMolnarrr/SpellEngine/blob/1.21.1/common/src/main/java/net/spell_engine/api/spell/Spell.java) and [`TargetHelper.java`](https://github.com/ZsoltMolnarrr/SpellEngine/blob/1.21.1/common/src/main/java/net/spell_engine/utils/TargetHelper.java) | `Target.Type` `AIM`, `BEAM`, `AREA`; a cone is an area with `angle_degrees`; a body counts by its centre or its nearest point, if a ray to either is free; a beam ends at the first block; the caster only with `include_caster`; an optional cap | **Match**: the shapes, the wall test, the end of the beam, the caster spared, a cap. **Differ**: always the nearest part of the body, one ray |
+| Ars Nouveau, [`EffectBurst.java`](https://github.com/baileyholl/Ars-Nouveau/blob/main/src/main/java/com/hollingsworth/arsnouveau/common/spell/effect/EffectBurst.java) | What follows happens in a sphere around the target; the augment "AOE" adds to its radius | **Match**: a word adds metres to the shape. **Differ**: no sphere through walls |
+| OpenMW, [`spellcasting.cpp`](https://github.com/OpenMW/openmw/blob/master/apps/openmw/mwmechanics/spellcasting.cpp) `explodeSpell` | Every effect of a spell has its own area; the caster is spared | **Match**: per entry. The caster: see above |
+
+**Reuse check:** `sf_combat::area` has the reach, the wall test and the cap, `projectile::entry` the first body on a line, `sf_combat_bevy::projectile` the bodies and the probe of the tick. No new crate.
+
+**Owner:** the sheet's answer of 2026-12-23 ("a spell is a sentence of words: how it travels, what it does, modifiers") and the lane's goal of 2026-12-25 ("touch, bolt, area, ward: one flight
+system, hit and splash"). Which shapes, and their numbers: decided by the agents, owner to confirm in the scene `level-spell-shapes`.
 
 ### Record formats
 
@@ -316,7 +336,7 @@ Declared in `sf_effects`, registered by `SfEffectsPlugin`, listed in the game's 
 | **M1** | Tags, triggers, words, casting as data, four spells in a level (below) | items |
 | **M2** | Row 5: an item's meters; its triggers are M1's; the three made-up items in `sf_sample` (which has no `sf_effects` today, only its own item code) | items |
 | **M3** | The body follows the spell's clock: the cast move scaled, a looping held pose from the existing clips, what a broken cast looks like. **Then `claude/lane-combat`: enemies that cast**, i.e. AI presses `CastCommand` for spells of its creature's record, by range, cost and `Casting` | items, combat |
-| **M4** | Shapes `Around`, `Cone`, `Beam`, `AtPoint`; `spares` | items |
+| **M4** | Shapes `Around`, `Cone`, `Beam`, `AtPoint` (built, "Travel shapes"); `spares` is open | magic |
 | **M5** | Knowing words, trainers' and found words, made spells saved, `compile`'s readout. **Then `claude/lane-screens`: the window where words are put together**: known words by kind, the sentence, the readout with cost and errors. It calls `compile` and `Learn` and owns no rule. Its spellmaking screen (`sf_ui_screens::compose_screen`, a session, model and refusals) can carry it with another model; the crate `mw_crafting::spellmaking` stays the classic rules | items, screens |
 | **M6** | The first content pack's magic as one data set: its adapter makes the same `SourceDef`s from its records, its spellmaking is numbers on words (a word spoken with its own magnitude, duration, area). **All its existing tests pass unchanged** | items |
 | **world** | World state on things, patches and bodies: "The world reacts" below. Built, awaiting the owner (scene `level-world-reacts`) | items |

@@ -28,7 +28,7 @@ fn tilt(ui: &mut Ui, stick: Vec2, n: usize) {
 fn long_sheet(ui: &mut Ui) -> (Entity, Entity) {
     let row = |i: usize| SheetRow { name: format!("Craft {i}"), ..SheetRow::default() };
     let columns = vec![vec![SheetSectionView { title: "Many".into(), rows: (0..80).map(row).collect() }]];
-    let root = ui.open("lockpick", SheetScreen::new(SheetScreenModel { heading: "Ash".into(), about: String::new(), columns }));
+    let root = ui.open("lockpick", SheetScreen::new(SheetScreenModel { heading: "Ash".into(), about: String::new(), columns, ..SheetScreenModel::default() }));
     let mut at = ui.world().get::<SheetScreenParts>(root).unwrap().row(SheetPart { column: 0, row: 0 }).unwrap();
     while ui.world().get::<Node>(at).unwrap().overflow.y != OverflowAxis::Scroll {
         at = ui.world().get::<ChildOf>(at).unwrap().parent();
