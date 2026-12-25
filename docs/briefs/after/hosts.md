@@ -12,9 +12,10 @@ still has; pull request 25).
 **`claude/ui` 53395c495 (the interface pass) is merged** (37e17dc63), `main` 238dcb31e with it. The row that opens the keys is an options row now: `keep_tunable_rows` keeps it, the sample has it at the
 end of its one page (`options.ron`). A level's `player_view` is named by the sample as a thing it does not have (`sf_level_bevy::view::add` would do it for one level per run).
 **Tests on it (Linux):** `mw_exterior_bevy`, `mw_player_bevy`, `mw_rpg_bevy`, `mw_controls_bevy`, `mw_saves_bevy`, `sf_ui`, `sf_ui_screens`, `sf_level_bevy` whole: green. `sf_ui_bevy` green;
-`sf_sample` 122 of 124, see "Open". Clippy running when this was written.
+`sf_sample` 122 of 124, see below. Clippy clean on `sf_sample`, `sf_ui_bevy`, `sf_level_bevy`, `mw_exterior_bevy` and the others of that run.
 **Not run:** `mw_crime_bevy`, `mw_devtools_bevy`, `mw_boot_bevy`, the app, `cargo hakari`, `cargo deny`.
-**Open:** `sf_sample` `playtest::the_job_is_done_with_a_death_by_rule` and `the_job_is_played_from_the_main_menu_to_the_medal_twice_the_same` are not steady (the first failed in 3 of 5 runs): the two runs compared part by one tick (195 / 196) where the main menu closes. Not known whether it did so before this merge.
+**The two unsteady `sf_sample` playtests: cured** (25th). The test player read the screens in `Last`, unordered against the save driver there, which closes the menus on a load; it reads them between
+`PostUpdate` and `Last` now (`sf_playtest_bevy/src/lib.rs` `PictureSeen`). Before: red in 6 of 6 runs; after: 15 of 15 green, 15 of 15 beside 8 spinning threads.
 
 **To try it:** `cargo run -p sf_sample`: walk, look, jump, swing; Esc and I stop the game; Q bolts the closed door, E unbolts it, hold E for the list. Ann: E talks, choose, Esc ends, E talks again. In the game
 the same, with the console and F11; talk to people, leave by goodbye, by Esc and by walking away; give quick save F6 in the options (nothing is saved while choosing).

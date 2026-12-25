@@ -582,8 +582,7 @@ type InTheWay = (&'static ComputedNode, &'static UiGlobalTransform, Option<&'sta
 
 /// Raises a column at the lower middle above the shown [`UnderToasts`] nodes, and above the [`ClearOfToasts`] ones it would
 /// reach into, from last frame's layout. It comes down only once no line is up, so a line being read never drops, or when
-/// it would leave the screen. A column
-/// the player moved stays there, and a node the player moved lifts nothing.
+/// it would leave the screen or lie on a [`ClearOfToasts`] node. A column the player moved stays there, and a node the player moved lifts nothing.
 #[allow(clippy::type_complexity)]
 pub(crate) fn lift_lines<L: Lines>(
     lines: Res<L>,
@@ -609,7 +608,7 @@ pub(crate) fn lift_lines<L: Lines>(
         let mut top = under.iter().map(|(_, top, _)| top + TOAST_GAP).fold(0.0_f32, f32::max);
         clear.sort_by(|a, b| a.0.total_cmp(&b.0));
         let lines_high = column.size().y / scale;
-        for (from, to, _) in clear {
+        for &(from, to, _) in &clear {
             let at = top.max(base);
             let over = to + TOAST_GAP;
             // Lines too high for the room above it cover it: a word off the screen is worse.
@@ -624,7 +623,9 @@ pub(crate) fn lift_lines<L: Lines>(
         let want = if top > base { Val::Px(top) } else { Val::Percent(TOAST_BOTTOM_PERCENT) };
         let lower = top.max(base) < lifted;
         let off = lifted + lines_high > height / scale;
-        if node.bottom != want && (!lower || off || lines.lines().queue.visible().is_empty()) {
+        // The place it was raised to can lie on a list that opened, or a window that changed its size, since.
+        let meets = clear.iter().any(|&(from, to, _)| lifted < to && lifted + lines_high > from);
+        if node.bottom != want && (!lower || off || meets || lines.lines().queue.visible().is_empty()) {
             node.bottom = want;
         }
     }
