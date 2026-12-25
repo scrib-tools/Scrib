@@ -32,9 +32,10 @@ pub struct SkinLook {
 pub struct EyeLook {
     /// Of the iris, in texture coordinates.
     pub middle: (f32, f32),
-    pub radius_mm: f32,
-    /// How far the iris lies behind the front of the eye.
-    pub depth_mm: f32,
+    /// Of the iris, in texture coordinates: an eye of any size keeps its look.
+    pub radius: f32,
+    /// How far the iris lies behind the front of the eye, a share of its radius.
+    pub depth: f32,
     pub iris: [f32; 3],
     pub white: [f32; 3],
     /// Share of the iris' radius.
@@ -117,8 +118,8 @@ impl BodyLook {
             ],
             Self::Eye(e) => vec![
                 ("middle", e.middle.0.is_finite() && e.middle.1.is_finite()),
-                ("radius_mm", above(e.radius_mm)),
-                ("depth_mm", e.depth_mm >= 0.0 && e.depth_mm.is_finite()),
+                ("radius", above(e.radius)),
+                ("depth", e.depth >= 0.0 && e.depth.is_finite()),
                 ("iris", colour(e.iris)),
                 ("white", colour(e.white)),
                 ("pupil", share(e.pupil)),

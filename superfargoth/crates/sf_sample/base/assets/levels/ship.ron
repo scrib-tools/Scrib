@@ -1,9 +1,9 @@
 // spec: superfargoth/docs/specs/ships.md
-// A ship on the open sea: `cargo run -p sf_sample ship`. One starts on its deck. Spec: superfargoth/docs/specs/ships.md. Format: start.ron.
+// A ship on the open sea: `cargo run -p sf_sample ship`. One starts on its deck, under sail. Spec: superfargoth/docs/specs/ships.md. Format: start.ron.
 // One more ship is one more entry of `ships`; its own frame: the bow toward -z, the origin at the keel's middle.
 (
     name: "ship",
-    description: "A wooden ship that floats on a swell: its hold is dry, its deck rolls",
+    description: "A wooden ship under sail on a swell: its hold is dry, its deck rolls",
     hour: Some(10.0),
     sea: Some((level: 0.0, wind: 9.0, toward: (1.0, 0.3), cell: 1.0)),
     cameras: [(name: "overview", eye: (22.0, 9.0, 22.0), target: (0.0, 1.0, 0.0))],
@@ -26,6 +26,13 @@
             ],
             displaces: (size: (6.0, 3.4, 20.0), at: (0.0, 0.0, 0.0), cells: (3, 2, 6)),
             dry: [(size: (5.4, 4.2, 19.4), at: (0.0, 0.4, 0.0))],
-        )),
+            glide: (ahead: 0.035, across: 1.0),
+            // `at` is where the wind pushes, lower than the cloth so that it leans but does not lie down; `area_m2` is larger than the
+            // cloth (`drawn_m2`), which makes the ship quicker than a real one.
+            sails: [(at: (0.0, 5.0, -4.0), area_m2: 1800.0, swing_deg: 60.0, yard: (0.0, 12.0, -4.4), drawn_m2: 60.0)],
+            forgiving: 0.1,
+            rudder: Some((at: (0.0, 0.8, 10.0), area_m2: 20.0, swing_deg: 35.0)),
+            anchor: Some((at: (0.0, 3.0, -10.0), chain_m: 60.0, slack_m: 8.0, holds_n: 400000.0)),
+        ), controls: Some((sails: [(set: 1.0, yard: -0.9)], wheel: 0.0, anchor: 0.0))),
     ],
 )

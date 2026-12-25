@@ -1,0 +1,17 @@
+// What the adjustable human can do (superfargoth docs/specs/human-rig.md): clips on the skeleton they were made for. One more thing to do is a
+// name, a clip, a node and a case here; a level's `humans` name it (`does: "walk"`) and the panel of scene `level-human` lists it.
+(
+  // The bones that carry people: a source of `animation/sources.ron`, its first file. This one ships with us (Git LFS), so no install is needed.
+  skeleton: "quaternius_ual1",
+  // `<source>:<clip>`. Every clip repeats.
+  graph: (
+    params: [(name: "does", kind: Names(["stand", "walk"]))],
+    clips: { "stand": "quaternius_ual1:Idle_Loop", "walk": "quaternius_ual1:Walk_Loop" },
+    nodes: {
+      "stand": Clip(clip: "stand"),
+      "walk": Clip(clip: "walk"),
+      "does": Switch(on: "does", blend: Inertialize(0.3), cases: { "stand": "stand", "walk": "walk" }),
+    },
+    layers: [(node: "does")],
+  ),
+)
