@@ -182,6 +182,29 @@ pub fn cell_texel(
     [unorm8(ground.wet), unorm8(ground.puddle), unorm8(cs.snow), unorm8(cs.ash)]
 }
 
+/// How mossy each cell of `r` is (row-major, one byte a cell: the blend of its climates' `moss`), appended to `out`;
+/// returns the maximum (moss.md). It is worked out as a cell enters the window: no state, nothing saved.
+#[allow(clippy::cast_possible_wrap)]
+pub fn fill_moss(moss: impl Fn(ClimateIx) -> f32, sites: CellSites<'_>, r: TexelRect, out: &mut Vec<u8>) -> u8 {
+    let everywhere = match sites {
+        CellSites::Uniform(site) => site.iter().map(|&(c, w)| moss(c) * w).sum(),
+        CellSites::Grid(_) => 0.0,
+    };
+    let mut max = 0;
+    for z in 0..r.size.y as i32 {
+        for x in 0..r.size.x as i32 {
+            let v = match sites {
+                CellSites::Uniform(_) => everywhere,
+                CellSites::Grid(g) => g.index(r.first_cell + IVec2::new(x, z)).map_or(0.0, |ix| g.site(ix).iter().map(|e| moss(e.climate) * e.weight).sum()),
+            };
+            let t = unorm8(v);
+            max = max.max(t);
+            out.push(t);
+        }
+    }
+    max
+}
+
 /// The texels of `r` (row-major from `r.first_cell`), appended to `out`; returns the per-channel
 /// maximum (layer flags).
 #[allow(clippy::cast_possible_wrap)]
@@ -693,6 +716,19 @@ fn value_noise(x: u32, y: u32, cells: u32, rows: u32, seed: u32) -> f32 {
     let (x1, y1) = ((x0 + 1) % cells, (y0 + 1) % rows);
     let s = |t: f32| t * t * (3.0 - 2.0 * t);
     let (sx, sy) = (s(fx), s(fy));
+    let a = lattice(x0, y0, seed) + (lattice(x1, y0, seed) - lattice(x0, y0, seed)) * sx;
+    let b = lattice(x0, y1, seed) + (lattice(x1, y1, seed) - lattice(x0, y1, seed)) * sx;
+    a + (b - a) * sy
+}
+
+/// Tiling value noise (0..1) at `u`, `v` in 0..1, `cells` lattice cells across.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+pub(crate) fn tiling_noise(u: f32, v: f32, cells: u32, seed: u32) -> f32 {
+    let (x, y) = (u * cells as f32, v * cells as f32);
+    let (x0, y0) = (x.floor() as u32 % cells, y.floor() as u32 % cells);
+    let (x1, y1) = ((x0 + 1) % cells, (y0 + 1) % cells);
+    let s = |t: f32| t * t * (3.0 - 2.0 * t);
+    let (sx, sy) = (s(x.fract()), s(y.fract()));
     let a = lattice(x0, y0, seed) + (lattice(x1, y0, seed) - lattice(x0, y0, seed)) * sx;
     let b = lattice(x0, y1, seed) + (lattice(x1, y1, seed) - lattice(x0, y1, seed)) * sx;
     a + (b - a) * sy
