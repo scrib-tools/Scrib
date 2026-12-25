@@ -41,12 +41,12 @@ impl CueBank {
     pub fn load(&mut self, db: &RecordDb, bank: &SoundBank) -> Vec<String> {
         let mut wrong = Vec::new();
         for (id, def) in db.iter::<CueDef>() {
-            let own = |list: &[f32], i: usize| list.get(i).copied().unwrap_or(1.0);
-            let named = def.sounds.iter().enumerate().map(|(i, s)| Variant { volume: own(&def.levels, i), pitch: own(&def.rates, i), ..Variant::of(RecordId::new(s)) });
-            let (there, missing): (Vec<_>, Vec<_>) = named.partition(|v| bank.0.contains_key(&v.sound));
+            let nth = |list: &[f32], i: usize| list.get(i).copied().unwrap_or(1.0);
+            let all = def.sounds.iter().enumerate().map(|(i, s)| Variant { volume: nth(&def.levels, i), pitch: nth(&def.rates, i), ..Variant::of(RecordId::new(s)) });
+            let (there, missing): (Vec<_>, Vec<_>) = all.partition(|v| bank.0.contains_key(&v.sound));
             if !missing.is_empty() || def.sounds.is_empty() {
-                let names: Vec<_> = missing.iter().map(|v| v.sound.as_str()).collect();
-                wrong.push(format!("{}: no such sound: [{}], {} left", id.as_str(), names.join(", "), there.len()));
+                let lost: Vec<_> = missing.iter().map(|v| v.sound.as_str()).collect();
+                wrong.push(format!("{}: no such sound: [{}], {} left", id.as_str(), lost.join(", "), there.len()));
             }
             let like = there.iter().filter(|v| v.sound != *id).find_map(|v| self.groups.get(&v.sound)).unwrap_or(&self.default_group);
             let (bus, attenuation) = (like.bus, like.attenuation);
