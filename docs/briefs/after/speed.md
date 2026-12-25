@@ -28,8 +28,11 @@ Repaired, found by reading the code: the physics world of every place left behin
 loaded was kept for ever. Now the empty world of a place that streamed out goes, and meshes no body uses stay under
 `physics.shapes.unused_triangles` (1,000,000, a guess, live; 50,000,000 = as before). Counters `physics/worlds`, `physics/shapes`.
 Proof: `sf_physics_bevy` `release_tests.rs`. Both grow with NEW places, so neither explains BG-574, which grew over the same four places.
-Next: `apt-get install heaptrack`, run a `long_life` test (`sf_world_bevy`, `mw_exterior_bevy`, `mw_player_bevy`, `sf_audio_bevy`) with N and
-2N rounds, compare what is still held per call site. Those tests count things, not bytes.
+Ruled out by bytes: the streaming core (`sf_world_bevy` `long_life_of_cell...`, heaptrack, killed after 10 and 28 s, compared): of 735 KB more,
+713 are the test's own counter, the rest a few thread buffers of a fixed size. It has no renderer, people, sounds or scene.
+Next, the same way: the `long_life` tests of `mw_player_bevy`, `sf_audio_bevy`, `mw_exterior_bevy`. `apt-get update && apt-get install heaptrack`;
+`heaptrack -o a <test exe> <test>`, `kill -9` the test at two times, `heaptrack_print -f late.gz -d early.gz -p0 -a0 -T0 -l1`. (`--massif` prints no places.)
+If those are clean it is on the render side, which only the laptop runs.
 Read, bounded by content, left alone: `OutfitCache` (256 unused outfits; its `materials` are never dropped), `HeldModelCache`, `CookedMaterials`.
 
 ## Next

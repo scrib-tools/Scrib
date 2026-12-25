@@ -178,7 +178,8 @@ impl ItemMotion {
 }
 
 /// Collision meshes kept for a way back, counted in triangles: what a mesh holds grows with them.
-pub const UNUSED_TRIANGLES: Def<u32> = def!(u32 "physics.shapes.unused_triangles" = 1_000_000, range 0..=50_000_000)
+pub const UNUSED_TRIANGLES: Def<u32> = def!(count "physics.shapes.unused_triangles" = 1_000_000)
+    .range(0, 50_000_000)
     .unit(Unit::Count)
     .help("Triangles of collision meshes kept for models no body uses now; over it the ones longest unused go and are read again when needed")
     .source(Source::Guess)
