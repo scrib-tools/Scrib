@@ -30,8 +30,13 @@ Two more worlds, baked and opened the same way:
 
 ## Known, not done
 
+- Procedure: water, places, roads and fields follow specs with their sources (`worldgen.md`, `sites.md`,
+  `worldgen-landuse.md`, November). Plain houses, crops and walls are stand-ins, not a design: no research, no page.
+- `scrib-worldgen`: everything is on `claude/lane-world`; its `main` waits for whoever may merge there.
+- All of this shows only in the three made-up worlds, never in Morrowind's; so there is no switch for it.
+
 - Bridges are gaps in the track (the game draws no decks yet). Fields have no ground of their own, only crops.
 - Frame cost not measured: 113,000 crop plants, 2,500 wall pieces, 200 houses, 7 MB more ground data. Crops hide with the
   panel's ground plant switch; houses and walls have no switch.
 - Farmyards on slopes are not levelled (14 of 15 pads refused: more than 3 m to cut).
-- Continuous integration never ran on this branch. Clippy and the named tests of the touched crates ran here.
+- CI never ran on this branch. Clippy and the named tests of the touched crates ran here.
