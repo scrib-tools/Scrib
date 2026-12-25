@@ -72,7 +72,8 @@ mod tests {
             .register_tunables(MAIN_MENU_TUNABLES)
             .register_tunables(THEME_TUNABLES)
             .register_tunables(SIZE_TUNABLES)
-            .register_tunables(sf_ui::HUD_TUNABLES);
+            .register_tunables(sf_ui::HUD_TUNABLES)
+            .register_tunables(sf_rpg_ui::DIALOGUE_TUNABLES);
         let empty = UiRegistry::build(&RecordDb::new()).0;
         app.insert_resource(UiSettingsStore(SettingsStore::new(&empty))).insert_resource(UiRegistryRes(empty));
         app.add_plugins(PlayerOptionsPlugin);

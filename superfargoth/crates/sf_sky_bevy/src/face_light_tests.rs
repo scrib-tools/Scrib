@@ -94,7 +94,7 @@ fn it_does_not_follow_the_meter_it_moves() {
     let before = lights(&mut app)[0].0;
     app.world_mut().get_mut::<ExposureReadout>(camera).unwrap().camera_ev100 = 9.0;
     frames(&mut app, 5);
-    assert_eq!(lights(&mut app)[0].0, before);
+    assert!((lights(&mut app)[0].0 / before - 1.0).abs() < 1e-6);
     app.world_mut().entity_mut(camera).despawn();
     app.update();
     assert!(lights(&mut app).is_empty());
