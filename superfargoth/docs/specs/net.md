@@ -460,6 +460,10 @@ stops the clock for everyone on that machine; each run of the sample draws its c
 
 Moved to [history](archive/net-history.md#industry-comparison).
 
+**The menus (as built, 2026-12-25).** The main menu's "Join a game" and the pause menu's "Play together" are the engine's window of rows (`sf_ui_screens` `SheetScreen`, with a line to type into: `SheetField`);
+the sample fills them (`sf_sample/src/net/screens.rs`). A meeting is done once: "New game" later joins nobody. Refused or unanswered, the player is back at the window, which says why. A visit is refused by the save gate
+until that game ends or a save of one's own is loaded: it would be the newest save, and "Continue" would lead into it. If the usual port is taken, any free one is opened; the list knows it.
+
 ## Milestone (co-op N slices)
 
 Each slice is 1-2 steps, verified and committed before the next (R12 §4 outline, owner timing).

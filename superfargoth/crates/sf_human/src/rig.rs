@@ -17,6 +17,7 @@ pub struct JointMap {
     /// A joint that is not here follows its parent. Names the model does not have are left out.
     pub bones: Vec<(String, HumanoidBone)>,
     /// Hands nearer than the first keep the distance a clip gives them, beyond the second each follows its arm, m.
+    #[serde(deserialize_with = "crate::numbers::near_far")]
     pub hands_together: (f32, f32),
 }
 

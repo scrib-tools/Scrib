@@ -22,6 +22,7 @@ pub mod difficulty;
 /// The tunables crate, for readers of this crate's `Def`s (the Bevy shell's `NpcTuning`).
 pub use sf_tunables;
 pub mod feel;
+pub mod field;
 pub mod flinch;
 pub mod hud;
 mod fighter;

@@ -189,6 +189,7 @@ impl HumanModel {
             finite(&j.name, j.position.iter().chain(&j.rotation))?;
         }
         range("a corner", self.corners.iter().map(|c| c.vertex), vertices)?;
+        finite("a corner's place in the picture", self.corners.iter().flat_map(|c| &c.uv))?;
         for s in &self.surfaces {
             range(&s.name, s.triangles.iter().flatten().copied(), self.corners.len())?;
         }
@@ -202,6 +203,7 @@ impl HumanModel {
         if let Some(t) = &self.twists {
             count("the twists' skin", t.skin.len(), vertices)?;
             skin("the twists' skin", &t.skin, t.joints.len())?;
+            finite("a twist's share", t.joints.iter().map(|j| &j.share))?;
             range("a twist", t.joints.iter().flat_map(|j| [Some(j.follows), j.driver]).flatten().map(u32::from), joints)?;
         }
         unique("joints", self.joints.iter().map(|j| &j.name))?;

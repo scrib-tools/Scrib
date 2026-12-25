@@ -13,6 +13,9 @@
   define(kind: "ui.screen", id: "main_menu", value: (layer: Menu, pause: WhileOpen, implementation: Template("main_menu"))),
   define(kind: "ui.screen", id: "pause", value: (layer: Menu, pause: WhileOpen, implementation: Template("pause"))),
   define(kind: "ui.screen", id: "saveload", value: (layer: Menu, pause: WhileOpen, implementation: Template("saveload"))),
+  // Playing together (feature `net`): the games one can join, over the main menu; who is here, over the pause.
+  define(kind: "ui.screen", id: "join", value: (layer: Menu, pause: WhileOpen, implementation: Template("join"))),
+  define(kind: "ui.screen", id: "together", value: (layer: Menu, pause: WhileOpen, implementation: Template("together"))),
   // The options (their rows: options.ron) and the keys, over either menu.
   define(kind: "ui.screen", id: "options", value: (layer: Menu, pause: WhileOpen, implementation: Template("options"))),
   define(kind: "ui.screen", id: "keybinds", value: (layer: Menu, pause: WhileOpen, implementation: Template("keybinds"))),
@@ -20,6 +23,7 @@
   define(kind: "ui.menu_entry", id: "pause.resume", value: (menu: "pause", entry: "resume", order: 10)),
   define(kind: "ui.menu_entry", id: "pause.save", value: (menu: "pause", entry: "save", order: 70)),
   define(kind: "ui.menu_entry", id: "pause.load", value: (menu: "pause", entry: "load", order: 80)),
+  define(kind: "ui.menu_entry", id: "pause.others", value: (menu: "pause", entry: "others", order: 85)),
   define(kind: "ui.menu_entry", id: "pause.options", value: (menu: "pause", entry: "options", order: 90)),
   define(kind: "ui.menu_entry", id: "pause.main_menu", value: (menu: "pause", entry: "main-menu", order: 110)),
   define(kind: "ui.menu_entry", id: "pause.quit", value: (menu: "pause", entry: "quit", order: 120)),

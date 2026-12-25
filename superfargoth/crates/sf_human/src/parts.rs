@@ -44,6 +44,16 @@ impl Parts {
     pub fn framework() -> Result<Self, PartsError> {
         Self::parse(&sf_base::FRAMEWORK.read(Self::PATH)?)
     }
+
+    /// For each vertex of the model whether it is skin seen from outside.
+    pub(crate) fn outside(&self, model: &HumanModel) -> Vec<bool> {
+        let skin = self.skin.iter().map(|g| model.group(g)).find(|g| !g.is_empty());
+        let mut outside = vec![skin.is_none(); model.positions.len()];
+        for &v in skin.unwrap_or_default() {
+            outside[v as usize] = true;
+        }
+        outside
+    }
 }
 
 impl HumanModel {
@@ -57,11 +67,7 @@ impl HumanModel {
                 (weight > 0.0).then(|| self.joints.get(usize::from(joint)).map(|j| j.name.as_str())).flatten()
             })
             .collect();
-        let skin = parts.skin.iter().map(|g| self.group(g)).find(|g| !g.is_empty());
-        let mut outside = vec![skin.is_none(); self.positions.len()];
-        for &v in skin.unwrap_or_default() {
-            outside[v as usize] = true;
-        }
+        let outside = parts.outside(self);
         let mut found = Vec::new();
         for part in &parts.parts {
             if self.groups.iter().any(|g| g.name == part.name) || found.iter().any(|g: &VertexGroup| g.name == part.name) {

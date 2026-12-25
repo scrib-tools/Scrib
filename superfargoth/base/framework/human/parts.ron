@@ -15,6 +15,7 @@
         (name: "right_leg", joints: ["right_leg", "right_knee"]),
         (name: "left_foot", joints: ["left_foot", "left_toe_base"]),
         (name: "right_foot", joints: ["right_foot", "right_toe_base"]),
+        (name: "nape", joints: ["neck"]),
         // Where hair grows.
         (name: "scalp", joints: ["head"], without: ["hockey_mask", "ears", "eye_sockets"]),
     ],
