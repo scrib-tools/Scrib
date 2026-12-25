@@ -1,7 +1,7 @@
 # Trees that look the same near and far: state (branch `claude/after-trees`, after version 1)
 
 The order: `people.md` on `claude/orders`, "AFTER V1". Spec: `superfargoth/docs/specs/big-world-rendering.md`; tried and measured: `docs/ledger/bigworld.md`.
-The branch is `main` 01880ee3e (batch 12) plus the climb lane's #35 at 07a614c9a, merged in because the near trees with real models exist only there. **CI never ran on it.**
+The branch holds `main` 238dcb31e (batch 18) since 25 December, 10:00 Bangkok; the climb lane's near trees (#35) came with it. **CI never ran on it.**
 
 **Row 1: the laptop's version** (`render.foliage.light_through`, e19e8f78b of `night/batch14`) is in; its line in `docs/bugs.md` comes with `main`.
 
@@ -25,7 +25,9 @@ Not in them (spec "One light near and far", "Shade of a crown on itself", "A sof
 
 **Checked (no CI):** tests of `sf_bigworld_bevy`, `surface_steps` in `sf_weather_bevy`, `forest_lab` in `mw_exterior_bevy`, clippy of both `sf_` crates; GPU test
 `rain_darkens_a_mesh_and_its_card_alike`: soaked, a mesh keeps 0.793 of its light, its picture 0.796. The other seven ignored GPU tests ran before row 5 only.
-`cargo hakari` and `cargo deny` never ran; no new outside crate. Merges clean with main 01880ee3e; 0 conflicts with `ci/batch18` 250c1871c.
+`cargo hakari` and `cargo deny` never ran; no new outside crate.
+**After the merge of batch 18** (33 conflicts, none in a file of the trees, all main's side): tests of `sf_bigworld`, `sf_bigworld_bevy`, `sf_lod`, `forest_lab` green (a count of switches in
+`sf_bigworld` was red since row 5, repaired); the three census checks and the wiki references too. The ignored GPU tests did not run again. Merges without conflict into `main` 238dcb31e and `claude/ui` (25th, 10:10).
 Never pressed in a game: the panel's console buttons.
 
 **Next:** all five rows are built. The owner's look at `level-forest`; until then a free row of `NEXT.md`.

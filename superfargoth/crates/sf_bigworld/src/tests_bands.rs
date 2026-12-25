@@ -74,10 +74,10 @@ fn tunables_golden() {
         assert_eq!(def.default_value(), default, "{name}");
         assert_eq!(def.bounds(), Some(bounds), "{name}");
     }
-    // The rest are eight switches, a colour and ten counts: `bigworld.ring.hysteresis_tiles` (`tests_ring.rs`),
+    // The rest are nine switches, a colour and ten counts: `bigworld.ring.hysteresis_tiles` (`tests_ring.rs`),
     // `bigworld.canopy.texels` (`tests_canopy_clip.rs`), the near trees' and the impostors' (`sf_bigworld_bevy`), and what a frame and the
     // worker threads take on (`sf_bigworld_bevy`).
-    assert_eq!(TUNABLES.len(), table.len() + 19);
+    assert_eq!(TUNABLES.len(), table.len() + 20);
     let mut names: Vec<_> = TUNABLES.iter().map(|d| d.name()).collect();
     names.sort_unstable();
     names.dedup();
