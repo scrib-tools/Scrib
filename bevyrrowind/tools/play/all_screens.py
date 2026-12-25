@@ -14,7 +14,7 @@ PROFILE = OUT / 'owner-profile.toml'  # the mods to play with, a profile of the 
 SETTINGS = {'ui.theme.active': 'quiet', 'ui.main_menu.look': 'modern'}
 HUD = re.compile(r'^(Health|Magicka|Fatigue|[NSEW]{1,2} \d{3}|\d+(/\d+)?)$')
 NO_WORDS = re.compile(r'^[a-z][a-z0-9]*([-_.][a-z0-9]+)+$|^s[A-Z][a-z]\w+$|[{}]|\ufffd|%[A-Z]|MISSING|^\W*$')
-FINE = {'<', '>', ',', '-', '+', '...', '•', '|', '/'}
+FINE = {'<', '>', ',', '-', '+', '...', '•', '·', '|', '/'}
 PICK = "Apprentice's Lockpick"
 faults = []
 
@@ -163,7 +163,7 @@ def rows():
     enter()
     for name, row, sign in (
         ('character', 'Character', ['Attributes', 'Strength']), ('magic', 'Magic', ['Powers', 'Other spells', 'Spells']),
-        ('rest', 'Rest / Wait', ['Rest or wait', 'Wait']), ('save', 'Save game', ['Save']), ('load', 'Load game', ['Load']),
+        ('rest', 'Rest / Wait', ['Rest or wait', 'Wait']), ('save', 'Save game', ['Save']), ('load', 'Load game', ['Load', 'No saves yet.']),
         ('quit', 'Quit', ['Yes', 'No']), ('leave', 'Main menu', ['Yes', 'No'])):
         screen(name, pause(row), sign)
         back()
