@@ -746,6 +746,9 @@ impl ContentAdapter for MwAdapter {
         sf_ui::records::register_option_page_kind(db).expect("option page kind registers once");
         // Character creation's steps and quick start (`sf.chargen.flow`; character-creation.md).
         sf_rpg::chargen::register_kinds(db).expect("chargen kind registers once");
+        // Who may come at night (`records/visitors.ron`), and the lists they are drawn from.
+        sf_rpg::loot::register_kinds(db).expect("loot list kind registers once");
+        sf_rpg::visitors::register_kinds(db).expect("visitor kind registers once");
         // What a quest asks for, by stage (`sf.quest.steps`; any mod may add or patch them, quests.md "Steps").
         sf_rpg::tracked::register_kinds(db).expect("quest steps kind registers once");
         sf_stats::page::register_kinds(db).expect("sheet section kind registers once");
