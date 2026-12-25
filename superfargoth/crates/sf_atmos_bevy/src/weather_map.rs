@@ -41,6 +41,9 @@ pub struct CloudWeatherMap {
     cells: Arc<Vec<u32>>,
     raster_gen: u64,
     rows: Arc<Vec<[f32; 4]>>,
+    /// The patches over the climates and how many kinds they are (`WeatherMap::gpu_patches`).
+    patches: Arc<Vec<[u32; 4]>>,
+    kinds: u32,
     table_gen: u64,
     window: IVec2,
     uniform: bool,
@@ -59,6 +62,8 @@ impl Default for CloudWeatherMap {
             cells: Arc::default(),
             raster_gen: 0,
             rows: Arc::default(),
+            patches: Arc::default(),
+            kinds: 0, // tunables: const (runtime state: no patches)
             table_gen: 0,
             window: IVec2::ZERO,
             uniform: false,
@@ -121,6 +126,7 @@ impl CloudWeatherMap {
         if full || self.rows.is_empty() {
             self.rows = Arc::new(scaled_rows(map.gpu_rows(), self.base_lift_m, self.fog_scale));
             self.envelope = envelope(&self.rows);
+            (self.patches, self.kinds) = (Arc::new(map.gpu_patches()), map.gpu_kinds());
             self.table_gen += 1;
         }
         self.window = window;
@@ -135,6 +141,7 @@ impl CloudWeatherMap {
         self.table_gen += 1;
         self.rows = Arc::new(scaled_rows(map.gpu_rows(), self.base_lift_m, self.fog_scale));
         self.envelope = envelope(&self.rows);
+        (self.patches, self.kinds) = (Arc::new(map.gpu_patches()), map.gpu_kinds());
     }
 
     /// Scales every climate's valley fog (`sky.fog.scale` and the weather's own factor, as the camera's
@@ -189,7 +196,8 @@ pub(crate) struct WeatherMapGpu {
     layout: BindGroupLayoutDescriptor,
     pipeline: CachedComputePipelineId,
     cells: Option<(u64, Buffer)>,
-    rows: Option<(u64, Buffer)>,
+    /// The table and the patches over it.
+    rows: Option<(u64, Buffer, Buffer)>,
     /// The window the texture holds (`None`: nothing valid).
     resolved: Option<IVec2>,
     /// The resolve to dispatch this frame: bind group, rects.
@@ -230,6 +238,7 @@ impl FromWorld for WeatherMapGpu {
                     storage_buffer_read_only_sized(false, None),
                     storage_buffer_read_only_sized(false, None),
                     texture_storage_2d_array(FORMAT, StorageTextureAccess::WriteOnly),
+                    storage_buffer_read_only_sized(false, None),
                 ),
             ),
         );
@@ -295,17 +304,19 @@ pub(crate) fn prepare(map: Res<ExtractedMap>, gpu: Option<ResMut<WeatherMapGpu>>
     }
     if gpu.rows.as_ref().is_none_or(|r| r.0 != m.table_gen) {
         let bytes: Vec<u8> = m.rows.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
-        gpu.rows = Some((m.table_gen, buffer(&device, "weather_map_rows", &bytes, BufferUsages::STORAGE)));
+        let patches: Vec<u8> = m.patches.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
+        let patches = buffer(&device, "weather_map_patches", &patches, BufferUsages::STORAGE);
+        gpu.rows = Some((m.table_gen, buffer(&device, "weather_map_rows", &bytes, BufferUsages::STORAGE), patches));
         gpu.resolved = None;
     }
     let rects = resolve_rects(m.window, geometry.size, gpu.resolved);
-    if let (false, Some((_, cells)), Some((_, rows))) = (rects.is_empty(), &gpu.cells, &gpu.rows) {
-        let params: Vec<u8> = geometry.params(m.window, &rects).iter().flat_map(|w| w.to_le_bytes()).collect();
+    if let (false, Some((_, cells)), Some((_, rows, patches))) = (rects.is_empty(), &gpu.cells, &gpu.rows) {
+        let params: Vec<u8> = geometry.params(m.window, &rects, m.kinds).iter().flat_map(|w| w.to_le_bytes()).collect();
         let params = buffer(&device, "weather_map_params", &params, BufferUsages::UNIFORM);
         let group = device.create_bind_group(
             "weather_map",
             &cache.get_bind_group_layout(&gpu.layout),
-            &BindGroupEntries::sequential((params.as_entire_binding(), cells.as_entire_binding(), rows.as_entire_binding(), &gpu.storage)),
+            &BindGroupEntries::sequential((params.as_entire_binding(), cells.as_entire_binding(), rows.as_entire_binding(), &gpu.storage, patches.as_entire_binding())),
         );
         #[allow(clippy::cast_possible_truncation)]
         let n = rects.len() as u32;

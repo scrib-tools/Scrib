@@ -46,6 +46,7 @@ pub mod ai_lab;
 pub mod ai_lab_data;
 pub mod burning;
 pub mod cloud_lab;
+pub mod weather_lab;
 pub mod day;
 pub mod cloth;
 pub mod effects;
@@ -410,6 +411,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     if setup.level.name == cloud_lab::LEVEL {
         cloud_lab::add(app);
+    }
+    if setup.level.climates.is_some() {
+        weather_lab::add(app);
     }
     if setup.level.name == screen_edges_lab::LEVEL {
         screen_edges_lab::add(app);

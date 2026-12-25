@@ -187,7 +187,7 @@ pub fn odds(rules: &dyn CheckRules, spec: CheckSpec, stat: f64) -> u32       // 
   data (serde, `Eq`; named apart from `sf_ai::htn::EffectDef`): `Disposition(i32)` (on the speaker toward the player),
   `Stat { stat: String, delta: i32 }` (the host makes its `StatOp`: `sf_rpg` has no `sf_stats` dependency and gains
   none), `Fact { key: String, value: i64 }` (a world or AI fact the host routes: Morrowind a global variable; `sf_ai`
-  `AddFact` once the AI lane exposes it), `Gold(i64)`. Rules still never write outside `memory.*` themselves; the
+  `AddFact` once the AI lane exposes it), `Gold(i64)`, `Weather {..}` and `WeatherEnds` (weather over the player for a time, `weather/patches.md`). Rules still never write outside `memory.*` themselves; the
   host applies effects (same split as result scripts). DQ-39c's pack `effects` map (`mw_rpg/src/replies.rs:36-38`)
   moves onto this form in DQ-42b (its crate), not DQ-41c.
 - **Order of one pick:** record -> answer line -> effects -> `RuleFired` (memory writes, once) -> passive query (below)

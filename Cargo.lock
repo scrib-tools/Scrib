@@ -5583,6 +5583,7 @@ dependencies = [
  "sf_tunables_bevy",
  "sf_ui_bevy",
  "sf_weather_bevy",
+ "sf_weathermap_bevy",
  "sf_world",
  "sf_world_bevy",
  "tes3",
@@ -5841,6 +5842,7 @@ dependencies = [
  "sf_water",
  "sf_water_bevy",
  "sf_weather_bevy",
+ "sf_weathermap_bevy",
  "sf_wind_bevy",
  "sf_world",
  "sf_world_bevy",
@@ -11333,6 +11335,7 @@ dependencies = [
  "glam 0.33.12",
  "ron",
  "serde",
+ "serde_json",
  "sf_atmos",
  "sf_coords",
  "sf_records",
@@ -11352,6 +11355,7 @@ dependencies = [
  "bevy_color",
  "bevy_ecs",
  "bevy_light",
+ "bevy_log",
  "bevy_material",
  "bevy_math",
  "bevy_mesh",
@@ -11376,6 +11380,31 @@ dependencies = [
  "sf_weather",
  "sf_wind_bevy",
  "smallvec",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_weathermap_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_asset",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_image",
+ "bevy_math",
+ "bevy_render",
+ "bevy_text",
+ "bevy_time",
+ "bevy_ui",
+ "ron",
+ "serde",
+ "sf_records",
+ "sf_sky_bevy",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "sf_weather",
+ "sf_weather_bevy",
  "workspace-hack",
 ]
 
