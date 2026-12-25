@@ -1,0 +1,24 @@
+// The upscaler level's controls (scene `level-upscale`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Upscalers",
+  sections: [
+    ( name: "Upscaler", rows: [
+      Readout( id: "runs", label: "Running", action: "upscaler" ),
+      Choice( id: "which", label: "Upscaler", tunable: "render.upscaler", options: ["dlss", "fsr"] ),
+      Choice( id: "quality", label: "Quality (taa: no upscaler)", tunable: "render.upscaling", options: ["taa", "native", "quality", "balanced", "performance", "ultra-performance"] ),
+      Slider( id: "sharp", label: "FSR sharpens", tunable: "render.fsr.sharpness", min: 0, max: 1, step: 0.05 ),
+    ]),
+    ( name: "View", rows: [
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+      Toggle( id: "particles", label: "Particle effects", tunable: "fx.enabled" ),
+    ]),
+  ],
+  checks: [
+    ( id: "UP-1", look_for: "cameras front, fence, leaves, cables, particles; at each one Quality on dlss, then fsr, then taa; stand still, then walk slowly sideways. FSR needs a moment after each change of quality: until then the picture is unscaled", questions: [
+      "Standing still: are fences, wires and cables calm and whole with fsr, about as with dlss?",
+      "Walking sideways, and at the runner behind the fence: no trail or ghost that disturbs you?",
+      "Do leaves and particles keep their shape, without smearing?",
+      "Is fsr sharp enough next to dlss, and with which value of FSR sharpens?",
+    ]),
+  ],
+)

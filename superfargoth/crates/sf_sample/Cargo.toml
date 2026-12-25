@@ -44,6 +44,8 @@ sf_ids.workspace = true
 sf_interaction_bevy.workspace = true
 sf_level.workspace = true
 sf_level_bevy.workspace = true
+# The console's `level.` commands.
+sf_level_edit_bevy.workspace = true
 sf_mods.workspace = true
 sf_physics.workspace = true
 # `CharacterCapsule`: doors stop for the character.

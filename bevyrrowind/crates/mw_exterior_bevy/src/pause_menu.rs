@@ -859,6 +859,8 @@ pub(crate) mod tests {
         use mw_player_bevy::unstuck::FreePlayer;
         use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey, SeatState, TargetId};
         let mut app = app_with_rows();
+        // A slow machine: more than one fixed tick a frame, which is what lets go of old messages.
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
         let asked = |app: &mut App| app.world_mut().resource_mut::<Messages<FreePlayer>>().drain().count();
         let ask = |app: &mut App| {
             tap(app, KeyCode::Escape);

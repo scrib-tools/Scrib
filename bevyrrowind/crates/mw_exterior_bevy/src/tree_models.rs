@@ -114,7 +114,7 @@ impl TreeKindsLoad {
             return None;
         }
         // One material for all levels and models that use it.
-        let mut made: Vec<(sf_model::Material, Handle<StandardMaterial>)> = Vec::new();
+        let mut made: Vec<(sf_model::Material, (Handle<StandardMaterial>, bool))> = Vec::new();
         let mut kinds = TreeKinds { species: Vec::new(), models: Vec::new(), variants: self.variants.clone() };
         for (stand_in, loading) in std::mem::take(&mut self.kinds) {
             let loaded = loading.and_then(|l| {
@@ -128,7 +128,8 @@ impl TreeKindsLoad {
                         (Some(mapper), Some(server)) => (mapper.0)(m, server),
                         _ => StandardMaterial::default(),
                     };
-                    let material = assets.materials.as_mut().map(|all| all.add(material)).unwrap_or_default();
+                    let leaf = material.diffuse_transmission > 0.0;
+                    let material = (assets.materials.as_mut().map(|all| all.add(material)).unwrap_or_default(), leaf);
                     made.push((m.clone(), material.clone()));
                     material
                 }), measured))

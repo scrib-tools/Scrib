@@ -1,5 +1,6 @@
 //! The engine's developer tools in this game ([`DevTools`]): frame times (F3), feature switches with their cost (Ctrl+F3), the
-//! console (backquote or F1) with `ab` and `sweep`, and what the command line changes (`--set`, `--tunables`). While a benchmark
+//! console (backquote or F1) with `ab`, `sweep` and
+//! the `level.` commands that change the level one stands in, and what the command line changes (`--set`, `--tunables`). While a benchmark
 //! measures there are no panels and no console, and its report says which values were not the game's own; what it compares
 //! (`--ab`) is changed here.
 
@@ -20,9 +21,13 @@ use sf_devpanel_bevy::run_tunables::RunTunables;
 use sf_devpanel_bevy::switch_probe::SwitchProbePlugin;
 use sf_devpanel_bevy::{MeasuredCamera, RunPlace};
 use sf_diag_bevy::{DiagScenario, DiagSettings};
+use sf_level::Level;
+use sf_level_edit_bevy::{LevelEditHost, LevelEditPlugin};
 use sf_scenekit_bevy::ControlsPause;
 use sf_tunables_bevy::catalog::{Catalog, TunableList, run_overrides};
 use sf_tunables_bevy::overrides::OverrideSet;
+use sf_world::WorldspaceId;
+use sf_world_bevy::ActiveWorldspace;
 
 use crate::ActiveLevel;
 
@@ -81,6 +86,7 @@ const TUNABLES: &[TunableList] = &[
 /// Adds the tools. After [`crate::SamplePlugin`]; a game that ships without them leaves this out.
 pub struct DevTools {
     sets: Vec<OverrideSet>,
+    levels: Option<PathBuf>,
 }
 
 impl DevTools {
@@ -89,7 +95,13 @@ impl DevTools {
     /// # Errors
     /// A file that cannot be read, or something that is no `name=value`. A name or value the game refuses ends its start.
     pub fn new(set: &[String], files: &[PathBuf]) -> Result<Self, String> {
-        Ok(Self { sets: run_overrides(set, files, false, None)? })
+        Ok(Self { sets: run_overrides(set, files, false, None)?, levels: None })
+    }
+
+    /// The console's `level.save` writes into `folder`; without one it saves nothing.
+    #[must_use]
+    pub fn saving_levels_in(self, folder: impl Into<PathBuf>) -> Self {
+        Self { levels: Some(folder.into()), ..self }
     }
 
     /// Every tunable a run of the sample has, without starting one.
@@ -128,8 +140,16 @@ impl Plugin for DevTools {
             .register_required_components::<PlayerCamera, MeasuredCamera>();
         // The open console takes the keys before the game's actions read them.
         app.configure_sets(PreUpdate, ConsoleInputSystems.before(EnhancedInputSystems::Prepare).before(EnhancedInputSystems::Update))
-            .add_plugins((ConsolePlugin, ConsoleOverlayPlugin, PerfPanelPlugin, FeaturesPanelPlugin, SwitchProbePlugin, ConsoleAbPlugin, PanelKeysPlugin));
+            .add_plugins((ConsolePlugin, ConsoleOverlayPlugin, PerfPanelPlugin, FeaturesPanelPlugin, SwitchProbePlugin, ConsoleAbPlugin, PanelKeysPlugin))
+            .insert_resource(LevelEditHost { level: standing, folder: self.levels.clone(), built: |_, _, _| {} })
+            .add_plugins(LevelEditPlugin);
     }
+}
+
+/// The level one plays, for the console's `level.` commands.
+fn standing(world: &World) -> Option<(Level, WorldspaceId)> {
+    let ws = world.get_resource::<ActiveWorldspace>()?.0.clone()?;
+    Some((world.get_resource::<ActiveLevel>()?.0.clone(), ws))
 }
 
 /// An open panel has the mouse and the keys; the game goes on, so that what it shows is the game's.

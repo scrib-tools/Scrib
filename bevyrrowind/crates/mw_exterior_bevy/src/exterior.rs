@@ -889,6 +889,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     app.add_plugins((mw_fx_bevy::GameFxPlugin(options.actors.clone()), mw_fx_bevy::GameClothPlugin(options.actors.clone()), mw_environment_bevy::water_fx::WaterFxPlugin(options.actors.clone())));
     // Who and what pushes the cloth near the camera; nothing of it runs while none swings.
     app.add_plugins(sf_cloth_push_bevy::ClothPushPlugin);
+    // Hot air bends the picture behind it (heat-haze.md), `heat.enabled` off until the owner passed it.
+    app.add_plugins(mw_fx_bevy::GameHeatPlugin(options.actors.clone()));
     // W-SEASTATE: `--off seastate` copies the weather's wind verbatim on the classic 20 km fetch.
     mw_environment_bevy::water::add_sea_state(&mut app, !perf.off.has(Part::SeaState));
     // R1: rain rings on the water follow the weather's rain; `--off water_rain` leaves the water dry.
@@ -1060,6 +1062,9 @@ impl NifSpawner {
         // The worldspace's light layers (content and shadow-only, `WorldspaceLayers::light`):
         // lights reach only their own worldspace's meshes.
         commands.entity(light).try_insert(layers);
+        if info.fire {
+            commands.entity(light).try_insert(mw_fx_bevy::FireLight { light: placement.placement.base.id.clone(), scale: cx.local.scale.max_element() });
+        }
         if root.is_none() {
             commands.entity(light).try_insert(ChildOf(cx.parent));
         }
@@ -2300,6 +2305,10 @@ mod follow_player_tests {
         assert!((app.world().get::<Transform>(anchor).unwrap().translation.x - 3.0).abs() < 1e-6);
     }
 }
+
+#[cfg(test)]
+#[path = "fire_heat_tests.rs"]
+mod fire_heat_tests;
 
 #[cfg(test)]
 mod light_layer_tests {

@@ -1,0 +1,41 @@
+// Hot air that bends the picture behind it (`sf.heat.source`, superfargoth/docs/specs/heat-haze.md): one record per kind of hot air. One
+// more kind is one more record. A dev build shows a saved file at once. Drawn while `heat.enabled` is on; every number is a Guess until the
+// owner looked (visual check HAZE-1).
+//
+// `Plume`: rises from one place. `radius_m`: how wide. `from_m`: where the haze begins above the foot (the flame's tip: a flame is never
+// bent). `height_m`: how high it goes from there. `strength`: how far the picture moves at most, as a share of the radius as it looks.
+// `Layer`: lies on a surface. `depth_m`: the height at which the heat has fallen to 1/e. `bend_mrad`: the most a long look through it is
+// bent, thousandths of a radian. `path_m`: so many metres in full heat bend 63 % of that.
+//
+// Who has one: a level's `heat: [(source: "campfire", at: ...)]`, and the lights of the world named below (`mw.light.heat`).
+[
+  define(kind: "sf.heat.source", id: "campfire", value: Plume(radius_m: 0.35, from_m: 0.7, height_m: 1.6, strength: 0.15)),
+  define(kind: "sf.heat.source", id: "torch", value: Plume(radius_m: 0.1, from_m: 0.25, height_m: 0.6, strength: 0.15)),
+  define(kind: "sf.heat.source", id: "lava", value: Layer(depth_m: 0.5, bend_mrad: 6.0, path_m: 10.0)),
+
+  // The placed lights that are hot, by the light's own id: `source` a plume above, `size` times its metres (1 unless said). A light without a
+  // row has no haze, whatever its FIRE flag says (candles and lanterns have that too); one without the flag has none even with a row. These
+  // are the fires one can stand at (`sf.interact.landmark` in mannerisms.ron). The plume's foot is the light's own place in its model.
+  define(kind: "mw.light.heat", id: "furn_de_firepit_f", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "furn_de_firepit_f_01", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "furn_de_firepit_f_01_400", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "furn_de_firepit_f_200", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "furn_de_firepit_f_323", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "furn_de_firepit_f_400", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "bm_firepit_uni", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "light_fire", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "light_fire_300", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "light_fire_400", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "light_fire_nosmoke", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "light_fire_nosmoke_128", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "light_fire_nosmoke_177", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "light_fire_nosmoke_256", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "light_fire_nosmoke_400", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "light_logpile", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "light_logpile10", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "light_logpile_128", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "light_logpile_177", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "light_logpile_uni", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "light_pitfire00", value: (source: "campfire")),
+  define(kind: "mw.light.heat", id: "light_pitfire01", value: (source: "campfire")),
+]
