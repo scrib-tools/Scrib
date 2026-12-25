@@ -10,6 +10,7 @@ macro_rules! knob {
 }
 
 /// `mounts.enabled`.
+// spec: superfargoth/docs/specs/mounts.md
 pub const MOUNTS_ENABLED: Def<bool> = def!(bool "mounts.enabled" = false)
     .help("Animals one can ride (off until the owner passed their look and their feel)")
     .source(Source::Guess)

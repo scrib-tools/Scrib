@@ -1234,6 +1234,7 @@
         (
             name: "level-step-sounds",
             level: "step-sounds",
+            spec: "superfargoth/docs/specs/step-sounds.md",
             hour: 12.0,
             description: "Greybox for the sounds of feet: four strips to walk on, bare ground, wood, stone and metal, and a stair of blocks to jump from (camera: behind; Insert kit panel: on / off, how loud, how far)",
             look_for: "the log says `audio: cue step_ground_wood ...` on the wooden strip, another ground on each, `audio: cue defaultland ...` after a jump down",
@@ -1652,6 +1653,7 @@
         (
             name: "level-source-sea",
             level: "source-sea",
+            spec: "superfargoth/docs/specs/water-falls-rapids.md",
             camera: "fall",
             hour: 11.0,
             description: "A river from its spring to the sea (water-falls-rapids.md): rapids over stones, a 9 m fall into a pool to dive in, a riffle, a mouth in the surf and a sea that gets 16 m deep; falls and rapids are words on the river's course (cameras overview, rapids, fall, under-fall, riffle, mouth, under, deep; Insert kit panel)",
