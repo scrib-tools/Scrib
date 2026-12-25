@@ -38,6 +38,7 @@ mod talk;
 mod tunables;
 mod usable;
 mod view;
+mod word;
 mod world;
 
 use std::path::PathBuf;
@@ -114,7 +115,8 @@ impl SamplePlugin {
         pool::check(&content.records, fights.creatures())?;
         let bodies = bodies::Bodies::read(&content.records, content.vfs(), |id| people.0.contains_key(id) || fights.creatures().contains_key(id))?;
         let jobs = Jobs::read(&content.records, &content.strings)?;
-        let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs };
+        let deeds = word::deeds(&content.records, fights.creatures())?;
+        let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs, deeds: &deeds };
         let (loot, odd) = Loot::read(&content.records, &known)?;
         warnings.extend(odd);
         let tables = Tables::read(&content.records, &content.items)?;
@@ -197,6 +199,7 @@ impl Plugin for SamplePlugin {
         making::add(app, tables);
         pot::add(app);
         fights.add(app);
+        word::add(app, &content.records);
         meters::add(app, doings);
         pool::add(app, &content.level, &content.records);
         ships::add(app, &content.level);
@@ -220,7 +223,7 @@ impl Plugin for SamplePlugin {
             .configure_sets(FixedUpdate, PhysicsSystems::Step.before(ActionSystems::Sample))
             .add_systems(Startup, (build, player::enter, people::stand, search::stand, making::stand, fight::place).chain())
             .add_systems(PreUpdate, (tune, controls::look_speed).run_if(resource_changed::<Feel>).after(sf_tunables_bevy::TunableSystems::Bind).before(CameraSystems::Input))
-            .add_systems(Update, controls::rebind);
+            .add_systems(Update, (controls::rebind, word::follow));
         options::add(app);
         if let Some(benchmark) = benchmark {
             bench::add(app, benchmark, self.saves.as_deref(), content.game.as_ref());

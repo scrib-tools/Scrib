@@ -26,6 +26,9 @@ bevy_mesh.workspace = true
 bevy_pbr.workspace = true
 # The settle time of a live change.
 bevy_time = { workspace = true, features = ["std"] }
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+# The upload of instance slots.
+sf_bigworld_bevy.workspace = true
 sf_tunables.workspace = true
 sf_tunables_bevy.workspace = true
 sf_vfs.workspace = true
