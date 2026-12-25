@@ -33,7 +33,7 @@
 //! rules, i.e. sneak, light and facing). "In combat or pursuit" is the Alerted band toward the
 //! player (the latched band whose drives pick combat, report or flee) until NPCs carry combat
 //! packages. Knocked down: [`crate::physics::KnockedDown`]; the target dead:
-//! [`crate::physics::Dead`] on the player body. Magically hidden: the player sheet's
+//! no health left ([`fallen`]) on the player body. Magically hidden: the player sheet's
 //! [`crate::visibility::CHAMELEON`] and [`INVISIBILITY`] magnitudes (absent from the stat table
 //! until the effects adapter adds them: never hidden then). Interior: the NPC's worldspace in
 //! [`crate::light_inputs::LightRecords::interiors`]. The choice refreshes every [`REFRESH_S`]
@@ -67,6 +67,7 @@ use sf_coords::WorldPos;
 use sf_interaction_bevy::sf_interaction::object_use::PropMotion;
 use sf_interaction_bevy::sf_interaction::performer::Channel;
 use sf_interaction_bevy::{ActiveUse, CARRY_USE, ObjectUseData, UseProp};
+use sf_combat_bevy::Combatant;
 use sf_records::RecordDb;
 use sf_stats_bevy::{StatTableRes, Stats};
 use sf_tunables_bevy::TunablesAppExt;
@@ -75,7 +76,7 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, U
 use sf_people_bevy::held_host::UseSpace;
 use crate::light_inputs::LightRecords;
 use sf_people_bevy::performer::{Part, WalkerBody};
-use crate::physics::{Dead, KnockedDown};
+use crate::physics::KnockedDown;
 use crate::walkers::ActorSpace;
 
 /// `fMaxHeadTrackDistance` when the record is missing, game units (Morrowind.esm: 400).
@@ -335,6 +336,12 @@ struct PlayerHead {
     chameleon: f32,
 }
 
+/// Whether the player's body lies dead, by its health as the fights read it ([`sf_ai_bevy::combat::Fallen`]). The marker
+/// [`crate::physics::Dead`] is for those who die for good and never on the player (BG-587).
+pub(crate) fn fallen(fighter: Option<&Combatant>) -> bool {
+    fighter.is_some_and(|c| c.fighter.dead())
+}
+
 /// Sets every awake NPC's look target (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 pub(crate) fn track_heads(
@@ -346,7 +353,7 @@ pub(crate) fn track_heads(
     table: Option<Res<StatTableRes>>,
     glances: Option<Res<AiGlances>>,
     mut state: Local<HeadTrackState>,
-    players: Query<(&ActionBody, &Transform, &Perceivable, Has<Dead>), With<PlayerBody>>,
+    players: Query<(&ActionBody, &Transform, &Perceivable, Option<&Combatant>), With<PlayerBody>>,
     sheets: Query<(&PlayerCharacter, &Stats)>,
     npcs: Query<(Entity, &Mover, Option<&AiAwareness>, Option<&ActorSpace>, Has<KnockedDown>, Has<Dormant>), With<AiActor>>,
     (uses, props, data, bodies): (
@@ -357,10 +364,10 @@ pub(crate) fn track_heads(
     ),
     mut animators: Query<&mut Animator>,
 ) {
-    let player = players.iter().next().map(|(body, transform, p, dead)| {
+    let player = players.iter().next().map(|(body, transform, p, fighter)| {
         let feet = body.frame_origin.offset(transform.translation);
         let (invisibility, chameleon) = host_hidden_magnitudes(table.as_deref(), sheets.iter());
-        PlayerHead { feet, head: feet.offset(Vec3::Y * p.head_m), dead, invisibility, chameleon }
+        PlayerHead { feet, head: feet.offset(Vec3::Y * p.head_m), dead: fallen(fighter), invisibility, chameleon }
     });
     // `Actors::update`: the timer wraps at the refresh, and the frame it reads 0 refreshes.
     if state.timer_s >= settings.refresh_s {

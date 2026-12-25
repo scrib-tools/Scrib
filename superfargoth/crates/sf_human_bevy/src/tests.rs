@@ -8,13 +8,14 @@ use bevy::mesh::morph::MeshMorphWeights;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 use sf_character_bevy::{OnStage, SfCharacterPlugin, StageCopy, ViewCopy};
+use sf_human::races::{Race, RaceMember, Races, SkinTones};
 use sf_human::{Deltas, HumanLook, HumanShape, Shape, ShapeKind, evaluate, sample};
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_view_bevy::stage_layers;
 
 use crate::{Human, HumanBody, HumanLibrary, HumanPlugin, HumanStats, MADE_UP};
 
-fn app(enabled: bool) -> App {
+pub(crate) fn app(enabled: bool) -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin, TunablesPlugin))
         .init_asset::<Mesh>()
@@ -35,7 +36,7 @@ fn weights(of: &[(&str, f32)]) -> HumanShape {
     HumanShape(of.iter().map(|(n, w)| ((*n).to_owned(), *w)).collect())
 }
 
-fn body(app: &App, who: Entity) -> &HumanBody {
+pub(crate) fn body(app: &App, who: Entity) -> &HumanBody {
     app.world().get::<HumanBody>(who).expect("a body")
 }
 
@@ -52,14 +53,14 @@ fn shown(app: &mut App, who: Entity, shape: &HumanShape) {
 }
 
 /// Enough frames for anything still under way.
-fn wait(app: &mut App) {
+pub(crate) fn wait(app: &mut App) {
     for _ in 0..30 {
         app.update();
         std::thread::sleep(Duration::from_millis(2));
     }
 }
 
-fn person(app: &mut App, human: Human) -> Entity {
+pub(crate) fn person(app: &mut App, human: Human) -> Entity {
     let shape = human.shape.clone();
     let who = app.world_mut().spawn(human).id();
     shown(app, who, &shape);
@@ -401,4 +402,71 @@ fn a_person_on_stage_has_a_copy_of_every_mesh_in_every_frame() {
     whole(&mut app);
     switch(&mut app, false);
     assert_eq!((copies(&mut app), skins(&mut app)), (Vec::new(), 0));
+}
+
+fn folk(app: &mut App, tone: [f32; 3]) {
+    let mut library = app.world_mut().resource_mut::<HumanLibrary>();
+    let skin = SkinTones { tone, spread: 0.2, regions: [("face".to_owned(), [1.0; 3]), ("hand".to_owned(), [0.5; 3])].into() };
+    let race = Race { shape: [("legs".to_owned(), 0.5)].into(), spread: [("legs".to_owned(), 0.3)].into(), skin: Some(skin) };
+    let races = Races { all: [("reed folk.slim".to_owned(), race)].into(), ..Races::clone(library.races()) };
+    library.set_races(races);
+}
+
+fn member(person: u64) -> RaceMember {
+    RaceMember { race: "reed folk.slim".to_owned(), person }
+}
+
+/// Waits for that member, then: how high the head is, the skin's colour, and whether its meshes have colours of their own.
+fn seen(app: &mut App, who: Entity, wanted: Option<&RaceMember>) -> (f32, Color, bool) {
+    wait(app);
+    let b = body(app, who);
+    assert_eq!(b.member(), wanted);
+    let (head, mesh) = (b.joints()[b.model().unwrap().joint("head").unwrap() as usize], b.meshes().next().unwrap());
+    let colored = b.meshes().all(|m| app.world().resource::<Assets<Mesh>>().get(&app.world().get::<Mesh3d>(m).unwrap().0).unwrap().contains_attribute(Mesh::ATTRIBUTE_COLOR));
+    let material = &app.world().get::<MeshMaterial3d<StandardMaterial>>(mesh).unwrap().0;
+    (height(app, head), app.world().resource::<Assets<StandardMaterial>>().get(material).unwrap().base_color, colored)
+}
+
+#[test]
+fn a_member_of_a_people_has_its_build_and_skin_and_the_same_number_is_the_same_person() {
+    let mut app = app(true);
+    folk(&mut app, [0.3, 0.2, 0.1]);
+    let plain = person(&mut app, Human::default());
+    let first = person(&mut app, Human { member: Some(member(1)), ..Human::default() });
+    let again = person(&mut app, Human { member: Some(member(1)), ..Human::default() });
+    let other = person(&mut app, Human { member: Some(member(2)), ..Human::default() });
+    let (low, grey, bare) = seen(&mut app, plain, None);
+    let (tall, tone, colored) = seen(&mut app, first, Some(&member(1)));
+    assert!(!bare && colored && tone != grey);
+    assert!((tall - low).abs() > 1e-3, "its own legs");
+    assert_eq!(seen(&mut app, again, Some(&member(1))), (tall, tone, true));
+    let (_, second, _) = seen(&mut app, other, Some(&member(2)));
+    assert_ne!(second, tone);
+    // On top of who they are.
+    app.world_mut().get_mut::<Human>(first).unwrap().shape = weights(&[("legs", 1.0)]);
+    let higher = seen(&mut app, first, Some(&member(1))).0;
+    assert!((higher - tall - 0.4).abs() < 1e-3, "{tall} to {higher}");
+    // The people was read anew.
+    folk(&mut app, [0.1, 0.2, 0.3]);
+    assert_ne!(seen(&mut app, first, Some(&member(1))).1, tone);
+    // Back to nobody's: the shared colour, no colours in the mesh.
+    app.world_mut().get_mut::<Human>(first).unwrap().member = None;
+    let (_, color, colored) = seen(&mut app, first, None);
+    assert!(color == grey && !colored);
+}
+
+#[test]
+fn colours_of_people_who_are_gone_do_not_pile_up_and_a_people_nobody_knows_is_the_model() {
+    let mut app = app(true);
+    folk(&mut app, [0.3, 0.2, 0.1]);
+    let who = person(&mut app, Human { member: Some(member(0)), ..Human::default() });
+    for n in 1..12 {
+        app.world_mut().get_mut::<Human>(who).unwrap().member = Some(member(n));
+        seen(&mut app, who, Some(&member(n)));
+    }
+    let count = app.world().resource::<Assets<StandardMaterial>>().len();
+    assert!(count <= 3, "{count} materials for one person");
+    let lost = Some(RaceMember { race: "nobody".to_owned(), person: 1 });
+    app.world_mut().get_mut::<Human>(who).unwrap().member.clone_from(&lost);
+    assert!(!seen(&mut app, who, lost.as_ref()).2);
 }

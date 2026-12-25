@@ -123,7 +123,7 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 - **Under water** (`fx.below.enabled`, off): the record's `below` (`superfargoth/crates/sf_fx/src/below.rs`), played by `superfargoth/crates/sf_water_fx_bevy/src/below.rs` while the
   eye is under: specks round it by murk, breath by the air left, plunge, limbs, falls. Fed by `bevyrrowind/crates/mw_environment_bevy/src/below.rs`.
 - **Legs that wade** (`fx.wading.enabled`, off): the record's `wade` (`Wade`, `superfargoth/crates/sf_fx/src/wade.rs`). By each foot's own speed: it
-  goes in, throws water ahead while pushed through, comes out, drips ever slower. A standing foot under a wave: nothing. `WadingPlugin`
+  goes in, throws water ahead while pushed through (from 5 m/s on spray, `wade_spray`), comes out, drips ever slower. A standing foot under a wave: nothing. `WadingPlugin`
   (`superfargoth/crates/sf_water_fx_bevy/src/wading.rs`, no renderer) follows the feet a host lists each frame in `WadingFeet`; `drawn_feet`
   (`superfargoth/crates/sf_controller_bevy/src/lib.rs`) says where an animated body's are; the game lists whoever is within `reach_m` of the eye
   (`bevyrrowind/crates/mw_environment_bevy/src/wading.rs`). Size: speed over `from_mps`, times the body's girth. `scene level-wade` (WA-48).

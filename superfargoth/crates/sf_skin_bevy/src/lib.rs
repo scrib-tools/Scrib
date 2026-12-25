@@ -59,9 +59,16 @@ pub const LOOKS: FeatureSwitch = FeatureSwitch::new(&ENABLED).label("Skin, eyes 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct BodyPart(pub String);
 
-/// The material the mesh came with.
-#[derive(Component)]
+/// On a mesh while it wears a look, in place of its `MeshMaterial3d<StandardMaterial>`: the material it came with. What copies a mesh takes
+/// this one and the [`BodyPart`], and the copy is dressed as its part is.
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct Undressed(Handle<StandardMaterial>);
+
+impl Undressed {
+    pub fn material(&self) -> &Handle<StandardMaterial> {
+        &self.0
+    }
+}
 
 /// The looks there are. Written anew by the host when its file changes: every part follows.
 #[derive(Resource, Clone, Debug, Default)]
@@ -185,7 +192,12 @@ fn dress(
         // Not loaded yet: the next frame.
         let Some(base) = standard.get(&own.0) else { continue };
         let Made { materials, tables } = &mut *made;
-        let handle = materials.entry((own.0.id(), part.0.clone())).or_insert_with(|| {
+        let key = (own.0.id(), part.0.clone());
+        if !materials.contains_key(&key) {
+            // Those of materials that are gone.
+            materials.retain(|(own, _), _| standard.contains(*own));
+        }
+        let handle = materials.entry(key).or_insert_with(|| {
             // The texture slot of an eye or of hair stays the renderer's white.
             let table = match &look {
                 BodyLook::Skin(s) => Some(tables.entry(s.scatter.to_bits()).or_insert_with(|| images.add(table_image(s.scatter))).clone()),
