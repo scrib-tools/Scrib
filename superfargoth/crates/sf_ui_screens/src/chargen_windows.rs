@@ -442,6 +442,19 @@ impl ChargenWindowsScreen {
         }
     }
 
+    /// Confirm does something on the focus ([`Self::activate`], with the keys or a pad).
+    pub(crate) fn confirms(&self) -> bool {
+        match self.focus {
+            Some(ChargenWindowsPart::Field(_) | ChargenWindowsPart::Done) => self.model.done.is_some(),
+            // The pick of the first list goes on; the others' is made by the move itself.
+            Some(ChargenWindowsPart::Item(part, _)) => {
+                self.picked(part).is_none() || self.model.parts.iter().position(|p| matches!(p, ChargenWindowPart::List { .. })) == Some(part)
+            }
+            Some(ChargenWindowsPart::Turn) | None => false,
+            Some(_) => true,
+        }
+    }
+
     /// Activating an entry (module docs); `click`: with the pointer.
     pub fn activate(&mut self, entry: ChargenWindowsPart, click: bool) -> Option<ChargenWindowsIntent> {
         if !self.exists(entry) {
