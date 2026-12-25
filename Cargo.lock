@@ -11172,6 +11172,7 @@ dependencies = [
  "sf_records",
  "sf_script_bevy",
  "sf_ship",
+ "sf_tunables",
  "sf_tunables_bevy",
  "sf_water",
  "sf_water_host_bevy",
