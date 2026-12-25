@@ -46,7 +46,7 @@
 <li>People follow you or attack when a quest says so.</li>
 </ul>
 <h2>New today, after version 1</h2>
-<p>Only in the second build: step sounds by the ground, spells made of words, people who settle their feet and catch themselves when pushed, a river from its spring to the sea, skin and eyes that answer to light, a break-in from start to end. A script opened each place once, without an error. Nothing in them was played, judged or measured.</p>
+<p>In the second and third build: step sounds by the ground, spells made of words, people who settle their feet and catch themselves when pushed, a river from its spring to the sea, skin and eyes that answer to light, a break-in from start to end. A script opened each place once, without an error. Nothing in them was played, judged or measured.</p>
 <ul>
 <li><b>The shore:</b> its simulated square moves beside the frame instead of stalling it, wet sand reaches under the waves, and a river keeps its own colour down to the sea.</li>
 <li><b>A generated world to walk in</b>, with trees, shrubs and rocks. It takes about 80 seconds to fill.</li>
@@ -78,9 +78,10 @@
 </ul>
 <h2>Still wrong</h2>
 <ul>
-<li><b>In both of today's builds, scripts of things and people get no dice and no spells:</b> every throw is 0, and no script can give, take or notice a spell or illness (BG-593). Repaired for the next build, tests still running.</li>
+<li><b>The real human body wears broken clothes:</b> the shirt's collar and the lower edges of shirt and cuirass stand out in spikes, and the sliders of the face do nothing yet. Only in its test place.</li>
+<li>In your first two builds the scripts of things and people get no dice and no spells (BG-593). The third's log no longer reports it; no such script was tried.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
-<li><b>The smugglers' cave is hard, and nobody has played it with today's rules.</b> As you asked, no milder numbers: people strike with the weapon they really hold, with their own strength and skill, and a new character starts with empty hands. The nearest weapon, an iron dagger that belongs to nobody, lies in the Census and Excise Office beside the start, a few steps inside. If it is too hard: Options, Gameplay, Difficulty, Story (nobody played on it yet).</li>
+<li><b>The smugglers' cave is hard, and nobody has played it with today's rules.</b> As you asked, no milder numbers: people strike with the weapon they really hold, with their own strength and skill, and a new character starts with empty hands. The nearest weapon, an iron dagger that belongs to nobody, lies in the Census and Excise Office beside the start. If it is too hard: Options, Gameplay, Difficulty, Story (nobody played on it yet).</li>
 <li><b>The fourth milestone is not passed:</b> ten lessons cost about 3,600 gold and the scripted run earned about 100, so no level is in it.</li>
 <li><b>Walking through Balmora still stutters a little on High:</b> 9 to 12 slow frames in 65 seconds at 1440p, the worst 64 ms (BG-356).</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), and you can get wedged in an archway at the strider port (BG-421).</li>
@@ -92,8 +93,8 @@
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Where it stands</h2>
-<p>Version 19 is on <code>main</code> since 15:54, every test green. Version 20 is being tested once more, with repairs, due about 20:00. The tools that make worlds from text files are on their own <code>main</code> since 18:39, tests green. <b>What you play now is your second build</b>, ready since 18:01: <code>bash target/night/owner_ow16.sh</code>. New Game, a fight and the frame rate are not tried in it. The place with the river and the sea stands still for about 12 seconds after it opens, (BG-589). The first build still works: <code>bash target/night/owner_ow15.sh</code>. Your saves stay untouched by both.</p>
-<p><b>Start both only with these commands:</b> each puts its own prepared game data in place. Started another way, on data that does not fit, everybody stands without movement (BG-590). A repair is written, not yet tried in the game.</p>
+<p>Version 19 is on <code>main</code> since 15:54, every test green. Version 20 is being tested once more, with repairs, due about 20:00. The tools that make worlds from text files are on their own <code>main</code> since 18:39, tests green. <b>Your third build is ready</b> since 19:40: <code>bash target/night/owner_ow17.sh</code>. A script opened its main menu, without an error. New Game, a fight and the frame rate are not tried in it. The river and sea place stands still for 12 seconds after it opens (BG-589). The second build still works: <code>bash target/night/owner_ow16.sh</code>. A fourth and last build follows tonight. Your saves stay untouched by all of them.</p>
+<p><b>Start them only with these commands:</b> each puts its own prepared game data in place. Started another way, on data that does not fit, everybody stands without movement (BG-590; repair written, not yet tried in the game).</p>
 <p>Tried on version 18 by a script: "I am stuck" in the pause menu freed the player at the strider port's archway, and a save from a place whose mod is gone brings you to the main menu with a line that says why (BG-561). If you add a mod, use "Prepare the world again" in the main menu's Options.</p>
-<p>In a scripted hour of play nothing crashed, but memory rose by about 0.4 GB in 20 minutes, twice (BG-574, cause not known).</p>
+<p>In a scripted hour nothing crashed, but memory rose by 0.4 GB in 20 minutes, twice (BG-574, cause not known).</p>
 </body></html>
