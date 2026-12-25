@@ -30,6 +30,12 @@ pub struct HumanPlace {
     /// The host's names of what is worn. Empty: nothing.
     #[serde(default)]
     pub worn: Vec<String>,
+    /// Someone of a people, by the host's name; `shape` comes on top. None: the model as it is.
+    #[serde(default)]
+    pub race: Option<String>,
+    /// Who of `race`: the same number is the same person.
+    #[serde(default)]
+    pub person: u64,
 }
 
 impl HumanPlace {
@@ -39,6 +45,8 @@ impl HumanPlace {
             Some("human: empty model".into())
         } else if self.does.as_ref().is_some_and(|d| d.trim().is_empty()) {
             Some(format!("human {:?}: does has no name", self.model))
+        } else if self.race.as_ref().is_some_and(|r| r.trim().is_empty()) {
+            Some(format!("human {:?}: race has no name", self.model))
         } else if self.head.as_ref().is_some_and(|h| h.trim().is_empty()) {
             Some(format!("human {:?}: head has no name", self.model))
         } else if !(self.at.is_finite() && self.yaw.is_finite()) {

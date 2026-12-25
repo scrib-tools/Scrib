@@ -13,22 +13,32 @@ use super::*;
 const FOLDER: &str = "tea-room/";
 
 /// A fenced block: the path in the line before it, if that is all there is on it, and its text.
-struct Block {
-    path: Option<String>,
-    text: String,
+pub(super) struct Block {
+    pub(super) path: Option<String>,
+    pub(super) text: String,
 }
 
-fn guide() -> String {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/starter-guide.md");
+/// A page of `superfargoth/docs/`.
+pub(super) fn page(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs").join(name);
     std::fs::read_to_string(path).expect("the guide is there").replace("\r\n", "\n")
 }
 
+fn guide() -> String {
+    page("starter-guide.md")
+}
+
 fn blocks(part: &str) -> Vec<Block> {
+    blocks_in(part, FOLDER)
+}
+
+/// The blocks of `part`, their paths without `folder`.
+pub(super) fn blocks_in(part: &str, folder: &str) -> Vec<Block> {
     let (mut found, mut before, mut lines) = (Vec::new(), "", part.lines());
     while let Some(line) = lines.next() {
         if line.starts_with("```") {
             let text = lines.by_ref().take_while(|l| *l != "```").fold(String::new(), |all, l| all + l + "\n");
-            let path = before.strip_prefix('`').and_then(|l| l.strip_suffix('`')).and_then(|l| l.strip_prefix(FOLDER));
+            let path = before.strip_prefix('`').and_then(|l| l.strip_suffix('`')).and_then(|l| l.strip_prefix(folder));
             found.push(Block { path: path.map(str::to_owned), text });
         } else if !line.is_empty() {
             before = line;
@@ -44,7 +54,7 @@ fn steps() -> Vec<Vec<(String, String)>> {
     steps.map(|s| blocks(s).into_iter().filter_map(|b| Some((b.path?, b.text))).collect()).collect()
 }
 
-fn write(folder: &Path, files: &[(String, String)]) {
+pub(super) fn write(folder: &Path, files: &[(String, String)]) {
     for (path, text) in files {
         let path = folder.join(path);
         std::fs::create_dir_all(path.parent().expect("in the folder")).expect("a folder");
@@ -61,7 +71,7 @@ fn followed() -> TempDir {
 }
 
 /// What the command does with the folder, up to the window; else what it says.
-fn load(folder: &Path, level: &str) -> Result<(), String> {
+pub(super) fn load(folder: &Path, level: &str) -> Result<(), String> {
     let content = Content::load_mod(folder, level).map_err(|e| e.to_string())?;
     SamplePlugin::new(content).map(|_| ())
 }

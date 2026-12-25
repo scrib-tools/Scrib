@@ -765,6 +765,9 @@ camera, amount, limits, what runs (`fx-load`). Proof: `level/effects_tests.rs`; 
 Scene `level-wade` (`levels/wade.ron` + `.kit.ron`): one pool over terraces from ankle to chest depth; one person walks, one runs to and fro, the
 player starts on the dry deck. Panel: legs splash, who jumps in, ripples, how many drops. Proof that feet in water ask: `mw_environment_bevy` `wading_fx_tests.rs`.
 
+Scene `level-wade-river` (`levels/wade-river.ron` + `.kit.ron`; WA-51): a solved river, wide and slow, then narrow and fast, a person standing in each; the
+player starts on the bank. Panel: foam round who stands, from which current, legs splash, ripples. Proof: `level/wade_tests.rs`.
+
 ## Fire level (2026-12-24; awaiting owner, FX-2)
 
 Scene `level-fire` (`levels/fire-lab.ron` + `.kit.ron` + `.emitters.ron`): 60 m floor at dusk. `level/burning.rs`, for any level with the word
@@ -792,6 +795,12 @@ Scene `level-human` (`levels/human.ron` + `.kit.ron`): three people of the model
 `level/human.rs`, for any level with the word `humans`: a `Human` at each place. The kit's rows act on the first: `human.shape.<name>`,
 `human.face.<name>`; one more slider is one more row. They walk on the spot: `level/human_moves.rs` reads
 `human/moves.ron` (Quaternius `Walk_Loop`, `Idle_Loop` on the pack's own skeleton, Git LFS, no install needed). Panel: shown or not, what they do, camera, leg length, weight, jaw, open mouth. Proof: `level/human_tests.rs`.
+
+## Peoples level (2026-12-25; awaiting owner, HUM-3)
+
+Scene `level-human-races` (`levels/human-races.ron` + `.kit.ron`): three persons of each of two made-up peoples (`records/human_lab.ron`), by the
+words `race` and `person` of `humans`. Panel: of which people the first is (every loaded `sf.human.race`), who of them, leg length on top, skin in
+the light, camera. Proof: `level/human_tests.rs` `the_peoples_of_their_scene_are_there_and_the_panel_picks_among_them`.
 
 ## Looks level (2026-12-25; awaiting owner, LOOKS-1)
 
