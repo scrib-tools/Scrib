@@ -34,3 +34,6 @@ MERGED: claude/after-human-creator into claude/after (25 December). On the merge
 
 Checked again on `claude/after` (25 December, 18:35): at d261098e4 all of `mw_rpg_bevy` 856, `sf_human` 64, `sf_human_bevy` 13; at a69cd3764 in `mw_exterior_bevy` the tests named human, cloth and chargen (18), and the
 cloth tests of `sf_cloth_world_bevy` and `sf_cloth_push_bevy` (3): green. `all_walk_on_the_ground_and_the_panel_makes_them_stand` needs the real clips: in the cloud first `git lfs pull -I 'bevyrrowind/assets/animation/quaternius/**'`.
+
+Looked again at 18:55 (25 December), no code changed: nothing of this lane is outside `claude/after`. The red tests of `ci/after15` and `ci/b20c` and the clippy error of `ci/after17` (`first_start_tests.rs`:290) have their
+repairs in `claude/after`; `ci/after19` holds them and was still running. At dbd74e72a the design, tunables, content and wiki checks are green; nothing was compiled in this run. `change_look` is not begun: no new slice tonight (`direction.md` 17:50).
