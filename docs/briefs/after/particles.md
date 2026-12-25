@@ -1,5 +1,11 @@
 # After particles: rain, smoke and fire on the GPU system
 
+**To test, new (25th): fire in the engine's own sample, without Morrowind.** `cargo run -p sf_sample fire`: a fire and two torches at dusk. Look for: flames that stand on the logs and on the posts, smoke, light round them; E puts one out
+and lights it again. Built: `sf_sample/src/flames.rs`; which kind of lamp burns with which effect is a record (`sample.flame`, `records/effects.ron`), so one more needs a file. No switch: it is the sample's own level.
+Not compiled and not tested yet (25th, 20:15).
+Next there: legs that splash in its pool (`WadingFeet`), sparks of blows; the two effects are copies of the game's `fx/torch_flame.ron` and `campfire.ron`: the originals belong in `superfargoth/base/framework/records/`, for both.
+For `level-hosts-home` (`direction.md`, 25th 17:50): `mw_exterior_bevy/src/level/burning.rs` needs of the game only the lamp (`mw_world::LightInfo`), `mw_assets::gpu_particles` for the old arm, and `SharedVfs`.
+
 **MERGED: claude/after-particles** (25th, BG-577). To test: `scene level-fire`, Weather to Rain, midday and 19:00. Smoke, splashes and mist should be lit like the ground beside them, not brown. No switch, it is a repair. Colour not judged by anyone: the told sky is rather blue (noon, clear: 5200, 10900, 23000 lx in red, green, blue).
 
 **MERGED: claude/after-particles into claude/after at 223b9c328** (realistic fire and smoke, first version).

@@ -13,6 +13,7 @@ mod death;
 mod dev;
 mod doors;
 mod fight;
+mod flames;
 mod foes;
 mod foreign;
 mod hud;
@@ -72,6 +73,7 @@ pub use bodies::{BODY_KIND, BodiesPlugin, Body, Dressed, Gait, Other, Worn};
 pub use content::{BASE, Content, items};
 pub use fight::{Blade, CREATURE_KIND, Creature, Fight, Figure, MoveFiles, PLAYER_KIND, PlayerFight, SlotTime, Throw};
 pub use dev::DevTools;
+pub use flames::{EnginePictures, FLAME_KIND, Flame};
 pub use hud::HudPlugin;
 pub use jobs::Jobs;
 pub use lamps::LampPlugin;
@@ -103,7 +105,7 @@ pub struct SamplePlugin {
 }
 
 /// The files, and what was read and checked from them.
-type Parts = (Content, UiKeymap, People, Lines, Jobs, Fights, Loot, Tables, Doings, bodies::Bodies);
+type Parts = (Content, UiKeymap, People, Lines, Jobs, Fights, Loot, Tables, Doings, bodies::Bodies, flames::Flames);
 
 impl SamplePlugin {
     /// # Errors
@@ -116,6 +118,7 @@ impl SamplePlugin {
         pool::check(&content.records, fights.creatures())?;
         let bodies = bodies::Bodies::read(&content.records, content.vfs(), |id| people.0.contains_key(id) || fights.creatures().contains_key(id))?;
         let jobs = Jobs::read(&content.records, &content.strings)?;
+        let flames = flames::Flames::read(&content.records)?;
         let deeds = word::deeds(&content.records, fights.creatures())?;
         let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs, deeds: &deeds };
         let (loot, odd) = Loot::read(&content.records, &known)?;
@@ -124,7 +127,7 @@ impl SamplePlugin {
         items::check(&content.level, &content.records, &content.items, &people, fights.creatures(), &loot, &tables)?;
         let doings = Doings::read(&content.records, &content.items)?;
         let lines = Lines::read(&content.records, &known, &content.strings)?;
-        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot, tables, doings, bodies))), saves: None, menu: false, loading: false, seed: 0, warnings })
+        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot, tables, doings, bodies, flames))), saves: None, menu: false, loading: false, seed: 0, warnings })
     }
 
     /// What [`Self::new`] found odd, but stops nothing; for whoever starts the game to tell: there is no log yet.
@@ -162,7 +165,7 @@ impl SamplePlugin {
 impl Plugin for SamplePlugin {
     fn build(&self, app: &mut App) {
         let taken = self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (mut content, keymap, people, lines, jobs, fights, loot, tables, doings, bodies) = taken.expect("a plugin builds once");
+        let (mut content, keymap, people, lines, jobs, fights, loot, tables, doings, bodies, flames) = taken.expect("a plugin builds once");
         for line in &content.left_out {
             warn!("{line}");
         }
@@ -192,7 +195,7 @@ impl Plugin for SamplePlugin {
         controls::add(app);
         usable::add(app, &content);
         items::add(app, &content.level, content.items);
-        app.insert_resource(people).insert_resource(bodies).insert_resource(lines).init_resource::<Story>();
+        app.insert_resource(people).insert_resource(bodies).insert_resource(flames).insert_resource(lines).init_resource::<Story>();
         talk::add_settings(app);
         jobs::add(app, jobs);
         doors::add(app);
@@ -234,7 +237,7 @@ impl Plugin for SamplePlugin {
 }
 
 /// The level in its worldspace: the engine places it (`sf_level_bevy::place`), and what can be used learns its body.
-fn build(mut host: LevelHost, level: Res<ActiveLevel>, active: Res<ActiveWorldspace>, mut usables: ResMut<usable::Usables>) {
+fn build(mut host: LevelHost, level: Res<ActiveLevel>, active: Res<ActiveWorldspace>, mut usables: ResMut<usable::Usables>, flames: Res<flames::Flames>) {
     let Some(ws) = &active.0 else { return };
     for placed in host.place(&level.0, ws) {
         let Some(point) = &placed.point else { continue };
@@ -243,7 +246,8 @@ fn build(mut host: LevelHost, level: Res<ActiveLevel>, active: Res<ActiveWorldsp
             Shape::Box { size } if placed.kind == PlacedAs::Prop => 0.5 * size.y,
             _ => 0.0,
         };
-        host.commands.entity(placed.entity).insert(lamps::Shines { placement: point.placement, object: point.object, lift });
+        let flame = level.0.objects[placed.index].interact.as_ref().and_then(|kind| flames.of.get(kind.as_str())).cloned();
+        host.commands.entity(placed.entity).insert(lamps::Shines { placement: point.placement, object: point.object, lift, flame });
         if let Some(body) = placed.body {
             usables.set_body(placed.index, body, (placed.kind == PlacedAs::Prop).then_some(lift));
         }

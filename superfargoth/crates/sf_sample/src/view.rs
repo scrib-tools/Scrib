@@ -43,6 +43,7 @@ impl Plugin for ViewPlugin {
             let level = Arc::new(app.world().resource::<ActiveLevel>().0.clone());
             sf_shore_host_bevy::add(app, &level, &WorldspaceId::new(&level.name));
         }
+        crate::flames::add_drawn(app);
         if app.world().contains_resource::<DiagScenario>() {
             crate::bench::add_view(app);
         }

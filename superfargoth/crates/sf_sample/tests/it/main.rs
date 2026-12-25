@@ -10,6 +10,7 @@ mod death;
 mod dev;
 mod door;
 mod fight;
+mod flames;
 mod foreign;
 mod gossip;
 mod guide;

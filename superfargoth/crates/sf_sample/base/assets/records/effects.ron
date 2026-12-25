@@ -1,0 +1,122 @@
+// Fire and smoke, drawn by the engine (`sf.fx.effect`; every word: superfargoth/docs/specs/particles.md), and which kind of lamp
+// (objects.ron) burns with which (`sample.flame`, its id the kind's). One more flame is one more of each.
+// `texture`: `engine://` is the engine's own folder (superfargoth/base), `sf_ui_content://` a mod's `assets/`.
+// Every value is a Guess until the owner looked.
+[
+  define(kind: "sample.flame", id: "sample/torch", value: (effect: "sample/torch_flame")),
+  // The light stands over the logs, the flame starts among them.
+  define(kind: "sample.flame", id: "sample/fire", value: (effect: "sample/campfire", below_m: 0.45)),
+
+  define(kind: "sf.fx.effect", id: "sample/torch_flame", value: (
+    max_distance_m: 120.0,
+    emitters: [
+      // The flame: a sheet of a simulated fire that goes round (`flipbook`), about two cards at a time, each from a moment of its own, half
+      // of them mirrored. The card is 0.4 m wide and 0.8 m high, the flame on it about 0.55 m.
+      (
+        spawn: Rate(0.8),
+        shape: Disc(radius: 0.015),
+        life_s: (2.5, 2.5),
+        size_m: [(0.0, 0.4)],
+        color: [(0.0, (1.0, 0.21, 0.007, 0.0)), (0.3, (1.0, 0.21, 0.007, 1.0)), (0.7, (1.0, 0.21, 0.007, 1.0)), (1.0, (1.0, 0.21, 0.007, 0.0))],
+        facing: Upright, tall: 2.0, lean: 0.04,
+        texture: "engine://framework/fx/torch.png", flipbook: (columns: 8, rows: 8, per_s: 30, motion: 0.1525),
+        core: (1.0, 0.79, 0.26),
+        cover: 0.6,
+        light: Glow(nits: 115.2, on_screen: 0.25),
+        soft_m: 0.05,
+        capacity: 64,
+        inherit_tint: false,
+      ),
+      // The sparks, about five at a time.
+      (
+        spawn: Rate(5),
+        shape: Cone(radius: 0.04, angle_deg: 14.0),
+        speed: (0.8, 1.8),
+        life_s: (0.5, 1.4),
+        gravity: -0.05,
+        drag: 0.8,
+        wind: 0.7,
+        size_m: [(0.0, 0.008), (1.0, 0.003)],
+        color: [(0.0, (1.0, 0.45, 0.08, 1.0)), (1.0, (0.69, 0.05, 0.003, 0.0))],
+        blend: Add,
+        light: Glow(nits: 115.2, on_screen: 0.25),
+        facing: Velocity, stretch_s: 0.015,
+        capacity: 64,
+        inherit_tint: false,
+      ),
+      // The smoke, thin, from the tongues' tips up; lit by sun, moon, sky and lamps.
+      (
+        spawn: Rate(1.5),
+        shape: Cone(radius: 0.04, angle_deg: 6.0),
+        speed: (0.8, 1.2),
+        life_s: (2.5, 4.0),
+        gravity: -0.02,
+        drag: 0.4,
+        wind: 0.6,
+        size_m: [(0.0, 0.15), (1.0, 0.95)],
+        color: [(0.0, (0.2, 0.19, 0.18, 0.0)), (0.25, (0.2, 0.19, 0.18, 0.14)), (1.0, (0.3, 0.3, 0.3, 0.0))],
+        start_deg: (-40, 40), spin_deg_s: 4,
+        texture: "engine://framework/fx/smoke.png", flipbook: (columns: 8, rows: 8, motion: 0.0315, lit: true),
+        light: Lit, soft_m: 0.3,
+        capacity: 64,
+        inherit_tint: false,
+      ),
+    ],
+  )),
+
+  define(kind: "sf.fx.effect", id: "sample/campfire", value: (
+    max_distance_m: 150.0,
+    emitters: [
+      // The flames: a sheet of a simulated fire on a bed, about two cards at a time; the card is 0.95 m wide, the flames on it about as high.
+      (
+        spawn: Rate(0.8),
+        shape: Disc(radius: 0.08),
+        life_s: (2.5, 2.5),
+        size_m: [(0.0, 0.95)],
+        color: [(0.0, (1.0, 0.21, 0.007, 0.0)), (0.3, (1.0, 0.21, 0.007, 1.0)), (0.7, (1.0, 0.21, 0.007, 1.0)), (1.0, (1.0, 0.21, 0.007, 0.0))],
+        facing: Upright, tall: 1.5, lean: 0.06,
+        texture: "engine://framework/fx/campfire.png", flipbook: (columns: 8, rows: 8, per_s: 30, motion: 0.0953),
+        core: (1.0, 0.79, 0.26),
+        cover: 0.6,
+        light: Glow(nits: 115.2, on_screen: 0.25),
+        soft_m: 0.1,
+        capacity: 64,
+        inherit_tint: false,
+      ),
+      // The sparks, about ten at a time.
+      (
+        spawn: Rate(8),
+        shape: Cone(radius: 0.2, angle_deg: 18.0),
+        speed: (1.0, 3.0),
+        life_s: (0.5, 2.0),
+        gravity: -0.05,
+        drag: 0.8,
+        wind: 0.7,
+        size_m: [(0.0, 0.012), (1.0, 0.004)],
+        color: [(0.0, (1.0, 0.45, 0.08, 1.0)), (1.0, (0.69, 0.05, 0.003, 0.0))],
+        blend: Add,
+        light: Glow(nits: 115.2, on_screen: 0.25),
+        facing: Velocity, stretch_s: 0.015,
+        capacity: 64,
+        inherit_tint: false,
+      ),
+      // The smoke; lit by sun, moon, sky and lamps.
+      (
+        spawn: Rate(2),
+        shape: Cone(radius: 0.15, angle_deg: 8.0),
+        speed: (1.0, 1.5),
+        life_s: (4.0, 5.5),
+        gravity: -0.03,
+        drag: 0.4,
+        wind: 0.6,
+        size_m: [(0.0, 0.55), (0.3, 1.4), (1.0, 3.3)],
+        color: [(0.0, (0.25, 0.24, 0.23, 0.0)), (0.2, (0.25, 0.24, 0.23, 0.22)), (1.0, (0.4, 0.4, 0.4, 0.0))],
+        start_deg: (-40, 40), spin_deg_s: 4,
+        texture: "engine://framework/fx/smoke.png", flipbook: (columns: 8, rows: 8, motion: 0.0315, lit: true),
+        light: Lit, soft_m: 0.6,
+        capacity: 64,
+        inherit_tint: false,
+      ),
+    ],
+  )),
+]

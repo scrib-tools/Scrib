@@ -166,3 +166,7 @@ Tatarchuk 2006, Lagarde 2012 and fxguide on Remember Me could not be opened from
    - Level `particles` gives `Upright` flames no stand (`has_stand`, `level/effects.rs`): its rounds would put them out, and its budget is full.
    - Next: lamp flicker, heat haze, cloth, motion-vector sheets, six-way smoke light, model emitters mapped to these files.
 6. **Level** `particles`: built, a stand per loaded effect; `level/effects_tests.rs`. Left: look, cost.
+
+## Owner
+2026-12-25, 11:55, on the flames and smoke in the game (Morrowind's flat sprites), as passed on in `docs/briefs/lanes/touch.md` (branch `claude/orders`): "flames and smoke and so on should look realistic
+yes. right now it looks like shit". Nobody has judged the new ones yet: `level-fire` in the game, `cargo run -p sf_sample fire` without it.
