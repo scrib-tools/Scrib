@@ -19,3 +19,5 @@ Tests with made-up folders of these shapes. Real files come after the owner's ye
 - `.omwaddon` is not taken as a content file (26 pages of the Expanded Vanilla list name one): the same format as `.esp`, accept it. OpenMW Lua (80 pages) stays off (owner: parked): say it in the list.
 - Ashfall needs OAAB_Data: a missing master must be named in plain words, with the file's name.
 - Graphic Herbalism: its plants would never look picked, a model with several states is shown in one fixed state. A finding for `docs/bugs.md`, not tonight's work.
+
+**17:00, all ten mods and a list of 458 read on the laptop: `mods-real-list.md` beside this file.** Rows in this order: (1) choices in folders inside folders (dropped without a word today); (2) `.omwaddon`, 25 mods, read a real one before accepting it; (3) a missing master is named in plain words (no such message found in `mw_mods`, `sf_mods` or the texts). Lua stays parked.
