@@ -1,6 +1,6 @@
 # Installing mods as they are downloaded
 
-Status: being built, 25 December 2026 (lane `mods`, rows `mod-install`, `mod-order`, `mod-check`). The pipeline under it: [mods.md](mods.md).
+Status: `mod-install` built 25 December 2026, `mod-check` open (lane `mods`, rows `mod-install`, `mod-order`, `mod-check`). The pipeline under it: [mods.md](mods.md).
 
 ## Goal
 
