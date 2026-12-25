@@ -95,6 +95,7 @@ screens! {
     Craft: crate::CraftScreen [crate::craft_screen::CraftScreenParts], told typed;
     Compose: crate::ComposeScreen [crate::compose_screen::ComposeScreenParts], told typed;
     SweetSpot: crate::SweetSpotScreen [crate::sweet_spot_screen::SweetSpotParts], told crate::sweet_spot_screen::hands_move;
+    Type: crate::TypeScreen [crate::type_screen::TypeScreenParts], told key_pressed;
     MainMenu: crate::MainMenuScreen [crate::main_menu::MainMenuParts];
     Options: crate::OptionsScreen [crate::options::OptionsParts], moved crate::options::store_moves;
     Loading: crate::LoadingScreen [crate::loading::LoadingParts], moved laid_out::<crate::LoadingScreen>.or_else(crate::loading::picture_or_sweep);
