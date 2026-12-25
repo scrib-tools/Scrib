@@ -1,7 +1,8 @@
 # people-host: state (row of `NEXT.md`, taken by lane tools)
 
 Branch `claude/after-people-host`, from `main` 01880ee3e. After version 1: no pull request, CI never ran.
-Trial merge with `ci/batch18` (2026-12-25): 2 conflicts, `mw_walkers_bevy/src/walkers.rs`, `sf_people_bevy/src/slot_use.rs`.
+**Holds `main` 238dcb31e and `claude/ui` fd8925491** (25th, 09:45 Bangkok): both conflicts cleared, none left. What `main` had added to the moved code was ported by hand: activities, `Do` windows, errands, walking,
+and facing the leader stand still with `ai.run off` (`AiThinkSystems`, now set where the engine adds these systems); a seat in use goes on.
 
 ## What works
 Engine crate `superfargoth/crates/sf_people_bevy`, moved out of `mw_walkers_bevy`, behaviour meant to be the same. Module docs say how.
@@ -17,6 +18,9 @@ Tests of the engine crate have made-up people only: seat, box, workshop, two pla
 One more needs: nothing new is content here.
 
 ## Tried
+On the merge above, green here: 23 tests of the engine crate, 206 named ones of the walkers (activity, slot, errand, directive, follow, door, lead, greeting, drive, performer, think), 16 of the dev tools
+(tunables, catalog), clippy on `sf_people_bevy`, `mw_walkers_bevy` with their tests and on the game's program, the censuses, wiki refs. Not run on it: `mw_exterior_bevy`'s and `mw_player_bevy`'s tests, CI.
+
 Slice 5, green here: clippy on `sf_people_bevy`, `mw_walkers_bevy`, `mw_devtools_bevy`, `mw_player_bevy`, `mw_exterior_bevy`; 23 tests of the
 engine crate, 287 named ones of the walkers, 10 of the player (`company`), 14 of the dev tools (`tunables`), 269 of the exterior (`level::`).
 Two lines of game tests follow the renames; their assertions are unchanged.
@@ -31,7 +35,7 @@ under its feet (0.06 m) and its second pick-up stood still for 60 s. Not known w
    `DirectiveDrive`, and the `add`s of this crate.
    Gap to close there: `impl Routines for ()` does nothing under a `StayNear`, so a person without a wander stands where the order finds it
    and does not walk back to its post.
-Merge `origin/main` before every slice: these files still change for version 1.
+From 16:00 on the 25th no new slice (`AFTER-V1.md` 3): merge `origin/main` once the interface pass is in it, compile, run the tests below.
 
 ## Lines to add
 - CHANGELOG: "Engine crate `sf_people_bevy`: who has a person's body, hands that pick up, hold, use, put down and give things, errands, chairs
