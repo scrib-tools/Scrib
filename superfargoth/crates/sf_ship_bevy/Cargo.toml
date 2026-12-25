@@ -22,6 +22,8 @@ sf_physics.workspace = true
 sf_physics_bevy.workspace = true
 sf_records.workspace = true
 sf_ship.workspace = true
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
 sf_water.workspace = true
 sf_water_host_bevy.workspace = true
 sf_world.workspace = true
@@ -32,7 +34,6 @@ bevy_time = { workspace = true, features = ["std"] }
 sf_action.workspace = true
 sf_ids.workspace = true
 sf_script_bevy.workspace = true
-sf_tunables_bevy.workspace = true
 sf_world_bevy.workspace = true
 
 [lints]

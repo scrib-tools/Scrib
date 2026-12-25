@@ -36,7 +36,7 @@ use bevy_shader::Shader;
 use bevy_time::{Real, Time};
 use bevy_transform::TransformSystems;
 use bevy_transform::components::GlobalTransform;
-use sf_sky::glare::{ENABLED, SETTLE, SPREAD, STRENGTH, SWITCH, may_glare, settled};
+use sf_sky::glare::{ENABLED, GLOW_ENABLED, GLOW_STRENGTH, SETTLE, SPREAD, STRENGTH, SWITCH, may_glare, settled};
 use sf_tunables_bevy::TunablesAppExt;
 
 use crate::{CurrentSky, SkyCamera, SkyConfig, WeatherState};
@@ -58,6 +58,26 @@ pub struct SunGlareSettings {
 impl Default for SunGlareSettings {
     fn default() -> Self {
         Self { enabled: ENABLED.default_value(), strength: STRENGTH.default_value(), spread_deg: SPREAD.default_value(), settle_s: SETTLE.default_value() }
+    }
+}
+
+/// How strong the glow round the sun is, wherever it is drawn (`sky.sun_glow.*`): the player's switch and slider.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct SunGlow {
+    pub enabled: bool,
+    pub strength: f32,
+}
+
+impl Default for SunGlow {
+    fn default() -> Self {
+        Self { enabled: GLOW_ENABLED.default_value(), strength: GLOW_STRENGTH.default_value() }
+    }
+}
+
+impl SunGlow {
+    /// The glow's share under this weather: 0 when the player wants none.
+    pub(crate) fn share(&self, weather: &sf_sky::Weather) -> f32 {
+        if self.enabled { weather.sun_glare.clamp(0.0, 1.0) * self.strength } else { 0.0 }
     }
 }
 
@@ -99,6 +119,9 @@ pub(crate) fn build(app: &mut App) {
     let _strength = app.add_tunable(&STRENGTH).bind_resource(|s: &mut S, v| s.strength = v);
     let _spread = app.add_tunable(&SPREAD).bind_resource(|s: &mut S, v| s.spread_deg = v);
     let _settle = app.add_tunable(&SETTLE).bind_resource(|s: &mut S, v| s.settle_s = v);
+    app.init_resource::<SunGlow>();
+    let _glow = app.add_tunable(&GLOW_ENABLED).bind_resource(|s: &mut SunGlow, v| s.enabled = v);
+    let _glow_strength = app.add_tunable(&GLOW_STRENGTH).bind_resource(|s: &mut SunGlow, v| s.strength = v);
     app.add_feature_switch(&SWITCH);
     app.add_systems(
         PostUpdate,
@@ -124,7 +147,7 @@ type CameraItem = (Entity, &'static Camera, &'static mut Camera3d, &'static Glob
 /// Gives each sky camera with the sun in its picture its [`SunGlare`], and takes it from the others.
 fn aim(
     mut commands: Commands,
-    settings: Res<SunGlareSettings>,
+    (settings, glow): (Res<SunGlareSettings>, Res<SunGlow>),
     (sky, config, weather): (Res<CurrentSky>, Res<SkyConfig>, Res<WeatherState>),
     time: Res<Time<Real>>,
     // cameras: all (a camera opts in with SkyCamera)
@@ -136,7 +159,7 @@ fn aim(
         commands.entity(entity).remove::<SunGlare>();
     }
     let (sun, look) = (&sky.0.sun, &config.0.sun_disk);
-    let clear = weather.0.sun_glare.clamp(0.0, 1.0);
+    let clear = glow.share(&weather.0);
     let light = sun.transmittance * (sun.under_deck() * clear);
     let radius = look.angular_size * 0.5;
     for (entity, camera, mut camera_3d, transform, projection, msaa, has) in &mut cameras {

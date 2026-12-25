@@ -61,6 +61,8 @@ sf_view_picture_bevy.workspace = true
 sf_weather_bevy.workspace = true
 # The `sf/map` section and its reset.
 sf_map_bevy.workspace = true
+# `sf/wildlife`: who was killed in the herds.
+sf_wildlife_bevy.workspace = true
 # The effect instance counter (`sf/effects`) and the in-flight output reset on load.
 sf_effects_bevy.workspace = true
 # The stat commands a load drops.

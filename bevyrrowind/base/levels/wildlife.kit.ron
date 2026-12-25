@@ -9,14 +9,21 @@ Kit(
       Slider( id: "graze", label: "Longest stand between two walks", tunable: "wildlife.graze_s", min: 0, max: 60, step: 1, unit: "s" ),
       Slider( id: "drink", label: "How long they drink", tunable: "wildlife.drink_s", min: 0, max: 60, step: 1, unit: "s" ),
       Slider( id: "turn", label: "How fast they turn", tunable: "wildlife.turn_rps", min: 0.5, max: 10, step: 0.5 ),
+      Slider( id: "warn", label: "How long they warn before a charge", tunable: "wildlife.warn_s", min: 1, max: 15, step: 0.5, unit: "s" ),
+      Slider( id: "regrow", label: "Days until a killed one is back", tunable: "wildlife.regrow_days", min: 0, max: 10, step: 0.5 ),
     ]),
   ],
   checks: [
     ( id: "WILD-1", look_for: "seven large brown animals west of the pond, six small light ones east of it, one dark hunter behind the rocks. They are plain blocks: judge what they do, not how they look. Wait two or three minutes, then walk up to a herd", questions: [
       "Do they wander, stand and go to the pond like animals, and not like machines?",
-      "Do they run from you at the right distance, and calm down again?",
-      "Is the hunt to be seen: the dark one runs at the small ones, they scatter, it gives up?",
+      "Do the small ones run from you at the right distance, and calm down again?",
+      "Is the hunt to be seen: the dark one runs at the small ones, they scatter, it catches one and eats?",
       "Does one slide, jump, turn on the spot or walk into the water or a rock?",
+    ]),
+    ( id: "WILD-2", look_for: "the large brown ones do not run from you. Walk up to one: the herd turns to you and rears. Go away once; the second time stay. Then strike one", questions: [
+      "Is the warning easy to see, and long enough to go?",
+      "Left alone when you go, one charge and one blow when you stay: fair?",
+      "Struck, does it fight back, and run once badly hurt?",
     ]),
   ],
 )
