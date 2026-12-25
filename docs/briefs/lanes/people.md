@@ -1,3 +1,5 @@
+**FIRST, 25th 12:55: the row `human-rig` of `NEXT.md`, before every other row** (owner: tonight). Read `human.md` beside it. Branch `claude/after-human-rig` from `origin/claude/after`; the types are there (`superfargoth/crates/sf_human`, `docs/briefs/after/human-core.md`). `after-parkour`: push what you have (nothing came since 11:49), go on with it afterwards. The real model file: the cloud may not reach huggingface.co (12:46). Try it once; refused: build and test on `sf_human::sample::made_up()`, and write into the handoff the one command that the laptop runs on `target/human/gnm_body.npz`; the coordination runs it and sends you what comes out.
+
 # AFTER V1 (2026-12-24, evening): trees that look the same near and far, and move
 `AFTER-V1.md` first. Branch for this: `claude/after-trees`, from `origin/main`. #24 (`claude/lane-people`) only gets repairs. "lane DONE" does not end the lane.
 **The owner looked at `level-forest` on 24 December: "yes it's very cool"**, and named these faults. The causes were read in the code, nothing was measured: check each.
