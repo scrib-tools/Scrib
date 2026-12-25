@@ -81,6 +81,7 @@ event-listener = { version = "5" }
 event-listener-strategy = { version = "0.5" }
 fastrand = { version = "2" }
 fixedbitset = { version = "0.5" }
+flate2 = { version = "1", features = ["zlib-rs"] }
 foldhash = { version = "0.2", default-features = false, features = ["std"] }
 futures-core = { version = "0.3" }
 futures-lite = { version = "2" }
@@ -139,7 +140,6 @@ winnow = { version = "1" }
 [build-dependencies]
 aho-corasick = { version = "1" }
 bevy_reflect_derive = { version = "0.20", features = ["auto_register_inventory"] }
-cc = { version = "1", default-features = false, features = ["parallel"] }
 derive_more-impl = { version = "2", features = ["add", "add_assign", "as_ref", "constructor", "debug", "deref", "deref_mut", "display", "from", "into", "is_variant", "try_unwrap", "unwrap"] }
 either = { version = "1", features = ["use_std"] }
 fastrand = { version = "2" }
@@ -173,9 +173,6 @@ wgpu-hal = { path = "../../vendor/wgpu-hal", default-features = false, features 
 windows = { version = "0.62", features = ["Devices_Power", "Foundation_Collections", "Gaming_Input_ForceFeedback", "System_Power", "Wdk_System_SystemInformation", "Wdk_System_SystemServices", "Wdk_System_Threading", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Display", "Win32_Devices_Properties", "Win32_Globalization", "Win32_Graphics_Direct3D12", "Win32_Graphics_Direct3D_Dxc", "Win32_Graphics_Direct3D_Fxc", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Media_KernelStreaming", "Win32_Media_Multimedia", "Win32_Security_Authorization", "Win32_System_Com_StructuredStorage", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Performance", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
 windows-core = { version = "0.62" }
 windows-sys = { version = "0.61", features = ["Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI_Shell"] }
-
-[target.x86_64-pc-windows-msvc.build-dependencies]
-getrandom = { version = "0.4", default-features = false, features = ["std", "sys_rng"] }
 
 [target.x86_64-unknown-linux-gnu.dependencies]
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }

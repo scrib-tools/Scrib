@@ -23,6 +23,7 @@
 //! - [`catalog`]: every tunable of a game without starting it, from the lists it hands in; what a run was given.
 //! - [`brp`]: the `sf.tunables/list|get|set|reset` handlers as pure JSON functions; the `remote`
 //!   feature registers them with Bevy Remote.
+//! - [`rest`]: one switch over the run conditions that only save the start of a system with nothing to do.
 //! - [`presets`]: presets as data (slice T5b): [`PresetsPlugin`] applies the `sf.graphics_preset` /
 //!   `sg.*` driver levels a host loaded from `sf.tunable_preset` records ([`Presets`]).
 
@@ -43,6 +44,7 @@ pub mod catalog;
 mod feature;
 pub mod overrides;
 pub mod presets;
+pub mod rest;
 
 pub use catalog::Catalog;
 pub use feature::{FeatureSwitches, FeatureToggled, feature_on};

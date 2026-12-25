@@ -21,12 +21,8 @@ character back, nothing is left when the screen closes, the stage keeps the last
 
 **Left out:** the steps "head" and "hair" still offer Morrowind's faces while a shaped person stands there, who does not show them (whole body, no error). The person has no idle animation.
 
-**Found, not touched:** the test `the_shipped_chargen_step_people_and_words_fit_together` (`mw_rpg_bevy`) is red since `claude/after` was merged: the races for the human (`e9eb72d84`) brought sliders of a new
-part, `proportions`, which "Shape further" does not offer. It needs `("proportions", "chargen-part-proportions")` in the step's `pages`, and words for the part and for its sliders.
-
 **Next** (design: `superfargoth/docs/specs/human-creator.md`):
-1. The part `proportions`, as above.
-2. `change_look`: the same screen over a flow of its own, and a way to it in a test level.
-3. The body in the world: whoever was shaped still walks around in Morrowind's body.
+1. `change_look`: the same screen over a flow of its own, and a way to it in a test level.
+2. The body in the world: whoever was shaped still walks around in Morrowind's body.
 
 CHANGELOG line, once the owner has seen it: "Character creation shows the person you shape (switch `character.human.enabled`, off)."

@@ -26,6 +26,12 @@ bevy_pbr.workspace = true
 bevy_tasks = { workspace = true, features = ["futures-lite"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 futures-lite.workspace = true
+# `Skeleton`, `TwistShare`: what a moved person hangs on.
+sf_anim.workspace = true
+# `Animator`, `BodyProportions`, `spawn_twists`.
+sf_anim_bevy.workspace = true
+# `RigMap`: which joint of a game's skeleton is which bone.
+sf_character.workspace = true
 # An assembled outfit as Bevy meshes, and how long a new one settles.
 sf_character_bevy.workspace = true
 sf_human.workspace = true
@@ -36,6 +42,10 @@ workspace-hack.workspace = true
 bevy = { workspace = true, features = ["3d"] }
 # The stage's layers.
 sf_view_bevy.workspace = true
+# A walk made in the test (`moving_tests.rs`).
+sf_anim_graph.workspace = true
+sf_bake.workspace = true
+sf_model.workspace = true
 
 [lints]
 workspace = true

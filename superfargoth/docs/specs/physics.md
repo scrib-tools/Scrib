@@ -376,7 +376,7 @@ Behaviours (`sf_physics_bevy` feature `ragdoll`, `RagdollMode`; strengths in `sf
   (a crumple, not a drop); initial velocities from the last two animated poses; the entity frame follows
   the pelvis. Later: after 2 s asleep the bodies stay asleep, and deactivation stores the pose in a
   quantized `ragdoll` blob, restored frozen.
-- **Knockdown** (`Knockdown { point, impulse, get_up, .. }`): the hit on the nearest body, brace 0.25
+- **Knockdown** (`Knockdown { point, impulse, ways, .. }`; time down and ways up: `knockdown.md`): the hit on the nearest body, brace 0.25
   fading over 0.8 s, get-up when settled.
 - **Hit reaction** (A0 characters): `HitImpulse` on a body + a strength dip on its region recovering
   over `recover` s. Below the knockdown threshold, below A0 or past the powered budget, the kinematic

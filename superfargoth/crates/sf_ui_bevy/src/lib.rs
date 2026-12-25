@@ -204,6 +204,8 @@ pub struct UiLocalizer(pub Localizer);
 #[derive(Resource, Debug, Clone, PartialEq)]
 pub struct UiSettings {
     pub theme: ThemeId,
+    /// The frame set in use, a `ui.frames` record id; empty without one.
+    pub frames: String,
     pub preset: PresetId,
     /// The player's text size (`ui.size.text`), put on every text by [`text_size`].
     pub text_scale: f32,
@@ -218,6 +220,7 @@ impl Default for UiSettings {
     fn default() -> Self {
         Self {
             theme: ThemeId::from("modern"),
+            frames: String::new(),
             preset: PresetId::from("pc_dense"),
             text_scale: 1.0,
             interface_scale: 1.0, // tunables: const (until `ui.size.interface` is read)

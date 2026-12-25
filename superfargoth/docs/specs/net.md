@@ -420,7 +420,8 @@ is named (its spawns `start`, `start-2` .. are the places of newcomers). Hosting
 would end the connection. A player's key is a random number in `players/` of the user folder, one per name: it finds the place again. `Stage`: the crate's version, each
 mod with a hash of its files in `records/`, `combat/`, `tactics/`, `animation/`, the level's text, all without `\r`; not seen: other code of the same version, `--set`.
 A guest's body on the host has `fight::arm`'s fighter, so that sprinting tires it on both sides. Nobody swings in a session (`Combatant::withheld`): a blow would count on one machine
-only (N4). No pause while in a session; a screen still takes the keys. A generated world cannot be played together yet. Others are capsules, a colour each.
+only (N4). No pause while in a session; a screen still takes the keys. A generated world cannot be played together yet. Others wear the `sample.body`
+records marked `others: true`, in turn and in a colour each (`bodies.rs`); their clips follow `ActionBody` on the host and `Shown` on a guest. Without such a body: a capsule.
 
 **Tunables** (`net.*`, all `Guess`, `sf_net/src/tunables.rs`): send rate, command repeats; view delay, run-on, snap distance, speed-up, settling; host reserve and shortening; own tolerance and patience; the line's silence.
 

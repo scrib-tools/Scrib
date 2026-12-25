@@ -7,9 +7,11 @@
 //! - **A change** keeps the joints' entities and moves them. The new meshes and a new asset of inverse binds (the renderer keeps a
 //!   skin's matrices by that asset) come in together with them, once they had time to reach the graphics card.
 //! - **Render layers:** Bevy hands none to children, so every mesh takes those of the person's entity, now and when they change.
-//! - **On a stage** (`sf_character_bevy::OnStage` on the person's entity): that crate's plugin copies the meshes under whatever stands
-//!   there, so nothing is made here. A new figure comes before the copies are looked over: they change in the frame it is shown.
+//! - **On a stage** (`sf_character_bevy::OnStage` on the person's entity): that crate copies the meshes under whatever stands there. Its
+//!   look comes before the poses, so it is asked once more behind a new figure: the copies change in the frame it is shown.
 //! - **Expressions** only write the meshes' morph weights: nothing is built.
+//! - **Moved by a game's clips** (`docs/specs/human-rig.md`): [`HumanMover`] beside the [`Animator`] and its bones. The fit to the skeleton
+//!   is part of the same build, and mesh, binds, scale and proportions change in one frame, one in which the bones are written.
 //!
 //! Off by default ([`sf_human::HUMAN_ENABLED`]). Off, or without a [`Human`], no system runs.
 
@@ -18,7 +20,7 @@ use std::sync::Arc;
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_asset::{Assets, Handle};
-use bevy_camera::visibility::{DynamicSkinnedMeshBounds, RenderLayers, Visibility};
+use bevy_camera::visibility::{DynamicSkinnedMeshBounds, RenderLayers, Visibility, VisibilitySystems};
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_log::{debug, warn};
@@ -31,7 +33,9 @@ use bevy_tasks::{AsyncComputeTaskPool, Task};
 use bevy_transform::TransformSystems;
 use bevy_transform::components::Transform;
 use futures_lite::future;
-use sf_character_bevy::{SETTLE_FRAMES, StageCopySystems};
+use sf_anim_bevy::{AnimSystems, Animator, BodyProportions, BodyTwists, SkeletonBinding, spawn_twists};
+use sf_character::RigMap;
+use sf_character_bevy::{OnStage, SETTLE_FRAMES, StageCopySystems, sync_stage_copies};
 use sf_human::{HUMAN, HUMAN_ENABLED, HumanModel, HumanShape, SurfaceLook};
 use sf_tunables_bevy::TunablesAppExt;
 
@@ -39,12 +43,14 @@ mod library;
 mod make;
 
 #[cfg(test)]
+mod moving_tests;
+#[cfg(test)]
 mod tests;
 
 pub use library::{HumanLibrary, MADE_UP};
 pub use sf_human;
 
-use make::{Made, Wish, make};
+use make::{Bones, Hung, Made, Wish, make};
 
 /// A person at this entity: feet on it, facing its +Z.
 #[derive(Component, Clone, Debug, PartialEq)]
@@ -67,11 +73,23 @@ impl Default for Human {
     }
 }
 
+/// The person is moved by the [`Animator`] of the same entity, on the bones [`spawn_rig`](sf_anim_bevy::spawn_rig) made for it: which joint
+/// of that skeleton is which bone, its T-pose filled in ([`RigMap::auto_align`]). Until the figure fits it, and without one of the three,
+/// the person stands on joints of its own.
+///
+/// The scale of the entity is then the person's, and [`BodyProportions`] and [`BodyTwists`] are put on it; all are taken back with this.
+#[derive(Component, Clone, Debug)]
+pub struct HumanMover(pub Arc<RigMap>);
+
 /// What stands in the scene for a [`Human`]. Marked changed when a new figure is shown.
 #[derive(Component, Default)]
 pub struct HumanBody {
     root: Option<Entity>,
     joints: Vec<Entity>,
+    /// Joints beside the skeleton that share a limb's twist.
+    twists: Vec<Entity>,
+    /// It hangs on the bones of a skeleton.
+    hung: bool,
     parts: Vec<Part>,
     shown: Option<(Wish, Arc<HumanModel>)>,
     /// The wish the last build was started for.
@@ -91,6 +109,7 @@ struct Part {
 struct Ready {
     wish: Wish,
     model: Arc<HumanModel>,
+    hung: Option<Hung>,
     joints: Vec<Vec3>,
     /// Mesh, material, live expressions.
     parts: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Vec<String>)>,
@@ -99,7 +118,7 @@ struct Ready {
 }
 
 impl HumanBody {
-    /// The child that carries joints and meshes; none until the first figure is there.
+    /// The child that carries the meshes, and the joints of a person who stands; none until the first figure is there.
     #[must_use]
     pub fn root(&self) -> Option<Entity> {
         self.root
@@ -117,7 +136,14 @@ impl HumanBody {
         self.shown.as_ref().map(|(wish, _)| &wish.shape)
     }
 
-    /// In the order of the model's joints.
+    /// Whether a game's clips move it ([`HumanMover`]).
+    #[must_use]
+    pub fn moved(&self) -> bool {
+        self.hung
+    }
+
+    /// What moves the meshes, in the order of the model's joints; bones of the skeleton for a person who is moved, in the order of the
+    /// model's finer joints when it has some.
     #[must_use]
     pub fn joints(&self) -> &[Entity] {
         &self.joints
@@ -177,6 +203,10 @@ impl SurfaceMaterials {
     }
 }
 
+/// When new figures come into the scene, in `PostUpdate`.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct HumanSystems;
+
 /// Shows every [`Human`]. After `TunablesPlugin` and the renderer's plugins.
 pub struct HumanPlugin;
 
@@ -195,18 +225,33 @@ impl Plugin for HumanPlugin {
                     (build, (express, layer)).chain().run_if(|s: Res<HumanSettings>| s.enabled).run_if(any_with_component::<Human>),
                     clear.run_if(|s: Res<HumanSettings>| s.is_changed() && !s.enabled),
                 )
-                    .before(TransformSystems::Propagate)
-                    // Else a stage would draw one frame of nobody at each new figure.
-                    .before(StageCopySystems),
+                    // A new figure is shown between a clip's pose and the bones that are written from it.
+                    .after(AnimSystems::Evaluate)
+                    .before(AnimSystems::Apply)
+                    .in_set(HumanSystems)
+                    .before(TransformSystems::Propagate),
+            )
+            // The stage's own look came before this frame's poses, so before a new figure: else it would draw one frame of nobody.
+            .add_systems(
+                PostUpdate,
+                sync_stage_copies
+                    .run_if(|new: Query<(), (With<OnStage>, Changed<HumanBody>)>| !new.is_empty())
+                    .after(HumanSystems)
+                    .after(StageCopySystems)
+                    .before(VisibilitySystems::VisibilityPropagate)
+                    .before(TransformSystems::Propagate),
             );
     }
 }
+
+type Person = (Entity, Ref<'static, Human>, &'static mut HumanBody, Option<&'static RenderLayers>, Option<Mover>);
+type Mover = (&'static HumanMover, &'static Animator, &'static SkeletonBinding);
 
 #[allow(clippy::too_many_arguments)]
 fn build(
     mut commands: Commands,
     library: Res<HumanLibrary>,
-    mut people: Query<(Entity, Ref<Human>, &mut HumanBody, Option<&RenderLayers>)>,
+    mut people: Query<Person>,
     mut places: Query<&mut Transform, Without<Human>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>,
@@ -217,8 +262,11 @@ fn build(
     mut told: Local<HashSet<String>>,
 ) {
     *frame = frame.wrapping_add(1);
-    for (entity, human, mut body, layers) in &mut people {
+    for (entity, human, mut body, layers, mover) in &mut people {
         let b = body.bypass_change_detection();
+        let on = mover.map(|(map, animator, bones)| Bones { skeleton: Arc::clone(&animator.asset.skeleton), map: Arc::clone(&map.0), first: bones.joints.first().copied() });
+        // Made for bones that are no longer there.
+        b.ready.take_if(|r| r.wish.on != on);
         // A figure that waits for its frame is shown before the next is taken: a dragged slider would else show none.
         if b.ready.is_none()
             && let Some(result) = b.task.as_mut().and_then(|t| future::block_on(future::poll_once(t)))
@@ -238,20 +286,22 @@ fn build(
                     // The first figure has none to take the place of.
                     let wait = if b.root.is_some() { SETTLE_FRAMES } else { 0 };
                     let bindposes = bindposes.add(made.bindposes);
-                    b.ready = Some(Ready { wish: made.wish, model: made.model, joints: made.joints, parts, bindposes, from: frame.wrapping_add(wait) });
+                    b.ready = Some(Ready { wish: made.wish, model: made.model, hung: made.hung, joints: made.joints, parts, bindposes, from: frame.wrapping_add(wait) });
                 }
                 Err(e) => warn!("human {:?}: {e}", human.model),
             }
         }
-        if let Some(ready) = b.ready.take_if(|r| *frame >= r.from) {
-            show(&mut commands, (entity, &human, layers), b, ready, &mut places);
+        // On a frame that writes no bones the new binds would meet the old lengths.
+        let written = mover.is_some_and(|(_, animator, _)| animator.posed());
+        if let Some(ready) = b.ready.take_if(|r| *frame >= r.from && (written || r.hung.is_none())) {
+            show(&mut commands, (entity, &human, layers), b, ready, mover, &mut places);
             body.set_changed();
         }
         let b = body.bypass_change_detection();
-        b.stale |= human.is_changed() || library.is_changed();
+        b.stale |= human.is_changed() || library.is_changed() || b.asked.as_ref().is_some_and(|w| w.on != on);
         if b.stale && b.task.is_none() {
             b.stale = false;
-            let wish = Wish { model: human.model.clone(), shape: human.shape.clone(), worn: human.worn.clone(), version: library.version };
+            let wish = Wish { model: human.model.clone(), shape: human.shape.clone(), worn: human.worn.clone(), on, version: library.version };
             if b.asked.as_ref() != Some(&wish) {
                 b.asked = Some(wish.clone());
                 let library = library.clone();
@@ -267,18 +317,29 @@ fn show(
     (entity, human, layers): (Entity, &Human, Option<&RenderLayers>),
     body: &mut HumanBody,
     ready: Ready,
+    mover: Option<(&HumanMover, &Animator, &SkeletonBinding)>,
     places: &mut Query<&mut Transform, Without<Human>>,
 ) {
-    let Ready { wish, model, joints, parts, bindposes, .. } = ready;
+    let Ready { wish, model, hung, joints, parts, bindposes, .. } = ready;
     let same = |a: &HumanModel, b: &HumanModel| a.joints.len() == b.joints.len() && a.joints.iter().zip(&b.joints).all(|(a, b)| a.name == b.name && a.parent == b.parent);
+    let hung = hung.zip(mover);
+    let keep = body.hung == hung.is_some() && (body.hung || body.shown.as_ref().is_some_and(|(_, old)| same(old, &model)));
     if let Some(root) = body.root
-        && !body.shown.as_ref().is_some_and(|(_, old)| same(old, &model))
+        && !keep
     {
         commands.entity(root).try_despawn();
         body.root = None;
         body.parts.clear();
     }
-    let root = if let Some(root) = body.root {
+    if body.hung && hung.is_none() {
+        let_go(commands, entity, body);
+    }
+    let root = if let Some((hung, (_, animator, bones))) = hung {
+        let root = body.root.unwrap_or_else(|| commands.spawn((Name::new("human"), Transform::IDENTITY, Visibility::default(), ChildOf(entity))).id());
+        body.root = Some(root);
+        hang(commands, entity, body, hung, (animator, bones));
+        root
+    } else if let Some(root) = body.root {
         for (&joint, &at) in body.joints.iter().zip(&joints) {
             if let Ok(mut place) = places.get_mut(joint) {
                 place.translation = at;
@@ -321,6 +382,46 @@ fn show(
     body.shown = Some((wish, model));
 }
 
+/// The person on the bones, in the size and with the lengths of its own.
+fn hang(commands: &mut Commands, entity: Entity, body: &mut HumanBody, hung: Hung, (animator, bones): (&Animator, &SkeletonBinding)) {
+    let Hung { scale, proportions, palette, twists } = hung;
+    for old in body.twists.drain(..) {
+        commands.entity(old).try_despawn();
+    }
+    if twists.is_empty() {
+        commands.entity(entity).try_remove::<BodyTwists>();
+    } else {
+        body.twists = spawn_twists(commands, entity, bones, &twists);
+    }
+    let joint = |name: &String| {
+        let twist = twists.iter().position(|(n, _)| n == name).map(|at| body.twists[at]);
+        // The rig names only joints of this skeleton.
+        twist.or_else(|| bones.find(&animator.asset.skeleton, name)).unwrap_or(entity)
+    };
+    body.joints = palette.iter().map(joint).collect();
+    body.hung = true;
+    commands.entity(entity).try_insert(BodyProportions(proportions));
+    size(commands, entity, scale);
+}
+
+/// The skeleton is the game's alone again.
+fn let_go(commands: &mut Commands, entity: Entity, body: &mut HumanBody) {
+    for old in body.twists.drain(..) {
+        commands.entity(old).try_despawn();
+    }
+    body.hung = false;
+    commands.entity(entity).try_remove::<(BodyProportions, BodyTwists)>();
+    size(commands, entity, 1.0);
+}
+
+fn size(commands: &mut Commands, entity: Entity, scale: f32) {
+    commands.queue(move |world: &mut World| {
+        if let Some(mut place) = world.get_mut::<Transform>(entity) {
+            place.scale = Vec3::splat(scale);
+        }
+    });
+}
+
 fn weights<'a>(human: &'a Human, live: &'a [String]) -> impl Iterator<Item = f32> + 'a {
     live.iter().map(|name| human.expressions.get(name).filter(|w| w.is_finite()).unwrap_or(0.0))
 }
@@ -361,8 +462,11 @@ fn layer(mut commands: Commands, changed: Query<(&HumanBody, &RenderLayers), Cha
 }
 
 /// Switched off: every figure goes, and what is being built is dropped. Switched on again, all are made anew.
-fn clear(mut commands: Commands, mut people: Query<&mut HumanBody>) {
-    for mut body in &mut people {
+fn clear(mut commands: Commands, mut people: Query<(Entity, &mut HumanBody)>) {
+    for (entity, mut body) in &mut people {
+        if body.hung {
+            let_go(&mut commands, entity, &mut body);
+        }
         if let Some(root) = body.root {
             commands.entity(root).try_despawn();
         }
@@ -371,11 +475,14 @@ fn clear(mut commands: Commands, mut people: Query<&mut HumanBody>) {
 }
 
 /// The person is taken off an entity that stays.
-fn leave(gone: On<Remove<Human>>, mut commands: Commands, bodies: Query<&HumanBody>) {
-    if let Ok(body) = bodies.get(gone.entity)
-        && let Some(root) = body.root
-    {
-        commands.entity(root).try_despawn();
+fn leave(gone: On<Remove<Human>>, mut commands: Commands, mut bodies: Query<&mut HumanBody>) {
+    if let Ok(mut body) = bodies.get_mut(gone.entity) {
+        if body.hung {
+            let_go(&mut commands, gone.entity, &mut body);
+        }
+        if let Some(root) = body.root {
+            commands.entity(root).try_despawn();
+        }
     }
     commands.entity(gone.entity).try_remove::<HumanBody>();
 }
