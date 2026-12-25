@@ -518,6 +518,75 @@ fn plan_runner_plans_periodically_on_decide_ticks_and_on_events_at_once() {
     assert_eq!(out.operator.unwrap().operator, f.op_ids.face);
 }
 
+/// Resting through a wait gives what the full step gives, tick by tick to the wait's end, and leaves the runner the same; when
+/// anything else is due it does nothing.
+#[test]
+fn a_rest_step_is_the_full_step_of_a_wait_and_nothing_else() {
+    let mut f = build_htn_fixture();
+    f.state.set_bit(f.k_patrol, false);
+    let wait = |duration_s| OperatorKind::Wait { duration_s, facing: Some(0.5), idle_variant: Some(4) };
+    f.bindings.bind_task(f.lib.task_id("t_wait").unwrap(), wait(7.0));
+    // Odd tick lengths, a stopped clock among them.
+    let dts = [1.0_f32 / 60.0, 0.1, 0.0, 0.033, 1.0 / 144.0];
+    let (mut full, mut lazy) = (PlanRunner::new(), PlanRunner::new());
+    let (mut rested, mut ended) = (0, 0);
+    for tick in 0..2000 {
+        let dt = dts[tick % dts.len()];
+        let ctx = ExecContext { decide: tick % 9 == 0, ..ctx_at(0.0, 0.0, 0.0, dt, NavMoveState::Idle) };
+        let step = |r: &mut PlanRunner| {
+            let mut entry = TraceEntry::new(7, 2);
+            (r.step_htn(f.root, &f.state, &f.lib, &f.bindings, &ctx, &ExecConfig::default(), Some(&mut entry)), entry)
+        };
+        if full.is_complete() {
+            full.request_replan();
+            lazy.request_replan();
+            ended += 1;
+        }
+        let expected = step(&mut full);
+        let before = format!("{lazy:?}");
+        let got = if let Some(out) = lazy.step_rest(f.root, &f.state, &f.lib, dt) {
+            rested += 1;
+            let mut entry = TraceEntry::new(7, 2);
+            lazy.trace_rest(&out, &mut entry);
+            (out, entry)
+        } else {
+            assert_eq!(format!("{lazy:?}"), before, "tick {tick}: it touched what it left to the full step");
+            step(&mut lazy)
+        };
+        assert_eq!(got, expected, "tick {tick}");
+        assert_eq!(format!("{lazy:?}"), format!("{full:?}"), "tick {tick}");
+    }
+    assert!(ended >= 3 && rested > 1900, "{ended} waits ended, {rested} ticks rested");
+
+    let rests = |r: &PlanRunner, root, ws: &WorldState| r.clone().step_rest(root, ws, &f.lib, 0.01).is_some();
+    let mut r = PlanRunner::new();
+    assert!(!rests(&r, f.root, &f.state), "no plan");
+    let _ = step_gated(&mut r, &f, 0.0, 0.0, NavMoveState::Idle, true);
+    assert!(rests(&r, f.root, &f.state), "it waits");
+    assert!(!rests(&r, f.lib.task_id("t_wait").unwrap(), &f.state), "another root");
+    let mut asked = r.clone();
+    asked.request_replan();
+    assert!(!rests(&asked, f.root, &f.state), "a replan is asked for");
+    r.mark_dirty(StateKey::Bit(f.k_alert));
+    assert!(!rests(&r, f.root, &f.state), "a key the plan read is dirty");
+
+    // On patrol: a walk, whose precondition may fall away.
+    f.state.set_bit(f.k_patrol, true);
+    let mut walks = PlanRunner::new();
+    let _ = step_gated(&mut walks, &f, 0.0, 0.0, NavMoveState::Following, true);
+    assert!(walks.active_operator().is_some());
+    let rests = |r: &PlanRunner, ws: &WorldState| r.clone().step_rest(f.root, ws, &f.lib, 0.01).is_some();
+    assert!(!rests(&walks, &f.state), "it walks");
+    f.bindings.bind_task(f.lib.task_id("t_move").unwrap(), wait(7.0));
+    let mut waits = PlanRunner::new();
+    let _ = step_gated(&mut waits, &f, 0.0, 0.0, NavMoveState::Idle, true);
+    let rests = |ws: &WorldState| waits.clone().step_rest(f.root, ws, &f.lib, 0.01).is_some();
+    assert!(rests(&f.state), "the same step as a wait");
+    f.state.set_bit(f.k_patrol, false);
+    let rests = |ws: &WorldState| waits.clone().step_rest(f.root, ws, &f.lib, 0.01).is_some();
+    assert!(!rests(&f.state), "its precondition fell away");
+}
+
 #[test]
 fn a_walk_that_waits_for_its_way_is_not_stuck_until_it_may_go_on() {
     let mut ops = Operators::new();
