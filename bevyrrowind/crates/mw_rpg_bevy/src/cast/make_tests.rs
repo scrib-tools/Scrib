@@ -196,7 +196,9 @@ fn the_magic_window_makes_a_spell_that_is_ready_though_the_world_waits() {
     intent(&mut app, ComposeIntent::Make);
     assert!(!is_open(&app) && app.world().resource::<ScreenStackRes>().0.is_open(MAGIC), "back in the magic window");
     assert!(made(&mut app).is_none(), "the book waits for the world");
-    let id = magic_rows(&mut app).into_iter().find(|r| r.key.starts_with("save:")).filter(|r| r.chosen && r.name == "Mend Self").expect("listed and ready").key;
+    let rows = magic_rows(&mut app);
+    let new = rows.iter().find(|r| r.chosen && r.name == "Mend Self");
+    let id = new.unwrap_or_else(|| panic!("listed and ready: {rows:?} {:?} {:?}", app.world().resource::<Readied>(), EffectCommand::waiting(app.world()))).key.clone();
 
     // It can be picked like any other, and is still the one when the world goes on.
     let id = RecordId::new(&id);

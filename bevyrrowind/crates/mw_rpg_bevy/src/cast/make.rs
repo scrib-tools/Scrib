@@ -24,7 +24,7 @@ use sf_ui::FluentValue;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{ComposeIntent, ComposeOption, ComposeScreen, ComposeScreenEvent, ComposeScreenModel, ComposeTotal, ScreenSystems};
 
-use super::readied::{Plans, Readied};
+use super::readied::{Learning, Plans, Readied};
 use crate::effects::ContentSources;
 use crate::fight_gate::FightGate;
 use crate::magic_window::{SpellTexts, idle_of, number, say, shown, unmarked};
@@ -359,6 +359,10 @@ fn make(world: &mut World, tools: &mut SystemState<Tools<'static, 'static>>, m: 
     let ops = vec![learn, EffectOp::Select { source: Some(made.clone()) }];
     if let Some(mut readied) = world.get_resource_mut::<Readied>() {
         readied.switched_to(made.clone());
+    }
+    // Now, not with the next frame's look at the commands: who keeps the readied spell drops one that nobody is taught.
+    if let Some(mut learning) = world.get_resource_mut::<Learning>() {
+        learning.0.push(made.clone());
     }
     world.write_message(EffectCommand::new(StatOwner::Player(HOST_KEY), ops));
     if let Some(mut toasts) = world.get_resource_mut::<Toasts>() {
