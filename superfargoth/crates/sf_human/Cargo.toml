@@ -14,11 +14,16 @@ doctest = false
 glam.workspace = true
 postcard.workspace = true
 serde.workspace = true
+# A person's proportions on a game's skeleton (`rig.rs`).
+sf_anim.workspace = true
 # `ShapeWeights`: shapes by name, as a character's recipe stores them.
 sf_character.workspace = true
 # `SkinVertex`, and the model an evaluated person becomes.
 sf_model.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+ron.workspace = true
 
 [lints]
 workspace = true

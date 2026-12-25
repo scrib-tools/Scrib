@@ -1,0 +1,34 @@
+# human-rig (lane people), 25 December
+
+**For the owner:** nothing to see yet. The adjustable human can move with the clips we have; it needs the figure (`human-core`) to show it.
+
+**Built.** Spec `superfargoth/docs/specs/human-rig.md` (researched; Unreal's and Unity's manuals could not be opened from the cloud).
+- `sf_human::rig(model, person, joint_map, skeleton, rig_map) -> HumanRig`: once per person. The game's skeleton gets the person's lengths.
+- `sf_anim::Proportions::apply`: each posed frame. Feet where the clip puts them, hips sink for a short leg, two hands on one grip keep their
+  distance. `sf_anim_bevy::BodyProportions` (component) runs it before the bones are written; without it nothing runs.
+- `superfargoth/base/framework/human/gnm_joints.ron`: the model's joints as bones.
+- Tests on made-up content: a small, tall and heavy body, four poses; the soles within 2 mm of the ground when standing, feet within
+  5 mm, arms within 0.5 degrees. A thigh far shorter than its shin (0.24 to 0.42 m) misses a deep crouch by 3.5 cm: no real body is so.
+
+**For `human-core`** (three lines of use):
+1. `SkinnedMesh`: joints and inverse binds from `HumanRig::palette`. It is in the order of the model's joints: `HumanModel::skin` stays as it is.
+2. The body entity's scale is `HumanRig::scale` (`CharacterRecipe::scale`), times a race's if one is wanted.
+3. `BodyProportions(Arc::new(rig.proportions))` on the entity with the `Animator`. Its skeleton and `RigMap` are the game's own
+   (Morrowind: `mw_actors/src/source.rs` `rig_maps`; the T-pose must be filled in, `RigMap::auto_align`).
+Read the joint map through the VFS. One need: `sample::made_up()` has no right toe; both feet should have one.
+
+**The laptop,** after the converter has written `target/human/gnm_body.sfhuman`:
+`bash bevyrrowind/tools/cargo_turn.sh test -p sf_human measure_the_real -- --ignored --nocapture`
+It prints which joints have no bone, how long each finger joint is, the fit's scale and time. If `_1` of a finger is a long bone in the palm,
+the finger lines of the joint map move up by one.
+
+**Not known:** nobody has seen it move; the real model was never opened (huggingface.co refused, 403); no Morrowind skeleton was tried; cost
+not measured. CI never ran.
+
+**Next**
+1. The 24 twist joints (`HumanModel::twists`): entities beside the skeleton, as cloth's joints in `sf_character_bevy/src/lib.rs`; each turns by its
+   share of its driver's twist. Until then a turned wrist wrings the forearm.
+2. Hands on a ledge or lever: the goals in the graph are for the game's own arms.
+3. Then `claude/after-parkour`: nothing newer than its handoff.
+
+Lines to add. CHANGELOG: "The ready-made human plays the clips a game has, whatever its proportions (`sf_human::rig`, `sf_anim::Proportions`)."
