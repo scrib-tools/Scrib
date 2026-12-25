@@ -14,7 +14,7 @@ use crate::created::CreatedRecords;
 use crate::effects::test_records::words_db;
 
 fn app() -> App {
-    let db = words_db(&[]);
+    let db = words_db(&[&mw_base::GAME.text("records/magic_window.ron")]);
     let mut app = App::new();
     app.add_plugins((TimePlugin, TunablesPlugin))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
@@ -23,6 +23,7 @@ fn app() -> App {
     app.insert_resource(crate::dialogue::Rpg::new(db.clone()).unwrap());
     crate::inventory::add(&mut app, Some(db.clone()));
     crate::stats::add(&mut app, Some(db));
+    crate::magic_window::add(&mut app);
     app.insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()));
     app.finish();
     for id in ["magic.words.enabled", "magic.bolt.enabled"] {
@@ -30,7 +31,7 @@ fn app() -> App {
     }
     ticks(&mut app);
     assert!(!is_open(&app));
-    assert_eq!(open(app.world_mut()), "make a spell");
+    assert_eq!(open(app.world_mut()), Ok(()));
     ticks(&mut app);
     assert!(is_open(&app));
     app
@@ -142,7 +143,7 @@ fn it_is_there_after_a_load_and_the_same_spell_is_not_made_twice() {
     intent(&mut app, ComposeIntent::Make);
     let id = made(&mut app).unwrap();
     let whole = source(&app, &id);
-    open(app.world_mut());
+    open(app.world_mut()).unwrap();
     ticks(&mut app);
     say_words(&mut app, &["Self", "Mend"]);
     intent(&mut app, ComposeIntent::Make);
@@ -170,4 +171,90 @@ fn a_spell_whose_words_no_longer_fit_stays_in_the_book() {
     app.world_mut().resource_mut::<WordLimits>().0 = limits;
     ticks(&mut app);
     assert!(!source(&app, &id).unwrap().effects.is_empty(), "the words fit again, and so does the spell");
+}
+
+fn magic_rows(app: &mut App) -> Vec<sf_ui_screens::ListRow> {
+    app.world_mut().query::<&sf_ui_screens::ListScreen>().single(app.world()).unwrap().model.rows().cloned().collect()
+}
+
+/// The owner, 2026-12-25: anywhere outside a fight, and free. The world waits meanwhile, and the new spell is ready all the same.
+#[test]
+fn the_magic_window_makes_a_spell_that_is_ready_though_the_world_waits() {
+    use crate::cast::readied::{PickSpell, Readied};
+    use crate::magic_window::{MAGIC, MagicOpen};
+    let mut app = app();
+    intent(&mut app, ComposeIntent::Close);
+    app.world_mut().resource_mut::<Time<bevy_time::Virtual>>().pause();
+    app.world_mut().write_message(MagicOpen);
+    ticks(&mut app);
+    let first = magic_rows(&mut app).remove(0);
+    assert_eq!((first.name.as_str(), first.act.as_str(), first.muted), ("Make a spell", "Make a spell", false));
+    app.world_mut().write_message(sf_ui_screens::ListRowChosen { screen: MAGIC.into(), key: first.key.clone() });
+    ticks(&mut app);
+    assert!(is_open(&app));
+    say_words(&mut app, &["Self", "Mend"]);
+    intent(&mut app, ComposeIntent::Make);
+    assert!(!is_open(&app) && app.world().resource::<ScreenStackRes>().0.is_open(MAGIC), "back in the magic window");
+    assert!(made(&mut app).is_none(), "the book waits for the world");
+    let rows = magic_rows(&mut app);
+    let new = rows.iter().find(|r| r.chosen && r.name == "Mend Self");
+    let id = new.unwrap_or_else(|| panic!("listed and ready: {rows:?} {:?} {:?}", app.world().resource::<Readied>(), EffectCommand::waiting(app.world()))).key.clone();
+
+    // It can be picked like any other, and is still the one when the world goes on.
+    let id = RecordId::new(&id);
+    app.world_mut().write_message(PickSpell(id.clone()));
+    ticks(&mut app);
+    assert_eq!(app.world().resource::<Readied>().source, Some(id.clone()));
+    open(app.world_mut()).unwrap();
+    ticks(&mut app);
+    say_words(&mut app, &["Self", "Mend"]);
+    intent(&mut app, ComposeIntent::Make);
+    assert!(is_open(&app) && shown_now(&mut app).note.contains("already"), "not twice, also while the world waits");
+    intent(&mut app, ComposeIntent::Close);
+    app.world_mut().resource_mut::<Time<bevy_time::Virtual>>().unpause();
+    ticks(&mut app);
+    assert_eq!(book(&mut app).1, Some(id.clone()));
+    assert_eq!(magic_rows(&mut app).iter().filter(|r| r.key == id.as_str()).count(), 1);
+}
+
+#[test]
+fn nobody_makes_a_spell_in_a_fight() {
+    use crate::magic_window::{MAGIC, MagicOpen};
+    use sf_ai_bevy::{AiActor, AiHostilities};
+    let mut app = app();
+    say_words(&mut app, &["Self", "Mend"]);
+    assert!(shown_now(&mut app).ready);
+    app.init_resource::<AiHostilities>();
+    let key = sf_rpg::ActorKey(7);
+    app.world_mut().spawn(AiActor(key));
+    let now = sf_ai::PerceptClock { tick: 0, tick_s: 1.0 / 60.0 };
+    let cfg = sf_ai_bevy::AiCombatConfig::default().0;
+    let target = sf_ai::PerceptTarget::Player(HOST_KEY);
+    let _ = app.world_mut().resource_mut::<AiHostilities>().entry(key).add(target, sf_ai::HostileReason::Script, now, &cfg);
+    ticks(&mut app);
+    let now = shown_now(&mut app);
+    assert!(!now.ready && now.note.contains("fighting"), "{now:?}");
+    intent(&mut app, ComposeIntent::Make);
+    assert!(is_open(&app) && made(&mut app).is_none());
+    intent(&mut app, ComposeIntent::Close);
+    assert!(open(app.world_mut()).unwrap_err().contains("fighting"));
+    app.world_mut().write_message(MagicOpen);
+    ticks(&mut app);
+    let first = magic_rows(&mut app).remove(0);
+    assert!(first.muted && first.detail.notes[0].contains("fighting"));
+    app.world_mut().write_message(sf_ui_screens::ListRowChosen { screen: MAGIC.into(), key: first.key });
+    ticks(&mut app);
+    assert!(!is_open(&app));
+}
+
+/// Switched off, as in the game today, the magic window has no such row.
+#[test]
+fn without_spells_of_words_there_is_nothing_to_make() {
+    let mut app = app();
+    intent(&mut app, ComposeIntent::Close);
+    app.world_mut().write_message(SetTunable::new("magic.words.enabled", "false".to_owned(), SetBy::Console));
+    ticks(&mut app);
+    app.world_mut().write_message(crate::magic_window::MagicOpen);
+    ticks(&mut app);
+    assert!(magic_rows(&mut app).iter().all(|r| r.name != "Make a spell"));
 }

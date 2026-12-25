@@ -88,6 +88,7 @@ mod legend;
 pub mod list_screen;
 pub mod loading;
 pub mod main_menu;
+pub mod name_tags;
 mod open;
 pub mod open_options;
 pub mod options;
@@ -186,6 +187,7 @@ pub use main_menu::{
     MainMenuEntry, MainMenuEntryArt, MainMenuEvent, MainMenuFocus, MainMenuImages, MainMenuModel,
     MainMenuPart, MainMenuParts, MainMenuScreen,
 };
+pub use name_tags::{NameTag, NameTagNode, NameTagSettings, NameTagsPlugin};
 pub use options::{
     OptionKind, OptionRow, OptionsChange, OptionsEvent, OptionsFocus, OptionsModel, OptionsPage,
     OptionsPart, OptionsParts, OptionsScreen,
