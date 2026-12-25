@@ -8,7 +8,7 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "IN-NIGHT", look_for: "Pause menu, Rest / Wait, rest for eight hours. Something wakes you before morning, some way off, and comes for you. Do it again, and once with the switch off", questions: [
+    ( id: "IN-NIGHT", look_for: "Pause menu, Rest or wait, rest for eight hours. Something wakes you before morning, some way off, and comes for you. Do it again, and once with the switch off", questions: [
       "Do you see what woke you, and have time to draw your weapon?",
       "Is it clear that your sleep was broken off, and what time it is?",
       "With the switch off, do you sleep until morning?",

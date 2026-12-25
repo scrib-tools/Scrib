@@ -560,6 +560,27 @@ fn a_lamp_lights_smoke_near_it() {
     assert_eq!(far, [0; 3]);
 }
 
+/// BG-577: with the camera's ambient at 0 and the sun behind the clouds, lit particles still get the light of the sky, at any hour;
+/// where no sky is told, a share of the lights as before.
+#[test]
+fn the_sky_lights_lit_particles_without_a_sun() {
+    use bevy_ecs::system::RunSystemOnce;
+    let lit = EmitterDef { light: Light::Lit, ..card(Spawn::Burst(1), [1.0; 4], 1.0) };
+    let mut world = World::new();
+    world.insert_resource(GlobalAmbientLight { brightness: 0.0, ..default() });
+    world.insert_resource(sf_render_order_bevy::TranslucentFog { volume: Handle::default(), params: sf_render_order_bevy::NO_FOG });
+    world.init_resource::<sf_render_order_bevy::Landing>();
+    let light = |world: &mut World| {
+        let def = lit.clone();
+        let at = WorldPos::from_f64(EYE);
+        world.run_system_once(move |weather: crate::pool::Weather| weather.lights(None, 0.25, true).on(&def, at, 0.1, at)).unwrap()
+    };
+    assert_eq!(light(&mut world), Vec3::ZERO, "no sky, no sun");
+    let lux = Vec3::new(300.0, 330.0, 400.0);
+    world.insert_resource(sf_render_order_bevy::SkyIrradiance(Some(lux)));
+    assert!((light(&mut world) - lux / std::f32::consts::PI).abs().max_element() < 1e-2, "as a white level surface sends it on");
+}
+
 #[path = "landing_tests.rs"]
 mod landing_tests;
 

@@ -8,6 +8,7 @@ use bevy_ecs::prelude::*;
 use sf_tunables::{def, Def, Group, Source};
 
 /// `water.sea_even_join`.
+// spec: superfargoth/docs/specs/storm-sea.md
 pub const WATER_SEA_EVEN_JOIN: Def<bool> = def!(bool "water.sea_even_join" = true)
     .help("The sea keeps its height between the simulated shore and the open water; off: it sags by up to 30 % in between")
     .source(Source::Reference("docs/reviews/storm-sea-diagnosis-2026-12-21.md, section 5, slice 5"))

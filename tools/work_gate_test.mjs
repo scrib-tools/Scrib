@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Tests the gates against wide test runs and long agents: `node tools/work_gate_test.mjs` (~10 s, no cargo).
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { finishes, missingWiki, tooWide, wikiMap } from './work_gate.mjs';
+import { finishes, missingSpec, missingWiki, tooWide, wikiMap } from './work_gate.mjs';
 
 // Briefs.
 const ok = (t) => assert.equal(tooWide(t), '', t);
@@ -33,6 +33,19 @@ assert.deepEqual(missingWiki('Build the bake in sf_worldgen_gpu.', map), [], 'a 
 assert.deepEqual(missingWiki('Build the screen in sf_ui_screens.\nNot ours: sf_water*, mw_water.', map), ['ui-and-menus']);
 assert.deepEqual(missingWiki('Wire the setting. Do not touch sf_water_bevy.', map), [], 'ruled-out crates do not count');
 
+// Specs named in briefs that build a feature.
+const free = (t) => assert.equal(missingSpec(t), '', t);
+const asks = (t) => assert.notEqual(missingSpec(t), '', t);
+asks('Build a new kite system in `sf_kite`.');
+asks('Implement the wind effect, then report.');
+asks('Add a\nfeature switch `kite.enabled`.');
+asks('Create the test level `kite-lab`.');
+free('Build a new kite system. Spec: superfargoth/docs/specs/kite.md "Design".');
+free('Fix the crash in the kite system; the switch stays off.');
+free('Add a test for the wind effect.');
+free('Do not add any new system.');
+free('Move `kite.rs` into the crate `sf_kite`, no change of behaviour.');
+
 // Commands: a copy of cargo_turn.sh in an empty repo, stopped before its queue.
 const tools = dirname(fileURLToPath(import.meta.url));
 const repo = mkdtempSync(join(tmpdir(), 'work-gate-'));
@@ -53,6 +66,17 @@ try {
       input: JSON.stringify({ hook_event_name: event, tool_name: tool, tool_input: input, agent_id: agent, session_id: 's', transcript_path: join(repo, 's.jsonl') }),
     }).stdout;
   };
+  const ordered = (prompt, type = 'lean-routing:builder') => spawnSync('node', [join(tools, 'work_gate.mjs'), 'brief'], {
+    encoding: 'utf8', env: { ...process.env, SCRIB_WORK_GATE_DIR: repo },
+    input: JSON.stringify({ tool_name: 'Agent', tool_input: { prompt, subagent_type: type, description: 'kites' } }),
+  }).stdout;
+  assert.match(ordered('Build a new kite system.'), /deny.*names no spec/);
+  assert.match(ordered('Build a new kite system.\nDESIGN-GATE: ok'), /deny/, 'ok is not a reason');
+  assert.equal(ordered('Build a new kite system.\nDESIGN-GATE: moved out of sf_rope, nothing new'), '');
+  assert.match(readFileSync(join(repo, 'work-gate.log'), 'utf8'), /design-exception kites .*moved out of sf_rope/);
+  assert.equal(ordered('How do games build a kite system?', 'lean-routing:researcher'), '');
+  assert.equal(ordered('Review the branch that adds a kite system.', 'lean-routing:reviewer'), '');
+
   assert.equal(hook(199_000, 'PostToolUse', 'Read', {}), '');
   assert.match(hook(205_000, 'PostToolUse', 'Read', {}), /Finish the piece/);
   assert.equal(hook(206_000, 'PostToolUse', 'Read', {}), '', 'told once per step');

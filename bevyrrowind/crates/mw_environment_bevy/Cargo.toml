@@ -109,6 +109,8 @@ sf_stats_bevy.workspace = true
 mw_base.workspace = true
 semver.workspace = true
 sf_mods.workspace = true
+# A made-up world's folder (`world_climates`).
+tempfile.workspace = true
 # The floating-corpse test (BY-7): the fixture biped, a compiled walk graph, its rig, as sf_physics_bevy's R0 test.
 sf_anim.workspace = true
 sf_anim_graph = { workspace = true }

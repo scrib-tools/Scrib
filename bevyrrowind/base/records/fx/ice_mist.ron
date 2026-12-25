@@ -1,0 +1,23 @@
+// Frost that lies on something: glints of ice and a cold mist close to it (`world_reacts.ron`, states `frozen` and `chilled`). Two
+// metres wide as written. (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "ice_mist", value: (
+    max_distance_m: 60.0,
+    emitters: [
+      // The glints: they stand still, come and go.
+      (
+        spawn: Rate(30), shape: Disc(radius: 0.95), life_s: (0.4, 1.0),
+        size_m: [(0.0, 0.0), (0.5, 0.03), (1.0, 0.0)],
+        color: [(0.0, (0.8, 0.95, 1.0, 1.0)), (1.0, (0.5, 0.8, 1.0, 0.6))],
+        blend: Add, light: Glow(nits: 150.0, on_screen: 0.5), capacity: 64, inherit_tint: false,
+      ),
+      (
+        spawn: Rate(8), shape: Disc(radius: 0.8), speed: (0.02, 0.1), life_s: (1.2, 2.2),
+        drag: 1.0, wind: 0.2,
+        size_m: [(0.0, 0.3), (1.0, 0.9)],
+        color: [(0.0, (0.8, 0.9, 1.0, 0.0)), (0.3, (0.8, 0.9, 1.0, 0.18)), (1.0, (0.8, 0.9, 1.0, 0.0))],
+        start_deg: (0, 360), light: Lit, soft_m: 0.3, capacity: 64, inherit_tint: false,
+      ),
+    ],
+  )),
+]

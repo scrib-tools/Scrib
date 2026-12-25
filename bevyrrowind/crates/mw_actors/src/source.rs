@@ -519,8 +519,8 @@ impl MwActors {
             scale: Vec3::new(w, h, w),
             graph: self.config.humanoid_graph.clone(),
             tint: TintParams::default(),
-            // Morrowind has no shape sliders: every NIF geometry morph animates (mw_bake marks them Expression).
-            shape: ShapeWeights::default(),
+            // Morrowind's own parts have no shape sliders: every NIF geometry morph animates (mw_bake marks them Expression).
+            shape: state.person.as_ref().map(|p| p.shape.finite()).unwrap_or_default(),
             first_person: Some(first_person),
         })
     }
@@ -671,7 +671,7 @@ pub fn person(db: &RecordDb, race: &RecordId, female: bool, head: Option<&Record
         let key = |b: &Bodypart| (b.data.flags.contains(BodypartFlags::FEMALE) != female, b.data.flags.contains(BodypartFlags::NOT_PLAYABLE));
         heads.min_by_key(|(id, b)| (key(b), (*id).clone())).map(|(id, _)| id.clone())
     };
-    Person { race: race.clone(), female, head: pick(Look::Head, head).or_else(any_head), hair: pick(Look::Hair, hair) }
+    Person { race: race.clone(), female, head: pick(Look::Head, head).or_else(any_head), hair: pick(Look::Hair, hair), shape: ShapeWeights::default() }
 }
 
 /// Skin parts per (race, female, first person), from `BODY` records of type
