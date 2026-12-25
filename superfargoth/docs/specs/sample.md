@@ -334,13 +334,21 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
     (`DialogueMemory::fire_all`). Still each game's: what the lines ask, carrying out what they do, and which topics are offered (`mw_rpg_bevy/src/dialogue.rs` `Rpg::after`, there from scripts; here
     `src/talk.rs` `Host::settle`). The sample shows no interjections, so `dialogue.passive.max` does nothing here; barks, exchanges and quick replies are the other game's alone, with their tunables.
 12. **Combat host:** sheets, slot times and tracks into `ActionRules` and `CombatData`, a `Fighter` from a record (`mw_player_bevy/src/combat.rs:706` `add`, `:896` `arm`; here `src/fight.rs:144`
-    `Fights::read`, `:229` `combatant`). That host registers the engine's `combat.*` tunables (`:339`); the sample only `combat.npc.*`, the others stay at their defaults.
-13. **The dead:** a body that lies and blocks no one (`mw_player_bevy/src/npc_fighters.rs:330` `bury`; here `src/fight.rs:370` `fall`), and falling out of the world for an action-driven body
-    (`mw_player_bevy/src/lib.rs:1137` `guard_fall`; here `fall`): the engine's own net (`sf_physics_bevy/src/character.rs:277` `fell_out`) has `Mover`s only.
-14. **Attacker host:** hits into `AiDamaged`, hostile on sight, back to its place (`mw_walkers_bevy/src/fight_sight.rs:137`; here `src/foes.rs:81`, `:89`, `:100`), and `combat.npc.*` from the store
-    (`mw_player_bevy/src/combat.rs:347` `read_tunables`; here `:50` `tune`).
-15. **Death host:** opening the death screen from the cycle and carrying out its choice (`mw_saves_bevy/src/death.rs:78`, `:122`; here `src/death.rs:38`), and a creature back at its place and whole:
-    the engine has no reset for one, so it is a new body (here `src/fight.rs:276` `place`).
+    `Fights::read`, `:229` `combatant`). The live `combat.*` numbers follow by themselves in both games since 2026-12-25
+    (`sf_combat_bevy/src/tuning.rs`): a game registers what it obeys, the game all of them, the sample `combat.npc.*`, the bar's, the thuds' and the lean's (`src/fight.rs` `obeyed`).
+13. **The dead:** a body that lies and blocks no one, and an action-driven body that falls out of the world, are the engine's since 2026-12-25, and both games use them (`sf_physics_bevy/src/fallen.rs`:
+    `lie_down`, `CorpseShape`; `report_fallen` tells `BodyFellOut` once per fall). Still each game's: when a dead one lies and what it loses (`mw_player_bevy/src/npc_fighters.rs` `bury`, a ragdoll takes it;
+    here `src/fight.rs` `fall`, once it is on the ground), and what follows a fall (`mw_player_bevy/src/lib.rs` `return_fallen`, back to the last ground; here death). The other game's two narrower guards, a
+    fall far below the last ground and the void under an interior, are its own (`guard_fall`).
+14. **Attacker host:** a landed hit told as `AiDamaged` and hostility on sight are the engine's since 2026-12-25, and both games use them (`sf_ai_bevy`: `src/damage.rs` `add_hits`; `src/on_sight.rs`, which makes
+    whoever carries `AiFightsOnSight` hostile once it has noticed that target). Still each game's: who would fight (`mw_walkers_bevy/src/fight_sight.rs`, a rating by distance; here every creature with
+    `senses`), and the way back to its place: the other game's walkers go home on the navmesh (`mw_walkers_bevy/src/reaction.rs`, Return) and keep their post, here, without a navmesh, `src/foes.rs` `go_back`
+    walks straight. `combat.npc.*` follows the store by itself (12).
+15. **Death host:** the death screen's life is the engine's since 2026-12-25, and both games use it (`sf_death_bevy/src/screen.rs`: `DeathWindow::keep` opens it with the fade, again after a load that failed,
+    keeps its model in step and closes it once the player lives; `load_chosen` asks for the last save; `death_screen_waits`, nothing runs while nobody is dead). Still each game's: which entries, the words of
+    the last save, what its own entries do (`mw_saves_bevy/src/death.rs`: choose a save; `mw_exterior_bevy/src/pause_menu.rs`: main menu; here `src/death.rs`: back at the start), and closing the other windows
+    at a death (`close_menus` there; here none). A creature back at its place and whole stays the sample's (`src/fight.rs` `place`, a new body): the other game's dead always go back to a save, whose load
+    makes every body in the cells around anew, so it has no use for a reset.
 16. **Save host:** the keys, the lines that say what came of it, closing windows on a load (`mw_saves_bevy/src/lib.rs:866`, `:909`, `:625`; here `src/save.rs:179`, `:197`, `:154`), and the user's data
     folder (`mw_boot_bevy/src/mods.rs:39`; here `src/main.rs:13`).
 17. **Quest host:** carrying out a stage, following a quest and telling the HUD (`mw_rpg_bevy/src/quest_track.rs:136` `follow`, `:73` `tell_hud`; here `src/jobs.rs:115`, `:125`), and rules that move a quest on

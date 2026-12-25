@@ -74,6 +74,7 @@ sf_effects_bevy.workspace = true
 # How a splash is asked for (`water_fx`): the message and the records, no renderer.
 sf_fx = { workspace = true, features = ["bevy"] }
 # `ragdoll`: death ragdolls float (`float`, buoyancy BY-7); already on in the app's graph (mw_walkers_bevy).
+sf_lamp_place_bevy.workspace = true
 sf_physics_bevy = { workspace = true, features = ["ragdoll"] }
 sf_records.workspace = true
 sf_sky_bevy.workspace = true

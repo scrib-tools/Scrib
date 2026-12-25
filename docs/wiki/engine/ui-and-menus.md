@@ -245,8 +245,9 @@ rest are stored. No console in screenshot or benchmark runs. Visual state of men
 ## Death screen (2026-12-18)
 `sf_ui_screens/src/death_screen.rs`: backdrop fade (0..1 from the app), window at 1, entries Load most recent save (absent without a
 save), then those in `DeathScreenModel::offers` (default Choose a save, Main menu; `Respawn` "Come back" for a game whose dead
-return, as `sf_sample/src/death.rs`); Back ignored, no timeout. Records "death" (Menu layer, no pause) in `mw_saves_bevy::death`;
-Fluent `death-*`. Spec `player-death.md`.
+return, as `sf_sample/src/death.rs`); Back ignored, no timeout. Its life is `sf_death_bevy/src/screen.rs`
+(`DeathWindow::keep` in one system of the game's, after `DeathSystems`, behind `death_screen_waits`; `load_chosen`); the game hands in the offers and the
+last save's line (`mw_saves_bevy::death`, the sample's `death.rs`). Record "death" (Menu layer, no pause); Fluent `death-*`. Spec `player-death.md`.
 
 ## Specs
 `superfargoth/docs/specs/ui.md`, `menus.md`, `console.md`, `journal-ui.md`, `ui-text.md`;

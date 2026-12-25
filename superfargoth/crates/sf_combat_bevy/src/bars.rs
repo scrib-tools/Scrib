@@ -104,7 +104,7 @@ pub struct EnemyBars {
     pub boss: Option<BossBarView>,
 }
 
-/// The `combat.hud.*` timings (the content copies live tunable values in).
+/// The `combat.hud.*` timings (live by `tuning.rs`).
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct EnemyBarsTuning {
     pub target: TargetTuning,
@@ -129,6 +129,7 @@ pub struct EnemyBarsPlugin;
 
 impl Plugin for EnemyBarsPlugin {
     fn build(&self, app: &mut App) {
+        crate::tuning::add(app);
         app.init_resource::<EnemyBars>()
             .init_resource::<CombatHudSettings>()
             .init_resource::<EnemyBarsTuning>()

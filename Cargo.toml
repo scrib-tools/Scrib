@@ -234,6 +234,10 @@ sf_camera = { path = "superfargoth/crates/sf_camera", version = "0.1.0" }
 sf_camera_bevy = { path = "superfargoth/crates/sf_camera_bevy", version = "0.1.0", features = ["projection"] }
 sf_character = { path = "superfargoth/crates/sf_character", version = "0.1.0", features = ["smooth"] }
 sf_character_bevy = { path = "superfargoth/crates/sf_character_bevy", version = "0.1.0" }
+sf_cloth = { path = "superfargoth/crates/sf_cloth", version = "0.1.0" }
+sf_cloth_bevy = { path = "superfargoth/crates/sf_cloth_bevy", version = "0.1.0" }
+sf_cloth_world_bevy = { path = "superfargoth/crates/sf_cloth_world_bevy", version = "0.1.0" }
+sf_cloth_push_bevy = { path = "superfargoth/crates/sf_cloth_push_bevy", version = "0.1.0" }
 sf_combat = { path = "superfargoth/crates/sf_combat", version = "0.1.0" }
 sf_combat_bevy = { path = "superfargoth/crates/sf_combat_bevy", version = "0.1.0" }
 sf_console = { path = "superfargoth/crates/sf_console", version = "0.1.0" }
@@ -263,6 +267,7 @@ sf_groundcover_bevy = { path = "superfargoth/crates/sf_groundcover_bevy", versio
 sf_held_page_bevy = { path = "superfargoth/crates/sf_held_page_bevy", version = "0.1.0" }
 sf_ids = { path = "superfargoth/crates/sf_ids", version = "0.1.0" }
 sf_item_pictures_bevy = { path = "superfargoth/crates/sf_item_pictures_bevy", version = "0.1.0" }
+sf_lamp_place_bevy = { path = "superfargoth/crates/sf_lamp_place_bevy", version = "0.1.0" }
 sf_level = { path = "superfargoth/crates/sf_level", version = "0.1.0" }
 sf_level_bevy = { path = "superfargoth/crates/sf_level_bevy", version = "0.1.0" }
 sf_lod = { path = "superfargoth/crates/sf_lod", version = "0.1.0", features = ["bake"] }
@@ -279,6 +284,7 @@ sf_nav_bake = { path = "superfargoth/crates/sf_nav_bake", version = "0.1.0" }
 sf_nav_bevy = { path = "superfargoth/crates/sf_nav_bevy", version = "0.1.0", features = ["debug"] }
 sf_nav_recast = { path = "superfargoth/crates/sf_nav_recast", version = "0.1.0" }
 sf_picture_bevy = { path = "superfargoth/crates/sf_picture_bevy", version = "0.1.0" }
+sf_people_bevy = { path = "superfargoth/crates/sf_people_bevy", version = "0.1.0" }
 sf_physics = { path = "superfargoth/crates/sf_physics", version = "0.1.0", features = ["bake"] }
 sf_physics_bevy = { path = "superfargoth/crates/sf_physics_bevy", version = "0.1.0", features = ["debug"] }
 sf_precip_bevy = { path = "superfargoth/crates/sf_precip_bevy", version = "0.1.0" }

@@ -10,6 +10,8 @@ CI never ran on it. Nobody has seen the picture of either game with it.
 - The sample opens the game's `water-lab.ron` unchanged: swum in, drawn, a benchmark can name it. Its blue plane and `sample.water.opacity` are gone, so its own pool looks different.
 - Left out there and said so: `weather`, the bubbles, the torch.
 
+**For the owner:** nothing new to see in the game, it must look as before; new are the levels `water-lab`, `beach-lab`, `open-sea` in the sample.
+
 **To try it:** `cargo run -p sf_sample -- bevyrrowind/base/levels/water-lab.ron` and `cargo run -p sf_sample pool`; in the game the scene `water-lab`, a flooded interior and the sea: nothing should differ.
 1. Is the pool drawn to its edges, from above and from below? 2. Does the picture under water change as you dive?
 
@@ -23,9 +25,6 @@ CI never ran on it. Nobody has seen the picture of either game with it.
 **To try it:** `cargo run -p sf_sample -- bevyrrowind/base/levels/beach-lab.ron`, and `open-sea.ron`; in the game `level-beach-lab`, `level-open-sea` and any coast: nothing should differ.
 1. Does the sample's sea calm down toward the beach? 2. Is the game's coast as before, swamp water in enclosed places included?
 
-**Tests (Linux):** `sf_water_host_bevy` 5, `sf_sample` `it` 139, `mw_environment_bevy` 129, `mw_exterior_bevy` `level::` and `quality_presets::` 299, `mw_devtools_bevy` 127: none fails.
-The app compiles; its seven `reach` tests did not run (they need the install). Clippy clean on the first four; censuses, tunables catalog and wiki refs too. Not run: the rest of `mw_exterior_bevy`, the ignored tests (they need the install), `cargo hakari`, `cargo deny`, a window.
-No test swims in the sample's sea.
 
 ## Built: slice 4, the simulated shore (new crate `sf_shore_host_bevy`, 25 December)
 - `add(app, level, worldspace)`: the pinned square or the moving window of a level file, its live switches, its rim, its surface and swell in the water query. The game adds the surf's sound and says when
@@ -36,8 +35,6 @@ No test swims in the sample's sea.
 **To try it:** `cargo run -p sf_sample -- bevyrrowind/base/levels/beach-lab.ron`; in the game `level-beach-lab`, `level-coast-lab`, `level-swash-lab`: nothing should differ.
 1. Does the surf run up the sample's beach near (-12, 46), by the pier? 2. Is the game's coast lab as before, where the river meets the square?
 
-**Tests (Linux):** `sf_shore_host_bevy` 5, `sf_water_host_bevy` 5, `sf_sample` `it` 139, `mw_exterior_bevy` `level::` 268: none fails. Censuses, tunables catalog and wiki refs clean. Clippy (these four) and `cargo hakari` clean.
-The sample's window ran `beach-lab` for four minutes on a software renderer: the solver started, no shader error, no crash; nobody judged the picture. Not run: `cargo deny`, the ignored tests, the game itself.
 
 ## In `claude/after` since 25 December, with level-host, menu-host, swim-host and sample
 Ported by hand in the merge, because the interface pass had changed files that had moved:
