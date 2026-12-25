@@ -26,6 +26,9 @@ The order by masters and the names of missing masters were there already (`decla
 **Tested** (25 December, second run, on a merge with `claude/after`): clippy of `sf_mods`, `mw_mods`, `mw_records`, `sf_ui_screens`, `mw_boot_bevy`. All tests of
 `sf_mods` and `mw_mods` before the last merges, after them `tests_list`, `tests_folder` and the start page's of `sf_ui_screens`; all of `mw_boot_bevy`. Mods made up, three real `.omwaddon` files of OpenMW's example suite read.
 Third run, 25 December 18:22: all tests of `sf_mods`, `mw_mods` and `mw_records` pass on 4fe62f22d.
+Fourth run, 25 December 19:55 (the owner's answers): all tests of `sf_mods`, `mw_mods` and `sf_ui_screens` before the last merge, after it the start page's; clippy of the three
+and of `mw_boot_bevy`, `cargo deny`, hakari on the merged code. The rar reader was fed two archives its own writer made (RAR 2.9 and 5), 600 broken copies of each, a cut one and one volume.
+**Not run in the fourth run:** the tests of `mw_boot_bevy` (three crates an hour is the script's limit): CI's. A `.rar` packed by WinRAR.
 **Not tested:** a download from Nexus in this code, the running game, Windows, CI.
 **Red, not from here:** six `ui_theme::sizes_tests::*_small*` of `mw_boot_bevy`: the page "creation shape" (character creator, lane of `claude/after-human-creator`): a row's value
 is squeezed ("The weathered lantern ..." by 24 px at 100 %, "A tall one" by 3 px at 150 % on 1280x720).
