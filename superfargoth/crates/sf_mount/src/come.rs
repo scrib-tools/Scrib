@@ -19,7 +19,9 @@ pub fn come(mount: &Mount, gait: Option<usize>, yaw: f32, way: Vec2, left: f32) 
     let fits = |g: &usize| {
         let v = mount.gaits[*g].speed;
         // As hard as it can brake, but no sooner than its weight lets it slow down.
-        (v * v / (2.0 * mount.brake)).max(v * mount.slow_down / std::f32::consts::LN_2) <= room
+        let stops = (v * v / (2.0 * mount.brake)).max(v * mount.slow_down / std::f32::consts::LN_2);
+        // Twice that: it slows gait by gait and arrives at a walk, it does not come to a halt from its fastest.
+        2.0 * stops <= room
     };
     let fastest = mount.gait(&mount.comes).unwrap_or(0);
     let wanted = if Vec2::new(yaw.sin(), yaw.cos()).dot(way) < FACES { 0 } else { (0..=fastest).rev().find(fits).unwrap_or(0) };
