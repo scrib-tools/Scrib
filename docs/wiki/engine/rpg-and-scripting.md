@@ -104,6 +104,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   (`sf_rpg::look`, adapter `LookRules`); Morrowind's `MwLookRules` maps armour/clothing records to head, torso, legs,
   feet, hands (robe over armour over clothing; log of gold value, `mw.look.attire_full_gold`); `View::look` reads the
   loadout, the `player` record's outfit while nothing is worn. `player.look.bloody/groomed` read `Missing`.
+- **Cover for fighters that shoot** (`superfargoth/crates/sf_ai/src/cover.rs`, host `superfargoth/crates/sf_ai_bevy/src/cover.rs`): a fighter with a
+  `Launcher` and a style (`AiUsesCover`, records `sf.ai.cover`) searches a place on the navmesh, runs there, hides, steps out to shoot, leaves when found
+  out. Off (`ai.cover.enabled`); no host names a style yet. Spec `superfargoth/docs/specs/ranged-cover.md`.
 - **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list, quick-reply panel (`ReplyPanel`:
   rows, bar, press = `ReplyCommand`, confirm/fade/close; DQ-39b); screens never read `sf_rpg`. Widgets
   live in `sf_ui_screens` (see ui-and-menus); the reply panel (DQ-39d) is `sf_ui_screens::replies` under the HUD

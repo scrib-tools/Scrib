@@ -71,6 +71,7 @@ pub mod discovery;
 pub mod errand;
 pub mod fighter;
 pub mod exec;
+pub mod cover;
 pub mod flight;
 pub mod follow;
 pub mod glance;
@@ -120,6 +121,7 @@ pub use damage::AiDamaged;
 pub use on_sight::{AiFightsOnSight, AiOnSightSystems};
 pub use think::{AiThinkSystems, AiThinking, RunAi};
 pub use callouts::{AiCallouts, CALLOUT_TUNABLES};
+pub use cover::{AiCover, AiCoverConfig, AiCoverStyles, AiUsesCover, COVER_TUNABLES};
 pub use flight::{AiFlight, AiFlightConfig, FLIGHT_TUNABLES};
 pub use fighter::{AiEngaged, AiFighterConfig, AiFighterSystems, AiFoe, AiWalking, AiWalks, AiWary, FIGHTER_TUNABLES, end_fight};
 pub use detection::{AiDetectionRules, AiVisibilityFactors};
@@ -196,6 +198,8 @@ mod chase_tests;
 mod combat_tests;
 #[cfg(test)]
 mod fighter_tests;
+#[cfg(test)]
+mod cover_tests;
 #[cfg(test)]
 mod flight_tests;
 #[cfg(test)]
