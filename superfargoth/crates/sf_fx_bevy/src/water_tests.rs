@@ -90,6 +90,7 @@ fn the_water_hides_it_as_the_reference_says() {
 /// It rises to the surface, which is a ground that faces down, lies under it for as long as its file says, then is gone.
 #[test]
 #[ignore = "needs a GPU adapter"]
+#[allow(clippy::cast_precision_loss)] // pixels
 fn a_bubble_stops_under_the_surface() {
     // 1 m/s up: 9.81 x 0.5 / 4.905.
     let bubble = EmitterDef { gravity: -0.5, drag: 4.905, lies_s: (2.0, 2.0), size_m: vec![(0.0, 0.2)], ..speck(Spawn::Burst(20), 10.0) };
