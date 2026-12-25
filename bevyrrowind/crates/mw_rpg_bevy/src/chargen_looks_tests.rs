@@ -437,6 +437,30 @@ fn the_console_changes_the_head_and_refuses_one_that_does_not_fit() {
     assert_eq!(looks_of(body(&app, avatar)), both("hill_face_kind", "hill_hair_braid"));
 }
 
+/// The shape goes to the living body, stays with a character whose looks are picked again, and is not a new character's.
+#[test]
+fn the_shape_is_the_characters_own() {
+    let (mut app, avatar) = app(&[]);
+    let said = console(app.world_mut(), "shape jaw width -0.5").unwrap();
+    assert!(said.contains("jaw width -0.5"), "{said}");
+    app.update();
+    let shape = body(&app, avatar).unwrap().shape;
+    assert_eq!(shape.get("jaw width"), Some(-0.5));
+    assert!(console(app.world_mut(), "shape jaw width NaN").is_err());
+    let drafted = |app: &App, screen| app.world().get::<ChargenHost>(screen).unwrap().draft().unwrap().shape.clone();
+    let screen = open_screen(&mut app, false);
+    assert_eq!(drafted(&app, screen), shape, "on the figure too");
+    pick(&mut app, screen, "race", 1);
+    send(&mut app, screen, ChargenIntent::Confirm);
+    let made: Vec<ChargenConfirmed> = app.world_mut().resource_mut::<Messages<ChargenConfirmed>>().drain().collect();
+    assert_eq!(made[0].identity.shape, shape);
+    let screen = open_screen(&mut app, true);
+    assert_eq!(drafted(&app, screen), sf_character::ShapeWeights::default());
+    console(app.world_mut(), "shape none").unwrap();
+    app.update();
+    assert_eq!(body(&app, avatar).unwrap().shape, sf_character::ShapeWeights::default());
+}
+
 /// The owner's order (2026-12-23): who the character is first, the name last, then Confirm.
 #[test]
 fn the_name_is_asked_last_and_enter_goes_on_to_confirm() {
