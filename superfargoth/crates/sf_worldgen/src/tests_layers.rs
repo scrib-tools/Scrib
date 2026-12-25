@@ -36,6 +36,7 @@ fn layers() -> GuideLayers {
         default_layer: "default".into(),
         global,
         stamps: vec![(0, stamp)],
+        colors: BTreeMap::default(),
     }
 }
 

@@ -98,6 +98,7 @@ workspace-members = [
     "sf_weather",
     "sf_wind",
     "sf_world",
+    "sf_mount",
     "sf_wildlife",
     "sf_worldgen",
     "sf_vfs",

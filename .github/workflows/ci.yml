@@ -189,7 +189,7 @@ jobs:
             target
           key: clippy-v1-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
 
-  # No compiling: licences/advisories, the workspace-hack, the tunables and content censuses.
+  # No compiling: licences/advisories, the workspace-hack, the tunables, content and design censuses.
   policy:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -229,6 +229,11 @@ jobs:
       - name: content census
         if: always()
         run: node tools/content-census.mjs --self-test && node tools/content-census.mjs --check
+      # A new feature switch, test level or crate names its spec, with research, reuse check and the owner's word in it
+      # (owner 2026-12-25); the older ones stand in a baseline that may only shrink.
+      - name: design census
+        if: always()
+        run: node tools/design-census.mjs --self-test && node tools/design-census.mjs --check
       # The code paths the wiki cites must exist (owner 2026-12-20). Drift needs history: shown at session start instead.
       - name: wiki references
         if: always()

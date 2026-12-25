@@ -43,7 +43,7 @@ use sf_shore::{
     swell_from_sea,
 };
 use sf_terrain_bevy::{GroundWindow, GroundWindowFrame, TerrainHeightWindows, TerrainHeightsGpu};
-use sf_render_order_bevy::{LightItem, light_pairs, view_ambient};
+use sf_render_order_bevy::{LightItem, SkyIrradiance, light_pairs, view_ambient};
 use sf_water_bevy::foam_swash::{FoamLookHandles, WaterFoamLook, ensure_look_images};
 use sf_water_bevy::{LocalSwell, OceanSpectrum, WaterLocalSwell};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
@@ -1391,14 +1391,14 @@ const SPRAY_LUX: f32 = 10_000.0; // tunables: const (unit: Swash counts light in
 /// The spray's per-frame inputs from the main world (`SprayInputs` of `Spray.ts:29-36`): the first active camera's
 /// eye and forward in the shore's local frame, the wind tunables in that frame, the light in 10 klx, and the bursts
 /// queued on [`ShoreSpray`]. Runs after [`drive_shore`]; no camera, no spray frame.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 fn drive_spray(
     runtime: Option<Res<ShoreRuntime>>,
     mut spray: ResMut<ShoreSpray>,
     mut clock: ResMut<ShoreSprayClock>,
     cameras: Query<(&GlobalTransform, &Camera, Option<&AmbientLight>), sf_view_bevy::GameView>,
     lights: Query<LightItem>,
-    (ambient, medium): (Option<Res<GlobalAmbientLight>>, Option<Res<sf_water_bevy::WaterMediumSettings>>),
+    (ambient, sky, medium): (Option<Res<GlobalAmbientLight>>, Option<Res<SkyIrradiance>>, Option<Res<sf_water_bevy::WaterMediumSettings>>),
     light_override: Option<Res<ShoreSprayLight>>,
     mut tunables: ResMut<Tunables>,
     time: Res<Time>,
@@ -1441,7 +1441,8 @@ fn drive_spray(
         SprayLightOut { sun: local_from_world_dir(l.sun).normalize_or_zero(), illuminance: l.illuminance, ambient: l.ambient, ground: l.ground }
     } else {
         let sky_fill = medium.map_or_else(|| sf_water_bevy::WaterMediumSettings::default().sky_fill, |m| m.sky_fill);
-        let light = spray_light(&light_pairs(lights.iter()), view_ambient(own_ambient, ambient.as_deref()), sky_fill);
+        let (ambient, sky_fill) = SkyIrradiance::or_share(sky.as_deref(), view_ambient(own_ambient, ambient.as_deref()), sky_fill);
+        let light = spray_light(&light_pairs(lights.iter()), ambient, sky_fill);
         SprayLightOut { sun: local_from_world_dir(light.sun).normalize_or_zero(), ..light }
     };
     let dt = time.delta_secs();

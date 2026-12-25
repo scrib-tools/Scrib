@@ -47,7 +47,7 @@ const INPUT_FILES: [&str; 15] = [
 
 /// Files other tools add to a baked world, part of its hash from then on.
 // tunables: const (file names)
-const LATER_FILES: [&str; 8] = [crate::landuse::FILE, "water.json", crate::buildings::FILE, "sites.json", VALID_FILE, "roads.json", "stamps.json", "stamps.f32"];
+const LATER_FILES: [&str; 10] = ["layers.json", "layers.u16", crate::landuse::FILE, "water.json", crate::buildings::FILE, "sites.json", VALID_FILE, "roads.json", "stamps.json", "stamps.f32"];
 
 /// Edge of the plots the open share counts, m.
 // tunables: const (a report's measuring grid, no product)

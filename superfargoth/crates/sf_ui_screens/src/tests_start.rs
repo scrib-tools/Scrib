@@ -193,9 +193,9 @@ fn each_state_of_a_part_has_its_row() {
     assert_eq!(page(&ui, root).view(), StartView::Details);
     focused(&ui, root, &StartAct::Again(of("tar")));
     assert_eq!(row(&mut ui, root, "knots"), ["Knots", "Ready", "3.0 GB", "1:02:05", "Prepare again"]);
-    assert_eq!(row(&mut ui, root, "floats"), ["Floats", "To check", "5 MB", "0:09", "Prepare again"]);
-    assert_eq!(row(&mut ui, root, "lamps"), ["Lamps", "Left for later", "Missing in the game: the lamps", "Take back"]);
-    let tar = ["Tar", "Failed", "1:01", "the rope broke", "the knife is lost", "no light", "2 more", "Missing in the game: the tar", "Try again", "Leave for later"];
+    assert_eq!(row(&mut ui, root, "floats"), ["Floats", "Not checked", "5 MB", "0:09", "Prepare again"]);
+    assert_eq!(row(&mut ui, root, "lamps"), ["Lamps", "Skipped", "Missing in the game: the lamps", "Don't skip"]);
+    let tar = ["Tar", "Failed", "1:01", "the rope broke", "the knife is lost", "no light", "2 more", "Missing in the game: the tar", "Try again", "Skip for now"];
     assert_eq!(row(&mut ui, root, "tar"), tar);
     assert_eq!(row(&mut ui, root, "buoys"), ["Buoys", "Not prepared"]);
 
@@ -233,7 +233,7 @@ fn a_part_is_left_for_later_and_taken_back_on_its_row() {
     ui.tap(GamepadButton::East);
     assert_eq!(page(&ui, root).view(), StartView::Home);
     focused(&ui, root, &StartAct::Details);
-    assert!(said(&mut ui, root).contains("Left for later: Lamps"));
+    assert!(said(&mut ui, root).contains("Skipped for now: Lamps"));
     ui.tap(GamepadButton::East);
     assert!(ui.world().resource::<ScreenStackRes>().0.is_open("start"), "Back does not close it");
 }
@@ -323,7 +323,7 @@ fn a_mod_shows_its_marks_and_what_is_wrong_with_it() {
     enter(&mut ui);
     assert_eq!(row(&mut ui, root, "net2").len(), 5, "closed again");
     let all = said(&mut ui, root);
-    assert!(all.starts_with("Mods\nIf two mods have the same file, the lower one wins.\nAdd mods\nOpen mods folder\nNet 0"), "{all}");
+    assert!(all.starts_with("Mods\nIf two mods have the same file, the one lower in the list wins.\nAdd mods\nOpen mods folder\nNet 0"), "{all}");
     assert!(all.ends_with("Reload\nUndo changes\nSave\nSave and play"), "{all}");
     assert_eq!(asked(&mut ui), [], "the page changed nothing and asked for nothing");
 }

@@ -4,18 +4,21 @@ use sf_records::RecordId;
 use sf_vfs::VfsPath;
 
 use crate::records::{CharacterRecipe, HeldItem, WearableRef};
+use crate::assemble::ShapeWeights;
 use crate::rig::RigMap;
 
 /// Who a character is when that is not its base record's own answer: a player made in a creation
 /// screen, a disguise. The adapter reads the ids (its races, its head and hair parts) and builds the
 /// body, the skeleton and the height from them; the base record keeps everything else.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Person {
     pub race: RecordId,
     pub female: bool,
     /// `None`: no head part of its own (the adapter leaves it out).
     pub head: Option<RecordId>,
     pub hair: Option<RecordId>,
+    /// The shape of the body and face, for parts that have shape targets of these names; the others do not change.
+    pub shape: ShapeWeights,
 }
 
 /// Runtime state layered over a base record: what the character wears and

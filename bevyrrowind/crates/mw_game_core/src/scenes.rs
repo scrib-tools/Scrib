@@ -17,6 +17,10 @@ pub struct SceneDef {
     /// Instead of `cell`: a synthetic test level (`levels/<name>.ron`, `level.rs`).
     #[serde(default)]
     pub level: Option<String>,
+    /// The spec of what a `level` shows, from the repo's root (`superfargoth/docs/specs/<feature>.md`), or
+    /// `none (<reason>)`: read by `tools/design-census.mjs`, not by the game.
+    #[serde(default)]
+    pub spec: Option<String>,
     /// `view --camera`: "ex,ey,ez,tx,ty,tz" meters ("+h": above the ground in exteriors).
     #[serde(default)]
     pub camera: Option<String>,
