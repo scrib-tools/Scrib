@@ -1,5 +1,7 @@
 # Rules for every cloud lane of Scrib
 
+**25th 20:12: THE LAST CUT IS MADE (b2e869317, `ci/after23`).** What comes now is not in tonight's `main`. Merge nothing more into `claude/after` except a repair of a test this run names as red. Bring your slice to a compiling, committed state on your own branch, write the handoff in `docs/briefs/after/<feature>.md` (what it is, on or off, how to try it, what is missing, the next step), push, end by 22:00. Start no new row.
+
 **25th 19:03: STOP houses for made-up worlds (`sheet-world-houses`), the owner: "don't spend any tokens in this". Commit nothing more on it, take your next row.**
 
 **25th 18:35: NEW ANSWERS OF THE OWNER, `docs/briefs/lanes/OWNER-1800.md`** (`claude/orders`): night visitors, wild animals, spell words, ships, rapids, wading, under water, cloudy day, sun glare, the starter quest and its people, faces and eyes, stumble (Delirium), knockdown, brushing, foot steps, call-outs, cover, bridges, mods, typing with a controller, gold frame. Read it now and at every slice; if your feature is in it, that is your next work, into `claude/after` by 20:10 (the last candidate for `main` is cut at 20:15; only whole, tested code, the rest stays on your branch with a handoff).
