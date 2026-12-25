@@ -57,6 +57,7 @@ use sf_level::{Level, Shape};
 use sf_level_bevy::place::{self, LevelHost, PlacedAs};
 use sf_menu_bevy::loading::LoadingScreenPlugin;
 use sf_physics_bevy::{Physics, PhysicsPlugin, PhysicsSystems};
+use sf_records::RecordId;
 use sf_tunables_bevy::{Tunables, TunablesPlugin};
 use sf_ui_bevy::{UiKeymap, UiLocalizer, UiRegistryRes};
 use sf_world::WorldspaceId;
@@ -246,7 +247,7 @@ fn build(mut host: LevelHost, level: Res<ActiveLevel>, active: Res<ActiveWorldsp
             Shape::Box { size } if placed.kind == PlacedAs::Prop => 0.5 * size.y,
             _ => 0.0,
         };
-        let flame = level.0.objects[placed.index].interact.as_ref().and_then(|kind| flames.of.get(kind.as_str())).cloned();
+        let flame = level.0.objects[placed.index].interact.as_ref().and_then(|kind| flames.of.get(&RecordId::new(kind))).cloned();
         host.commands.entity(placed.entity).insert(lamps::Shines { placement: point.placement, object: point.object, lift, flame });
         if let Some(body) = placed.body {
             usables.set_body(placed.index, body, (placed.kind == PlacedAs::Prop).then_some(lift));
