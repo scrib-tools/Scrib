@@ -9607,6 +9607,7 @@ dependencies = [
  "postcard",
  "ron",
  "serde",
+ "sf_anim",
  "sf_base",
  "sf_character",
  "sf_model",
