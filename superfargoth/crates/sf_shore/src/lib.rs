@@ -79,6 +79,9 @@ mod splash_tests;
 mod surface_tests;
 #[cfg(test)]
 mod swell_tests;
+
+#[cfg(test)]
+mod sea_join_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

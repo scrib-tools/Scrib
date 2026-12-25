@@ -273,7 +273,9 @@ pub fn bind_foam(app: &mut App) {
     bind_foam_field(app);
 }
 
-/// The sea's whitecaps and the sharpness of its crests (`water.whitecaps*`, `water.choppiness`), live into `WhitecapSettings`.
+/// The sea's whitecaps, the sharpness of its crests (`water.whitecaps*`, `water.choppiness`), its waves far out
+/// (`water.sea_far_waves`), its long swell (`water.sea_long_swell`) and how it meets a simulated shore
+/// (`water.sea_even_join`, `water.sea_outer_surf`), live into their settings.
 pub fn bind_whitecaps(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
     use sf_water_bevy::whitecaps::{self as w, WhitecapSettings as S};
@@ -282,6 +284,10 @@ pub fn bind_whitecaps(app: &mut App) {
     let _gain = app.add_tunable(&w::WATER_WHITECAPS_GAIN).bind_resource(|s: &mut S, v| s.gain = v);
     let _decay = app.add_tunable(&w::WATER_WHITECAPS_DECAY_S).bind_resource(|s: &mut S, v| s.decay_s = v);
     let _chop = app.add_tunable(&w::WATER_CHOPPINESS).bind_resource(|s: &mut S, v| s.choppiness = v);
+    let _far = app.add_tunable(&sf_water_bevy::far_waves::WATER_SEA_FAR_WAVES).bind_resource(|s: &mut sf_water_bevy::far_waves::FarWaveSettings, v| s.on = v);
+    let _long = app.add_tunable(&sf_water_bevy::long_swell::WATER_SEA_LONG_SWELL).bind_resource(|s: &mut sf_water_bevy::long_swell::LongSwellSettings, v| s.on = v);
+    let _even = app.add_tunable(&sf_water_bevy::sea_join::WATER_SEA_EVEN_JOIN).bind_resource(|s: &mut sf_water_bevy::sea_join::SeaJoinSettings, v| s.even = v);
+    let _surf = app.add_tunable(&sf_water_bevy::sea_join::WATER_SEA_OUTER_SURF).bind_resource(|s: &mut sf_water_bevy::sea_join::SeaJoinSettings, v| s.outer_surf = v);
 }
 
 /// Binds the reacting water's tunables (`water.reactive*`, RF-5).
