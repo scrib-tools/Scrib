@@ -19,7 +19,7 @@ use sf_ui_bevy::{Device, InputMode, UiNavEvent};
 
 use super::*;
 use super::tests_legend::{legend_ui, line};
-use crate::{MapIntent, MapLabel, MapScreen, MapScreenEvent, MapScreenParts, MapTiles};
+use crate::{Legend, MapIntent, MapLabel, MapScreen, MapScreenEvent, MapScreenParts, MapTiles};
 
 /// 4 km square, 1 m a pixel: five levels.
 fn layer() -> MapLayer {
@@ -496,7 +496,7 @@ fn the_line_of_keys_is_one_and_covers_no_land() {
     for word in ["Zoom out", "Zoom in", "Find me", "Back", "Pin"] {
         assert_eq!(words.iter().filter(|h| h.ends_with(word)).count(), 1, "{word}: {words:?}");
     }
-    let bar = ui.world_mut().query_filtered::<Entity, With<crate::Legend>>().single(ui.world()).unwrap();
+    let bar = ui.world_mut().query_filtered::<Entity, With<Legend>>().single(ui.world()).unwrap();
     let top = |ui: &Ui, e: Entity| middle(ui, e).y - ui.world().get::<ComputedNode>(e).unwrap().size().y * 0.5;
     let surface = parts(&ui, root).surface;
     let land = middle(&ui, surface).y + ui.world().get::<ComputedNode>(surface).unwrap().size().y * 0.5;
