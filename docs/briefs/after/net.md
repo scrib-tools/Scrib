@@ -16,15 +16,9 @@ Do the legs fit the way they go? The other one is the sample's figure in a colou
 - `sf_coords`: a position from the wire outside the grid is a read error, no panic. `sf_action_bevy`: public set `ListOthers`.
 
 ## What ran
-- `sf_net` 28 and `sf_net_bevy` 7 (new: two open games on one computer are found over 127.0.0.1, joined from the list, gone when closed; a real network's broadcast nobody has tried).
-- Before that, in `sf_net_bevy` 5 and, in `sf_sample` with the feature, the 7 in `net::` (new: each sees the other's legs walk, jump and rest, both sides) and 4 in `bodies::`.
-  `pause::` and `start::` green without the feature too. `sf_net` 25, `sf_coords` 10, `sf_save_bevy` 42 and `sf_world` 50 by name, `body_block` 3: before the last merges.
-- Clippy `-D warnings` with the feature (without it: before `near.rs`), the census scripts, hakari. `cargo deny check` ok (after slice 2).
-- One real run of two processes (Xvfb, software Vulkan), read from the logs only: Ben joined, was killed, came back to the same place, and heard that the line broke when the host
-  was killed.
-- A second real run, one after the other walking and jumping by sent keys: each side's log had the other's clips at 4.57 m/s, in the air, and at rest again. It ran at ~14 pictures a second,
-  with a log line that is not in the commit. At 3 a second the guest saw the host glide (BG-586).
-- Not run: CI, two computers, Windows, a rough line (delay, loss) over a socket.
+- By name: `sf_ui_screens` whole, `sf_net_bevy` 7, `sf_sample` with the feature `net::`, `menu::`, `pause::`, `start::`; clippy `-D warnings` with the feature and `mw_rpg_bevy`; the census scripts.
+- Earlier: real runs of two processes on one machine, read from the logs only (walking, jumping, coming back; before the menus).
+- Not run: CI, two computers, Windows, a rough line (delay, loss) over a socket; nobody has seen the two windows drawn.
 
 ## Known gaps
 - BG-586: on a guest a swimmer shows the falling clip; legs stop when poses are late.

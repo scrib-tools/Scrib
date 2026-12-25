@@ -343,8 +343,8 @@ fn one_opens_the_game_from_the_pause_and_the_other_joins_from_the_main_menu() {
     assert_eq!(std::fs::read_to_string(away.path().join("hosts.txt")).expect("kept"), format!("{address}\n"));
 
     // A game of one's own afterwards joins nobody and is saved as ever.
-    ben.tap(KeyCode::Escape);
-    ben.choose("new");
+    // The menu is where it was left: on "Join a game", right under "New game".
+    ben.taps(&[KeyCode::Escape, KeyCode::ArrowUp, KeyCode::Enter]);
     assert_eq!((ben.phase(), ben.session()), (AppPhase::InGame, Session::Alone));
     ben.tap(KeyCode::F5);
     ben.frames(10);

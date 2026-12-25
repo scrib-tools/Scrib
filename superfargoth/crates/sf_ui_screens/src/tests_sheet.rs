@@ -3,7 +3,7 @@
 
 use bevy::input::keyboard::Key;
 
-use super::tests_chargen::key;
+use super::tests_chargen::{key, typing_ui_with};
 use super::*;
 use crate::{DetailBlock, DetailLine, SheetField, SheetFieldPart, SheetTyped, SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone};
 
@@ -204,8 +204,7 @@ fn type_in(ui: &mut Ui, text: &str) {
 
 #[test]
 fn down_from_the_last_row_goes_to_the_field_and_enter_sends_what_it_says() {
-    let mut ui = Ui::with(|app| {
-        app.world_mut().spawn((Window::default(), bevy::window::PrimaryWindow));
+    let mut ui = typing_ui_with(|app| {
         app.init_resource::<Typed>().add_systems(Last, |mut m: MessageReader<SheetTyped>, mut all: ResMut<Typed>| all.0.extend(m.read().map(|t| t.text.clone())));
     });
     let field = |value: &str| Some(SheetField { label: "Name of the ash".into(), button: "Sift".into(), value: value.into() });
