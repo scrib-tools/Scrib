@@ -205,6 +205,7 @@ pub(crate) fn footsteps(time: Res<Time>, mut movers: Query<(Entity, &Mover, &Glo
 }
 
 /// A body that was in the air and stands is heard, the louder the faster it fell.
+#[allow(clippy::type_complexity)] // system parameters
 pub(crate) fn landings(mut bodies: Query<(Entity, Option<&Mover>, Option<&ActionBody>, &GlobalTransform, &mut Footsteps)>, mut feet: Feet) {
     if !feet.audio.on {
         return;
