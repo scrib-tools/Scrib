@@ -3,4 +3,5 @@
 [
   define(kind: "sf.interact.verb", id: "ride", value: (label: "Ride", priority: 1)),
   define(kind: "sf.interact.def", id: "mount/strider", value: (verbs: { "ride": Some((requires: Some((none: ["ridden"])))) })),
+  define(kind: "sf.interact.def", id: "mount/hauler", value: (verbs: { "ride": Some((requires: Some((none: ["ridden"])))) })),
 ]
