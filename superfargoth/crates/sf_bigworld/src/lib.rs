@@ -21,6 +21,7 @@ mod stand_in;
 mod tile;
 pub mod tunables;
 mod variants;
+mod wind_paint;
 
 pub use bands::{BandSettings, Bands, SpeciesDims, TierFades, ViewScale};
 pub use canopy::{CanopyCell, CanopyPyramid, CanopySpecies, CanopyTile};
@@ -32,6 +33,7 @@ pub use source::{InstanceSource, SyntheticForest, Thinned};
 pub use stand_in::{StandInMesh, StandInShape, stand_in};
 pub use tile::TileKey;
 pub use variants::{Variants, Varied};
+pub use wind_paint::{TreeFrame, wind_paint};
 
 #[cfg(test)]
 mod tests;

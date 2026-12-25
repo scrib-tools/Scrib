@@ -87,6 +87,9 @@ and `BEVYRROWIND_NO_GPU_TIMERS=1` (bench without `RenderDiagnosticsPlugin`: ever
 `gpu_timers: off`, DLSS check skipped) (`mw_devtools_bevy/src/perf.rs:166-178, 396-415`; `perf/cli.rs:1034`). Both stay env
 switches (diagnostics and process wiring, read once at startup), not tunables (tunables T4).
 
+Who upscales: `render.upscaler` (`dlss|auto|fsr`, default `dlss`; FSR 3.1 on every GPU, `sf_upscale_bevy`), resolved in `sf_sky_bevy/src/upscale.rs`
+(`Upscaling::resolve`; TAA where the choice cannot run), `render.fsr.sharpness`. `ActiveUpscaling` is what runs.
+
 Tunables (T5a): `render.upscaling` (`off|taa|auto|native|dlaa|quality|balanced|performance|ultra-performance`; `--dlss` at
 `CommandLine`, alias `BEVYRROWIND_DLSS`; F4 sets it at the console layer) into `UpscalingSetting`; `render.dlss.model`
 (`default|e|f|j|k|l|m`: which DLSS network runs, NVIDIA's own pick per mode by default, `k` on Medium and Extremely Low through `sg.post`; rebuilds the context live) into

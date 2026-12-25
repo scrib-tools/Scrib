@@ -47,7 +47,7 @@ fn world_with_index() -> World {
     let bed = KindTag::Pose { family: TagId::of("cot") };
     index.0.insert(SlotRef { placement: BED, slot: 0 }, slot(bed, Vec3::new(20.0, 0.0, 10.0)));
     world.insert_resource(index);
-    world.insert_resource(crate::slot_use::test_bases(BASES));
+    world.insert_resource(crate::walkers::slot_use_tests::test_bases(BASES));
     world
 }
 
@@ -57,7 +57,7 @@ fn loc(ws: WorldspaceId, x: f64, z: f64) -> Location {
 
 #[test]
 fn slot_words_by_kind() {
-    let data = crate::slot_use::test_bases(BASES);
+    let data = crate::walkers::slot_use_tests::test_bases(BASES);
     let w = |k| slot_word(&slot(k, Vec3::ZERO), Some(&**data.life()));
     // A pose slot is called by its base record (made-up names), else `pose`.
     assert_eq!(w(KindTag::Pose { family: TagId::of("cot") }), "cot");

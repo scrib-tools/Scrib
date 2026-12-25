@@ -21,15 +21,17 @@ mod slots;
 mod tiles;
 mod upload;
 mod view;
+mod wind;
 
 pub use blocks::TreeImpostorBatch;
 pub use canopy::{CanopyForest, CanopyPlugin, CanopySettings, CanopyStats, CanopySystems, ForestDensity};
 pub use far_trees::TreeImpostorsStats;
 pub use impostor::{TreeImpostorKey, TreeImpostorMaterial, TreeImpostorParams, TreeImpostorsPlugin, TreeImpostorsSettings};
-pub use models::{TreeLod, TreeLodScreen, TreeModel, TreeParts, TreeShape, TreeStand};
+pub use models::{TreeLod, TreeLodScreen, TreeModel, TreeParts, TreeShape, TreeSkin, TreeStand};
 pub use near::{NearTreeBatch, NearTreesPlugin, NearTreesSettings, NearTreesStats};
 pub use sf_bigworld;
 pub use slots::canopy_slots;
+pub use wind::{ATTRIBUTE_TREE_WIND, TreeWind, TreeWindLook, TreeWindParams, TreeWindSettings, WindyTreeMaterial};
 
 #[cfg(test)]
 mod tests;
@@ -43,3 +45,5 @@ mod tests_impostor;
 mod tests_models;
 #[cfg(test)]
 mod tests_near;
+#[cfg(test)]
+mod tests_wind;

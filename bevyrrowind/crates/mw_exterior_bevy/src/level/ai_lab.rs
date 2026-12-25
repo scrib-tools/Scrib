@@ -33,7 +33,7 @@ use mw_ai::LampRounds;
 use mw_environment_bevy::weather::force_everywhere;
 use mw_ai::schedules::QuestSafety;
 use mw_walkers_bevy::ambient::AmbientShelters;
-use mw_walkers_bevy::doing::LifePlaces;
+use sf_people_bevy::doing::LifePlaces;
 use mw_walkers_bevy::door_pass::NpcRefusedDoors;
 use mw_weather::WeatherType;
 use sf_ai::ActorKey;

@@ -233,3 +233,30 @@ fn what_cannot_be_compared_is_refused() {
     assert!(compare(Content::load("start").expect("the sample's files load"), &good).expect_err("nothing measures").contains("--bench"));
     compare(Content::load_benchmark(None, "street").expect("the sample's files load"), &good).expect("it stands");
 }
+
+/// An object of the shipped level is changed from the console and saved as a level the sample opens.
+#[test]
+fn the_level_is_changed_from_the_console_and_saved_as_one_to_play() {
+    let folder = std::env::temp_dir().join(format!("sf_sample-levels-{}", std::process::id()));
+    let tools = DevTools::new(&[], &[]).expect("they are sound").saving_levels_in(&folder);
+    let mut run = Run::built(Content::load("start").expect("the sample's files load"), None, false, |app| {
+        app.init_asset::<Mesh>().add_plugins(tools);
+    });
+    run.frames(60);
+    let level = run.app.world().resource::<sf_sample::ActiveLevel>().0.clone();
+    let named = level.objects.iter().find(|o| o.name.is_some() && o.interact.is_none() && o.held.is_none() && matches!(o.shape, sf_level::Shape::Box { .. }));
+    let (name, at) = named.map(|o| (o.name.clone().expect("named"), o.at)).expect("the level has a box");
+    for line in [format!("prid {name}"), "level.move 0 2.5 0".into(), "level.copy".into(), "level.save changed".into()] {
+        run.app.world_mut().write_message(ConsoleSubmit::typed(line));
+        run.frames(2);
+    }
+    let file = folder.join("changed.ron");
+    let content = Content::load(file.to_str().expect("a path")).expect("the sample loads what it saved");
+    let mut again = with_tools(content, &[]);
+    again.frames(60);
+    let changed = &again.app.world().resource::<sf_sample::ActiveLevel>().0;
+    assert_eq!(changed.objects.len(), level.objects.len() + 1);
+    let moved = changed.objects.iter().find(|o| o.name.as_deref() == Some(&name)).expect("it is there");
+    assert!((moved.at.y - at.y - 2.5).abs() < 1e-5);
+    std::fs::remove_dir_all(folder).expect("cleaned up");
+}
