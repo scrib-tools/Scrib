@@ -67,7 +67,7 @@ all). The picture command: `docs/briefs/ui/pictures.md`.
 See the line in each `docs/briefs/ui/<part>.md`. Done: the line of keys for mouse and keys (`books`, `magic`, `options`, `services`), the question as a shared part (`pause`).
 
 ## State
-In `claude/ui` since a04fe9170 (2026-12-25, 08:38). Green in the cloud on that hash: `sf_ui_screens` whole (432), `mw_boot_bevy` `ui_theme` (36), `mw_exterior_bevy`
-`menu` (66), clippy on the three, the censuses. The main menu was drawn in its ten states: no finding.
+In `claude/ui` since 2026-12-25, 09:55 (Bangkok), with a full check of #42 started on that push. Green in the cloud: `sf_ui_screens` whole (433), `mw_boot_bevy` `ui_theme` (37),
+`mw_exterior_bevy` `menu` (66), clippy on the first two, the censuses.
 The clip test's list has one new line: a game's name of forty letters goes over the top on 1280x720, or in larger text; a short name is whole at every size.
 Not run here: `cargo hakari`, the game. **Nobody has seen or heard any of it in the game.** Never merge while a build runs: one lint run mixed two trees and reported errors that were none.
