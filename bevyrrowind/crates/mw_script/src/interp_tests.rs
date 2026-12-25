@@ -884,8 +884,8 @@ fn binding_matches_the_dispatch_for_every_function() {
     }
     assert_eq!(
         bound,
-        152 + crate::AiFn::ALL.len() + crate::Builtin::ALL.len(),
-        "stat functions + AI package functions + builtins"
+        152 + crate::AiFn::ALL.len() + crate::Builtin::ALL.len() + 1,
+        "stat functions + AI package functions + builtins + GetSquareRoot"
     );
 }
 
@@ -914,7 +914,7 @@ fn bound_report_counts_by_family_and_origin() {
     let all = report.bound();
     assert_eq!(
         (all.scripts, all.scripts_bound, all.results, all.results_bound, all.via_stat),
-        (2, 2, 3, 2, 1)
+        (2, 2, 3, 3, 1)
     );
     let random = report.rows.iter().find(|r| r.function == "Random").unwrap();
     assert!(random.binding.is_bound());

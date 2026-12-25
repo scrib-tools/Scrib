@@ -628,8 +628,13 @@ fn clip_root(loco: &Locomotion, clip: &ClipOutput) -> RootMotion {
 /// Standing or walking bodies another mover owns (townspeople, animals): an [`ActionBody`] doesn't walk through them
 /// ([`sf_controller::block_by`]), it slides round. The host fills the list before [`ActionSystems::Move`], every tick, with
 /// the bodies of the space the action bodies are in.
+/// Who starts the list anew does it in [`ListOthers`]; who adds to it goes after that set.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct OtherBodies(pub Vec<OtherBody>);
+
+/// `FixedUpdate`, before [`ActionSystems::Move`]: [`OtherBodies`] is filled anew.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ListOthers;
 
 /// One of the [`OtherBodies`].
 #[derive(Clone, Copy, Debug)]

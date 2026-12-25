@@ -59,7 +59,7 @@ use sf_diag_bevy::DiagCounters;
 
 pub use lod::{AnimBudget, AnimLod, AnimLodSettings, AnimTier};
 pub use pose_override::{JointOverride, PoseOverride};
-pub use proportions::BodyProportions;
+pub use proportions::{BodyProportions, BodyTwists, spawn_twists};
 pub use sf_anim_graph::asset::{FOOT_TUNABLES, FootTuning};
 pub use sf_anim_graph::body::{BODY_TUNABLES, BodyTuning};
 pub use sf_anim_graph::join::{JOIN_TUNABLES, JoinTuning};
@@ -116,6 +116,7 @@ impl Plugin for SfAnimPlugin {
                 PostUpdate,
                 (
                     (pose_override::apply_overrides, proportions::apply_proportions).chain().before(write_bones),
+                    proportions::write_twists.after(proportions::apply_proportions).run_if(any_with_component::<BodyTwists>),
                     write_bones,
                     apply_root_and_events,
                 )
