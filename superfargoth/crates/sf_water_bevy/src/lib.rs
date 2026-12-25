@@ -85,6 +85,11 @@ mod shader_tests;
 mod shafts;
 #[cfg(test)]
 mod shafts_tests;
+pub mod far_waves;
+#[cfg(test)]
+mod far_waves_gpu_tests;
+pub mod long_swell;
+pub mod sea_join;
 pub mod whitecaps;
 #[cfg(test)]
 mod whitecaps_gpu_tests;
@@ -100,7 +105,7 @@ use bevy_ecs::prelude::*;
 use bevy_image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy_light::NotShadowCaster;
 use bevy_material::AlphaMode;
-use bevy_math::{DVec2, IVec3, UVec2, Vec2, Vec3, Vec4};
+use bevy_math::{DVec2, IVec3, UVec2, Vec2, Vec3, Vec3Swizzles, Vec4};
 use bevy_mesh::{Mesh, Mesh3d};
 use sf_render_order_bevy::{DrawBand, RefractivePlane, RefractivePlanes, RenderOrderPlugin};
 use bevy_pbr::{MaterialPlugin, MeshMaterial3d, ScreenSpaceTransmission, StandardMaterial};
@@ -120,7 +125,7 @@ pub use rest::{RestBodies, RestBody, RestBodySource, RestLevels, RestSnapshot};
 pub use sf_water::LocalSwell;
 pub use flow::{
     phases as flow_phases, WaterFlowSettings, WATER_FLOW_ADVECT_SCALE, WATER_FLOW_ANISOTROPY, WATER_FLOW_CYCLE_S, WATER_FLOW_DIRECTIONS, WATER_FLOW_DRIFT_MPS, WATER_FLOW_FINE_RATIO, WATER_FLOW_FOAM, WATER_FLOW_FOAM_FULL_MPS, WATER_FLOW_FOAM_START_MPS, WATER_FLOW_NOISE_CELL_M, WATER_FLOW_NORMAL_GAIN,
-    WATER_FLOW_PHASE_NOISE, WATER_FLOW_RIPPLES, WATER_FLOW_RIPPLE_FULL_MPS, WATER_FLOW_RIPPLE_SLOPE, WATER_FLOW_RIPPLE_TILE_M, WATER_FLOW_STREAK, WATER_JOIN_FADE,
+    WATER_FLOW_PHASE_NOISE, WATER_FLOW_RIPPLES, WATER_FLOW_RIPPLE_FULL_MPS, WATER_FLOW_RIPPLE_SLOPE, WATER_FLOW_RIPPLE_TILE_M, WATER_FLOW_STREAK, WATER_JOIN_FADE, WATER_JOIN_LOOK,
 };
 pub use rain::{WaterRain, WaterRainSettings, RAIN_CLOCK_WRAP_S, WATER_RAIN_RIPPLE_FADE_FAR_M, WATER_RAIN_RIPPLE_FADE_NEAR_M, WATER_RAIN_RIPPLE_STRENGTH};
 pub use gate::{gate_stats, GateStats, WaterGate, WaterGateSettings, MAX_GATE_BOXES, WATER_GATE_IDLE_FFT_S, WATER_GATE_MARGIN_M, WATER_GATE_VISIBLE};
@@ -181,6 +186,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_FLOW_DIRECTIONS,
     &WATER_FLOW_RIPPLE_FULL_MPS,
     &WATER_JOIN_FADE,
+    &WATER_JOIN_LOOK,
     &fall::WATER_FALLS,
     &fall::WATER_FALL_WHITE,
     &fall::WATER_FALL_HOLES,
@@ -232,11 +238,15 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &foam_field::WATER_FOAM_CONTACT_RATE,
     &foam_field::WATER_FOAM_CONTACT_COVER,
     &foam_field::WATER_FOAM_CONTACT_SLOPE,
+    &long_swell::WATER_SEA_LONG_SWELL,
+    &sea_join::WATER_SEA_EVEN_JOIN,
+    &sea_join::WATER_SEA_OUTER_SURF,
     &whitecaps::WATER_WHITECAPS,
     &whitecaps::WATER_WHITECAPS_THRESHOLD,
     &whitecaps::WATER_WHITECAPS_GAIN,
     &whitecaps::WATER_WHITECAPS_DECAY_S,
     &whitecaps::WATER_CHOPPINESS,
+    &far_waves::WATER_SEA_FAR_WAVES,
     &reactive::WATER_REACTIVE,
     &reactive::WATER_REACTIVE_STRENGTH,
     &reactive::WATER_REACTIVE_LASTS_S,
@@ -255,6 +265,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &reactive::WATER_REACTIVE_FOAM_START_MPS,
     &reactive::WATER_REACTIVE_FOAM_FULL_MPS,
     &reactive::WATER_REACTIVE_CLEAR_M,
+    &reactive::WATER_REACTIVE_HELD_LIFT,
     &water_map::WATER_MAP_REFRESH_S,
     &WATER_VELOCITY_DEPTH_TEST,
     &WATER_TARGETS_RENDER_RESOLUTION,
@@ -767,7 +778,7 @@ pub struct WaterImages {
     pub h0: Handle<Image>,
     /// (Dx, h, Dz, ∂Dx/∂z) per cascade, written by the FFT pass every frame.
     pub displacement: Handle<Image>,
-    /// Last frame's displacement (motion vectors), level 0 only.
+    /// Last frame's displacement (motion vectors), with the levels `far_waves` reads.
     pub prev_displacement: Handle<Image>,
     /// (∂h/∂x, ∂h/∂z, ∂Dx/∂x, ∂Dz/∂z) per cascade, with mips.
     pub slopes: Handle<Image>,
@@ -914,7 +925,10 @@ impl Plugin for WaterPlugin {
             .init_resource::<H0Cache>()
             .init_resource::<WaterWaveHeight>()
             .init_resource::<WaterLook>()
+            .init_resource::<long_swell::LongSwellSettings>()
+            .init_resource::<sea_join::SeaJoinSettings>()
             .init_resource::<whitecaps::WhitecapSettings>()
+            .init_resource::<far_waves::FarWaveSettings>()
             .init_resource::<WaterShoreInput>()
             .init_resource::<WaterRegionsInput>()
             .init_resource::<WaterQuality>()
@@ -952,7 +966,7 @@ impl Plugin for WaterPlugin {
             .add_systems(PreStartup, create_images)
             .add_systems(
                 PostUpdate,
-                (depth_usages, size_waves, (follow_wind, whitecaps::follow_choppiness, upload_spectrum).chain(), upload_bakes, size_targets, flow::follow_anisotropy, foam::follow_texture, caustics::size_caustics, caustics::caustics_light, attach_surface, attach_mesh_surface, gate::update_tiles, gate::gate_views, (water_map::follow, reactive::follow, foam_field::follow, level_map::size_images, level_map::follow).chain(), drive).chain().in_set(WaterSystems::Drive),
+                (depth_usages, size_waves, (follow_wind, long_swell::follow, whitecaps::follow_choppiness, upload_spectrum).chain(), upload_bakes, size_targets, flow::follow_anisotropy, foam::follow_texture, caustics::size_caustics, caustics::caustics_light, attach_surface, attach_mesh_surface, gate::update_tiles, gate::gate_views, (water_map::follow, reactive::follow, foam_field::follow, level_map::size_images, level_map::follow).chain(), drive).chain().in_set(WaterSystems::Drive),
             );
         medium::build(app);
         lens::build(app);
@@ -1020,7 +1034,7 @@ pub fn f16_to_f32(h: u16) -> f32 {
 }
 
 
-/// Mip levels of the slopes image: down to 8×8 (each level is a dispatch).
+/// Mip levels of the wave images: down to 8×8 (each level is a dispatch).
 #[must_use]
 pub fn wave_mips(n: usize) -> u32 {
     (usize::BITS - n.max(1).leading_zeros()).min(6)
@@ -1037,9 +1051,10 @@ fn wave_images(n: usize) -> [Image; 4] {
     let h0 = image(pair, TextureDimension::D2, TextureFormat::Rgba32Float, TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST, Some(vec![0; n * n * MAX_CASCADES * 2 * 16]));
     let gpu = TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC;
     let mut displacement = image(array, TextureDimension::D2, TextureFormat::Rgba16Float, gpu, None);
-
+    displacement.texture_descriptor.mip_level_count = wave_mips(n);
     displacement.sampler = sampler(ImageAddressMode::Repeat);
     let mut prev = image(array, TextureDimension::D2, TextureFormat::Rgba16Float, TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST, None);
+    prev.texture_descriptor.mip_level_count = wave_mips(n);
     prev.sampler = sampler(ImageAddressMode::Repeat);
     let mut slopes = image(array, TextureDimension::D2, TextureFormat::Rgba16Float, gpu, None);
     slopes.texture_descriptor.mip_level_count = wave_mips(n);
@@ -1507,6 +1522,10 @@ struct Shared<'a> {
     foam_look: Option<&'a foam_swash::WaterFoamLook>,
     /// The sea's whitecaps are drawn (`water.whitecaps`).
     whitecaps: bool,
+    /// `water.sea_outer_surf`.
+    outer_surf: f32,
+    /// `WaterParams::far_waves` ([`far_waves::slot`]).
+    far_waves: Vec4,
     /// The water level map's frame this frame (M2-M4; `None`: no map).
     level_map: Option<&'a LevelMapFrame>,
     /// The sloping levels of the map's rest bodies drawn by their own meshes (`water-seams.md` J5 amended,
@@ -1514,6 +1533,8 @@ struct Shared<'a> {
     drawn_levels: Vec<Arc<WaterLevels>>,
     /// Some rest body of the map is drawn by its own mesh: the clipmap leaves it its pixels (`join.y`).
     any_drawn: bool,
+    /// The look of the held water the ocean draws from the map ([`held_look`]; `None`: the sea's own).
+    held_look: Option<WaterLook>,
 }
 
 /// Render-space XZ of world XZ `p` under the floating origin.
@@ -1526,7 +1547,7 @@ fn render_xz(p: DVec2, cell: IVec3) -> Vec2 {
 /// The local swell as the material's uniform (S3b): the square's centre in render space under the floating origin
 /// ([`render_xz`]), the axes unchanged, the components and depths as packed.
 #[must_use]
-fn local_swell_uniform(swell: &LocalSwell, dt: f32, origin_cell: IVec3) -> LocalSwellUniform {
+fn local_swell_uniform(swell: &LocalSwell, dt: f32, outer_surf: f32, origin_cell: IVec3) -> LocalSwellUniform {
     let at = render_xz(DVec2::new(f64::from(swell.at.x), f64::from(swell.at.y)), origin_cell);
     let mut wave = [Vec4::ZERO; 12];
     let mut amp = [Vec4::ZERO; 12];
@@ -1540,7 +1561,7 @@ fn local_swell_uniform(swell: &LocalSwell, dt: f32, origin_cell: IVec3) -> Local
         heading: Vec4::new(swell.heading[0], swell.heading[1], swell.shelf, swell.far),
         frame: Vec4::new(at.x, at.y, swell.domain, 1.0),
         axes: Vec4::new(swell.ex.x, swell.ex.y, swell.ez.x, swell.ez.y),
-        step: Vec4::new(dt, swell.reach, 0.0, 0.0),
+        step: Vec4::new(dt, swell.reach, f32::from(u8::from(swell.even)), outer_surf),
     }
 }
 
@@ -1687,7 +1708,7 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
         shore_axes: window.map_or(Vec4::ZERO, |l| Vec4::new(l.ex.x, l.ex.y, l.ez.x, l.ez.y)),
         // The ocean's local swell (S3b): off on bounded bodies and falling sheets.
         local_swell: if surface.is_none() {
-            s.local_swell.map_or_else(LocalSwellUniform::default, |l| local_swell_uniform(l, s.local_dt, frame.origin_cell))
+            s.local_swell.map_or_else(LocalSwellUniform::default, |l| local_swell_uniform(l, s.local_dt, s.outer_surf, frame.origin_cell))
         } else {
             LocalSwellUniform::default()
         },
@@ -1706,6 +1727,13 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
             owner_map.map_or(0.0, |u| u.shape.x),
             0.0,
         ),
+        far_waves: s.far_waves,
+        held_look: s.held_look.filter(|_| map_on).map_or([Vec4::ZERO; 3], |l| {
+            let mut t = l.table();
+            t[0].w *= f32::from(u8::from(s.whitecaps));
+            t[2].w = 1.0;
+            t
+        }),
     }
 }
 
@@ -1758,6 +1786,22 @@ fn add_rest_sloping(list: &mut Vec<Sloping>, rest: &RestBodies, origin_cell: IVe
     }
 }
 
+/// The look of the map's held water nearest to `near` (world XZ): that of the tiles of its own mesh (`tiles`, found by the
+/// shared levels), so a river has one look on both sides of the shore square's edge (BG-350). One at a time: rivers of
+/// different looks in one square all take the nearest's.
+fn held_look<'a>(rest: &RestBodies, tiles: impl Iterator<Item = (&'a Arc<WaterLevels>, WaterLook)> + Clone, near: Vec2) -> Option<WaterLook> {
+    rest.bodies()
+        .iter()
+        .filter_map(|b| {
+            let levels = b.levels.as_ref()?;
+            let look = tiles.clone().find(|(l, _)| Arc::ptr_eq(l, &levels.levels))?.1;
+            let [lo, hi] = levels.levels.bounds()?.map(|p| (p + levels.origin).xz());
+            Some((near.distance(near.clamp(lo, hi)), look))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, look)| look)
+}
+
 /// A sloping water of which tiles show this frame.
 struct Sloping {
     levels: Arc<WaterLevels>,
@@ -1795,13 +1839,13 @@ impl Sloping {
 }
 
 /// Material parameters, and the render world's per-frame state (FFT tier and amortisation).
-#[allow(clippy::too_many_arguments, clippy::similar_names, clippy::type_complexity, clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments, clippy::similar_names, clippy::type_complexity, clippy::too_many_lines, clippy::cast_precision_loss)]
 fn drive(
     (frame, spectrum, look, clip, quality, asked_cascades): (Res<WaterFrame>, Res<OceanSpectrum>, Res<WaterLook>, Res<ClipmapSettings>, Res<WaterQuality>, Res<WaterCascades>),
     (shore, regions, reflections, surf, caustics): (Res<WaterShoreInput>, Res<WaterRegionsInput>, Res<WaterReflections>, Res<WaterSurfFoam>, Res<WaterCausticsSlots>),
     (cameras, gate_settings): (Query<(&GlobalTransform, Option<&WaterGate>, Option<&Frustum>), With<WaterCamera>>, Res<WaterGateSettings>),
     (rain_input, rain_settings, flow_settings, fall_settings, below, show, foam_settings, field_settings, field): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<fall::WaterFallSettings>, Res<WaterBelow>, Res<WaterShow>, Res<foam::WaterFoamSettings>, Res<foam_field::FoamFieldSettings>, Res<foam_field::FoamField>),
-    (images, caps, reactive_settings, reactive): (Option<Res<WaterImages>>, Res<whitecaps::WhitecapSettings>, Res<reactive::WaterReactiveSettings>, Res<reactive::ReactiveWater>),
+    (images, caps, far, join, reactive_settings, reactive): (Option<Res<WaterImages>>, Res<whitecaps::WhitecapSettings>, Res<far_waves::FarWaveSettings>, Res<sea_join::SeaJoinSettings>, Res<reactive::WaterReactiveSettings>, Res<reactive::ReactiveWater>),
     local_swell: Option<Res<WaterLocalSwell>>,
     foam_look: Option<Res<foam_swash::WaterFoamLook>>,
     level_map: Res<level_map::LevelMap>,
@@ -1837,6 +1881,14 @@ fn drive(
     let drawn: Vec<&RestBody> = rest.as_ref().map(|r| r.bodies().iter().filter(|b| b.drawn).collect()).unwrap_or_default();
     let any_drawn = !drawn.is_empty();
     let drawn_levels: Vec<Arc<WaterLevels>> = drawn.iter().filter_map(|b| b.levels.as_ref().map(|l| l.levels.clone())).collect();
+    // Near the shore square, which the ocean draws, else near the camera.
+    let held = rest.as_ref().filter(|_| flow_settings.join_look && level_map.frame.is_some()).and_then(|rest| {
+        let g = sf_coords::GRID_CELL;
+        let eye = || cameras.iter().next().map(|(c, ..)| c.translation().xz() + Vec2::new(frame.origin_cell.x as f32, frame.origin_cell.z as f32) * g);
+        let near = foam_look.as_ref().map(|l| Vec2::new(l.at.x, l.at.y)).or_else(eye)?;
+        let tiles = surfaces.iter().filter_map(|(_, _, _, mesh, ..)| mesh.0.and_then(|m| m.levels.as_ref().map(|l| (l, m.look))));
+        held_look(rest, tiles, near)
+    });
     // The water level map's sloping water (J5): its rest bodies' levels feed the mirror plane like shown
     // sloping meshes do, so a river or lake drawn through the map mirrors in `mirror_plane`.
     if level_map.frame.is_some()
@@ -1874,6 +1926,8 @@ fn drive(
     let foam = foam::slots(&foam_settings);
     let shared = Shared {
         whitecaps: caps.on,
+        outer_surf: join.outer_surf,
+        far_waves: far_waves::slot(far.levels(images.resolution)),
         reflection,
         slip: reflections.slip,
         second_bounce: reflections.second_bounce,
@@ -1901,6 +1955,7 @@ fn drive(
         level_map: level_map.frame.as_ref(),
         drawn_levels,
         any_drawn,
+        held_look: held,
     };
     let mut primary: Option<(u8, WaterParams)> = None;
     let (mut any, mut seen, mut sea_shown) = (false, false, false);
@@ -2024,6 +2079,7 @@ fn drive(
             blend: weight,
         },
         mips: wave_mips(n),
+        displacement_levels: far.levels(n),
         layers: count,
         params: p,
         sspr: reflection.map(|(level, scale, _)| render::SsprState { level, scale }),

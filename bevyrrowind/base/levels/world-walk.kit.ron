@@ -10,6 +10,7 @@ Kit(
       Toggle( id: "canopy", label: "Trees", tunable: "scatter.show.canopy" ),
       Toggle( id: "understorey", label: "Shrubs", tunable: "scatter.show.understorey" ),
       Toggle( id: "ground", label: "Ground plants", tunable: "scatter.show.ground" ),
+      Toggle( id: "grass", label: "Grass", tunable: "groundcover.blades.enabled" ),
     ]),
   ],
   checks: [

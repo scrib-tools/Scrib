@@ -1,0 +1,17 @@
+// Synthetic test level (docs/specs/test-levels.md): a camp for the night (superfargoth/docs/specs/rest.md "Visitors", scene
+// `level-night-camp`, check IN-NIGHT). Meters, y up, x east, z south. Open ground, a wall close by on the west
+// so that a visitor has to find a place. Who comes: `records/visitors.ron`, `lab.night_camp` (creature ids: `creature-lab.ron`).
+(
+    name: "night-camp",
+    description: "50 m of open ground at night, a wall to the west, the player with a sword; rest from the pause menu, and something comes",
+    hour: Some(21.0),
+    weather: Some("clear"),
+    player_held: ["iron longsword"],
+    cameras: [(name: "camp", eye: (0.0, 3.0, 7.0), target: (0.0, 0.5, -4.0))],
+    spawns: [(name: "start", at: (0.0, 0.0, 0.0))],
+    objects: [
+        (name: "floor", shape: Ground(size: (50.0, 50.0))),
+        (name: "wall-west", shape: Box(size: (0.4, 2.5, 12.0)), at: (-4.0, 0.0, 0.0), material: Grey),
+        (name: "log", shape: Box(size: (2.0, 0.4, 0.4)), at: (1.5, 0.0, 1.5), material: Grey),
+    ],
+)

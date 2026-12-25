@@ -98,7 +98,7 @@ fn a_small_world_gives_every_layer_and_a_free_start() {
         std::fs::copy(worlds.join(from), dir.path().join(to)).unwrap();
     }
     let out = dir.path().join("out");
-    run_world(&WorldRequest { recipe: dir.path().join("small.toml"), seed: None, out: out.clone(), sets: Vec::new() }).unwrap();
+    run_world(&WorldRequest { recipe: dir.path().join("small.toml"), seed: None, out: out.clone(), sets: Vec::new(), bare: false }).unwrap();
     facts(&out);
 
     // The game's own models: the record's mesh and bounds, unstretched, in the layer's class; the ids stay.
@@ -128,5 +128,33 @@ fn a_small_world_gives_every_layer_and_a_free_start() {
 #[test]
 #[ignore = "measurement: a baked world folder, SCRIB_WORLD=<folder>"]
 fn facts_of_a_baked_world() {
-    facts(Path::new(&std::env::var("SCRIB_WORLD").expect("SCRIB_WORLD=<folder>")));
+    let dir = std::env::var("SCRIB_WORLD").expect("SCRIB_WORLD=<folder>");
+    let dir = Path::new(&dir);
+    facts(dir);
+    // The places: every house and crop on dry ground, no two under one id.
+    let ws = WorldScatter::load(dir).unwrap();
+    let all = Buildings::read(dir).unwrap().unwrap_or_default();
+    let (homes, ..) = houses(&all, &|x, y| ws.ground_m(x, y));
+    let roads = sf_worldgen::roads::RoadNetwork::read(dir).unwrap().map(|n| n.segments.into_iter().map(|s| s.points).collect::<Vec<_>>());
+    let land = fields(&ws, &roads.unwrap_or_default());
+    let wet = all.all.iter().filter(|b| b.corners().iter().any(|&[x, y]| ws.water().wet(x, y, ws.ground_m(x, y)))).count();
+    let ids: std::collections::BTreeSet<_> = homes.iter().chain(&land.crops).chain(&land.walls).map(|p| p.id).collect();
+    println!("houses {} ({wet} with a wet corner), crops {}, field walls {}, ids {}", homes.len(), land.crops.len(), land.walls.len(), ids.len());
+    assert_eq!(ids.len(), homes.len() + land.crops.len() + land.walls.len());
+}
+
+/// A house of the file is a placement on the shown ground, ridge along its long side, with bounds and a look.
+#[test]
+fn a_house_is_a_solid_stand_in_on_the_ground() {
+    let text = r#"{ "format": 1, "looks": { "plain_gable": { "shape": "gable", "color": [0.4, 0.4, 0.4], "crown_from": 0.6 } },
+        "buildings": [{ "id": "a#0", "site": "a", "look": "plain_gable", "at": [100, 50], "yaw_deg": 90, "size_m": [12, 6], "height_m": 5 }] }"#;
+    let (placed, models, looks) = houses(&Buildings::parse(text).unwrap(), &|_, _| 7.0);
+    let [p] = placed.as_slice() else { panic!("{} houses", placed.len()) };
+    let model = p.model.as_ref().unwrap();
+    assert!(p.class == WORLD_HOUSES && models.contains_key(model) && standin::trunk(&looks[model]).is_some());
+    let t = &p.transform;
+    assert!((t.pos.to_f64() - DVec3::new(100.0, 7.0, -50.0)).length() < 1e-3);
+    // The ridge's end: 6 m north (-Z) of the middle.
+    let end = t.rotation * (t.scale * Vec3::new(0.5, 0.0, 0.0));
+    assert!((end.abs() - Vec3::new(0.0, 0.0, 6.0)).length() < 1e-3, "{end}");
 }

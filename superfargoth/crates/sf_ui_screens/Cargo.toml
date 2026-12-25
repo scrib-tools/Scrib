@@ -33,7 +33,8 @@ bevy_ui_widgets.workspace = true
 sf_action.workspace = true
 # The map view-model (camera, tiles, declutter): Bevy-free.
 sf_map.workspace = true
-sf_rpg.workspace = true
+# `bevy`: `TalkClosed` is a message (`talk_host.rs`).
+sf_rpg = { workspace = true, features = ["bevy"] }
 # Dialogue window and journal view-models.
 sf_rpg_ui.workspace = true
 sf_ui.workspace = true
@@ -46,11 +47,19 @@ sf_tunables_bevy.workspace = true
 # The demo screens' records (`demo`, always compiled: a test-only feature made `test --workspace` build this
 # crate and the game crates above it differently from the game; build-perf.md "Feature unification").
 sf_records.workspace = true
+# The start page's mods (`start_mod_host.rs`); in the graph through `sf_ui`.
+sf_mods.workspace = true
+sf_tunables.workspace = true
+# Their folder is watched: Bevy's own watcher crate and version.
+notify-debouncer-full.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
 bevy = { workspace = true, features = ["ui"] }
-sf_mods.workspace = true
+ron.workspace = true
+# The start page's test scene: its panel, and its file.
+serde.workspace = true
+sf_scenekit_bevy.workspace = true
 tempfile.workspace = true
 
 [lints]
@@ -60,3 +69,8 @@ workspace = true
 # cycles them and exits non-zero if a screen fails to build its tree.
 [[example]]
 name = "screens"
+
+# The start page over a made-up game, its states on the panel (Insert). `test = true`: it goes through all of them without a window.
+[[example]]
+name = "start_page"
+test = true

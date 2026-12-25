@@ -1,0 +1,12 @@
+// The game's difficulty steps (the options screen's "Difficulty"; combat-difficulty.md "Profile"), over the framework's file at the same
+// path. A new step needs: a row here and its name `set-combat-difficulty-<id>` in the words. `tokens` are offsets on how many may attack
+// one target at once (melee, ranged, charged; combat.npc.tokens.*). The framework's own numbers: a fight is not made easier here
+// (owner 2026-12-25); how hard a foe is comes from Morrowind's records and rules.
+DifficultyTable(
+    default: "normal",
+    rows: [
+        (id: "story", tokens: (-1, -1, 0), skill_scale: 0.5, startup_rate: 0.85, damage_to_player: 0.5, damage_by_player: 1.5),
+        (id: "normal", tokens: (0, 0, 0), skill_scale: 1.0, startup_rate: 1.0, damage_to_player: 1.0, damage_by_player: 1.0),
+        (id: "hard", tokens: (1, 1, 1), skill_scale: 1.25, startup_rate: 1.0, damage_to_player: 1.5, damage_by_player: 1.0),
+    ],
+)

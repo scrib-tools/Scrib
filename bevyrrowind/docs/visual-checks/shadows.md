@@ -9,6 +9,20 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 (`before_*`, `after_*`, `north_1830_on/off.png`). Cost measured +2.5 ms at
 1440p (over budget; being cut).
 
+### SH-55: A lamp under a roof at noon (`bevyrrowind scene level-lamp-porch`, 12:00, clear; BG-120, built 2026-12-25, off by default)
+- Kind: test scene. Two equal lamps over the same table, post and crate: right under a roof, left in the sun. Tab switches live as in SH-54.
+- Questions: (1) under the roof, does the lamp cast shadows of table, post and crate with A? (2) in the sun, do you miss anything with A?
+- Reached: `the_porch_lamp_hangs_in_the_shade_and_its_twin_in_the_sun` (`mw_exterior_bevy`).
+- Status: run by script 2026-12-25 (dev build of b607c174c), opens without an error, the switch takes both values. At noon the lamp's light is
+  hardly there under the roof and the pictures of A and B look the same, so it is not in the owner's list: the level first needs a stronger lamp or an earlier hour.
+
+### SH-54: A lamp at noon (`bevyrrowind scene level-shadow-lab-lamp-day`, 12:00, clear; BG-120, built 2026-12-25, off by default)
+- Kind: test scene. Tab switches live: A = lamps judged by what the eye sees (`shadow.lamp.day_gate.by_sight`), B = the old rule.
+- Look for: the wall, crates and stool in front of the lamp while switching.
+- Questions: (1) do you see any difference between A and B? (2) does the lamp's light itself stay the same?
+- Reached: `by_sight_a_strong_warm_lamp_holds_no_map_at_noon` (`sf_sky_bevy`), made-up lamps; not the street light of this level.
+- Status: awaiting owner. Not run in the game yet.
+
 ### SH-53: Sun shadows glide while the sun turns (`bevyrrowind scene level-sun-turn`, 15:30, clear; BG-522, built 2026-12-23, off by default)
 - Kind: test scene. Insert opens the panel: first row = what the shadow texels turn about (`shadow.sun.anchor`), second = how far the sun turns at once (`shadow.sun.step_deg`).
 - Look for: stand still at the posts; first the game as it is (a jump about every second), then the camera setting with 0.02 and with 0.

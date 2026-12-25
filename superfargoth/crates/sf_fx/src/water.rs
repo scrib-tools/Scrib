@@ -8,7 +8,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use sf_records::{RecordDb, RecordId};
 
-use crate::{DEFAULT, NOTHING};
+use crate::{DEFAULT, NOTHING, Wade};
 
 /// Record kind of the splashes.
 pub const WATER_KIND: &str = "sf.fx.water";
@@ -22,6 +22,9 @@ pub struct WaterFx {
     /// No splash is larger than so many times what its file says.
     #[serde(deserialize_with = "above_0")]
     pub max_size: f32,
+    /// What legs do that walk through it. None: nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wade: Option<Wade>,
 }
 
 /// One effect and the fall it takes.
@@ -36,7 +39,7 @@ pub struct SplashStep {
 }
 
 /// A wrong number is an error at its line, not a splash that never shows.
-fn above_0<'de, D: Deserializer<'de>>(from: D) -> Result<f32, D::Error> {
+pub(crate) fn above_0<'de, D: Deserializer<'de>>(from: D) -> Result<f32, D::Error> {
     let v = f32::deserialize(from)?;
     if v.is_finite() && v > 0.0 { Ok(v) } else { Err(serde::de::Error::custom(format!("{v} must be above 0"))) }
 }

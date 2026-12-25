@@ -13,7 +13,7 @@ fn every_lane_tunable_is_registered_by_the_water_setup() {
     let mut app = App::new();
     app.add_plugins(TunablesPlugin);
     let mut shore = mw_water::shore_settings();
-    water::shore_tunables(&mut app, &mut shore);
+    water::bind_shore(&mut app, &mut shore);
     let _guide = worldgen_water::settings(&mut app);
     let _network = water_network::settings(&mut app, None);
     let _sheets = water_network::sheet_settings(&mut app);
@@ -25,6 +25,8 @@ fn every_lane_tunable_is_registered_by_the_water_setup() {
     water::bind_clipmap(&mut app);
     water::bind_medium(&mut app);
     water::bind_flow(&mut app);
+    water::bind_spray(&mut app);
+    sf_water_host_bevy::volumes::bind(&mut app);
     water::add_sea_state(&mut app, true);
     water::bind_sea_wind(&mut app, bevy_math::Vec2::X, None, None);
     water::add_rain(&mut app);
@@ -59,7 +61,7 @@ fn the_shore_settings_read_the_store() {
         }
     }
     let mut shore = mw_water::shore_settings();
-    water::shore_tunables(&mut app, &mut shore);
+    water::bind_shore(&mut app, &mut shore);
     assert_eq!((shore.surf_shape.height_gain, shore.foam_full_breaking, shore.surf_foam.bump_m), (2.0, 0.4, 0.05));
 }
 

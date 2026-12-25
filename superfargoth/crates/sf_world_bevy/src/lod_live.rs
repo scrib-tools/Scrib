@@ -36,7 +36,8 @@ use bevy_transform::components::Transform;
 use sf_diag_bevy::DiagCounters;
 use sf_model::{LodRange, LodScreen};
 use sf_model_bevy::{NoRayTracing, RayTracingMesh};
-use sf_world::{IndexedPlacement, PlacementClass, PlacementFlags};
+use sf_vfs::VfsPath;
+use sf_world::{IndexedPlacement, PlacementClass, PlacementFlags, PlacementId, WorldspaceId};
 
 use crate::precombine::bucket_ranges;
 use crate::spawn::{ModelTemplate, SpawnCx, chain_ranges, visibility_range};
@@ -128,6 +129,8 @@ enum ChainEnd {
 /// and spawn levels a fresh spawn would have.
 #[derive(Clone, Debug)]
 pub struct LodChain {
+    /// `None`: a precombine bucket, or a template spawned by itself.
+    of: Option<ChainOf>,
     template: Arc<ModelTemplate>,
     /// Each level's error in the parent's space (scaled with the placement).
     errors: Box<[f32]>,
@@ -142,6 +145,14 @@ pub struct LodChain {
     screen: LodScreen,
 }
 
+/// The placement a chain draws. It stays the same when a screen change replaces the chain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChainOf {
+    pub worldspace: WorldspaceId,
+    pub placement: PlacementId,
+    pub model: VfsPath,
+}
+
 /// A static's model and its own height, unscaled, meters.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BlendSubject {
@@ -151,10 +162,11 @@ pub struct BlendSubject {
 
 impl LodChain {
     /// A placement's chain as `cx` spawns it.
-    pub(crate) fn placement(cx: &SpawnCx<'_>, template: Arc<ModelTemplate>, gpu_culled: bool, blend: Option<BlendSubject>) -> Self {
+    pub(crate) fn placement(cx: &SpawnCx<'_>, of: Option<ChainOf>, template: Arc<ModelTemplate>, gpu_culled: bool, blend: Option<BlendSubject>) -> Self {
         let scale = cx.local.scale.abs().max_element();
         let errors = template.lods.iter().map(|l| l.error * scale).collect();
         Self {
+            of,
             template,
             errors,
             end: ChainEnd::Placement(cx.end),
@@ -185,7 +197,7 @@ impl LodChain {
         screen: LodScreen,
     ) -> Self {
         let errors = template.lods.iter().map(|l| l.error).collect();
-        Self { template, errors, end: ChainEnd::Bucket { reach, members }, parent, local, layers, gpu_culled, blend: None, screen }
+        Self { of: None, template, errors, end: ChainEnd::Bucket { reach, members }, parent, local, layers, gpu_culled, blend: None, screen }
     }
 
     /// Every level's range under `lod` (what a fresh spawn under `lod` computes).
@@ -205,6 +217,36 @@ impl LodChain {
     /// The screen its parts' ranges come from.
     pub fn screen(&self) -> &LodScreen {
         &self.screen
+    }
+
+    /// Which placement it draws; `None` for a precombine bucket.
+    pub fn of(&self) -> Option<&ChainOf> {
+        self.of.as_ref()
+    }
+
+    /// The model its parts come from.
+    pub fn template(&self) -> &Arc<ModelTemplate> {
+        &self.template
+    }
+
+    /// The entity its parts are children of, which other placements may share.
+    pub fn parent(&self) -> Entity {
+        self.parent
+    }
+
+    /// Where the model stands under [`Self::parent`].
+    pub fn local(&self) -> Transform {
+        self.local
+    }
+
+    pub fn layers(&self) -> &RenderLayers {
+        &self.layers
+    }
+
+    /// From nothing to where the last level drawn ends: the range of what replaces parts at every distance. `None`: nothing of it is drawn.
+    pub fn whole_range(&self) -> Option<VisibilityRange> {
+        let last = self.ranges(&self.screen).iter().rev().find_map(visibility_range)?;
+        Some(VisibilityRange { start_margin: 0.0..0.0, ..last })
     }
 }
 

@@ -19,12 +19,7 @@ sf_fx = { workspace = true, features = ["bevy"] }
 # A flying spell's model, ball and light (`cast::bolt_look`); all already in the graph through `mw_actors_bevy`.
 bevy_asset.workspace = true
 bevy_camera.workspace = true
-bevy_light.workspace = true
-bevy_mesh.workspace = true
 bevy_pbr.workspace = true
-bevy_shape.workspace = true
-bevy_world_serialization.workspace = true
-big_space.workspace = true
 mw_assets.workspace = true
 bevy_camera_controller = { workspace = true, features = ["free_camera"] }
 bevy_ecs = { workspace = true, features = ["std"] }
@@ -57,6 +52,8 @@ mw_graphs.workspace = true
 mw_crime.workspace = true
 # What a brew makes, and its chance (`alchemy`; Bevy-free).
 mw_crafting.workspace = true
+# What is staged, by any rules (crafting.md "The session").
+sf_crafting.workspace = true
 # The verb rule of the talk and take defaults (`runs_default`, IN32c2; Bevy-free).
 mw_interaction.workspace = true
 mw_records.workspace = true
@@ -71,6 +68,8 @@ mw_world.workspace = true
 mw_walkers_bevy.workspace = true
 # Overlay `stats` blobs (`stats`).
 postcard.workspace = true
+# Where what the player drops lands, and the step out of the bag (`item_drop`); already in the graph through `mw_player_bevy`.
+sf_player_bevy.workspace = true
 serde.workspace = true
 # `ExchangeHost::players_near` returns a `SmallVec` (`dialogue::exchanges`, DQ-45c); already in the graph.
 smallvec.workspace = true
@@ -88,6 +87,7 @@ sf_anim_bevy.workspace = true
 # A bone's place for a framing; already in the graph through every Bevy crate.
 bevy_math.workspace = true
 # The content's calendar the `MWScript` date globals follow (`services::sync_clock`).
+sf_app_bevy.workspace = true
 sf_calendar = { workspace = true, features = ["bevy"] }
 # The exchanges' hearing ray on the physics probe (`dialogue::exchanges`, DQ-45c: `GroundProbe`,
 # `ProbeQuery`); Bevy-free, already in the graph through `sf_physics_bevy`.
@@ -96,6 +96,8 @@ sf_controller.workspace = true
 mw_player_bevy.workspace = true
 sf_action.workspace = true
 sf_combat_bevy.workspace = true
+# What is seen of a flight and what it leaves (`shot`, `cast::bolt_look`).
+sf_shots_bevy.workspace = true
 # What a bolt flies as (`cast::bolts`: `ProjectileSpec`, `Launch`) and `combat.feel.*` in the options rows' test.
 sf_combat.workspace = true
 # `ActionBody`: where the player stands, for a drop (already in the graph through `mw_player_bevy`).
@@ -155,6 +157,11 @@ workspace-hack.workspace = true
 sf_save_bevy.workspace = true
 
 [dev-dependencies]
+# What is seen of a flight (`cast/bolt_look_tests`, `shot_look_tests`).
+bevy_light.workspace = true
+bevy_mesh.workspace = true
+bevy_world_serialization.workspace = true
+big_space.workspace = true
 # A made-up baked map tile in a temporary store (`map_ui_tests.rs`).
 sf_texture.workspace = true
 tempfile.workspace = true
@@ -172,6 +179,7 @@ sf_texture_bevy.workspace = true
 # The dialogue pin's headless test: actors the allocator sees (a `Mover` at a `WorldPos`).
 # A swing under way when the inventory opens (`stage_idle_tests`); already in the graph through `sf_anim_bevy`.
 sf_anim_graph.workspace = true
+sf_anim.workspace = true
 # The type of a cooked model in the creation figure's made-up content (`chargen_looks_tests`); already in the graph.
 sf_model.workspace = true
 # The real spawner hooks of doors and lights (`hidden_tests`).

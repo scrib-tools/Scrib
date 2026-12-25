@@ -46,6 +46,7 @@ mod pool;
 pub mod render;
 pub mod residency;
 mod ring;
+pub mod styles;
 pub mod terrain_ground;
 pub mod trample;
 pub mod tunables;

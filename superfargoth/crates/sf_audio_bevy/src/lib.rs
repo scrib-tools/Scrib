@@ -37,6 +37,8 @@ use sf_records::RecordId;
 use sf_vfs::SharedVfs;
 
 mod contacts;
+#[cfg(feature = "projectiles")]
+pub mod flight;
 #[cfg(feature = "physics")]
 pub mod physics;
 #[cfg(feature = "settings")]
@@ -556,14 +558,20 @@ fn play_cues(
     instances: Query<(&CueInstance, &Voice)>,
     mut events: MessageWriter<AudioEvent>,
     mut commands: Commands,
+    mut missing: Local<std::collections::HashSet<RecordId>>,
 ) {
     let ear = listener_pos(&listener);
     let mut one_shots = instances.iter().filter(|(_, v)| !v.looping).count();
     let mut started: Vec<RecordId> = Vec::new();
     let scaled = scaled.read().map(|s| (&s.play, s.volume.max(0.0), false));
     for (play, scale, line) in plays.read().map(|p| (p, 1.0, false)).chain(scaled).chain(lines.read().map(|l| (&l.0, 1.0, true))) {
-        let Some(cue) = cues.0.resolve(&play.cue) else { continue };
-        let Some(file) = bank.0.get(&cue.sound) else { continue };
+        let cue = cues.0.resolve(&play.cue).and_then(|c| Some((bank.0.get(&c.sound)?, c)));
+        let Some((file, cue)) = cue else {
+            if missing.insert(play.cue.clone()) {
+                warn!("audio: nothing to play for {}", play.cue.as_str());
+            }
+            continue;
+        };
         let at = match play.at {
             SoundAt::Listener => None,
             SoundAt::Point(p) => Some(p),

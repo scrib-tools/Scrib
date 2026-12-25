@@ -3,6 +3,8 @@
 // `fight`: `moveset` is the `id` of a sheet in combat/; `health` and `stamina` are full at the start (no move of these sheets
 // costs stamina); `attack` is what a hit of `mv` 1 takes from the other's health. `poise`, if there: hits make it
 // flinch only once they have used that up (10 for a hit of `mv` 1).
+// `throws`, if there: which item of items.ron it throws and how many it has; its sheet then needs a hit of `source: Shot`, as
+// combat/fling.ron. What misses lies in the world, where the player can pick it up.
 // `search`, if there: dead, it can be searched, as a container can (containers.ron).
 // `senses`: it notices the player and attacks. Its numbers multiply how everyone here sees (`ai.*` in tunables.ron; names:
 // `PerceptionProfile` in superfargoth/crates/sf_ai/src/profile.rs), `()` is just that. Its moveset needs a table in tactics/.
@@ -16,5 +18,10 @@
     height: 2.0, radius: 0.4, material: Blue, fight: (moveset: "brute", health: 60.0, stamina: 100.0, attack: 12.0, poise: 25.0),
     senses: Some((sight_range: 1.0, sight_gain: 1.0, decay: 3.0)),
     search: Some((name: "body-brute", interact: "sample/search", loot: "sample/brute")),
+  )),
+  define(kind: "sample.creature", id: "sample/flinger", value: (
+    height: 1.5, radius: 0.35, material: Green,
+    fight: (moveset: "fling", health: 30.0, stamina: 100.0, attack: 8.0, throws: Some((item: "sample/clod", count: 6))),
+    senses: Some((sight_range: 1.2, sight_gain: 1.0, decay: 3.0)),
   )),
 ]

@@ -40,3 +40,11 @@ pub trait GroundSampler {
     /// and refill `channels`).
     fn sample(&self, x: f64, z: f64, out: &mut GroundSample);
 }
+
+/// What grows where, over ground another source gives: climate, rock, inland water, roads. Pure in (x, z), as
+/// [`GroundSampler`].
+pub trait GroundFields: Send + Sync {
+    /// Completes `out` for world point (x, z): its height, normal, distance to the sea and `valid` are set. Fills
+    /// `channels` (cleared before) and may lower `water_distance` for inland water.
+    fn fill(&self, x: f64, z: f64, out: &mut GroundSample);
+}

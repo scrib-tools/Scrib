@@ -155,7 +155,7 @@ Every good open or shipped foam is one chain: sources, a carried field, a tiled 
      twin `foam_pattern::thickness`): thin film lets the water through, ridges are white. Pictures 1024 px over 1.5 m (were 512 over 3 m: 6 mm a texel, holes wider than a contact line). Old foam is still softer, less so (blur 0.5 steps, edge 0.12; owner: "a nice touch"). One function, so every foam changes: sea, shore, falls.
    - *Foam against things (2026-12-17, WA-40 run 1: lines and trails there, trail gone fast):* `Cover::map` writes, per texel, how much solid edge goes through the waterline (layer 1, z): the host's solids (`WorldspaceWater::set_solids`, `sf_water::solids::SolidTiles::edges`,
      width over texel) and ground steeper than `water.foam.contact_slope`. The tick makes foam there at `contact` x `contact_rate` x (`contact_still` .. 1 by current or swell), the current carries it off. It only comes up to `contact_cover` (0.45 covers 45 % of the surface), as does the
-     on-screen line, also round a body: the texture stays torn, never a solid line. A level hands over its fixed objects (`level/standing.rs`). Not yet: baked game solids are not handed over (one `set_solids` call with `solids::kept`), and the level's things do not push its water.
+     on-screen line, also round a body: the texture stays torn, never a solid line. A level hands over its fixed objects (`sf_water_host_bevy/src/standing.rs`). Not yet: baked game solids are not handed over (one `set_solids` call with `solids::kept`), and the level's things do not push its water.
    - *Decided for the rest:* near 512 texels of 0.25 m, far 512 of 2 m ticking every fourth time; contact at standing things stays screen-space in the material, only where the scene is clearly above the known bed and scaled by how the water moves;
      beyond the far tier today's amount; thin amounts get no curve (0.1 covers 0.04: foam that dies exponentially must end somewhere).
 3. *FO-3, far rivers.* The network's mesh holds the resting *amount* only (the pattern stays the texture's); the field takes over near the camera without an edge.
@@ -191,7 +191,8 @@ wave, slack wake and the parting current follow from that, and a push adds no wa
 - *Sleep:* a body slower than `rest_mps` against its water for `settle_s` leaves the list; five ripple lifetimes after the last push the window is gone. Bodies standing still in a
   current for as long keep their last picture without ticks.
 - *Drawn:* slope into every water's normal where the level matches (0.5 to 1.5 m off fades out); height into the sea's clipmap only, not within `clear_m` of the camera (the lens'
-  waterline does not know it). Pools, lakes and rivers: normals only, their meshes are too coarse. Motion vectors do not know the height.
+  waterline does not know it). Pools, lakes and rivers: normals only, their meshes are too coarse; the clipmap keeps to it
+  where it draws a river or lake (the shore square, BG-349; `water.reactive.held_lift` 1 = raised like the sea) and matches the ripples against that water's own level. Motion vectors do not know the height.
 - *Foam:* a fast body or a hard fall pushes a `FoamSource`, the foam field carries it.
 
 - *Proven on the GPU* (`reactive_tests.rs`): still stays 0; a push adds nothing (sum 7e-8 of 19); rings 1.09 m/s in 0.1 m (law 0.97) and 1.87 in 3 m (1.77); nothing crosses a dry strip; a ring is

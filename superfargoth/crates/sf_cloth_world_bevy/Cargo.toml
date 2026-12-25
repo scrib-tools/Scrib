@@ -1,0 +1,46 @@
+[package]
+name = "sf_cloth_world_bevy"
+description = "Hangs real cloth in the streamed world in place of the parts of models a rule names (cloth.md slice 7b)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Apart from sf_cloth_bevy, so that whoever only hangs cloth does not compile the streaming.
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_asset.workspace = true
+# Visibility, its sets and ranges.
+bevy_camera.workspace = true
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_log.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_mesh.workspace = true
+# The colour and texture of the model's own part.
+bevy_pbr.workspace = true
+bevy_reflect = { workspace = true, features = ["std"] }
+# AsyncComputeTaskPool: cloths are fitted and divided off the main thread.
+bevy_tasks = { workspace = true, features = ["futures-lite"] }
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+sf_cloth_bevy.workspace = true
+# The cooked model, whose vertices the streamed one does not keep.
+sf_model.workspace = true
+sf_model_bevy.workspace = true
+sf_records.workspace = true
+sf_tunables_bevy.workspace = true
+sf_vfs.workspace = true
+sf_world.workspace = true
+sf_world_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy = { workspace = true, features = ["3d"] }
+sf_bake.workspace = true
+sf_coords.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

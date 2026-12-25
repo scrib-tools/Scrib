@@ -32,7 +32,9 @@ surface), the join fade being the rest data (flow speed falls to 0 over the mixi
 `RestBody` carries its network's `WaterLevels` (`sf_water_bevy::RestLevels`, `RestBodies::set_levels`, same `Arc` as
 the mesh tiles); `drive`'s `Sloping` list adds them (`add_rest_sloping`, shifted into render space under the floating
 origin) so `mirror_plane` picks the river/lake plane, and the fragment scales the SSPR hit by `mirror_share` there
-(`(1 - sea_share) * weight`; the sea and the shore window keep all of it). The map flow's ripple pattern is anchored
+(`(1 - sea_share) * weight`; the sea and the shore window keep all of it). By the same share it takes the river's own
+colour, clearness and roughness (`held_look` in `lib.rs`, `look_with_held`; `water.join.look`, BG-350): those of the body's
+tiles, one river at a time, the nearest to the shore square. The map flow's ripple pattern is anchored
 at the clipmap's Lagrangian point (render space), so a floating-origin move shifts its phase on map water. J6 turns
 the shore input's flow (the solver's local axes) to world XZ by the window's `axes` before writing map channel B, as
 the rest input and the CPU `ShoreSurface` do (a turned window's flow was rotated by its frame angle before).
@@ -56,5 +58,13 @@ ocean, not the rest body under it (`docs/bugs.md` BG-328).
 
 **Spray** (`water.fall.spray*`, `water.fall.mist_*`, on): `sf_water_fx_bevy` gives the 16 nearest `FallSpray`s two bevy_hanabi effects, droplets and mist (`effects.rs`, text in `shaders/*.wgsl`). Light per fall on the CPU (`light_of`, `sf_render_order_bevy/src/light.rs`), less what the ground shades (`FallShade`, filled by `water_network::shade`), into each particle in the update stage; fog from `TranslucentFog` in the render stage (`particle_fog_text`, shared with `sf_fx_bevy`). A new fog volume respawns the effects: never change `EffectMaterial` on a live one.
 
-**Water that reacts** (RF-5, `water.reactive*`, on; spec `water-river-flow.md` RF-5 "As built"): the host fills `WaterBodies` every frame (`mw_environment_bevy/src/reactive_bodies.rs` `feed_bodies`, PostUpdate before `WaterSystems::Drive`): focus = the player's feet; people = every `ActionBody` and awake `Mover` with water over its feet (round, half = capsule radius, draft = water over the feet, `velocity.y` taken against the surface); things = every `Floater` body (items, loose props, corpse bones) from its pontoons (axis and halves from their spread, draft = surface minus the lowest). Left out: dry feet, a top deeper than `water.reactive.wave_m` under the surface, anything beyond the window's reach. `sf_water_bevy::reactive::follow` then drops what rests (`rest_mps`, `settle_s`); the rest is the framework's. Measured slope (central difference, cap 1.5) round a 0.3 m wader: 1.5 at the outline, 1.1 one texel out, 0.36 at 0.5 m at walking speed.
+**Water that reacts** (RF-5, `water.reactive*`, on; spec `water-river-flow.md` RF-5 "As built"): the host fills `WaterBodies` every frame (`mw_environment_bevy/src/reactive_bodies.rs` `feed_bodies`, PostUpdate before `WaterSystems::Drive`): focus = the player's feet; people = every `ActionBody` and awake `Mover` with water over its feet (round, half = capsule radius, draft = water over the feet, `velocity.y` taken against the surface); things = every `Floater` body (items, loose props, corpse bones) from its pontoons (axis and halves from their spread, draft = surface minus the lowest). Left out: dry feet, a top deeper than `water.reactive.wave_m` under the surface, anything beyond the window's reach. `sf_water_bevy::reactive::follow` then drops what rests (`rest_mps`, `settle_s`); the rest is the framework's. Ripples raise the sea's clipmap; a river or lake shows them by light only, on its own mesh and where the clipmap draws it (the shore square; `water.reactive.held_lift` 1 raises it like the sea; `water_common.wesl` `reacts_level`, `reacts_lift`, BG-349). Measured slope (central difference, cap 1.5) round a 0.3 m wader: 1.5 at the outline, 1.1 one texel out, 0.36 at 0.5 m at walking speed.
 
+## Volumes and dry rooms
+
+Water in a closed shape at any height and tilt, and rooms without water under water (`superfargoth/docs/specs/water-volumes.md`).
+- `sf_water/src/volume.rs`: `VolumeShape` (a closed mesh, a sheet closed by a depth, a box), `Volume` (a shape at a place; `column`, `holds`, `top`), `DryVolumes`.
+- `sf_water/src/query.rs` `sample`: a dry room first, then the higher of the volume and the water on the map, unless the lower has the higher priority. The point's height counts.
+- A level file names them (`volumes`, `dry`: `sf_level/src/volumes.rs`); `sf_water_host_bevy/src/volumes.rs` hands them to the water and draws each top with the water material on a mesh of its own.
+- Swimming, breath, floating and the camera ask the same query, so none knows of volumes. Foam and the level map do not see them.
+- Not drawn: water outside an open door, seen from a dry room. A sea's surface is still drawn through a hold that is only half under it.

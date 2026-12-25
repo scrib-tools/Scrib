@@ -1,6 +1,6 @@
 # Island weather and drifting patches
 
-Spec, 2026-12-15, nothing built. Owner: one main weather for the whole island with local twists; rain, storms and fog ("foggy cloud") as
+Spec, 2026-12-15; WP1 to WP3 are built (2026-12-25, "As built"), all off in the game. Owner: one main weather for the whole island with local twists; rain, storms and fog ("foggy cloud") as
 patches that drift across regions; a weather map to watch the simulation. Supersedes "regions first" (distant-weather.md, WE4 owner
 decisions). Sources and the code read: `docs/research/weather-simulation-2026-12-15.md`, `local-weather-storm-light-2026-12-15.md`.
 
@@ -39,6 +39,77 @@ Invariants (tests): same seed and clock give the same map; evaluation order and 
 local weather; no visible step when a patch is born, dies or crosses a border; a forced region is never overridden.
 
 Cost target: at most a dozen live patches; resolve pass within its 0.01 ms, CPU table within 0.05 ms. To be measured.
+
+## As built (WP1 core, 2026-12-24)
+
+`sf_weather`: records in `moving.rs` (`weather.main`, `weather.regime`, `weather.patch`), regimes, rates and events in `regime.rs`, shape and
+blend in `patch.rs`, tests on a made-up island in `tests/moving.rs`. **Off** until `WeatherBook::set_moving(Some(&raster))`; the page
+calls it, and the game's switch does (`weather.moving`, off). Where it differs from the design above (decided by the agents, owner to confirm):
+
+- **Regime odds** are `weight x sum(mean chance x factor)`, the mean over the land. If the weighted factors of a preset add up to one over the
+  regimes, a climate with the mean chances keeps them exactly.
+- **One draw for all climates** per slot, presets ordered by cloud cover; `own_draw` is the share a climate draws alone.
+- **No count per day in the record.** The rate follows from the preset's mean chance, the patch's size and life, and the regime's factor for that
+  preset; `amount` scales it. `under` is what a climate has instead of a weather that travels.
+- **Speed is in meters per game hour**, so that a patch's way stays a function of the game clock at any time scale.
+- **Wind:** patches ride on the one main wind (`WeatherState::drift`), and the weathers' own ground wind blows the same way while it is on.
+- **Edges** use the preset's own lead and lag: clouds reach farther than rain. `parts: [Fog]` brings fog without a cloud deck.
+- **Patches are rows** of the table after the climates, one per kind that has a patch out (so a kind far from its time costs nothing and does not
+  widen the clouds' envelope). The CPU map and `map.wgsl` (binding 4, `WeatherMap::gpu_patches`) blend them alike: twin test
+  `gpu_patches_match_the_cpu_twin`, 1e-3 on a software driver.
+- **Lightning** (`storm.rs`): a patch strikes inside its own reach at its preset's rate, thinned by its share of the precipitation there; the
+  climates' strikes (`world_strikes`) are thinned by what patches leave.
+- **Wet ground** (`sf_surface::Rained`): wetness and puddles on nodes of 128 m, blended; what shows is the wetter of it and the climates'. Not
+  saved: loading steps the last hours again. Patches' snow and ash go into the 32 m cells, and their rain washes those.
+- **The map is drawn anew only when patches have moved enough to show** (`patch::same_picture`, 1/256 of a weight): one frame in three at 60 fps
+  and thirty game seconds to the second. What else is made from the map (fog map) follows its redraws. No milliseconds measured.
+- **The switch** `weather.moving` (`sf_weather_bevy`, off, live) turns the book's travelling weather on for the map's world, again after a hot
+  reload or a new map. Off is the classic setting. `WeatherSite` stays the climates; whoever asks what the weather is where the player stands
+  adds the patches at the clock (`WorldWeatherMap::under_patches`, then `evaluate` or `WeatherState::blend_at`): the camera's weather and the
+  people's shelter (`ai_ambient.rs`) do. A patch's row must not be kept: it is gone once the switch is off.
+- **The rate makes up for the sea:** each climate asks for `-ln(1 - chance)` patches over it, and patches that drift off the land are replaced by
+  more of them. Over 400 days the made-up island is under 0.157 of rain and storms where its records ask 0.169. Single regions still differ: a
+  wet region gives some of its rain to its neighbours (wet west 17 % rain for 25 % asked, high ground 6 % for none).
+- **The page** is `sf_weather::chart` (`chart.html` draws, Rust samples). Made-up world: two text files in `examples/weather_page/`;
+  `cargo run -p sf_weather --example weather_page -- <out.html> [world.ron] [records.ron]`. Morrowind: records in `bevyrrowind/base/weather/moving.ron`,
+  page by `bevyrrowind weather map --out weather-map.html` (needs the install). Nothing of it has been seen by the owner.
+- **Climates as a drawing** (`drawing.rs` `ClimateDrawing`): letters in a text file, for the page's island and for a level that has climates of its
+  own (`sf_level` `Level::climates`, the host's file name). The weather map then covers the level's worldspace: its rain falls, its ground gets wet.
+- **The next patch over a place** is known ahead (`WeatherState::next_over`): the test level jumps to it; a forecast can use it.
+- **Test level** `weather-lab` (`scene level-weather-lab`, WE-27): one more climate, kind of patch or level is a text file.
+- **The picture for a panel** (`picture.rs` `WeatherPicture`): the land and its weather at any moment as RGBA pixels, with wind arrows and a mark,
+  from the same layers, land and colours as the page (`layers.rs`). 2.1 ms for 320 x 256 in a cloud test build.
+- **The panel** (`sf_weathermap_bevy`, switch `weather.map.enabled`, off; lower left): the picture with the host's towns and the player's mark, some
+  hours ahead on request (`weather.map.ahead_h`), and under it the main weather, what drifts over the player and what comes next. A picture a
+  second while the clock goes on (`weather.map.interval_s`), none while it stands; closed, no system runs. A crate of its own beside the weather,
+  not a tab of the dev panel: any game can add it.
+- **Live values** `weather.patches.amount`, `.size`, `.speed` (1 = the records) scale every kind before the rates are worked out (`PatchScale`), so
+  larger patches are fewer and it rains as often. Another value draws other patches: the sky jumps while a slider moves.
+- **Parked patches** (`Override::Park`, `WeatherState::park`, `unpark`): a kind's patch, standing over a place from one time to another, with the time
+  it takes to come and go; it gives way to a forced climate. Kept in saves (`sf/weather` v3). Shown only while weather travels. Asked for by message
+  (`WeatherRequest`, `sf_weather_bevy/src/request.rs`): a rule file's line, `effects: [Weather(kind: "<patch record>", radius_m: 1500, minutes: 240,
+  grow_minutes: 30)]` and `WeatherEnds("<patch record>")`, over the player; the console's `weather.park <record> [hours] [radius_m]` and
+  `weather.let_go <record>`; the weather lab's panel. An unknown kind is refused with the names there are.
+
+## The land (as built, 2026-12-25)
+
+`sf_weather::ground`: a factor on a patch's weight for each square of the raster, eight winds and each kind of patch, read by `LivePatch::weight_at`
+and by `map.wgsl` (binding 5) from the same bytes, so the sky overhead, the map, wet ground, lightning and shelter agree. Off with the rest (`weather.moving`).
+
+- **What it does**, a number each in the patch's record (`ground: (climb, shadow, valley, inland)`, all 0 by default): stronger where the wind climbs,
+  weaker behind a ridge, fog in valleys and thin on summits, weaker after a long way over land. How high, deep and far count is the main record's `land`.
+- **More births** where the factor is high: a patch's place is drawn among six by the factor. The rate makes up for what the land takes, so an island
+  gets about the rain its records ask (made-up island: 0.223 with the ridge, 0.226 flat).
+- **Limits.** A patch's own weight tops out at 1, so a slope makes it wider and more often there, not wetter at its heart. A parked patch
+  (a script's) ignores the land. Each climate still gets its own number of patches: the land moves rain within it and at its borders.
+- **Heights:** `ClimateRaster::set_heights` (the host: Morrowind's baked terrain, once it is read, `strike_land.rs`; until then the weather is a plain's);
+  a drawn land has `relief`, digits over the same squares. Live: `weather.patches.land`, x all four.
+- **Measured in a cloud test build:** 16 ms for 64 x 64 squares, 189 ms for 256 x 256, once per world or slider step, on the main thread: a much larger
+  world should do it in a task. Rain before the ridge against behind it: 0.36 to 0.21.
+- **Sources opened:** PISM `OrographicPrecipitationSerial.cc` (the linear theory of Smith and Barstad 2004: rain follows the rise along the wind and falls out
+  downwind of it, negative rain is cut off); SMRF `utils/wind/model.py` (Winstral's shelter: the steepest slope found upwind within a distance); mapgen4 `map.ts`
+  `assignRainfall` (Red Blob Games: moisture carried from cell to cell, lost where the ground is high). Reused as ideas, no code taken: a transform per wind suits
+  neither a shader nor a wind that turns, and moisture passed from cell to cell has no storms in it. No shipped game was found that documents this.
 
 ## The weather map
 

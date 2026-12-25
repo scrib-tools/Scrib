@@ -22,8 +22,8 @@
 //!   layer (Delirium's dying window and fall, BG-168), the root is only marked `Dead`; else a `walkers::physics::Kill`
 //!   with the killing blow (the death move's push, else none), which the walkers answer with the `dead` clip and the
 //!   limp ragdoll (`Dead`). Either way the corpse loses its action components but keeps `ActionDriven` (`attach`
-//!   doesn't filter `Dead`), and gets a `CorpseShape` (its feet and capsule at death) so the focus ray finds it to
-//!   search (`mw_rpg_bevy::body_loot`).
+//!   doesn't filter `Dead`), and lies down as the engine has it (`sf_physics_bevy::lie_down`: in nobody's way; its
+//!   `CorpseShape` is what the focus ray finds to search, `mw_rpg_bevy::body_loot`).
 //!   One killed in the middle of a mantle or vault falls clear of it first.
 //! - **The dressed character** ([`Dressed`]): a combatant's own `Character` (a promoted NPC) or its avatar child's
 //!   (the player, the dummies), the one lookup of the sheet link, armour, poise outfit, hit materials and feed.
@@ -33,13 +33,12 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use bevy_math::prelude::*;
 use bevy_time::prelude::*;
-use mw_walkers_bevy::performer::WalkerBody;
+use sf_people_bevy::performer::WalkerBody;
 use mw_walkers_bevy::physics::{Dead, Kill};
-use mw_walkers_bevy::slot_use::WalkerSlotUse;
+use sf_people_bevy::slot_use::WalkerSlotUse;
 use mw_walkers_bevy::walkers::ActionDriven;
 use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, PhysicsHandBack};
@@ -48,6 +47,7 @@ use sf_ai_bevy::AiPin;
 use sf_ai_bevy::link_cross::{LentBody, LinkCrossPlugin};
 use sf_anim_bevy::{AnimLod, AnimTier};
 use sf_character::Readiness;
+pub use sf_character_bevy::Dressed;
 use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, CharacterReadiness};
 use sf_combat_bevy::lock::Lockable;
 use sf_combat_bevy::npc::NpcEngage;
@@ -55,6 +55,7 @@ use sf_combat_bevy::{CombatSystems, Combatant, CombatantDied};
 use sf_controller_bevy::{Dormant, Held, Mover};
 use sf_coords::WorldPos;
 use sf_nav_bevy::NavCorridor;
+use sf_physics_bevy::lie_down;
 use sf_stats_bevy::Stats;
 
 use crate::avatar::PlayerFeed;
@@ -93,8 +94,7 @@ pub(crate) struct Falls;
 const FALL_TICKS: u32 = 180;
 
 /// A shot struck this walker: it becomes a fighter on the next tick, so the hit can land.
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct StruckByShot;
+pub use sf_combat_bevy::projectile::StruckByShot;
 
 /// The next promoted NPC's character id.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,23 +103,6 @@ pub struct NpcFighterIds(pub u64);
 impl Default for NpcFighterIds {
     fn default() -> Self {
         Self(NPC_FIGHTER_IDS)
-    }
-}
-
-/// A combatant's dressed character (module docs): its own when it has one, else its first child's.
-#[derive(SystemParam)]
-pub struct Dressed<'w, 's> {
-    characters: Query<'w, 's, &'static Character>,
-    children: Query<'w, 's, &'static Children>,
-}
-
-impl Dressed<'_, '_> {
-    /// `body`'s dressed character entity and record.
-    pub fn of(&self, body: Entity) -> Option<(Entity, &Character)> {
-        if let Ok(c) = self.characters.get(body) {
-            return Some((body, c));
-        }
-        self.children.get(body).ok()?.iter().find_map(|child| self.characters.get(child).ok().map(|c| (child, c)))
     }
 }
 
@@ -319,7 +302,7 @@ pub(crate) fn mark_dying(mut commands: Commands, tick: Res<ActionTick>, mut deat
 pub(crate) type ActionSet = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable, FighterArms);
 
 /// What a dead fighter loses (it keeps `ActionDriven`, module docs).
-type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, (Dying, Falls), Downed, PlayerFeed, PhysicsHandBack, (KnockdownPrimed, Lockable), LentBody, FighterArms);
+type Stripped = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, (Dying, Falls), Downed, PlayerFeed, PhysicsHandBack, (KnockdownPrimed, Lockable), LentBody, FighterArms);
 
 /// Fighters [`bury`] reads.
 type ToBury = (Entity, &'static Dying, &'static ActionBody, &'static ActionCharacter, Option<&'static Downed>, Has<Falls>);
@@ -339,11 +322,10 @@ pub(crate) fn bury(
         if tick.0.0 <= at {
             continue;
         }
-        // The focus ray's shape of the corpse (the search prompt): combat's mover goes with the action components.
-        let shape = crate::CorpseShape { feet: body.loco.position, radius: body.params.radius, height: body.params.height };
         if downed.is_some_and(|d| d.terminal && d.taken.is_some()) {
             // The physics layer has the death (its fall, then the frozen corpse): no limp ragdoll on top.
-            commands.entity(root).insert((Dead, shape)).remove::<Corpse>();
+            lie_down(&mut commands, root, body);
+            commands.entity(root).insert(Dead).remove::<Stripped>();
             info!("combat: {root} died, its body the physics layer's");
             continue;
         }
@@ -356,7 +338,8 @@ pub(crate) fn bury(
             .takeover
             .map_or((feet.offset(Vec3::Y * CHEST_M), Vec3::ZERO), |push| (feet.offset(push.point), crate::takeover::impulse(&push, per_mv)));
         kills.write(Kill { root, point, impulse });
-        commands.entity(root).insert(shape).remove::<Corpse>();
+        lie_down(&mut commands, root, body);
+        commands.entity(root).remove::<Stripped>();
         info!("combat: {root} died, a corpse ({:.0} N·s)", impulse.length());
     }
 }

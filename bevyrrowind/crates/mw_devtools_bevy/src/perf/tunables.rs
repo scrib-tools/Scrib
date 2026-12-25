@@ -1,29 +1,22 @@
 //! Tunables overrides of a game run (`superfargoth/docs/specs/tunables.md` "Live in Bevy", slice T3):
 //! `--set name=value` and `--tunables <file.toml>` (view flags, [`super::PerfFlags`]) and, in
 //! interactive runs only, the user dev file `<user data>/tunables.toml` (UE `ConsoleVariables.ini`),
-//! all at the `CommandLine` layer, applied once every plugin registered its tunables
-//! ([`sf_tunables_bevy::CommandLineOverrides`]). A refused name or value fails the run before the
-//! first frame ([`FailOnRefusals`]): a typo must not silently measure the default. Benchmark runs
-//! record every non-default value in their report ([`TUNABLES_META`]).
+//! all at the `CommandLine` layer. How they apply, what a refused one does and what a benchmark records is the engine's
+//! ([`RunTunables`]); here is what only this game knows: its [`CATALOG`], its files and its commands.
 //!
 //! [`CATALOG`] lists every crate's `TUNABLES` slice, for `bevyrrowind tunables --md` (no window, no
 //! app); a run warns about a declared tunable missing from it.
 
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
-use bevy_log::{error, info, warn};
-use sf_diag_bevy::DiagSettings;
-use sf_tunables_bevy::overrides::{OverrideSet, apply_overrides, parse_file, parse_set};
-use sf_tunables_bevy::sf_tunables::{self, AnyDef, SetBy};
-use sf_tunables_bevy::{CommandLineOverrides, OverrideRefusals, Tunables};
-
-/// Report metadata key: every tunable not at its default, `name=value (layer: note)`, `; `-separated
-/// (`none` when all are defaults), so a ledger line can be reproduced.
-pub const TUNABLES_META: &str = "tunables";
+pub use sf_devpanel_bevy::run_tunables::TUNABLES_META;
+use sf_devpanel_bevy::run_tunables::RunTunables;
+use sf_tunables_bevy::{Catalog, TunablesAppExt};
+pub use sf_tunables_bevy::catalog::{non_default_label, run_overrides};
+pub use sf_tunables_bevy::overrides::OverrideSet;
+use sf_tunables_bevy::sf_tunables::{self, AnyDef};
 
 /// The file name of the user dev file in the user data folder.
 pub const USER_FILE_NAME: &str = "tunables.toml";
@@ -33,8 +26,17 @@ pub const USER_FILE_NAME: &str = "tunables.toml";
 /// (`node tools/tunables-catalog.mjs --check`, which reads this list and `live_switches::LIVE`).
 pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     // Game copies carrying the old env names first: a def listed twice keeps its first metadata.
+    ("mw_devtools_bevy::live_ab", crate::live_ab::PANEL_ALIASES),
     ("mw_environment_bevy::shadow_tunables", mw_environment_bevy::shadow_tunables::ALIASES),
     ("sf_fx", sf_fx::TUNABLES),
+    ("sf_cloth", sf_cloth::TUNABLES),
+    ("sf_cloth::drawing", sf_cloth::DRAWING_TUNABLES),
+    ("sf_cloth::near", sf_cloth::NEAR_TUNABLES),
+    ("sf_cloth::sim", sf_cloth::SIM_TUNABLES),
+    ("sf_cloth::push", sf_cloth::PUSH_TUNABLES),
+    ("sf_cloth::parts", sf_cloth::PARTS_TUNABLES),
+    ("sf_heat", sf_heat::TUNABLES),
+    ("sf_wildlife", sf_wildlife::settings::TUNABLES),
     ("sf_effects", sf_effects::TUNABLES),
     ("sf_audio", sf_audio::TUNABLES),
     ("mw_assets", mw_assets::TUNABLES),
@@ -73,7 +75,9 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_groundcover::statics", sf_groundcover::tunables::STATICS_TUNABLES),
     ("sf_groundcover_bevy", sf_groundcover_bevy::tunables::TUNABLES),
     ("sf_atmos_bevy", sf_atmos_bevy::TUNABLES),
+    ("sf_precip_bevy", sf_weather_bevy::sf_precip_bevy::TUNABLES),
     ("sf_weather_bevy", sf_weather_bevy::TUNABLES),
+    ("sf_weathermap_bevy", sf_weathermap_bevy::TUNABLES),
     ("sf_sky::exposure", sf_sky_bevy::sf_sky::exposure::TUNABLES),
     ("sf_sky::fill", sf_sky_bevy::sf_sky::fill::TUNABLES),
     ("sf_sky::lamp_cache", sf_sky_bevy::sf_sky::lamp_cache::TUNABLES),
@@ -83,13 +87,16 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_sky::sun_step", sf_sky_bevy::sf_sky::sun_step::TUNABLES),
     ("sf_sky::cascade_hold", sf_sky_bevy::sf_sky::cascade_hold::TUNABLES),
     ("sf_sky_bevy::moon", sf_sky_bevy::MOON_TUNABLES),
+    ("sf_sky_bevy::lamp_shadow_switch", sf_sky_bevy::lamp_shadow_switch::TUNABLES),
+    ("sf_sky_bevy::local_lights", sf_sky_bevy::local_lights::TUNABLES),
     ("sf_sky_bevy::shadow_budget", sf_sky_bevy::SHADOW_BUDGET_TUNABLES),
+    ("sf_lamp_place_bevy", sf_lamp_place_bevy::TUNABLES),
     ("sf_sky_bevy::quality", sf_sky_bevy::quality::TUNABLES),
     ("sf_diag_bevy::crash", sf_diag_bevy::crash::TUNABLES),
-    ("mw_devtools_bevy::perf_panel", crate::perf_panel::TUNABLES),
-    ("mw_devtools_bevy::switch_probe", crate::switch_probe::TUNABLES),
-    ("mw_devtools_bevy::perf::flip_ab", crate::perf::flip_ab::TUNABLES),
-    ("mw_devtools_bevy::perf::console_ab", crate::perf::console_ab::TUNABLES),
+    ("sf_devpanel_bevy::perf_panel", crate::perf_panel::TUNABLES),
+    ("sf_devpanel_bevy::switch_probe", crate::switch_probe::TUNABLES),
+    ("sf_devpanel_bevy::flip_ab", crate::perf::flip_ab::TUNABLES),
+    ("sf_devpanel_bevy::console_ab", crate::perf::console_ab::TUNABLES),
     ("mw_environment_bevy::quality_tunables", mw_environment_bevy::quality_tunables::TUNABLES),
     ("mw_environment_bevy::look", mw_environment_bevy::look::TUNABLES),
     ("mw_environment_bevy::worldgen_water", mw_environment_bevy::worldgen_water::TUNABLES),
@@ -127,7 +134,8 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_save_bevy", sf_save_bevy::TUNABLES),
     ("sf_death_bevy", sf_death_bevy::TUNABLES),
     ("mw_walkers_bevy::ambient", mw_walkers_bevy::ambient::SHELTER_TUNABLES),
-    ("mw_walkers_bevy::in_view", mw_walkers_bevy::in_view::TUNABLES),
+    ("sf_people_bevy::directive_drive", sf_people_bevy::directive_drive::TUNABLES),
+    ("sf_people_bevy::in_view", sf_people_bevy::in_view::TUNABLES),
     ("mw_walkers_bevy::door_openers", mw_walkers_bevy::door_openers::SCHEDULE_TUNABLES),
     ("sf_crime_bevy::host", sf_crime_bevy::HOST_TUNABLES),
     ("sf_crime_bevy::challenge", sf_crime_bevy::CHALLENGE_TUNABLES),
@@ -142,7 +150,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_walkers_bevy::follow_doors", mw_walkers_bevy::follow_doors::TUNABLES),
     ("mw_walkers_bevy::head_track", mw_walkers_bevy::head_track::TUNABLES),
     ("mw_walkers_bevy::labels", mw_walkers_bevy::labels::TUNABLES),
-    ("mw_walkers_bevy::stand_in", mw_walkers_bevy::stand_in::TUNABLES),
+    ("sf_people_bevy::stand_in", sf_people_bevy::stand_in::TUNABLES),
     ("mw_walkers_bevy::lamp_round", mw_walkers_bevy::lamp_round::TUNABLES),
     ("mw_walkers_bevy::light_inputs", mw_walkers_bevy::light_inputs::TUNABLES),
     ("mw_walkers_bevy::mannerism", mw_walkers_bevy::mannerism::TUNABLES),
@@ -168,9 +176,11 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_rpg_bevy::dialogue", mw_rpg_bevy::dialogue::TUNABLES),
     ("mw_script", mw_script::SCRIPT_TUNABLES),
     ("mw_rpg_bevy::dialogue::spellmaking", mw_rpg_bevy::dialogue::spellmaking::TUNABLES),
-    ("mw_rpg_bevy::item_drop", mw_rpg_bevy::item_drop::TUNABLES),
+    ("sf_player_bevy::drop", mw_rpg_bevy::item_drop::TUNABLES),
     ("mw_rpg_bevy::alchemy", mw_rpg_bevy::alchemy::TUNABLES),
+    ("mw_rpg_bevy::chargen_figure", mw_rpg_bevy::chargen_figure::TUNABLES),
     ("mw_rpg_bevy::rest", mw_rpg_bevy::rest::TUNABLES),
+    ("mw_rpg_bevy::visitors", mw_rpg_bevy::visitors::TUNABLES),
     ("mw_rpg_bevy::self_repair", mw_rpg_bevy::self_repair::TUNABLES),
     ("mw_rpg_bevy::cast", mw_rpg_bevy::cast::readied::TUNABLES),
     ("mw_rpg_bevy::cast::items", mw_rpg_bevy::cast::items::TUNABLES),
@@ -189,9 +199,12 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_player_bevy::ladder_climb", mw_player_bevy::ladder_climb::TUNABLES),
     ("sf_ui::backdrop", mw_rpg_bevy::player_options::BACKDROP_TUNABLES),
     ("sf_ui::hud_layout", mw_player_bevy::hud::HUD_TUNABLES),
+    ("sf_ui_screens::chargen_screen", mw_rpg_bevy::chargen_screen::CHARGEN_TUNABLES),
     ("sf_ui_screens::stealth_eye", mw_player_bevy::hud::STEALTH_EYE_TUNABLES),
     ("sf_ui::main_menu", mw_rpg_bevy::player_options::MAIN_MENU_TUNABLES),
+    ("mw_boot_bevy::first_start", mw_rpg_bevy::player_options::SETUP_TUNABLES),
     ("sf_ui::progress", mw_rpg_bevy::player_options::PROGRESS_TUNABLES),
+    ("sf_ui_screens::start_page", mw_rpg_bevy::player_options::START_TUNABLES),
     ("sf_ui::sizes", mw_rpg_bevy::player_options::SIZE_TUNABLES),
     ("sf_ui::theme", mw_rpg_bevy::player_options::THEME_TUNABLES),
     ("mw_player_bevy::use_gesture", mw_player_bevy::use_gesture::TUNABLES),
@@ -204,6 +217,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_combat", mw_combat::ALL_TUNABLES),
     ("sf_camera::aim", sf_camera_bevy::AIM_TUNABLES),
     ("sf_camera::player", sf_camera_bevy::PLAYER_VIEW_TUNABLES),
+    ("sf_camera::talk", sf_camera_bevy::TALK_TUNABLES),
     ("sf_camera::eye", sf_camera_bevy::EYE_TUNABLES),
     ("sf_camera::feel", sf_camera_bevy::FEEL_TUNABLES),
     ("sf_camera::edges", sf_camera_bevy::EDGE_TUNABLES),
@@ -222,16 +236,16 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_map_bake", mw_rpg_bevy::map_ui::MAP_BAKE_TUNABLES),
 ];
 
-/// Every [`CATALOG`] def registered in a fresh store (defaults only): the source of
-/// `bevyrrowind tunables --md` / `--json`. A def listed twice is registered once.
+/// Every tunable of this game: the [`CATALOG`] lists, then the live A/B switches' (`live_switches::LIVE`, built per
+/// row, so not a `TUNABLES` list of their own).
+pub fn catalog() -> Catalog {
+    let live = crate::live_switches::LIVE.iter().map(|row| row.def as &'static dyn AnyDef);
+    Catalog::new(CATALOG).with("mw_devtools_bevy::live_switches", live)
+}
+
+/// [`catalog`] in a fresh store (defaults only): the source of `bevyrrowind tunables --md` / `--json`.
 pub fn catalog_store() -> Result<sf_tunables::Tunables, String> {
-    let mut store = sf_tunables::Tunables::default();
-    for (krate, def) in catalog_defs() {
-        if store.id(def.name()).is_none() {
-            store.register_any(def).map_err(|e| format!("{krate}: {}: {e}", def.name()))?;
-        }
-    }
-    Ok(store)
+    catalog().store()
 }
 
 /// The index `bevyrrowind tunables --md` writes: a generated header, the catalog's dump table, then the graphics preset
@@ -254,36 +268,18 @@ pub fn index_markdown() -> Result<String, String> {
 /// The value each graphics preset level writes, per `sg.*` group (the `Preset` layer; switch with
 /// `preset <level>`, `set sg.<group> <level>`, the options menu's Graphics page).
 fn levels_markdown(store: &sf_tunables::Tunables) -> String {
-    use sf_tunables::presets::{LEVELS, MergedPresets, PresetBook};
+    use sf_tunables::presets::{MergedPresets, PresetBook};
     let db = mw_environment_bevy::shadow_tunables::base_records();
     let records = sf_tunables_bevy::presets::preset_records(db);
     let merged = MergedPresets::merge(records.iter().map(|(r, m)| (r, m)), mw_environment_bevy::render::capabilities());
     let (book, _) = PresetBook::build(store, &merged);
-    let mut out = format!(
+    format!(
         "## Graphics preset levels\n\n\
          `sf.graphics_preset` sets every `sg.*` group to its level; each group writes these values at the `Preset` \
-         layer (records: `bevyrrowind/base/records/graphics_presets.ron`; this build: {}).\n\n\
-         | group | tunable | {} |\n|---|---|{}\n",
+         layer (records: `bevyrrowind/base/records/graphics_presets.ron`; this build: {}).\n\n{}",
         if cfg!(feature = "dlss") { "with DLSS" } else { "without DLSS" },
-        LEVELS.join(" | "),
-        "---|".repeat(LEVELS.len())
-    );
-    for driver in book.drivers.iter().filter(|d| d.levels.iter().all(|l| l.values.iter().all(|m| !m.driver))) {
-        let mut names: Vec<&str> = driver.levels.iter().flat_map(|l| l.values.iter().map(|m| m.name.as_str())).collect();
-        names.sort_unstable();
-        names.dedup();
-        for name in names {
-            let cells: Vec<String> = LEVELS
-                .iter()
-                .map(|level| {
-                    let value = driver.level(level).and_then(|l| l.values.iter().find(|m| m.name == name));
-                    value.map_or_else(|| "-".to_owned(), |m| m.value.to_string())
-                })
-                .collect();
-            let _ = writeln!(out, "| `{}` | `{name}` | {} |", driver.name, cells.join(" | "));
-        }
-    }
-    out
+        sf_tunables_bevy::presets::levels_markdown(&book)
+    )
 }
 
 /// `bevyrrowind tunables --json`: the catalog's dump rows.
@@ -304,137 +300,41 @@ pub fn user_file() -> Option<&'static Path> {
     USER_FILE.get().map(PathBuf::as_path)
 }
 
-/// Checks a `--set` value before the perf harness starts any run: its shape, `name=value`, and for a tunable of the
-/// [`CATALOG`] the value itself. A name the catalog does not have (a feature switch) is left to the game.
+/// Checks a `--set` value before the perf harness starts any run ([`Catalog::check_set`]).
 pub fn check_set(arg: &str) -> Result<(), String> {
-    let set = parse_set(arg).map_err(|e| e.to_string())?;
-    check_value(&set.name, &set.value).map_err(|e| format!("--set {arg}: {e}"))
+    catalog().check_set(arg)
 }
 
 /// Refuses a value text that tunable `name` of the [`CATALOG`] does not take.
 pub fn check_value(name: &str, value: &str) -> Result<(), String> {
-    let mut store = catalog_store()?;
-    let Some(id) = store.id(name) else { return Ok(()) };
-    store.set_text_by(id, value, SetBy::CommandLine).map(|_| ())
-}
-
-/// A run's override sets, weakest first: the user dev file (interactive runs only: `bench` false,
-/// and only if it exists), each `--tunables` file in order, then `--set` (on the same layer a
-/// later set wins). A bad `--set`, an unreadable or malformed file is an error.
-pub fn run_overrides(set: &[String], files: &[PathBuf], bench: bool, user_file: Option<&Path>) -> Result<Vec<OverrideSet>, String> {
-    let mut sets = Vec::new();
-    let read = |path: &Path| -> Result<Vec<sf_tunables_bevy::overrides::Override>, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("--tunables {}: {e}", path.display()))?;
-        parse_file(&text).map_err(|e| format!("{}: {e}", path.display()))
-    };
-    if let Some(path) = user_file.filter(|p| !bench && p.is_file()) {
-        sets.push(OverrideSet { origin: format!("user file {}", path.display()), overrides: read(path)? });
-    }
-    for path in files {
-        sets.push(OverrideSet { origin: format!("file {}", path.display()), overrides: read(path)? });
-    }
-    if !set.is_empty() {
-        let overrides = set.iter().map(|a| parse_set(a).map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()?;
-        sets.push(OverrideSet { origin: "--set".to_owned(), overrides });
-    }
-    Ok(sets)
+    catalog().check_value(name, value)
 }
 
 /// The store of a command without a window (`bevyrrowind bake`): the [`CATALOG`] at its defaults, then `sets`.
-/// An unknown name or a bad value is an error, as in a run.
 pub fn store_with(sets: &[OverrideSet]) -> Result<sf_tunables::Tunables, String> {
-    let mut store = catalog_store()?;
-    for s in sets {
-        let refused = apply_overrides(&mut store, &s.overrides, SetBy::CommandLine, Some(&s.origin));
-        if let Some(r) = refused.first() {
-            return Err(format!("{}: tunable override refused: {r}", s.origin));
-        }
-    }
-    Ok(store)
+    catalog().store_with(sets)
 }
 
-/// The run's overrides, the refusal check, the catalog check and (benchmarks) the report section.
+/// The run's overrides over this game's catalog ([`RunTunables`]).
 pub(super) fn add(app: &mut App, sets: Vec<OverrideSet>, bench: bool) {
-    // Plugin order is `finish` order: apply, then check.
-    app.add_plugins((CommandLineOverrides(sets), FailOnRefusals));
-    if bench {
-        app.add_systems(Update, record_tunables);
+    // What the start before the game reads, in an app of its own: the player's file may name it, so every app that reads the file knows it.
+    use mw_rpg_bevy::player_options::{PROGRESS_TUNABLES, SETUP_TUNABLES, START_TUNABLES};
+    for known in [SETUP_TUNABLES, START_TUNABLES, PROGRESS_TUNABLES] {
+        app.register_tunables(known);
     }
-}
-
-/// Fails the run when an override was refused (`--set`, a tunables file, an env alias): logs every
-/// refusal and exits with code 2 before the first frame. Add after [`CommandLineOverrides`].
-pub struct FailOnRefusals;
-
-impl Plugin for FailOnRefusals {
-    fn build(&self, _: &mut App) {}
-
-    fn finish(&self, app: &mut App) {
-        let world = app.world();
-        if let Some(tunables) = world.get_resource::<Tunables>() {
-            for name in uncatalogued(tunables) {
-                warn!("tunable {name} is declared but not in mw_devtools_bevy::perf::tunables::CATALOG: `bevyrrowind tunables --md` won't list it");
-            }
-        }
-        let Some(refused) = world.get_resource::<OverrideRefusals>().filter(|r| !r.0.is_empty()) else { return };
-        for r in &refused.0 {
-            error!("tunable override refused: {r}");
-            eprintln!("error: tunable override refused: {r}");
-        }
-        eprintln!("error: {} tunable override(s) refused; fix the name or value (`bevyrrowind tunables --md` lists them)", refused.0.len());
-        sf_diag_bevy::sf_diag::crash::exit(2);
-    }
-}
-
-/// Every catalogued def: the [`CATALOG`] slices, then the live A/B switches' tunables
-/// (`live_switches::LIVE`, built per row, so not a `TUNABLES` slice of their own).
-pub fn catalog_defs() -> impl Iterator<Item = (&'static str, &'static dyn AnyDef)> {
-    let listed = CATALOG.iter().flat_map(|(krate, defs)| defs.iter().map(move |d| (*krate, *d)));
-    let live = crate::live_switches::LIVE.iter().map(|row| ("mw_devtools_bevy::live_switches", row.def as &'static dyn AnyDef));
-    listed.chain(live)
-}
-
-/// Registered tunables declared with `def!` (they carry a source location) that no catalogued list
-/// holds ([`catalog_defs`]). Console variables (no location) are not defs.
-fn uncatalogued(tunables: &sf_tunables::Tunables) -> Vec<String> {
-    tunables
-        .iter()
-        .filter(|(_, t)| t.meta().location.is_some())
-        .filter(|(_, t)| !catalog_defs().any(|(_, d)| d.name() == t.name()))
-        .map(|(_, t)| t.name().to_owned())
-        .collect()
-}
-
-/// `name=value (layer: note)` for every tunable not at its default, sorted; `none` when all are.
-pub fn non_default_label(tunables: &sf_tunables::Tunables) -> String {
-    let parts: Vec<String> = tunables
-        .rows()
-        .into_iter()
-        .filter(|r| r.set_by != SetBy::Default.describe())
-        .map(|r| match r.note {
-            Some(n) => format!("{}={} ({}: {n})", r.name, r.value, r.set_by),
-            None => format!("{}={} ({})", r.name, r.value, r.set_by),
-        })
-        .collect();
-    if parts.is_empty() { "none".to_owned() } else { parts.join("; ") }
-}
-
-/// Keeps the report's [`TUNABLES_META`] current (it is written at the end of the run).
-fn record_tunables(tunables: Option<Res<Tunables>>, settings: Option<ResMut<DiagSettings>>, mut seen: Local<Option<u64>>) {
-    let (Some(tunables), Some(mut settings)) = (tunables, settings) else { return };
-    if *seen == Some(tunables.revision()) {
-        return;
-    }
-    *seen = Some(tunables.revision());
-    let label = non_default_label(&tunables);
-    if *seen == Some(0) || settings.meta.get(TUNABLES_META) != Some(&label) {
-        info!("tunables not at default: {label}");
-    }
-    settings.meta.insert(TUNABLES_META.to_owned(), label);
+    app.add_plugins(RunTunables {
+        sets,
+        bench,
+        catalog: catalog(),
+        listed_in: "mw_devtools_bevy::perf::tunables::CATALOG",
+        names_from: "`bevyrrowind tunables --md`",
+    });
 }
 
 #[cfg(test)]
 mod tests {
+    use sf_tunables_bevy::{CommandLineOverrides, OverrideRefusals, Tunables};
+
     use super::*;
 
     fn temp(name: &str, text: &str) -> PathBuf {
@@ -496,7 +396,7 @@ mod tests {
     fn the_catalog_registers_and_every_tunable_is_listed_once() {
         let store = catalog_store().unwrap();
         assert!(store.len() >= CATALOG.len());
-        assert!(uncatalogued(&store).is_empty());
+        assert!(catalog().uncatalogued(&store).is_empty());
         assert_eq!(non_default_label(&store), "none");
         assert!(["map.hand.enabled", "journal.hand.enabled"].iter().all(|name| store.id(name).is_some()));
     }
@@ -536,7 +436,7 @@ mod tests {
         }
         // One of each list a run of 2026-12-23 reported missing.
         for name in [
-            "ai.exec.stuck_timeout_s", "mw.ai.wander.walk_slack_s", "ai.shelter.cover_rays", "ai.tier.promote_per_tick", "mw.ai.view.max_m",
+            "ai.exec.stuck_timeout_s", "mw.ai.wander.walk_slack_s", "ai.shelter.cover_rays", "ai.tier.promote_per_tick", "ai.view.max_m",
             "mw.nav.door_approach_m", "groundcover.statics.reach_m", "sky.lightning.flash_max", "sky.moon.sky_scatter",
         ] {
             assert!(store.id(name).is_some(), "{name} is not in CATALOG");
@@ -569,6 +469,20 @@ mod tests {
             .filter(|name| store.id(name).is_none())
             .collect();
         assert!(missing.is_empty(), "not in CATALOG: {missing:?}");
+    }
+
+    /// A refused value would end the run (here: the test program).
+    #[test]
+    fn a_players_own_value_for_the_start_page_does_not_end_the_game() {
+        let user = temp("start", "ui.setup.start_page = true\nui.setup.mods_settle_s = 2.0\nui.setup.known_after_s = 9.0\n");
+        let mut app = App::new();
+        app.add_plugins(sf_tunables_bevy::TunablesPlugin);
+        add(&mut app, run_overrides(&[], &[], false, Some(&user)).unwrap(), false);
+        app.finish();
+        assert!(app.world().resource::<OverrideRefusals>().0.is_empty());
+        let tunables = app.world().resource::<Tunables>();
+        assert!(tunables.flag(tunables.id("ui.setup.start_page").unwrap()));
+        assert!(!catalog_store().unwrap().flag(catalog_store().unwrap().id("ui.setup.start_page").unwrap()), "off as shipped");
     }
 
     #[test]

@@ -6,10 +6,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy_time::TimeUpdateStrategy;
+use bevy_window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
+use sf_action_bevy::PlayerInput;
 use sf_controller::{CollisionMesh, GroundHit, GroundProbe, MoverMode, ProbeQuery, StaticShape, StaticWorld, SurfaceId, SurfaceNames};
 use sf_controller_bevy::Surfaces;
 use sf_coords::WorldTransform;
 use sf_level::Level;
+use sf_player_bevy::GAMEPLAY_GRAB;
 
 use super::*;
 
@@ -622,6 +625,33 @@ fn fall_into_the_interior_void_returns_to_the_arrival_spot() {
     assert!(returned, "returned to the arrival spot");
     let at = WorldPos::ORIGIN.delta_f32(app.world().get::<ActionBody>(player).unwrap().loco.position);
     assert!(start.delta_f32(pos(at)).xz().length() < 0.5 && (-0.05..0.5).contains(&at.y), "lands at the arrival spot: {at}");
+}
+
+/// Outside, the world's kill height is the bottom: a player under it goes back to the ground they last stood on, else to the arrival spot.
+#[test]
+fn a_fall_out_of_the_exterior_returns_to_the_last_ground_else_the_arrival_spot() {
+    let start = pos(Level::parse(&LEVEL).unwrap().spawn("start").unwrap().at);
+    let ws = WorldspaceId::new(mw_world::ids::EXTERIOR);
+    for stood in [true, false] {
+        let mut physics = Physics::default();
+        let floor = sf_physics::BodyDesc::fixed(WorldTransform::from_pos(pos(Vec3::new(0.0, -0.25, 0.0))), sf_physics::ShapeRef::Box(Vec3::new(40.0, 0.25, 40.0)), Layer::STATIC);
+        physics.insert(&ws, &floor);
+        let kill = physics.world(&ws).unwrap().kill_height().unwrap();
+        let (mut app, player) = gated(physics);
+        app.insert_resource(ActiveWorldspace(Some(ws.clone())));
+        app.world_mut().get_mut::<ActionBody>(player).unwrap().teleport(pos(Vec3::new(60.0, 0.5, 0.0)), 0.0);
+        let back = start.offset(Vec3::X * 3.0);
+        app.world_mut().resource_mut::<PlayerMode>().last_ground = stood.then_some(back);
+        app.world_mut().resource_mut::<ArrivalSpot>().0 = Some((if stood { start } else { back }, 0.0));
+        let mut lowest = f32::MAX;
+        for _ in 0..frames(60, 4.0) {
+            app.update();
+            lowest = lowest.min(feet_y(&app, player));
+        }
+        assert!(f64::from(lowest) < kill + 1.0, "{stood}: caught at {lowest}, not at the kill height {kill}");
+        let at = app.world().get::<ActionBody>(player).unwrap().loco.position;
+        assert!(back.delta_f32(at).length() < 0.5, "{stood}: {:?}", WorldPos::ORIGIN.delta_f32(at));
+    }
 }
 
 /// The player arrives at `at` on `flat-slopes` (its 80 m floor ends at 40 m) and lives on for two seconds.

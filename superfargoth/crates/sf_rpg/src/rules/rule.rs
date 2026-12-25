@@ -297,6 +297,11 @@ pub enum DialogueEffect {
         #[serde(default)]
         finish: bool,
     },
+    /// Weather comes over the context player within `grow_minutes`, `radius_m` wide, and is gone after `minutes` of game time:
+    /// `kind` names what the host's weather can put over one place.
+    Weather { kind: RecordId, radius_m: u32, minutes: u32, grow_minutes: u32 },
+    /// The weather of this kind that [`DialogueEffect::Weather`] brought goes.
+    WeatherEnds(RecordId),
 }
 
 impl Rule {

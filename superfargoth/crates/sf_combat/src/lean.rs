@@ -14,10 +14,11 @@
 
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
-use sf_tunables::{Def, Net, Unit, def};
+use sf_tunables::{Def, Net, Source, Unit, def};
 
-pub const ENABLED: Def<bool> = def!(bool "combat.lean.enabled" = false)
+pub const ENABLED: Def<bool> = def!(bool "combat.lean.enabled" = true)
     .help("A swing at a lower or higher target leans the body and the blade toward it")
+    .source(Source::Owner("2026-12-24: on by default"))
     .net(Net::Gameplay);
 pub const RATE: Def<f32> = def!(float "combat.lean.rate_deg_s" = 240.0)
     .range(30.0, 1440.0)

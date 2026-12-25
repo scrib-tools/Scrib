@@ -177,8 +177,11 @@ toml = "1"
 infinitier_bik_decoder = "0.1.0"
 # FBX import at bake time (sf_anim `fbx` feature): bindings to the single-file ufbx C library, built with `cc`.
 ufbx = "0.11.5"
-# Same version Bevy 0.20 renders with. Dev-dependency only: headless GPU twin tests (sf_wind).
+# Same version Bevy 0.20 renders with: headless GPU twin tests (sf_wind) and FSR 3.1 (sf_upscale).
 wgpu = { version = "30", default-features = false }
+# FSR 3.1.4 as WGSL with its host code (sf_upscale; upscaler.md). MIT, no dependencies. Exactly this version: the shader
+# corrections in `sf_upscale/src/backend.rs` are exact matches of its text.
+sp-fidelity = "=0.3.3"
 # Texture size and format types for images built in code (sf_video_bevy): the wgpu-types bevy_image 0.20 uses.
 wgpu-types = { version = "30", default-features = false, features = ["std"] }
 
@@ -223,7 +226,7 @@ sf_anim_graph = { path = "superfargoth/crates/sf_anim_graph", version = "0.1.0",
 sf_atmos = { path = "superfargoth/crates/sf_atmos", version = "0.1.0" }
 sf_atmos_bevy = { path = "superfargoth/crates/sf_atmos_bevy", version = "0.1.0" }
 sf_audio = { path = "superfargoth/crates/sf_audio", version = "0.1.0" }
-sf_audio_bevy = { path = "superfargoth/crates/sf_audio_bevy", version = "0.1.0", features = ["physics", "settings", "weather"] }
+sf_audio_bevy = { path = "superfargoth/crates/sf_audio_bevy", version = "0.1.0", features = ["physics", "projectiles", "settings", "weather"] }
 sf_bake = { path = "superfargoth/crates/sf_bake", version = "0.1.0" }
 sf_base = { path = "superfargoth/crates/sf_base", version = "0.1.0" }
 sf_bigworld = { path = "superfargoth/crates/sf_bigworld", version = "0.1.0" }
@@ -234,10 +237,15 @@ sf_camera = { path = "superfargoth/crates/sf_camera", version = "0.1.0" }
 sf_camera_bevy = { path = "superfargoth/crates/sf_camera_bevy", version = "0.1.0", features = ["projection"] }
 sf_character = { path = "superfargoth/crates/sf_character", version = "0.1.0", features = ["smooth"] }
 sf_character_bevy = { path = "superfargoth/crates/sf_character_bevy", version = "0.1.0" }
+sf_cloth = { path = "superfargoth/crates/sf_cloth", version = "0.1.0" }
+sf_cloth_bevy = { path = "superfargoth/crates/sf_cloth_bevy", version = "0.1.0" }
+sf_cloth_world_bevy = { path = "superfargoth/crates/sf_cloth_world_bevy", version = "0.1.0" }
+sf_cloth_push_bevy = { path = "superfargoth/crates/sf_cloth_push_bevy", version = "0.1.0" }
 sf_combat = { path = "superfargoth/crates/sf_combat", version = "0.1.0" }
 sf_combat_bevy = { path = "superfargoth/crates/sf_combat_bevy", version = "0.1.0" }
 sf_console = { path = "superfargoth/crates/sf_console", version = "0.1.0" }
 sf_console_bevy = { path = "superfargoth/crates/sf_console_bevy", version = "0.1.0", features = ["overlay"] }
+sf_crafting = { path = "superfargoth/crates/sf_crafting", version = "0.1.0" }
 sf_controller = { path = "superfargoth/crates/sf_controller", version = "0.1.0", features = ["bake", "terrain"] }
 sf_controller_bevy = { path = "superfargoth/crates/sf_controller_bevy", version = "0.1.0", features = ["debug"] }
 sf_coords = { path = "superfargoth/crates/sf_coords", version = "0.1.0" }
@@ -248,6 +256,7 @@ sf_interaction = { path = "superfargoth/crates/sf_interaction", version = "0.1.0
 sf_interaction_bevy = { path = "superfargoth/crates/sf_interaction_bevy", version = "0.1.0", features = ["physics"] }
 sf_diag = { path = "superfargoth/crates/sf_diag", version = "0.1.0" }
 # Every counter plugin compiled in; each still runs only when the app adds it.
+sf_devpanel_bevy = { path = "superfargoth/crates/sf_devpanel_bevy", version = "0.1.0" }
 sf_diag_bevy = { path = "superfargoth/crates/sf_diag_bevy", version = "0.1.0", features = ["assets", "pipelines", "render", "texview", "textures", "views"] }
 sf_effects = { path = "superfargoth/crates/sf_effects", version = "0.1.0" }
 sf_emitters = { path = "superfargoth/crates/sf_emitters", version = "0.1.0" }
@@ -258,16 +267,22 @@ sf_gi = { path = "superfargoth/crates/sf_gi", version = "0.1.0" }
 sf_gi_bevy = { path = "superfargoth/crates/sf_gi_bevy", version = "0.1.0" }
 sf_groundcover = { path = "superfargoth/crates/sf_groundcover", version = "0.1.0" }
 sf_groundcover_bevy = { path = "superfargoth/crates/sf_groundcover_bevy", version = "0.1.0" }
+sf_heat = { path = "superfargoth/crates/sf_heat", version = "0.1.0" }
+sf_heat_bevy = { path = "superfargoth/crates/sf_heat_bevy", version = "0.1.0" }
 sf_held_page_bevy = { path = "superfargoth/crates/sf_held_page_bevy", version = "0.1.0" }
+sf_human = { path = "superfargoth/crates/sf_human", version = "0.1.0" }
 sf_ids = { path = "superfargoth/crates/sf_ids", version = "0.1.0" }
 sf_item_pictures_bevy = { path = "superfargoth/crates/sf_item_pictures_bevy", version = "0.1.0" }
+sf_lamp_place_bevy = { path = "superfargoth/crates/sf_lamp_place_bevy", version = "0.1.0" }
 sf_level = { path = "superfargoth/crates/sf_level", version = "0.1.0" }
+sf_level_edit_bevy = { path = "superfargoth/crates/sf_level_edit_bevy", version = "0.1.0" }
 sf_level_bevy = { path = "superfargoth/crates/sf_level_bevy", version = "0.1.0" }
 sf_lod = { path = "superfargoth/crates/sf_lod", version = "0.1.0", features = ["bake"] }
 sf_lod_bevy = { path = "superfargoth/crates/sf_lod_bevy", version = "0.1.0" }
 sf_map = { path = "superfargoth/crates/sf_map", version = "0.1.0" }
 sf_map_bake = { path = "superfargoth/crates/sf_map_bake", version = "0.1.0" }
 sf_map_bevy = { path = "superfargoth/crates/sf_map_bevy", version = "0.1.0" }
+sf_menu_bevy = { path = "superfargoth/crates/sf_menu_bevy", version = "0.1.0" }
 sf_model = { path = "superfargoth/crates/sf_model", version = "0.1.0" }
 sf_model_bevy = { path = "superfargoth/crates/sf_model_bevy", version = "0.1.0" }
 sf_mods = { path = "superfargoth/crates/sf_mods", version = "0.1.0" }
@@ -276,9 +291,11 @@ sf_nav_bake = { path = "superfargoth/crates/sf_nav_bake", version = "0.1.0" }
 sf_nav_bevy = { path = "superfargoth/crates/sf_nav_bevy", version = "0.1.0", features = ["debug"] }
 sf_nav_recast = { path = "superfargoth/crates/sf_nav_recast", version = "0.1.0" }
 sf_picture_bevy = { path = "superfargoth/crates/sf_picture_bevy", version = "0.1.0" }
+sf_people_bevy = { path = "superfargoth/crates/sf_people_bevy", version = "0.1.0" }
 sf_physics = { path = "superfargoth/crates/sf_physics", version = "0.1.0", features = ["bake"] }
 sf_physics_bevy = { path = "superfargoth/crates/sf_physics_bevy", version = "0.1.0", features = ["debug"] }
 sf_precip_bevy = { path = "superfargoth/crates/sf_precip_bevy", version = "0.1.0" }
+sf_player_bevy = { path = "superfargoth/crates/sf_player_bevy", version = "0.1.0" }
 sf_playtest = { path = "superfargoth/crates/sf_playtest", version = "0.1.0" }
 sf_playtest_bevy = { path = "superfargoth/crates/sf_playtest_bevy", version = "0.1.0" }
 sf_ragdoll = { path = "superfargoth/crates/sf_ragdoll", version = "0.1.0", features = ["bake"] }
@@ -305,6 +322,7 @@ sf_stats = { path = "superfargoth/crates/sf_stats", version = "0.1.0" }
 sf_stats_bevy = { path = "superfargoth/crates/sf_stats_bevy", version = "0.1.0" }
 sf_surface = { path = "superfargoth/crates/sf_surface", version = "0.1.0" }
 sf_surface_bevy = { path = "superfargoth/crates/sf_surface_bevy", version = "0.1.0" }
+sf_swim_bevy = { path = "superfargoth/crates/sf_swim_bevy", version = "0.1.0" }
 sf_terrain = { path = "superfargoth/crates/sf_terrain", version = "0.1.0", features = ["bake"] }
 sf_terrain_bevy = { path = "superfargoth/crates/sf_terrain_bevy", version = "0.1.0" }
 sf_texview_bevy = { path = "superfargoth/crates/sf_texview_bevy", version = "0.1.0" }
@@ -321,21 +339,30 @@ sf_ui_inventory = { path = "superfargoth/crates/sf_ui_inventory", version = "0.1
 sf_ui_screens = { path = "superfargoth/crates/sf_ui_screens", version = "0.1.0" }
 sf_vfs = { path = "superfargoth/crates/sf_vfs", version = "0.1.0" }
 sf_stage_bevy = { path = "superfargoth/crates/sf_stage_bevy", version = "0.1.0" }
+sf_shots_bevy = { path = "superfargoth/crates/sf_shots_bevy", version = "0.1.0" }
 sf_shore = { path = "superfargoth/crates/sf_shore", version = "0.1.0" }
+sf_shore_host_bevy = { path = "superfargoth/crates/sf_shore_host_bevy", version = "0.1.0" }
 sf_shore_bevy = { path = "superfargoth/crates/sf_shore_bevy", version = "0.1.0" }
 sf_view_bevy = { path = "superfargoth/crates/sf_view_bevy", version = "0.1.0" }
 sf_view_picture_bevy = { path = "superfargoth/crates/sf_view_picture_bevy", version = "0.1.0" }
 sf_video = { path = "superfargoth/crates/sf_video", version = "0.1.0" }
 sf_video_bevy = { path = "superfargoth/crates/sf_video_bevy", version = "0.1.0" }
 sf_water = { path = "superfargoth/crates/sf_water", version = "0.1.0" }
+sf_water_host_bevy = { path = "superfargoth/crates/sf_water_host_bevy", version = "0.1.0" }
 sf_water_bevy = { path = "superfargoth/crates/sf_water_bevy", version = "0.1.0" }
 sf_water_fx_bevy = { path = "superfargoth/crates/sf_water_fx_bevy", version = "0.1.0" }
 sf_weather = { path = "superfargoth/crates/sf_weather", version = "0.1.0" }
 sf_weather_bevy = { path = "superfargoth/crates/sf_weather_bevy", version = "0.1.0" }
+sf_weathermap_bevy = { path = "superfargoth/crates/sf_weathermap_bevy", version = "0.1.0" }
+sf_upscale = { path = "superfargoth/crates/sf_upscale", version = "0.1.0" }
+sf_upscale_bevy = { path = "superfargoth/crates/sf_upscale_bevy", version = "0.1.0" }
 sf_wind = { path = "superfargoth/crates/sf_wind", version = "0.1.0" }
 sf_wind_bevy = { path = "superfargoth/crates/sf_wind_bevy", version = "0.1.0" }
 sf_world = { path = "superfargoth/crates/sf_world", version = "0.1.0", features = ["bake"] }
 sf_world_bevy = { path = "superfargoth/crates/sf_world_bevy", version = "0.1.0" }
+sf_wildlife = { path = "superfargoth/crates/sf_wildlife", version = "0.1.0" }
+sf_wildlife_bevy = { path = "superfargoth/crates/sf_wildlife_bevy", version = "0.1.0" }
+sf_world_host_bevy = { path = "superfargoth/crates/sf_world_host_bevy", version = "0.1.0" }
 sf_worldgen = { path = "superfargoth/crates/sf_worldgen", version = "0.1.0" }
 # Feature unification (cargo hakari, .config/hakari.toml): every Bevy library crate, framework and game,
 # depends on it. This is hakari's empty crates.io stub (CC0, never has code), patched below to

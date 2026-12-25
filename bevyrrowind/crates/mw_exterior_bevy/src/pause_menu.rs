@@ -1,26 +1,18 @@
-//! The pause (escape) menu (superfargoth `ui.md` "Stock screens"): the stock `sf_ui_screens`
-//! pause menu and, on top of it, the stock options screen.
+//! The game's side of the pause (escape) menu, whose host is the engine's (`sf_menu_bevy::pause`: when it opens, Quit, Main
+//! menu, Options; `sf_menu_bevy::leave`: a release run saves first), and the host of the options screen on top.
 //!
-//! - **Open**: the rebindable UI "open menu" action (`sf_ui_bevy::UiAction::OpenMenu`: Esc,
-//!   gamepad Start) in player mode. UI actions reach only the stack's input target, so the
-//!   game keeps a HUD-layer screen ("hud") open as the target of play: with no menu open, Esc
-//!   is that screen's open-menu action; with a menu (dialogue, journal, inventory, keybinds)
-//!   open, Esc is the menu's Back and closes it first. The console blocks the keys while open.
-//!   `mw_player_bevy::hud` spawns the `HudScreen` root on the same record and draws the HUD.
+//! - **Open**: in player mode, on the HUD screen the host keeps open; `mw_player_bevy::hud` spawns the `HudScreen` root on
+//!   the same record and draws the HUD. The console blocks the keys while open ([`may_open`]).
+//! - **Entries**: `ui.menu_entry` records (`base/records/screens.ron`); [`offer`] leaves out those that make no sense now. Only
+//!   a run with a front end (the release start, which registers the main menu screen) lists Main menu; dev runs (`view`,
+//!   `scene`) have none.
 //! - **Pause**: the "pause" and "options" records declare `pause = "WhileOpen"`; while
 //!   `ScreenStack::pauses_game` holds, Bevy's virtual clock is paused (`Time<Virtual>`, the
 //!   engine's pause), so the fixed-step physics, animation, the sky clock and NPCs stop. The
 //!   player's controls pause through `dialogue.rs`'s menu seam (`PlayerMode::paused`, any
 //!   Menu-layer screen).
-//! - **Choices**: Resume (or Back) closes the menu (the screen does); Quit, after its yes/no,
-//!   exits (`AppExit::Success`); a release run saves first, for both (`leave.rs`); Main menu, after its yes/no, closes
-//!   the Menu layer and enters `AppPhase::Frontend` (menus.md §1: leaving the world tears it
-//!   down, `teardown.rs`; the main menu opens there, `main_menu.rs`). Only a run with a front end
-//!   (the release start, which registers the main menu screen) lists it; dev runs (`view`,
-//!   `scene`) have none. Options opens the options screen on top (its Back returns
-//!   here); Save and Load open the save/load screen on top (`mw_saves_bevy::menu`, which lists
-//!   the save folder and carries the choices out; its Back returns here). HUD layout opens the HUD's edit mode on top
-//!   (`sf_ui_screens` `HudEditScreen`); `mw_player_bevy::hud` keeps the HUD in view under it.
+//! - **Choices** of this game ([`host_pause_menu`]): Save and Load open the save/load screen on top (`mw_saves_bevy::menu`, which
+//!   lists the save folder and carries the choices out; its Back returns here); the others close the menu and open their window.
 //! - **Options**: the settings store (`UiSettingsStore`, every `ui.setting` record, values from
 //!   the player's profile `profiles/<name>.toml` `[settings.<mod>]`, only non-defaults) is
 //!   inserted here at startup; strings come from the builtin mod's Fluent file (`controls.rs`),
@@ -45,27 +37,28 @@
 
 use bevy::prelude::*;
 use mw_boot_bevy::hot_reload::LiveRecords;
-use sf_app_bevy::AppPhase;
-use sf_app_bevy::bevy_state::prelude::NextState;
 use sf_console_bevy::ConsoleOpen;
+use sf_menu_bevy::pause::{Listed, PauseMenu, PauseMenuSystems, open_hud_edit};
+use sf_player_bevy::Standstill;
 use sf_records::RecordDb;
 use sf_tunables_bevy::{FeatureSwitches, Presets, Tunables};
-use sf_ui::{Layer, SettingValue, SettingsStore, UiRegistry};
-use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiLocalizer, UiRegistryRes, UiScreenRoot, UiSettingsStore, UiSystems};
-use sf_ui_screens::{
-    HudEditScreen, OptionsChange, OptionsEvent, OptionsModel, OptionsScreen, PauseChoice, PauseMenuEvent, PauseMenuModel, PauseMenuScreen, SaveLoadMode,
-    ScreenSystems,
-};
+use sf_ui::{SettingValue, SettingsStore, UiRegistry};
+use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiSettingsStore};
+use sf_ui_screens::{OptionsChange, OptionsEvent, OptionsScreen, PauseChoice, PauseMenuEvent, PauseMenuScreen, SaveLoadMode, ScreenSystems};
+
+pub use sf_menu_bevy::pause::PAUSE;
+pub use sf_ui_screens::open_options::OPTIONS_SCREEN as OPTIONS;
+use sf_ui_screens::open_options::open_keybinds;
 
 use mw_player_bevy::PlayerMode;
 use mw_saves_bevy::OpenSaveLoad;
 
 /// The HUD screen: the input target of play (carries the open-menu action).
 pub const HUD: &str = mw_player_bevy::hud::HUD_SCREEN;
-/// The pause menu's screen id.
-pub const PAUSE: &str = "pause";
-/// The options screen's id.
-pub const OPTIONS: &str = "options";
+/// The options' action that opens the HUD's edit mode.
+pub const HUD_LAYOUT: &str = "ui.hud.arrange";
+/// The options' action that frees a stuck player.
+pub const STUCK: &str = "player.stuck";
 
 /// After `dialogue::add` (the UI plugins and the game's screen registry). `db`: the loaded mods' records, for their
 /// screens and the order of the option pages.
@@ -89,14 +82,18 @@ pub fn add(app: &mut App, db: Option<&RecordDb>) {
             }
         }
     }
-    app.add_systems(
+    let menu = PauseMenu { hud: HUD, keep_hud: true };
+    sf_menu_bevy::pause::add(app, menu, may_open, resource_exists_and_changed::<ConsoleOpen>);
+    app.configure_sets(Update, PauseMenuSystems::Answer.before(pause_time)).add_systems(
         Update,
         (
-            (keep_hud, open_pause_menu).chain().run_if(menu_may_open).after(UiSystems::Dispatch).before(ScreenSystems::Spawn),
-            (host_pause_menu, host_death_main_menu, host_options, crate::graphics_page::sync_rows, crate::advanced_page::sync_rows)
+            offer.in_set(PauseMenuSystems::Offer),
+            host_pause_menu.in_set(PauseMenuSystems::Answer),
+            (host_options, host_actions, crate::graphics_page::sync_rows, crate::advanced_page::sync_rows)
                 .chain()
                 .run_if(menu_has_work)
                 .before(pause_time)
+                .after(PauseMenuSystems::Answer)
                 .after(ScreenSystems::Input),
             pause_time.after(ScreenSystems::Input),
         ),
@@ -104,7 +101,6 @@ pub fn add(app: &mut App, db: Option<&RecordDb>) {
     app.add_systems(Update, live_option_pages.run_if(resource_exists_and_changed::<LiveRecords>));
     // The save/load screen's request (`mw_saves_bevy::menu` hosts it and registers it too).
     app.add_message::<OpenSaveLoad>();
-    app.add_message::<sf_save_bevy::LeaveRequest>();
     // The rest screen's request (`mw_rpg_bevy::rest` hosts it and registers it too).
     app.add_message::<mw_rpg_bevy::rest::RestOpen>();
     // The level-up screen's request (`mw_rpg_bevy::level_up` hosts it and registers it too).
@@ -119,96 +115,42 @@ pub fn add(app: &mut App, db: Option<&RecordDb>) {
     app.add_message::<mw_rpg_bevy::dialogue::journal_open::JournalOpen>();
 }
 
+/// An options screen is open or answered. The buffer, not a reader: a message stays in it until the systems behind this
+/// condition had a frame to read it.
+fn menu_has_work(options: Res<Messages<OptionsEvent>>, screens: Query<(), With<OptionsScreen>>) -> bool {
+    !options.is_empty() || !screens.is_empty()
+}
+
 /// The option pages' order again after a saved record file (dev builds); an open options screen shows it when next opened.
-#[allow(clippy::needless_pass_by_value)] // system parameters
-/// [`keep_hud`] or [`open_pause_menu`] has something to do: the HUD is closed, an action came, or the console changed
-/// (its Esc must be seen in its own frame, or it would swallow the next one).
-fn menu_may_open(stack: Res<ScreenStackRes>, actions: Res<Messages<UiActionEvent>>, console: Option<Res<ConsoleOpen>>) -> bool {
-    !actions.is_empty() || !stack.0.is_open(HUD) || console.is_some_and(|c| c.is_changed())
-}
-
-/// A menu answered or an options screen is open. The buffers, not a reader: a message stays in them until the systems
-/// behind this condition had a frame to read it.
-fn menu_has_work(
-    pause: Res<Messages<PauseMenuEvent>>,
-    death: Res<Messages<sf_ui_screens::DeathScreenEvent>>,
-    options: Res<Messages<OptionsEvent>>,
-    screens: Query<(), With<OptionsScreen>>,
-) -> bool {
-    !pause.is_empty() || !death.is_empty() || !options.is_empty() || !screens.is_empty()
-}
-
 fn live_option_pages(live: Res<LiveRecords>, mut registry: ResMut<UiRegistryRes>) {
     registry.0.set_option_pages(&live.0);
 }
 
-/// The pause menu's model: every entry; Main menu only with a front end to return to; Level up right after Resume
-/// while a level-up is ready and the offer rule lists it (`mw_rpg_bevy::level_up`, `level.offer.menu`).
-fn model(front_end: bool, level_up: bool, may_free: bool) -> PauseMenuModel {
-    let mut model = PauseMenuModel::default();
-    if !front_end {
-        model.entries.retain(|e| e.choice != PauseChoice::MainMenu);
-    }
-    model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Journal));
-    let after_options = model.entries.iter().position(|e| e.choice == PauseChoice::Options).map_or(model.entries.len(), |at| at + 1);
-    model.entries.insert(after_options, sf_ui_screens::PauseEntry::new(PauseChoice::HudLayout));
-    model.entries.insert(after_options + 1, sf_ui_screens::PauseEntry { choice: PauseChoice::Stuck, enabled: may_free });
-    model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Magic));
-    model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Character));
-    if level_up {
-        model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::LevelUp));
-    }
-    model
+/// The key opens the menu in player mode. The Esc that just closed the console is no menu press; so this also has to see the
+/// console change without a key (`resource_exists_and_changed`, above), or it would swallow the next one.
+fn may_open(In(pressed): In<bool>, mode: Option<Res<PlayerMode>>, console: Option<Res<ConsoleOpen>>) -> bool {
+    pressed && mode.is_some_and(|m| m.on) && !console.is_some_and(|c| c.0 || c.is_changed())
 }
 
-/// Keeps the HUD screen open (a load clears only the Menu and Modal layers).
-#[allow(clippy::needless_pass_by_value)] // system parameters
-fn keep_hud(mut stack: ResMut<ScreenStackRes>, registry: Res<UiRegistryRes>) {
-    if !stack.0.is_open(HUD)
-        && let Err(e) = stack.0.push(&registry.0, HUD)
-    {
-        warn!("pause menu: {e:?}");
-    }
-}
-
-/// The open-menu action on the HUD opens the pause menu in player mode, never behind a loading screen (BG-536).
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
-fn open_pause_menu(
-    mut commands: Commands,
-    mut actions: MessageReader<UiActionEvent>,
-    mut stack: ResMut<ScreenStackRes>,
-    registry: Res<UiRegistryRes>,
-    mode: Option<Res<PlayerMode>>,
-    console: Option<Res<ConsoleOpen>>,
-    (level_up, front_end): (Option<Res<mw_rpg_bevy::level_up::LevelUpState>>, Option<Res<crate::main_menu::FrontEnd>>),
-    loading: Query<(), With<sf_ui_screens::LoadingScreen>>,
-    (fights, bodies): (mw_rpg_bevy::fight_gate::FightGate, Query<(Has<mw_player_bevy::unstuck::Dead>, Option<&sf_action_bevy::ActionCharacter>), With<mw_player_bevy::PlayerBody>>),
+/// Main menu only with a front end to return to; Level up only while a level-up is ready and the offer rule lists it
+/// (`mw_rpg_bevy::level_up`, `level.offer.menu`).
+fn offer(
+    mut listed: Query<&mut PauseMenuScreen, Changed<Listed>>,
+    level_up: Option<Res<mw_rpg_bevy::level_up::LevelUpState>>,
+    front_end: Option<Res<crate::main_menu::FrontEnd>>,
 ) {
-    let pressed = actions.read().any(|a| a.action == UiAction::OpenMenu && a.screen.as_str() == HUD);
-    if !pressed || !mode.is_some_and(|m| m.on) || stack.0.top(Layer::Menu).is_some() || !loading.is_empty() {
-        return;
-    }
-    // Esc that just closed the console isn't a menu press.
-    if console.is_some_and(|c| c.0 || c.is_changed()) {
-        return;
-    }
-    let may_free = !fights.fighting() && !bodies.iter().any(|(dead, character)| dead || character.is_some_and(mw_player_bevy::unstuck::held));
-    commands.spawn((UiScreenRoot(PAUSE.into()), PauseMenuScreen::new(model(front_end.is_some(), level_up.is_some_and(|l| l.menu_entry), may_free))));
-    if let Err(e) = stack.0.push(&registry.0, PAUSE) {
-        warn!("pause menu: {e:?}");
+    let level_up = level_up.is_some_and(|l| l.menu_entry);
+    for mut menu in &mut listed {
+        menu.model.entries.retain(|e| e.choice != PauseChoice::MainMenu || front_end.is_some());
+        menu.model.aside.retain(|e| e.choice != PauseChoice::LevelUp || level_up);
     }
 }
 
-/// The menu's choices. Resume has already closed the screen.
+/// The menu's choices that are this game's.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn host_pause_menu(
-    mut commands: Commands,
     mut choices: MessageReader<PauseMenuEvent>,
     mut stack: ResMut<ScreenStackRes>,
-    registry: Res<UiRegistryRes>,
-    store: Option<Res<UiSettingsStore>>,
-    localizer: Option<Res<UiLocalizer>>,
-    mut out: crate::leave::WayOut,
     mut open_saves: MessageWriter<OpenSaveLoad>,
     mut open_rest: MessageWriter<mw_rpg_bevy::rest::RestOpen>,
     (mut open_level_up, mut open_character, mut open_magic, mut open_journal): (
@@ -217,36 +159,9 @@ fn host_pause_menu(
         MessageWriter<mw_rpg_bevy::magic_window::MagicOpen>,
         MessageWriter<mw_rpg_bevy::dialogue::journal_open::JournalOpen>,
     ),
-    (mut phase, mut free): (Option<ResMut<NextState<AppPhase>>>, MessageWriter<mw_player_bevy::unstuck::FreePlayer>),
 ) {
     for event in choices.read() {
         match event.choice {
-            PauseChoice::Quit => {
-                info!("pause menu: quit");
-                out.quit();
-            }
-            // Leaving the world tears it down; the front end opens the main menu.
-            PauseChoice::MainMenu => {
-                info!("pause menu: main menu");
-                if out.ask(sf_save_bevy::LeaveTo::FrontEnd) {
-                    continue;
-                }
-                stack.0.clear(Layer::Menu);
-                if let Some(phase) = phase.as_mut() {
-                    phase.set(AppPhase::Frontend);
-                } else {
-                    warn!("pause menu: no app phases, no main menu to return to");
-                }
-            }
-            PauseChoice::Options => open_options(&mut commands, &mut stack, &registry, store.as_deref(), localizer.as_deref(), sf_ui::PHASE_IN_GAME),
-            // The menu closes, then the body is put on free ground (`mw_player_bevy::unstuck`).
-            PauseChoice::Stuck => {
-                stack.0.close(PAUSE);
-                free.write(mw_player_bevy::unstuck::FreePlayer);
-            }
-            PauseChoice::HudLayout => open_hud_edit(&mut commands, &mut stack, &registry),
-            // Resume: the screen has closed itself.
-            PauseChoice::Resume => {}
             // Rest / Wait: the menu closes, then the rest screen opens as the bed's Sleep would (anywhere: the
             // screen offers Wait only where sleeping is not allowed).
             // Level up: the menu closes, then the level-up screen opens (the offer rule allowed the menu: listed).
@@ -276,60 +191,41 @@ fn host_pause_menu(
             PauseChoice::Load => {
                 open_saves.write(OpenSaveLoad(SaveLoadMode::Load));
             }
+            // The engine's host carries the others out.
+            _ => {}
         }
     }
 }
 
-/// Opens the HUD's edit mode on top, unless it is open; the menu under it is back when it closes.
-fn open_hud_edit(commands: &mut Commands, stack: &mut ScreenStackRes, registry: &UiRegistryRes) {
-    const HUD_EDIT: &str = mw_player_bevy::hud::HUD_EDIT_SCREEN;
-    if stack.0.is_open(HUD_EDIT) {
-        return;
-    }
-    commands.spawn((UiScreenRoot(HUD_EDIT.into()), HudEditScreen::default()));
-    if let Err(e) = stack.0.push(&registry.0, HUD_EDIT) {
-        warn!("HUD layout: {e:?}");
-    }
-}
-
-/// The death screen's Main menu: as the pause menu's (the saves crate hosts the other entries).
-#[allow(clippy::needless_pass_by_value)] // system parameters
-fn host_death_main_menu(
-    mut choices: MessageReader<sf_ui_screens::DeathScreenEvent>,
+/// The options' actions of play (`base/ui/options.ron`): the HUD's edit mode opens on top; the way out for a stuck
+/// player closes the menus and puts the body on free ground (`mw_player_bevy::unstuck`), or says why not now.
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
+fn host_actions(
+    mut commands: Commands,
+    mut events: MessageReader<OptionsEvent>,
     mut stack: ResMut<ScreenStackRes>,
-    mut phase: Option<ResMut<NextState<AppPhase>>>,
+    fights: mw_rpg_bevy::fight_gate::FightGate,
+    bodies: Query<(Has<mw_player_bevy::unstuck::Dead>, Option<&sf_action_bevy::ActionCharacter>), With<mw_player_bevy::PlayerBody>>,
+    mut free: MessageWriter<mw_player_bevy::unstuck::FreePlayer>,
+    (mut toasts, localizer): (Option<ResMut<sf_ui_bevy::Toasts>>, Option<Res<UiLocalizer>>),
 ) {
-    for event in choices.read() {
-        if event.choice == sf_ui_screens::DeathChoice::MainMenu {
-            info!("death screen: main menu");
-            stack.0.clear(Layer::Menu);
-            if let Some(phase) = phase.as_mut() {
-                phase.set(AppPhase::Frontend);
-            } else {
-                warn!("death screen: no app phases, no main menu to return to");
+    for event in events.read() {
+        match &event.change {
+            OptionsChange::Activate(key) if key == HUD_LAYOUT => commands.run_system_cached_with(open_hud_edit, mw_player_bevy::hud::HUD_EDIT_SCREEN),
+            OptionsChange::Activate(key) if key == STUCK => {
+                let held = |(dead, character): (bool, Option<&sf_action_bevy::ActionCharacter>)| dead || character.is_some_and(mw_player_bevy::unstuck::held);
+                if fights.fighting() || bodies.iter().any(held) {
+                    if let (Some(toasts), Some(l)) = (toasts.as_mut(), localizer.as_ref()) {
+                        toasts.push(l.0.format("stuck-not-now", None).into_owned());
+                    }
+                    continue;
+                }
+                stack.0.close(OPTIONS);
+                stack.0.close(PAUSE);
+                free.write(mw_player_bevy::unstuck::FreePlayer);
             }
+            _ => {}
         }
-    }
-}
-
-/// Opens the options screen on top (its Back returns to the menu under it), unless it is open.
-/// The pause menu and the main menu (`main_menu.rs`) both open it here; `phase` says which, for the rows' conditions.
-pub(crate) fn open_options(
-    commands: &mut Commands,
-    stack: &mut ScreenStackRes,
-    registry: &UiRegistryRes,
-    store: Option<&UiSettingsStore>,
-    localizer: Option<&UiLocalizer>,
-    phase: &str,
-) {
-    if stack.0.is_open(OPTIONS) {
-        return;
-    }
-    let mut model = OptionsModel::from_settings(&registry.0, store.map(|s| &s.0), localizer.map(|l| &l.0));
-    model.set_condition_context(Some(phase), None);
-    commands.spawn((UiScreenRoot(OPTIONS.into()), OptionsScreen::new(model)));
-    if let Err(e) = stack.0.push(&registry.0, OPTIONS) {
-        warn!("options: {e:?}");
     }
 }
 
@@ -360,8 +256,6 @@ fn host_options(
     mut commands: Commands,
     mut events: MessageReader<OptionsEvent>,
     mut store: Option<ResMut<UiSettingsStore>>,
-    mut stack: ResMut<ScreenStackRes>,
-    registry: Res<UiRegistryRes>,
     mut tunables: Option<ResMut<Tunables>>,
     (presets, switches): (Option<Res<Presets>>, Option<Res<FeatureSwitches>>),
 ) {
@@ -430,7 +324,7 @@ fn host_options(
                 }
                 info!("options: reset {}", keys.join(", "));
             }
-            OptionsChange::OpenKeybinds => mw_controls_bevy::open_keybinds(&mut commands, &mut stack, &registry),
+            OptionsChange::OpenKeybinds => commands.run_system_cached_with(open_keybinds, None),
         }
     }
 }
@@ -442,19 +336,9 @@ fn host_options(
 pub(crate) fn pause_time(
     stack: Res<ScreenStackRes>,
     loading: Query<(), With<sf_ui_screens::LoadingScreen>>,
-    mut time: ResMut<Time<Virtual>>,
-    mut was: Local<bool>,
+    mut game: Standstill,
 ) {
-    let pauses = stack.0.pauses_game() || !loading.is_empty();
-    if pauses == *was {
-        return;
-    }
-    *was = pauses;
-    if pauses {
-        time.pause();
-    } else {
-        time.unpause();
-    }
+    game.set(stack.0.pauses_game() || !loading.is_empty());
 }
 
 #[cfg(test)]
@@ -467,7 +351,11 @@ pub(crate) mod tests {
     use bevy::text::TextPlugin;
     use bevy::ui::UiPlugin;
     use bevy_enhanced_input::prelude::EnhancedInputPlugin;
-    use sf_ui_bevy::{SfUiPlugin, UiTextPlugin};
+    use sf_app_bevy::AppPhase;
+    use sf_app_bevy::bevy_state::prelude::NextState;
+    use sf_menu_bevy::pause::menu_may_open;
+    use mw_controls_bevy::Control;
+    use sf_ui_bevy::{Device, SfUiPlugin, UiKeymap, UiScreenRoot, UiTextPlugin};
     use sf_ui_screens::{SaveLoadChoice, SaveLoadEvent, SaveLoadModel, SaveLoadScreen, SfScreensPlugin};
 
     use super::*;
@@ -594,18 +482,15 @@ pub(crate) mod tests {
         let screen = q.single(app.world()).unwrap();
         let dev = [
             PauseChoice::Resume,
-            PauseChoice::Character,
-            PauseChoice::Magic,
-            PauseChoice::Journal,
-            PauseChoice::Rest,
             PauseChoice::Save,
             PauseChoice::Load,
             PauseChoice::Options,
-            PauseChoice::HudLayout,
-            PauseChoice::Stuck,
             PauseChoice::Quit,
+            PauseChoice::Character,
+            PauseChoice::Magic,
+            PauseChoice::Rest,
         ];
-        assert_eq!(screen.model.choices(), dev, "no Main menu without a front end");
+        assert_eq!(screen.model.choices(), dev, "no Main menu without a front end, no Journal: it has a key");
         assert!(dev.iter().all(|c| screen.model.is_enabled(*c)), "every entry, Save and Load too");
 
         // Esc again is the menu's Back: resume.
@@ -619,7 +504,7 @@ pub(crate) mod tests {
     /// Rest / Wait is the pause menu's second entry (no key): the menu closes and the rest screen opens, there
     /// as anywhere: no bed, no sleep rule fed, so the screen is the one the bed opens.
     /// BG-340, the level-up end to end on the player's real sheet (the game's content): no entry before the tally is
-    /// full; filled, the HUD shows the quiet mark and the pause menu lists Level up after Resume; it opens the level-up
+    /// full; filled, the HUD shows the quiet mark and the pause menu lists Level up first among those aside; it opens the level-up
     /// screen; Strength, Endurance and Luck picked by keys and confirmed raise them by `OpenMW`'s multipliers (tally 5
     /// = x3, 10 = x5, Luck x1), health by a tenth of the new Endurance, the level by one; the tally resets and the
     /// entry and the mark go.
@@ -665,7 +550,7 @@ pub(crate) mod tests {
         let before = [str_, end, luck, i.health, i.level].map(|s| base(&mut app, s));
 
         tap(&mut app, KeyCode::Escape);
-        assert_eq!(listed(&mut app)[..2], [PauseChoice::Resume, PauseChoice::LevelUp]);
+        assert!(listed(&mut app).contains(&PauseChoice::LevelUp));
         pick_entry(&mut app, PauseChoice::LevelUp);
         assert!(!open(&app, PAUSE), "the menu closes");
         assert!(open(&app, LEVEL_UP), "the level-up screen opens");
@@ -758,8 +643,8 @@ pub(crate) mod tests {
         assert!(!open(&app, PAUSE) && open(&app, MAGIC));
         assert_eq!(roots(&mut app, MAGIC), 1);
         assert!(paused(&app));
-        let model = app.world_mut().query::<&sf_ui_screens::SheetScreen>().single(app.world()).unwrap().model.clone();
-        let rows: Vec<_> = model.columns.iter().flatten().flat_map(|s| &s.rows).collect();
+        let model = app.world_mut().query::<&sf_ui_screens::ListScreen>().single(app.world()).unwrap().model.clone();
+        let rows: Vec<_> = model.rows().collect();
         assert_eq!(rows.iter().map(|r| (r.key.as_str(), r.chosen)).collect::<Vec<_>>(), [(mw_rpg_bevy::effects::test_records::RACE_POWER, true)]);
         tap(&mut app, KeyCode::Escape);
         assert!(!open(&app, MAGIC) && !paused(&app));
@@ -838,9 +723,7 @@ pub(crate) mod tests {
         assert!(paused(&app));
         assert!(app.should_exit().is_none());
 
-        // Options -> HUD layout -> I am stuck -> Quit; it asks (No focused); left to Yes; confirm.
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::ArrowDown);
+        // Options -> Quit; it asks (No focused); left to Yes; confirm.
         tap(&mut app, KeyCode::ArrowDown);
         tap(&mut app, KeyCode::Enter);
         assert!(app.should_exit().is_none(), "Quit asks first");
@@ -902,8 +785,7 @@ pub(crate) mod tests {
         assert!(open(&app, PAUSE) && paused(&app));
         let screen = |app: &mut App| app.world_mut().query::<&PauseMenuScreen>().single(app.world()).expect("pause menu").clone();
         let mut every = PauseChoice::ALL.to_vec();
-        every.splice(1..1, [PauseChoice::Character, PauseChoice::Magic, PauseChoice::Journal]);
-        every.splice(every.len() - 2..every.len() - 2, [PauseChoice::HudLayout, PauseChoice::Stuck]);
+        every.extend([PauseChoice::Character, PauseChoice::Magic, PauseChoice::Rest]);
         assert_eq!(screen(&mut app).model.choices(), every);
 
         // Main menu asks, No focused; No stays in game.
@@ -928,42 +810,109 @@ pub(crate) mod tests {
         assert!(app.should_exit().is_none());
     }
 
-    /// BG-421: by keys alone from Esc to "I am stuck", which asks first; Yes closes the menu and asks for the body to be freed, once.
-    /// With the player dead or seated the entry is grey.
+    /// The game's own option rows are there, as in the game.
+    fn app_with_rows() -> App {
+        let mut app = app_with(|app| {
+            app.add_plugins((sf_tunables_bevy::TunablesPlugin, mw_rpg_bevy::player_options::PlayerOptionsPlugin));
+        });
+        app.cleanup();
+        app.update();
+        app
+    }
+
+    /// The open options screen's focus is put on `key`'s row by keys alone, and confirmed.
+    pub(crate) fn activate_row(app: &mut App, key: &str) {
+        activate_row_by(app, key, &|app, action| {
+            tap(app, match action {
+                "next page" => KeyCode::KeyE,
+                "confirm" => KeyCode::Enter,
+                _ => KeyCode::ArrowDown,
+            });
+        });
+    }
+
+    /// [`activate_row`] with `press` for "next page", "down" and "confirm".
+    pub(crate) fn activate_row_by(app: &mut App, key: &str, press: &dyn Fn(&mut App, &str)) {
+        use sf_ui_screens::OptionsFocus;
+        let place = |app: &mut App| {
+            let screen = app.world_mut().query::<&OptionsScreen>().single(app.world()).expect("the open options");
+            let page = screen.model.pages.iter().position(|p| p.rows.iter().any(|r| r.key == key));
+            let page = page.unwrap_or_else(|| panic!("no page lists {key}"));
+            (screen.page(), page, screen.focus().clone())
+        };
+        while place(app).0 != place(app).1 {
+            press(app, "next page");
+        }
+        for _ in 0..60 {
+            if place(app).2 == OptionsFocus::Row(key.to_owned()) {
+                return press(app, "confirm");
+            }
+            press(app, "down");
+        }
+        panic!("{key} is not reached by keys: {:?}", place(app));
+    }
+
+    /// BG-421: by keys alone from Esc through Options to "I am stuck", which closes the menus and asks for the body to be
+    /// freed, once. Dead or seated, nothing moves and the options stay.
     #[test]
     fn a_stuck_player_reaches_the_way_out_and_a_dead_one_does_not() {
         use mw_player_bevy::unstuck::FreePlayer;
         use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey, SeatState, TargetId};
-        let mut app = app();
-        let asked = |app: &mut App| app.world_mut().resource_mut::<Messages<FreePlayer>>().drain().count();
-        let menu = |app: &mut App| app.world_mut().query::<&PauseMenuScreen>().single(app.world()).expect("pause menu").clone();
-        tap(&mut app, KeyCode::Escape);
-        pick_entry(&mut app, PauseChoice::Stuck);
-        assert_eq!(menu(&mut app).asking(), Some(PauseChoice::Stuck));
-        tap(&mut app, KeyCode::Enter);
-        assert!(open(&app, PAUSE) && asked(&mut app) == 0, "No is what a stray press says");
-        tap(&mut app, KeyCode::Enter);
-        tap(&mut app, KeyCode::ArrowLeft);
-        tap(&mut app, KeyCode::Enter);
-        assert!(!open(&app, PAUSE) && !paused(&app));
+        // Counted as they come, as the game reads them.
+        #[derive(Resource, Default)]
+        struct Asked(usize);
+        let mut app = app_with_rows();
+        // A slow machine: more than one fixed tick a frame, which is what lets go of old messages.
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
+        app.init_resource::<Asked>().add_systems(Last, |mut free: MessageReader<FreePlayer>, mut asked: ResMut<Asked>| asked.0 += free.read().count());
+        let asked = |app: &mut App| std::mem::take(&mut app.world_mut().resource_mut::<Asked>().0);
+        let ask = |app: &mut App| {
+            tap(app, KeyCode::Escape);
+            pick_entry(app, PauseChoice::Options);
+            activate_row(app, STUCK);
+        };
+        ask(&mut app);
+        assert!(!open(&app, OPTIONS) && !open(&app, PAUSE) && !paused(&app));
         assert_eq!(asked(&mut app), 1);
 
         let body = app.world_mut().spawn((mw_player_bevy::PlayerBody, sf_death_bevy::Dead)).id();
+        ask(&mut app);
+        assert!(open(&app, OPTIONS) && asked(&mut app) == 0, "dead");
         tap(&mut app, KeyCode::Escape);
-        assert!(!menu(&mut app).model.is_enabled(PauseChoice::Stuck));
         tap(&mut app, KeyCode::Escape);
 
-        // Alive: open again; seated: one stands up first.
+        // Seated: one stands up first.
         let mut who = sf_action_bevy::ActionCharacter::new(CharacterId(1), ActionState::new(RuleKey::of("loco")), CharacterParams::default());
-        app.world_mut().entity_mut(body).remove::<sf_death_bevy::Dead>().insert(who.clone());
-        tap(&mut app, KeyCode::Escape);
-        assert!(menu(&mut app).model.is_enabled(PauseChoice::Stuck));
-        tap(&mut app, KeyCode::Escape);
         let (target, pose) = (TargetId(1), default());
         who.state.seat = Some(SeatState { target, slot: 0, back: pose, yaw: 0.0, entered: true, stand: pose, blend_s: 0.0 });
-        app.world_mut().entity_mut(body).insert(who);
+        app.world_mut().entity_mut(body).remove::<sf_death_bevy::Dead>().insert(who.clone());
+        ask(&mut app);
+        assert!(open(&app, OPTIONS) && asked(&mut app) == 0, "seated");
         tap(&mut app, KeyCode::Escape);
-        assert!(!menu(&mut app).model.is_enabled(PauseChoice::Stuck));
+        tap(&mut app, KeyCode::Escape);
+        who.state.seat = None;
+        app.world_mut().entity_mut(body).insert(who);
+        ask(&mut app);
+        assert_eq!(asked(&mut app), 1);
+    }
+
+    /// What has a key is not in the menu: the journal is listed for a pad, which has no button for it, and goes when the
+    /// player binds one; a key for the character window takes that one off the keyboard's menu.
+    #[test]
+    fn a_window_with_a_key_or_a_button_leaves_the_menu() {
+        let mut app = app();
+        let records = app.world().resource::<UiRegistryRes>().0.clone();
+        let aside = |keymap: &UiKeymap, device| sf_menu_bevy::pause::model(&records, Some((keymap, device))).aside.iter().map(|e| e.choice).filter(|c| *c != PauseChoice::LevelUp).collect::<Vec<_>>();
+        let mut keymap = app.world_mut().resource_mut::<UiKeymap>();
+        let all = [PauseChoice::Character, PauseChoice::Magic, PauseChoice::Journal, PauseChoice::Rest];
+        assert_eq!(aside(&keymap, Device::Gamepad), all);
+        let bind = |keymap: &mut UiKeymap, control: Control, device, input: &str| {
+            keymap.0.set(&control.id(), device, &[input]).expect("a free input");
+        };
+        bind(&mut keymap, Control::Journal, Device::Gamepad, "pad:Select");
+        assert_eq!(aside(&keymap, Device::Gamepad), [PauseChoice::Character, PauseChoice::Magic, PauseChoice::Rest]);
+        bind(&mut keymap, Control::Character, Device::Kbm, "key:KeyK");
+        assert_eq!(aside(&keymap, Device::Kbm), [PauseChoice::Magic, PauseChoice::Rest]);
     }
 
     /// Save on quit: Main menu tears the world down only after the exit save, Continue's save is that one; Quit
@@ -982,7 +931,7 @@ pub(crate) mod tests {
                     .insert_resource(sf_world_bevy::WorldOverlay::default())
                     .insert_resource(sf_sky_bevy::GameClock::default());
                 mw_saves_bevy::register(app);
-                crate::leave::add(app, release);
+                sf_menu_bevy::leave::add(app, release);
             });
             let phase = |app: &App| *app.world().resource::<State<AppPhase>>().get();
             app.world_mut().write_message(SaveRequest::slot(SaveReason::Manual));
@@ -1036,7 +985,7 @@ pub(crate) mod tests {
                 app.add_plugins(SfSavePlugin { config }).insert_resource(sf_sky_bevy::GameClock::default()).init_resource::<Toasts>();
                 phases(app);
                 mw_saves_bevy::register(app);
-                crate::leave::add(app, true);
+                sf_menu_bevy::leave::add(app, true);
                 // The fade goes with the world, as `mw_saves_bevy`'s gate sees it.
                 app.add_systems(Update, |phase: Res<State<AppPhase>>, mut gate: ResMut<SaveGate>| {
                     if *phase.get() == AppPhase::Frontend {
@@ -1083,7 +1032,7 @@ pub(crate) mod tests {
         pick_entry(&mut app, PauseChoice::Options);
         let options = app.world_mut().query::<&OptionsScreen>().single(app.world()).expect("options screen");
         let ids: Vec<&str> = options.model.pages.iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids, ["audio", "graphics", "interface"]);
+        assert_eq!(ids, ["audio", "graphics", "controls", "interface"]);
     }
 
     /// A screen is a record: a mod's patch, saved while a dev build runs, decides whether the world waits (BG-401).
@@ -1131,9 +1080,9 @@ pub(crate) mod tests {
         let mut q = app.world_mut().query::<(Entity, &OptionsScreen)>();
         let (screen, options) = q.single(app.world()).expect("options screen");
         let labels: Vec<&str> = options.model.pages.iter().map(|p| p.label.as_str()).collect();
-        assert_eq!(labels, ["Graphics", "Audio", "Interface"], "in the records' order, labels from the builtin strings");
+        assert_eq!(labels, ["Graphics", "Sound", "Controls", "Interface"], "in the records' order, labels from the builtin strings");
         let master = sf_ui::audio_volume_key("master");
-        assert_eq!(options.model.row(&master).expect("master row").label, "Master Volume");
+        assert_eq!(options.model.row(&master).expect("master row").label, "All sound");
 
         // The next page's first row is the master volume: left steps it down.
         tap(&mut app, KeyCode::KeyE);
@@ -1301,7 +1250,7 @@ pub(crate) mod tests {
         let entry = &model.entries[0];
         assert_eq!(entry.id, "000001-manual.sfsave");
         assert_eq!(entry.title, "seyda neen, census and excise office", "the place (the worldspace id without records)");
-        assert!(entry.subtitle.starts_with("Day 3 - 18 Last Seed 6 p.m. · "), "{}", entry.subtitle);
+        assert_eq!(entry.subtitle, "Day 3 - 18 Last Seed 6 p.m.");
         assert!(entry.reason_label.is_empty() && !entry.damaged);
         let world_id = app.world().resource::<sf_save_bevy::SaveSession>().world_id;
         let file = sf_save_bevy::sf_save::SlotDir::world(&root, sf_save_bevy::sf_save::SaveMode::Single, world_id).dir().join("000001-manual.sfsave");

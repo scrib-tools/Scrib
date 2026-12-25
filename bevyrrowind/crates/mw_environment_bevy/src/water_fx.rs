@@ -1,6 +1,7 @@
 //! Splashes (superfargoth `docs/specs/particles.md` "Who asks"): one where a thing, a corpse or a person falls into water, at the
 //! surface, as large as the energy of the fall (`sf.fx.water`, `base/records/water_fx.ron`, read from the live records at every
-//! request). Presentation only: it asks (`sf_fx::FxRequest`) and nothing reads it back. Asks for nothing while `fx.enabled` is off.
+//! request). Presentation only: it asks (`sf_fx::FxRequest`) and nothing reads it back. Asks for nothing while `fx.enabled` or
+//! `fx.water.enabled` (off in the game) is off.
 //!
 //! What counts is the speed downward, the lesser of its own and that against the surface: a wave that washes over something at rest is
 //! the shore's business, and what sinks with a falling swell meets it slowly.
@@ -13,6 +14,8 @@
 //!   air. The speed is that of the tick before: on the tick itself the mover may have braked already. The mover keeps a walker on the
 //!   ground down any step it can take, so wading in is never a fall. The water is only asked about who falls now or fell the tick
 //!   before.
+//!
+//! What legs do that wade: [`crate::wading`].
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -27,7 +30,7 @@ use sf_action_bevy::{ActionBody, ActionSystems};
 use sf_buoyancy_bevy::{BuoyancySystems, EnteredWater, FloatBody, Floater};
 use sf_controller_bevy::{ControllerSystems, Dormant, Locomotion, Mover, MoverMode, MoverParams};
 use sf_coords::WorldPos;
-use sf_fx::{FX_ENABLED, FxPlace, FxRequest, PlayFx, WaterFx, fall_energy_j};
+use sf_fx::{FX_ENABLED, FX_WATER, FxPlace, FxRequest, PlayFx, WaterFx, fall_energy_j};
 use sf_physics_bevy::Physics;
 use sf_physics_bevy::sf_physics::PhysicsWorld;
 use sf_records::RecordDb;
@@ -75,7 +78,7 @@ impl Default for WaterFxSettings {
 
 /// The records the game was started with; [`LiveRecords`] go before them. Without either: the builtin mod's.
 #[derive(Resource)]
-struct Loaded(Arc<RecordDb>);
+pub(crate) struct Loaded(Arc<RecordDb>);
 
 /// Splashes from these records (`None`: the builtin mod's), beside [`crate::water::add`].
 pub struct WaterFxPlugin(pub Option<Arc<RecordDb>>);
@@ -88,16 +91,23 @@ impl Plugin for WaterFxPlugin {
         app.add_message::<FxRequest>().add_message::<EnteredWater>().init_resource::<WaterFxSettings>().add_systems(
             FixedUpdate,
             (things.after(BuoyancySystems::Apply), people.after(ControllerSystems::Step).after(ActionSystems::Move).after(crate::water::step))
-                .run_if(drawn)
+                .run_if(|tunables: Option<Res<Tunables>>| drawn(tunables, &FX_WATER))
                 .run_if(resource_exists::<Water>),
         );
+        crate::wading::add(app);
+        let _on = app.add_tunable(&FX_WATER);
         let _again = app.add_tunable(&AGAIN_AFTER_S).bind_resource(|s: &mut WaterFxSettings, v| s.again_after_s = v);
     }
 }
 
-/// `fx.enabled`, which who draws the effects registers: without that nobody would answer.
-fn drawn(tunables: Option<Res<Tunables>>) -> bool {
-    tunables.is_some_and(|t| t.id_of(&FX_ENABLED).is_ok_and(|id| t.read(id)))
+/// `asker`'s switch, and `fx.enabled`, which who draws the effects registers: without that nobody would answer.
+pub(crate) fn drawn(tunables: Option<Res<Tunables>>, asker: &Def<bool>) -> bool {
+    tunables.is_some_and(|t| [&FX_ENABLED, asker].iter().all(|def| t.id_of(*def).is_ok_and(|id| t.read(id))))
+}
+
+/// The records of now.
+pub(crate) fn records<'a>(live: Option<&'a LiveRecords>, loaded: Option<&'a Loaded>) -> &'a RecordDb {
+    live.map(|l| &*l.0).or_else(|| loaded.map(|l| &*l.0)).unwrap_or_else(|| crate::shadow_tunables::base_records())
 }
 
 /// Asks for splashes.
@@ -111,8 +121,7 @@ struct Asks<'w> {
 impl Asks<'_> {
     /// The splash of `mass` kg going down at `speed` m/s at `at` on the surface. Whether there was one.
     fn splash(&mut self, mass: f32, speed: f32, at: WorldPos) -> bool {
-        let db = self.live.as_ref().map(|l| &*l.0).or_else(|| self.loaded.as_ref().map(|l| &*l.0)).unwrap_or_else(|| crate::shadow_tunables::base_records());
-        let Some((effect, size)) = WaterFx::of(db).and_then(|fx| fx.splash(fall_energy_j(mass, speed))) else { return false };
+        let Some((effect, size)) = WaterFx::of(records(self.live.as_deref(), self.loaded.as_deref())).and_then(|fx| fx.splash(fall_energy_j(mass, speed))) else { return false };
         self.out.write(PlayFx { size, ..PlayFx::new(effect.clone(), FxPlace::World(at)) }.into());
         true
     }

@@ -267,6 +267,8 @@ fn the_slope_round_a_wader_by_speed_and_depth() {
         };
         let ring = |r: f64| (0..72).map(|k| f64::from(k) * std::f64::consts::TAU / 72.0).map(|a| slope(DVec2::new(x, 0.0) + DVec2::new(a.cos(), a.sin()) * r)).fold(0.0f64, f64::max);
         let line: Vec<String> = [0.0, TEXEL, 0.5, 1.0, 2.0].iter().map(|d| format!("{d} m: {:.3}", ring(0.3 + d))).collect();
+        let most_m = p.settings.max_height_m;
+        eprintln!("{speed} m/s in {depth} m: drawn up to {:.3} m high", most_m * (most(&h) * strength / most_m).tanh());
         eprintln!("{speed} m/s in {depth} m: max slope at the outline and beyond it: {} (clamp 1.5, strength {strength}, smooth {})", line.join(", "), p.settings.smooth);
     }
 }

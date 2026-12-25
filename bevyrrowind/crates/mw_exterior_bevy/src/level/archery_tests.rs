@@ -78,7 +78,7 @@ pub(super) fn records_over<'a>(db: Arc<sf_records::RecordDb>, weapons: impl Iter
     let src = db.add_source("archery", &[]);
     for (id, weapon_type) in weapons {
         let data = WeaponData { weapon_type, chop_min: 1, chop_max: 5, ..Default::default() };
-        db.define(src, RecordId::new(id), Weapon { id: id.into(), data, ..Default::default() }).unwrap();
+        db.define(src, RecordId::new(id), Weapon { id: id.into(), mesh: "a.nif".into(), data, ..Default::default() }).unwrap();
     }
     let flights = sf_records::apply_record_file(&mut db, src, &mw_base::GAME.text("records/projectiles.ron"), RecordFormat::Ron).unwrap();
     assert!(flights.errors.is_empty(), "{:?}", flights.errors);
@@ -89,7 +89,7 @@ pub(super) fn records_over<'a>(db: Arc<sf_records::RecordDb>, weapons: impl Iter
 fn range() -> Range {
     let level = level();
     let mut app = game(&level, records(weapons(&level)));
-    app.world_mut().write_message(SetTunable::new("mw.combat.ranged.enabled", "true".to_owned(), SetBy::Console));
+    app.world_mut().write_message(SetTunable::new("combat.ranged.enabled", "true".to_owned(), SetBy::Console));
     let sheet = app.world().resource::<PlayerCombat>().sheet.clone().unwrap();
     let start = level.cameras[0].eye;
     let stand = |at: Vec3, yaw: f32| ActionBody::new(Locomotion::new(WorldPos::from_f64(at.as_dvec3()), yaw), MoverParams::default(), WorldPos::ORIGIN);
@@ -140,6 +140,7 @@ pub(super) fn game_with(level: &Level, db: Arc<sf_records::RecordDb>, more: impl
         .init_asset::<WorldAsset>()
         .init_resource::<WorldspaceRegistry>()
         .init_resource::<Physics>()
+        .init_resource::<sf_physics_bevy::PhysicsStreaming>()
         .init_resource::<sf_controller_bevy::Surfaces>()
         .init_resource::<Ends>()
         .insert_resource(ActiveWorldspace(Some(ws.clone())))
@@ -323,7 +324,119 @@ fn the_scene_opens_the_range_with_the_bow_on() {
     }
     let scenes = mw_base::GAME.text("scenes.ron");
     let scene = scenes.split("name: \"level-archery\"").nth(1).expect("the scene").split("name: \"").next().unwrap();
-    assert!(scene.contains("level: \"archery\"") && scene.contains("\"mw.combat.ranged.enabled=true\"") && !scene.contains("camera:"));
+    assert!(scene.contains("level: \"archery\"") && scene.contains("\"combat.ranged.enabled=true\"") && scene.contains("\"combat.ranged.stick.bodies.enabled=true\"") && !scene.contains("camera:"));
+}
+
+/// Somebody of the level who is shot has the piece in them, to be found once they are dead. How it hangs: `mw_rpg_bevy` `shot_body_tests.rs`.
+#[test]
+fn a_body_of_the_range_keeps_the_arrow_until_it_is_dead() {
+    use mw_rpg_bevy::shot_body::LODGED_BLOB;
+    use sf_tunables_bevy::{SetBy, SetTunable};
+    let mut range = range();
+    range.app.init_resource::<sf_world_bevy::WorldOverlay>();
+    for (id, value) in [("combat.ranged.stick.bodies.enabled", "true"), ("mw.combat.ranged.recover.body_mult", "4")] {
+        range.app.world_mut().write_message(SetTunable::new(id, value, SetBy::Console));
+    }
+    range.ticks(2);
+    // As `level::actors` spawns them.
+    let place = sf_world::PlacementId(41);
+    let id = RecordId::new(&level().actors.iter().find(|a| a.spawn == "near").expect("somebody").id);
+    let who = (sf_character_bevy::CharacterPlacement(place), Character::record(mw_actors::NPC_KIND, id));
+    range.app.world_mut().entity_mut(range.near).insert(who);
+    let waits = |r: &Range| r.app.world().resource::<sf_world_bevy::WorldOverlay>().0.read().unwrap().state(place, LODGED_BLOB).is_some();
+    assert_eq!(range.shoot().0, Some(range.near));
+    assert!(waits(&range), "the hit was taken");
+    range.app.world_mut().entity_mut(range.near).insert(mw_walkers_bevy::physics::Dead);
+    range.ticks(1);
+    let rpg = range.app.world().resource::<Rpg>();
+    let store = rpg.state.inventories.get(&sf_rpg::ActorKey(place.0)).expect("its things");
+    assert_eq!((store.loadout.count(&RecordId::new(&level().player_equipped[1].0)), waits(&range)), (1, false));
+}
+
+/// Things that can be taken, all of one light body.
+struct Things;
+
+impl sf_physics_bevy::ItemContent for Things {
+    fn is_item(&self, _: &sf_world::Placement) -> bool {
+        true
+    }
+    fn item_body(&self, _: &sf_world::WorldspaceId, _: &sf_world::Placement, _: f32) -> sf_physics_bevy::ItemBody {
+        sf_physics_bevy::ItemBody { mass: Some(0.1), hold: false }
+    }
+}
+
+/// What is shot has a body, 0.6 m long, its tip 0.5 m ahead of its origin, and lies in an overlay.
+fn arrows_have_bodies(range: &mut Range) {
+    use sf_physics_bevy::PhysicsBodySource;
+    use sf_physics_bevy::sf_physics::cook::{FitSettings, fit_render};
+    let points: Vec<Vec3> = (0..8).map(|i| Vec3::new([-0.02, 0.02][i & 1], [-0.02, 0.02][i >> 1 & 1], [-0.5, 0.1][i >> 2])).collect();
+    let triangles =
+        [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]];
+    let shape = Arc::new(fit_render(&points, &triangles, &FitSettings::default()).unwrap());
+    let loader = Arc::new(move |_: &str| Some(shape.clone()));
+    range.app.init_resource::<sf_world_bevy::WorldOverlay>().insert_resource(PhysicsBodySource { loader, items: Arc::new(Things), supports: None });
+}
+
+/// The gate and the loose box left of the line of fire keep the arrow, which rides them; with the scene's switch off it falls.
+#[test]
+fn an_arrow_in_the_gate_or_the_box_goes_along() {
+    use sf_physics_bevy::{ItemMotion, RIDES_STATE_OWNER, Ride, STATE_OWNER};
+    let scenes = mw_base::GAME.text("scenes.ron");
+    let scene = scenes.split("name: \"level-archery\"").nth(1).expect("the scene").split("name: \"").next().unwrap();
+    assert!(scene.contains("\"combat.ranged.stick.movers.enabled=true\""));
+    let level = level();
+    let index = |name: &str| level.objects.iter().position(|o| o.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("a {name}"));
+    let gate = sf_level_bevy::points::points(&level).into_iter().find(|p| p.index == index("gate")).expect("the gate can be used").placement;
+    let hosts = [("gate", 1.2, gate), ("box", 0.4, crate::level::prop_id(&worldspace(LEVEL), index("box")))];
+    let mut range = range();
+    arrows_have_bodies(&mut range);
+    for on in [true, false] {
+        range.app.world_mut().write_message(SetTunable::new("combat.ranged.stick.movers.enabled", on.to_string(), SetBy::Console));
+        for (name, up, host) in hosts {
+            range.look(level.objects[index(name)].at + Vec3::Y * up - level.cameras[0].eye);
+            let (hit, end) = range.shoot();
+            assert!(hit.is_none(), "{name}: {hit:?} at {end}");
+            let overlay = range.app.world().resource::<sf_world_bevy::WorldOverlay>().0.read().unwrap();
+            let (id, _) = overlay.states_of("mw.shot").max_by_key(|(_, n)| u64::from_le_bytes((*n).try_into().unwrap())).expect("one lies");
+            let rides = overlay.state(id, RIDES_STATE_OWNER).and_then(Ride::decode).map(|r| r.host);
+            assert_eq!(rides, on.then_some(host), "{name}, {on}: ended at {end}");
+            if name == "box" {
+                assert_eq!(overlay.state(id, STATE_OWNER).and_then(ItemMotion::decode).is_none(), on, "it falls off what moves");
+            }
+        }
+    }
+}
+
+/// The shipped arrow at the two walls the start sees side by side: in the wood it stays, off the stone it comes back towards the player and
+/// falls. How it comes to rest: `mw_rpg_bevy` `shot_bounce_tests.rs`.
+#[test]
+fn the_wooden_wall_keeps_the_arrow_and_the_stone_one_turns_it_away() {
+    use sf_physics_bevy::{ItemMotion, STATE_OWNER};
+    use sf_world_bevy::WorldOverlay;
+    let level = level();
+    let wall = |surface: &str| {
+        let of = |o: &&sf_level::Object| o.surface.as_deref() == Some(surface);
+        level.objects.iter().find(of).unwrap_or_else(|| panic!("a wall of {surface}")).at
+    };
+    assert_eq!((wall("wood").z, wall("wood").y), (wall("stone").z, wall("stone").y), "side by side");
+    let mut range = range();
+    arrows_have_bodies(&mut range);
+    let mut left = |surface: &str| {
+        let at = wall(surface);
+        range.look(at + Vec3::Y * 1.5 - level.cameras[0].eye);
+        let (hit, end) = range.shoot();
+        assert!(hit.is_none() && (end - at).x.abs() < 1.0 && (end - at).z.abs() < 0.3, "{surface}: {hit:?} at {end}");
+        let overlay = range.app.world().resource::<WorldOverlay>().0.read().unwrap();
+        let (id, _) = overlay.states_of("mw.shot").max_by_key(|(_, n)| u64::from_le_bytes((*n).try_into().unwrap())).expect("one lies");
+        let pose = overlay.placed(id).unwrap().1.transform;
+        let tip = WorldPos::ORIGIN.delta_f32(pose.pos) + pose.rotation * Vec3::NEG_Z * 0.5;
+        (tip.z - end.z, overlay.state(id, STATE_OWNER).and_then(ItemMotion::decode))
+    };
+    let (deeper, motion) = left("wood");
+    assert!(deeper < -0.05 && motion.is_none(), "it stays in the wood: {deeper} {motion:?}");
+    let (deeper, motion) = left("stone");
+    let motion = motion.expect("it moves");
+    assert!(deeper > -1e-3 && !motion.asleep && motion.linear.z > 1.0 && motion.angular.length() > 1.0, "off the stone: {deeper} {motion:?}");
 }
 
 /// Over the real install: weapons, ammunition, potion and targets are records of their kind.

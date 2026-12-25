@@ -28,7 +28,7 @@ rewrites every `GlobalTransform` and Bevy re-collects all mesh instances.
 `StreamingAnchor::visual()` (`mw_exterior_bevy/src/exterior.rs:804-807`); the player has `StreamingAnchor::gameplay()`
 (`exterior.rs:872`). `TransformPlugin` is disabled (`exterior.rs:291`). A streamed cell is a `Stationary` entity with
 `CellCoord` (`stream.rs:1250`). Shaders get world phases from the `WorldOrigin` uniform (`origin.rs:1-40`).
-On a shift frame `sync_origin` (`exterior.rs` ~:942) puts `O_new - O_old` on the camera's `OriginRebase` (vendored
+On a shift frame `sync_origin` (`sf_world_host_bevy/src/origin.rs`; the game chains its clouds and sea scaffold after it, `exterior.rs` `follow_origin`; rules: `sf_world_bevy/src/origin_rebase.rs`) puts `O_new - O_old` on the camera's `OriginRebase` (vendored
 `bevy_render`, WGSL `View::origin_rebase`); "previous = current" motion-vector writers (`mesh_preprocess.wesl` for GPU
 batches, terrain and impostor prepasses) add it, so TAA/DLSS keep their history (FLICKER-1; before, every shift reset it:
 the ~256 m pop of ST-2). A grid change still resets; `--off shiftrebase` restores the reset. Log line `origin shift`.
@@ -177,8 +177,11 @@ stale instance offsets in 0.20).
   yet); parked actors' AI, animation and timed effects pause (their stats still save: `persist_actor_stats`).
 - A generated world's rocks and plants (`view world:<folder>`, `superfargoth/crates/sf_scatter_bevy/src/lib.rs:1`): a live
   change of `scatter.*` reloads the resident cells with no fade; stand-in plants have no LOD.
+- **Roots without streaming:** `WorldspacePlugin` (`sf_world_bevy/src/worldspace.rs`) is `big_space`, the `WorldspaceRegistry` and the origins' upkeep; `WorldStreamingPlugin` adds it. A host alone with it (`sf_sample`) keeps its camera outside the root, so the origin stays on the root's `OriginProxy` at cell 0 and everything under the root has absolute world transforms.
 - **Worldspace lifetime (fixed 2026-11-15, door-crash):** a worldspace that is fully streamed out (not active, nothing resident or pending, no cell) is released at the end of each streaming update (`Streaming::release_unloaded`, `stream.rs`): `WorldspaceRegistry::release_in` (`worldspace.rs`) despawns its root and returns its render-layer pair to a FIFO free list (refused while the root holds more than its proxy); its index directory stays. Runtime layers use the growing constructor (`dynamic_layer`), so > 31 worldspaces loaded at once only allocate (one-time warning "render layers past 63 spill"). Before: pairs were never freed and `RenderLayers::layer(64)` panicked after ~31 interiors passed (ROADMAP 1.1). Open: per-worldspace physics worlds may never be freed (`sf_physics world.rs:979`); never-entered prefetched roots still tick (left ones park with CW-9).
 
 ## Specs
 
 `superfargoth/docs/specs/streaming.md`, `world-coordinates.md`.
+
+**Bare ground:** a cell exists where a placement is, so terrain alone streams nothing and has no colliders (`sf_physics_bevy/src/stream.rs` `terrain_chunks` follows Active cells). A caller with terrain asks for the cells its ground passes through: `sf_world/src/index.rs` `ground_cells`, `build_pages_over`; for a world folder `sf_world_host_bevy/src/folder.rs` `ground_index`. The game does not ask yet.

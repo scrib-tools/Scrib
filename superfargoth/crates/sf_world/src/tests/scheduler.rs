@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use glam::{DVec3, IVec3, Quat, Vec2, Vec3};
+use glam::{DVec2, DVec3, IVec3, Quat, Vec2, Vec3};
 use sf_coords::{WorldPos, WorldTransform};
 
 use super::{Lcg, models, placement, ws};
@@ -716,4 +716,20 @@ fn not_settled_between_two_levels_of_a_climb() {
     assert!(!sim.s.settled(), "a reload is not settled");
     sim.run(400, &player);
     assert!(sim.s.settled() && sim.s.level(&ws("w"), cell(0, 0)) == Level::Active);
+}
+
+/// High ground with nothing on it: the cells round the player become active, and they go when the player does.
+#[test]
+fn bare_ground_streams_round_the_player() {
+    let params = IndexParams::default();
+    let ground = ground_cells(params.partition, [DVec2::splat(-3000.0), DVec2::splat(3000.0)], &|_| [900.0, 910.0]);
+    let (pages, _) = build_pages_over(&params, [], &models, &ground);
+    let mut sim = Sim::new(SchedulerConfig::default(), vec![build_directory(ws("world"), &params, &pages)]);
+    let under = |at: DVec3| params.partition.cell_of(WorldPos::from_f64(at - DVec3::Y * 5.0));
+    let active = |sim: &Sim, cell| sim.s.resident(&ws("world")).any(|r| r == (cell, Level::Active));
+    let (here, there) = (DVec3::new(-2000.0, 910.0, 0.0), DVec3::new(2000.0, 910.0, 0.0));
+    sim.run(300, &[anchor(1, AnchorRole::Gameplay, "world", here)]);
+    assert!(active(&sim, under(here)) && !active(&sim, under(there)));
+    sim.run(1500, &[anchor(1, AnchorRole::Gameplay, "world", there)]);
+    assert!(active(&sim, under(there)) && !active(&sim, under(here)));
 }

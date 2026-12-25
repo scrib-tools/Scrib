@@ -15,6 +15,8 @@
 //! - **Terms** ([`host_trade`], after the frame's requests): the columns and the staged lines also follow what the prices
 //!   hang on without the RPG state: both sheets' skill, luck, personality and breath ([`BarterTerms`], compared every
 //!   frame). The lines' new prices come as `TradeQuoted`, a haggled margin stays ([`Rpg::requote_trade`]).
+//! - **What an item says**: the crate's catalog ([`CarryCatalog`]) describes both panes, with its numbers and their names;
+//!   the item in the middle is compared with what the player wears as `inventory_ui::compare_loot` does it ([`compare`]).
 //! - **Vetoes** ([`tell_vetoes`]): the reason's Fluent text (its label with `-` for `.`) shows on the deal bar, and the
 //!   offer stays; a veto that ends the trade (stolen goods back at their owner) shows it as a toast, the bar being gone.
 //! - **Close**: an accepted deal closes the session (`OpenMW` `TradeWindow::onOfferButtonClicked`
@@ -32,20 +34,21 @@ use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use mw_rpg::BarterTerms;
 use sf_rpg::service::{ServiceEventKind, ServiceShape, SessionId, TradeRefusal};
-use sf_rpg::{ActorKey, PlayerId};
+use sf_rpg::{ActorKey, PlayerId, StackId};
 use sf_rpg_ui::{TradePane, TradeView};
 use sf_stats_bevy::StatTick;
 use sf_ui::Layer;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_inventory::ItemCatalog;
+use mw_boot_bevy::hot_reload::LiveRecords;
+use sf_records::RecordDb;
 use sf_ui_screens::{
     DialogueScreen, ScreenSystems, ServiceIntent, ServiceLabels, ServiceScreenEvent, TradeScreen,
 };
 
 use super::services::{ServiceEventMessage, TradeQuotes, send_service_events, trade_config};
 use super::{ActiveTalk, DialogueSheets, Rpg, host_dialogue};
-use crate::inventory::ItemRecords;
-use crate::inventory_ui::{PcSlots, container_view, player_view};
+use crate::inventory_ui::{CarryCatalog, CarryRecords, PcSlots, container_view, inventory_data, player_view};
 use crate::item_magic::ItemMagic;
 use crate::window_work::{WindowWork, came};
 
@@ -63,6 +66,10 @@ pub struct OpenTrade {
 #[derive(Component, Clone, Copy, Debug)]
 struct QuotedWith(Option<BarterTerms>);
 
+/// On a trade screen's root: the item [`compare`] last answered for.
+#[derive(Component, Clone, Copy, Debug, Default)]
+struct ComparedAt(Option<(TradePane, StackId)>);
+
 /// The trade screen's hosting, from `inventory_ui::add` (it needs the item records and the
 /// player's slots).
 pub fn add(app: &mut App) {
@@ -73,9 +80,10 @@ pub fn add(app: &mut App) {
                 .after(ScreenSystems::Input)
                 .after(host_dialogue)
                 .before(send_service_events),
-            (tell_vetoes, trade_events, close_trade)
+            (tell_vetoes, trade_events, compare, close_trade)
                 .chain()
                 .after(send_service_events)
+                .before(ScreenSystems::Sync)
                 .in_set(WindowWork::Trade)
                 .run_if(at_work),
         ),
@@ -147,7 +155,7 @@ fn host_trade(
 /// without the provider's store or the session.
 pub fn trade_view(
     rpg: &Rpg,
-    records: &ItemRecords,
+    db: &RecordDb,
     items: &dyn ItemCatalog,
     slots: &PcSlots,
     session: SessionId,
@@ -155,8 +163,8 @@ pub fn trade_view(
     quotes: TradeQuotes,
 ) -> Option<TradeView> {
     let store = rpg.state.inventories.get(&provider)?;
-    let stock = container_view(&records.0, items, &slots.0, provider, store);
-    let mine = player_view(&records.0, items, &slots.0, &rpg.state.pc);
+    let stock = container_view(db, items, &slots.0, provider, store);
+    let mine = player_view(db, items, &slots.0, &rpg.state.pc);
     let mut view = TradeView::new(session, stock, mine, &trade_config(), quotes.money);
     view.set_prices(TradePane::Provider, quotes.provider);
     view.set_prices(TradePane::Player, quotes.player);
@@ -169,12 +177,15 @@ fn refresh(
     screen: &mut TradeScreen,
     open: OpenTrade,
     rpg: &Rpg,
-    items: &dyn ItemCatalog,
+    db: &RecordDb,
+    magic: &ItemMagic,
     slots: &PcSlots,
     sheets: &DialogueSheets,
     tick: u64,
     switched: bool,
 ) {
+    let catalog = CarryCatalog { db, data: &screen.data, equip: None };
+    let items = &magic.over(&catalog);
     let sync = if switched { TradeView::refresh } else { TradeView::sync };
     if let Some(store) = rpg.state.inventories.get(&open.provider) {
         sync(&mut screen.view, TradePane::Provider, &store.loadout, &slots.0, items);
@@ -195,7 +206,8 @@ fn trade_events(
     mut events: MessageReader<ServiceEventMessage>,
     rpg: Res<Rpg>,
     active: Option<Res<ActiveTalk>>,
-    records: Res<ItemRecords>,
+    records: CarryRecords,
+    live: Option<Res<LiveRecords>>,
     slots: Res<PcSlots>,
     mut stack: ResMut<ScreenStackRes>,
     registry: Res<UiRegistryRes>,
@@ -205,8 +217,10 @@ fn trade_events(
     magic: ItemMagic,
 ) {
     let tick = tick_of(tick.as_deref());
-    let items = magic.over(&*records);
-    let switched = magic.switched();
+    let db = records.db();
+    // A saved record file gives new names and numbers.
+    let reloaded = live.is_some_and(|live| live.is_changed());
+    let switched = magic.switched() || reloaded;
     let mut changed = rpg.is_changed() || switched;
     for ServiceEventMessage(event) in events.read().filter(|e| e.0.player == PlayerId::HOST) {
         match &event.kind {
@@ -231,9 +245,11 @@ fn trade_events(
                     info!("trade: {session:?} not shown, another menu is over the dialogue");
                     continue;
                 }
-                let view = rpg
-                    .trade_quotes(*session, &sheets, tick)
-                    .and_then(|q| trade_view(&rpg, &records, &items, &slots, *session, event.provider, q));
+                let data = inventory_data(db);
+                let view = rpg.trade_quotes(*session, &sheets, tick).and_then(|quotes| {
+                    let catalog = CarryCatalog { db, data: &data, equip: None };
+                    trade_view(&rpg, db, &magic.over(&catalog), &slots, *session, event.provider, quotes)
+                });
                 let Some(view) = view else {
                     warn!(
                         "trade: {session:?} with {:?} has no session or store",
@@ -251,9 +267,10 @@ fn trade_events(
                 };
                 commands.spawn((
                     UiScreenRoot(TRADE_SCREEN.into()),
-                    TradeScreen::new(view).with_title(title),
+                    TradeScreen::new(view).with_title(title).with_data(data),
                     open,
                     QuotedWith(rpg.barter_terms_with(event.provider, &sheets)),
+                    ComparedAt::default(),
                 ));
                 if let Err(e) = stack.0.push(&registry.0, TRADE_SCREEN) {
                     warn!("trade: {e:?}");
@@ -276,7 +293,43 @@ fn trade_events(
     }
     if changed {
         for (mut screen, open) in &mut screens {
-            refresh(&mut screen, *open, &rpg, &items, &slots, &sheets, tick, switched);
+            if reloaded {
+                screen.data = inventory_data(db);
+            }
+            refresh(&mut screen, *open, &rpg, db, &magic, &slots, &sheets, tick, switched);
+        }
+    }
+}
+
+/// Compares the item in the middle, of either side, with what the player wears: when it is another one, and when the RPG
+/// state or the records change (another piece worn, one worn down). The crate's path: `InventoryView::compare_with`.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn compare(
+    rpg: Res<Rpg>,
+    records: CarryRecords,
+    live: Option<Res<LiveRecords>>,
+    mut screens: Query<(&mut TradeScreen, &OpenTrade, &mut ComparedAt)>,
+) {
+    let Some(equip) = records.equip() else { return };
+    let changed = rpg.is_changed() || live.is_some_and(|live| live.is_changed());
+    let worn = &rpg.state.pc.loadout;
+    for (mut screen, open, mut at) in &mut screens {
+        let about = screen.about();
+        if !changed && about == at.0 {
+            continue;
+        }
+        at.0 = about;
+        let compare = about.and_then(|(pane, stack)| {
+            let from = match pane {
+                TradePane::Provider => &rpg.state.inventories.get(&open.provider)?.loadout,
+                TradePane::Player => worn,
+            };
+            let catalog = CarryCatalog { db: records.db(), data: &screen.data, equip: None };
+            let [of, mine] = [pane, TradePane::Player].map(|pane| screen.view.pane(pane));
+            Some((pane, of.compare_with(stack, from, mine, worn, equip, &catalog)?))
+        });
+        if screen.compare != compare {
+            screen.compare = compare;
         }
     }
 }
@@ -333,7 +386,7 @@ mod tests {
     };
     use super::super::{add_ui_router, end_closed_talk};
     use super::*;
-    use crate::inventory::GOLD;
+    use crate::inventory::{GOLD, ItemRecords};
 
     /// An app with the dialogue's and the trade screen's host systems, the player (100 gold, a
     /// spoon) talking to the merchant.
@@ -343,7 +396,12 @@ mod tests {
 
     /// [`app`] with what `more` adds before it is finished.
     fn app_with(more: impl FnOnce(&mut App)) -> (App, Entity) {
-        let db = Arc::new(records(None));
+        app_over(records(None), more)
+    }
+
+    /// [`app_with`] over the records `db`.
+    fn app_over(db: RecordDb, more: impl FnOnce(&mut App)) -> (App, Entity) {
+        let db = Arc::new(db);
         let mut rpg = Rpg::new(db.clone()).unwrap();
         assert!(rpg.add_actor(MERCHANT, &RecordId::new("arrille"), "Balmora"));
         for (item, n) in [(GOLD, 100), ("misc_spoon", 1)] {
@@ -492,6 +550,23 @@ mod tests {
                 .iter()
                 .all(|r| r.blocked.is_none())
         );
+    }
+
+    /// A stack partly in the deal says what is left of it and what that costs; back out of the deal, all of it again.
+    #[test]
+    fn a_stack_partly_in_the_deal_is_priced_by_what_is_left() {
+        let (mut app, dialogue) = app();
+        let (screen, OpenTrade { session, .. }) = open_trade(&mut app, dialogue);
+        let candle = stack(&app, SELLER, "misc_candle");
+        let row = |app: &mut App| rows(view(app, screen), TradePane::Provider).into_iter().find(|r| r.0 == "misc_candle").unwrap();
+        assert_eq!(row(&mut app), ("misc_candle".into(), 5, Some(15)));
+        request(&mut app, screen, ServiceRequest::Stage { session, side: Side::Buy, source: SELLER, stack: candle, count: 2 });
+        app.update();
+        assert_eq!(row(&mut app), ("misc_candle".into(), 3, Some(9)));
+        assert_eq!(view(&mut app, screen).deal().buy_total, 6, "the rest and the deal make the whole");
+        request(&mut app, screen, ServiceRequest::Unstage { session, line: 0, count: 2 });
+        app.update();
+        assert_eq!(row(&mut app), ("misc_candle".into(), 5, Some(15)));
     }
 
     /// How often a trade screen was written.
@@ -787,5 +862,89 @@ mod tests {
             100,
             "nothing traded"
         );
+    }
+
+    /// What the middle of the window says of `stack`, once the player is on it: a line per number, its difference with what
+    /// its colour says.
+    fn told(app: &mut App, screen: Entity, pane: TradePane, stack: StackId) -> Vec<String> {
+        use bevy::text::TextColor;
+        use bevy_ui::prelude::Text;
+        use sf_ui_bevy::UiPart;
+        fn below(world: &World, e: Entity) -> Vec<Entity> {
+            let children = world.get::<Children>(e).into_iter().flatten();
+            children.flat_map(|c| std::iter::once(*c).chain(below(world, *c))).collect()
+        }
+        let view = view(app, screen);
+        if view.focused_stack() != Some((pane, stack)) {
+            view.focus_row(pane, stack);
+        }
+        (0..3).for_each(|_| app.update());
+        let world = app.world();
+        let about = world.get::<sf_ui_screens::TradeParts>(screen).expect("the drawn window").about();
+        let is = |e: Entity, name: &str| world.get::<UiPart>(e).is_some_and(|p| p.0 == name);
+        let words = |e: &Entity| {
+            let text = crate::magic_window::unmarked(world.get::<Text>(*e)?.0.clone());
+            let colors = world.resource::<sf_ui_screens::ScreenColors>();
+            Some(match world.get::<TextColor>(*e)?.0 {
+                color if color == colors.better => format!("{text} (better)"),
+                color if color == colors.worse => format!("{text} (worse)"),
+                _ => text,
+            })
+        };
+        let lines = below(world, about).into_iter().filter(|e| is(*e, "sf-list-line"));
+        lines.map(|line| below(world, line).iter().filter_map(words).collect::<Vec<_>>().join(" ")).collect()
+    }
+
+    /// The numbers of a thing for sale stand in the drawn window as in a crate's: with their names, and the difference to
+    /// what the player wears. They follow another weapon in the hand and a piece worn down.
+    #[test]
+    fn a_weapon_says_its_damage_and_the_difference_to_the_worn_one() {
+        use bevy::prelude::{AssetPlugin, ImagePlugin, PickingPlugin, TransformPlugin};
+        use sf_rpg::AttrValue;
+        use tes3::esp::{Npc, ServiceFlags, Weapon, WeaponData};
+        let mut db = records(None);
+        crate::inventory_ui::tests::shipped_rows(&mut db);
+        let src = db.add_source("weapons", &[]);
+        for (id, slash_max) in [("zorp_blade", 9), ("zorp_knife", 5), ("zorp_club", 3)] {
+            let data = WeaponData { slash_max, weight: 6.0, value: 30, health: 100, ..WeaponData::default() };
+            db.define(src, RecordId::new(id), Weapon { id: id.into(), name: id.into(), data, ..Weapon::default() }).unwrap();
+        }
+        let mut trader = db.get::<Npc>(&RecordId::new("arrille")).unwrap().clone();
+        trader.ai_data.services = ServiceFlags::BARTERS_WEAPONS | ServiceFlags::BARTERS_MISC_ITEMS;
+        trader.inventory.push((1, String::from("zorp_blade").into()));
+        db.define(src, RecordId::new("arrille"), trader).unwrap();
+        let rules = mw_rpg::MwEquipRules::from_records(&db);
+
+        let (mut app, dialogue) = app_over(db, |app| {
+            app.add_plugins((TransformPlugin, AssetPlugin::default(), ImagePlugin::default(), bevy::image::TextureAtlasPlugin, bevy::text::TextPlugin, bevy::ui::UiPlugin))
+                .add_plugins((PickingPlugin, bevy::picking::InteractionPlugin, sf_ui_bevy::UiTextPlugin, sf_ui_screens::SfScreensPlugin));
+            let en: sf_ui::LanguageIdentifier = "en".parse().unwrap();
+            let path = "l10n/en/bevyrrowind.ftl";
+            let source = sf_ui::L10nSource { mod_id: "game".into(), locale: en.clone(), path: path.into(), text: mw_base::GAME.text(path) };
+            app.insert_resource(UiLocalizer(sf_ui::Localizer::build(&[en], &[source], false).0));
+        });
+        let mut rpg = app.world_mut().resource_mut::<Rpg>();
+        let mine = &mut rpg.state.pc.loadout;
+        let [knife, club] = ["zorp_knife", "zorp_club"].map(|item| mine.add(RecordId::new(item), 1, sf_rpg::Attrs::new()).unwrap());
+        rules.equip(mine, knife).unwrap();
+        app.insert_resource(crate::item_use::PcEquip(rules.clone()));
+
+        let (screen, _) = open_trade(&mut app, dialogue);
+        let (blade, bottle) = (stack(&app, SELLER, "zorp_blade"), stack(&app, SELLER, "misc_bottle"));
+        let (theirs, own) = (TradePane::Provider, TradePane::Player);
+        assert_eq!(told(&mut app, screen, theirs, blade), ["Damage 9 +4 (better)", "Weight 6", "Value 30"]);
+        assert_eq!(told(&mut app, screen, theirs, bottle), ["Weight 0", "Value 10"], "nothing to count, nothing to wear");
+        assert_eq!(told(&mut app, screen, own, club), ["Damage 3 -2 (worse)", "Weight 6", "Value 30"]);
+        assert_eq!(told(&mut app, screen, own, knife), ["Damage 5", "Weight 6", "Value 30"], "the worn one, against nothing");
+
+        // Another one in the hand, and the trader's worn down, while the player looks at it.
+        told(&mut app, screen, theirs, blade);
+        let mut rpg = app.world_mut().resource_mut::<Rpg>();
+        rules.equip(&mut rpg.state.pc.loadout, club).unwrap();
+        assert_eq!(told(&mut app, screen, theirs, blade), ["Damage 9 +6 (better)", "Weight 6", "Value 30"]);
+        let mut rpg = app.world_mut().resource_mut::<Rpg>();
+        let store = &mut rpg.state.inventories.get_mut(&MERCHANT).unwrap().loadout;
+        store.set_attr(blade, RecordId::new(mw_rpg::ATTR_HEALTH), Some(AttrValue::Int(50))).unwrap();
+        assert_eq!(told(&mut app, screen, theirs, blade)[..2], ["Damage 9 +6 (better)", "Condition 50"]);
     }
 }
