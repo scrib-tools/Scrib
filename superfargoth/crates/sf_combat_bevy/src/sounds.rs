@@ -9,7 +9,7 @@ use sf_combat::sounds::SoundTuning;
 
 use crate::{CombatData, Combatant};
 
-/// `combat.sound.*`, copied in by the host.
+/// `combat.sound.*`, live by `tuning.rs`.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct BlowSounds(pub SoundTuning);
 

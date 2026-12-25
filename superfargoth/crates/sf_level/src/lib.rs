@@ -24,12 +24,14 @@ use std::collections::HashSet;
 use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+mod cloth;
 mod effects;
 mod land;
 #[cfg(test)]
 mod land_tests;
 mod lights;
 mod mesh;
+mod movers;
 mod repeat;
 #[cfg(test)]
 mod repeat_tests;
@@ -39,10 +41,12 @@ mod scatter_tests;
 #[cfg(test)]
 mod tests;
 
+pub use cloth::{LevelCloth, LevelShelter, LevelWind};
 pub use effects::{EffectStands, StandingEffect};
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
+pub use movers::{LevelMover, MoverShape, Points};
 pub use repeat::Repeat;
 pub use scatter::{Clearing, Scatter, ScatterModel, ScatterSpecies};
 
@@ -103,6 +107,18 @@ pub struct Level {
     /// Effects that burn on in their places (see [`StandingEffect`]).
     #[serde(default)]
     pub standing: Vec<StandingEffect>,
+    /// Cloth that hangs here (see [`LevelCloth`]).
+    #[serde(default)]
+    pub cloths: Vec<LevelCloth>,
+    /// The wind, held fast; `None`: the weather's.
+    #[serde(default)]
+    pub wind: Option<LevelWind>,
+    /// Boxes with less wind in them (see [`LevelShelter`]).
+    #[serde(default)]
+    pub shelters: Vec<LevelShelter>,
+    /// Things sent on their way when asked (see [`LevelMover`]).
+    #[serde(default)]
+    pub movers: Vec<LevelMover>,
     /// Enclosed: no sky, this ambient (see [`Interior`]).
     #[serde(default)]
     pub interior: Option<Interior>,
@@ -713,7 +729,7 @@ impl Level {
             }
         }
         out.extend(self.lights.as_ref().and_then(LightRig::problem));
-        out.extend(self.effects.as_ref().and_then(EffectStands::problem).into_iter().chain(self.standing.iter().filter_map(StandingEffect::problem)));
+        self.problems_of_what_moves(&mut out);
         if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
             out.push("interior: ambient not finite".to_owned());
         }
@@ -742,6 +758,31 @@ impl Level {
             out.push(format!("spawn {:?}: empty carries item or zero count", s.name));
         }
         out
+    }
+
+    /// What does not stand still: effects, cloth and what is sent through it.
+    fn problems_of_what_moves(&self, out: &mut Vec<String>) {
+        out.extend(self.effects.as_ref().and_then(EffectStands::problem).into_iter().chain(self.standing.iter().filter_map(StandingEffect::problem)));
+        self.cloth_problems(out);
+    }
+
+    /// What is wrong with the cloths, the wind and its shelters, and what is sent through them.
+    fn cloth_problems(&self, out: &mut Vec<String>) {
+        out.extend(self.cloths.iter().enumerate().filter_map(|(i, c)| c.problem().map(|p| format!("cloth #{i} {:?}: {p}", c.kind))));
+        out.extend(self.wind.as_ref().and_then(LevelWind::problem).map(|p| format!("wind: {p}")));
+        out.extend(self.shelters.iter().enumerate().filter_map(|(i, s)| s.problem().map(|p| format!("shelter #{i}: {p}"))));
+        self.mover_problems(out);
+    }
+
+    /// What is wrong with the movers.
+    fn mover_problems(&self, out: &mut Vec<String>) {
+        let mut names = HashSet::new();
+        for m in &self.movers {
+            if !names.insert(m.name.to_ascii_lowercase()) {
+                out.push(format!("mover {:?} defined twice", m.name));
+            }
+            out.extend(m.problem().map(|p| format!("mover {:?}: {p}", m.name)));
+        }
     }
 
     /// What is wrong with `land_draw` and its land's layer names.

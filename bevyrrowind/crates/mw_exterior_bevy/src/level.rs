@@ -48,7 +48,9 @@ pub mod burning;
 pub mod cloud_lab;
 pub mod weather_lab;
 pub mod day;
+pub mod cloth;
 pub mod effects;
+pub mod movers;
 pub mod nav;
 mod pack;
 pub mod rock_lab;
@@ -111,6 +113,7 @@ mod creature_lab_reach_tests;
 pub mod texture_stream_lab;
 pub mod water_lab;
 pub mod weather_pick;
+pub mod wind;
 pub mod known;
 pub mod land;
 pub mod scatter;
@@ -381,6 +384,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     sparring_drinks::add(app, &setup.level);
     effects::add(app, &setup.level, &setup.worldspace);
     burning::add(app, &setup.level, &setup.worldspace);
+    cloth::add(app, &setup.level, &setup.worldspace);
+    movers::add(app, &setup.level, &setup.worldspace);
+    wind::add(app, &setup.level, &setup.worldspace);
     if setup.level.name == ai_lab::LEVEL
         && let Some(lab) = ai_lab::LabParts::of(&setup)
     {

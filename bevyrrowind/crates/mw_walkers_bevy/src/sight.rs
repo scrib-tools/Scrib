@@ -75,7 +75,7 @@ pub fn add<G: GroundProbe + Resource>(app: &mut App) {
     // The player's drawn weapon and sneak as concerns NPCs notice (AI28b).
     crate::actor_states::add(app);
     // Landed hits as damage the defender perceives (MA15b).
-    crate::hurt::add(app);
+    sf_ai_bevy::damage::add_hits(app);
     // The world's changes as concerns, their witnesses asked at event time (AI19c).
     crate::concerns::add::<G>(app);
     // The Fight rating as hostility on sight (MA10a).
