@@ -148,9 +148,9 @@ fn play(
 }
 
 /// Not here but on `fire-lab`: what is born where the rain lands (it never rains here), and flames that stand on something
-/// (`Upright`), which a stand would put out and light again every round.
+/// (`Upright`), which a stand would put out and light again every round. What lives in water alone is on `source-sea`.
 fn has_stand(effect: &EffectDef) -> bool {
-    effect.emitters.iter().any(|e| !e.shape.lands()) && !effect.emitters.iter().any(|e| e.facing == Facing::Upright)
+    effect.emitters.iter().any(|e| !e.shape.lands()) && !effect.emitters.iter().any(|e| e.facing == Facing::Upright) && !effect.below()
 }
 
 /// Moves what is born by the metre along its circle.
