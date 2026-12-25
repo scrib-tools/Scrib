@@ -274,6 +274,7 @@ sf_heat = { path = "superfargoth/crates/sf_heat", version = "0.1.0" }
 sf_heat_bevy = { path = "superfargoth/crates/sf_heat_bevy", version = "0.1.0" }
 sf_held_page_bevy = { path = "superfargoth/crates/sf_held_page_bevy", version = "0.1.0" }
 sf_human = { path = "superfargoth/crates/sf_human", version = "0.1.0" }
+sf_skin_bevy = { path = "superfargoth/crates/sf_skin_bevy", version = "0.1.0" }
 sf_ids = { path = "superfargoth/crates/sf_ids", version = "0.1.0" }
 sf_item_pictures_bevy = { path = "superfargoth/crates/sf_item_pictures_bevy", version = "0.1.0" }
 sf_lamp_place_bevy = { path = "superfargoth/crates/sf_lamp_place_bevy", version = "0.1.0" }
