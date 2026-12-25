@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Looking into the low sun: decision sheet (2026-12-25)</title>
+<style>
+  :root { color-scheme: light dark; --ink:#1b1d1f; --muted:#5f666c; --line:#d5d9dc; --bg:#f6f7f8; --card:#fff; --accent:#1f5f8b; --pick:#2f5d3a; --head:#e9edf0; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#e6e9eb; --muted:#9aa3aa; --line:#3a4147; --bg:#15181a; --card:#1e2225; --accent:#8cc0e6; --pick:#8fc79c; --head:#2a3035; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, sans-serif; overflow-wrap: break-word; }
+  main { max-width: 860px; margin: 0 auto; padding: 36px 20px 60px; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0 0 10px; } h2 { font-size: 20px; margin: 34px 0 10px; } h3 { font-size: 17px; margin: 0; }
+  p { margin: 0 0 12px; max-width: 70ch; } a { color: var(--accent); } .note { color: var(--muted); font-size: 14.5px; } .rec { color: var(--pick); font-weight: 600; }
+  canvas { display: block; width: 100%; height: auto; border-radius: 6px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+  button { font: inherit; color: var(--ink); background: var(--head); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-height: 44px; cursor: pointer; }
+  button[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  label { display: block; margin: 12px 0 0; } input[type=range] { width: 100%; min-height: 32px; accent-color: var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+  .card, .q { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; } .card p { margin: 8px 0 0; font-size: 15.5px; } .card.pick { border: 2px solid var(--pick); }
+  .q { margin: 10px 0; } .q p { margin: 4px 0 0; } li { margin: 0 0 8px; max-width: 70ch; }
+</style>
+</head>
+<body>
+<main>
+<h1>Looking into the low sun</h1>
+<p>Today a tree in front of the evening sun is cut out of the glow like paper. In all three options the light spills over the tree, less the more the tree hides the sun, and a wall stops it. <b>What you choose is how far the light reaches.</b></p>
+<p><span class="rec">We recommend A.</span> It is built, and it changes the picture only near the sun.</p>
+
+<h2>Try it</h2>
+<div class="row" role="group" aria-label="Option">
+  <button type="button" data-o="0" aria-pressed="false">Today</button>
+  <button type="button" data-o="A" aria-pressed="true">A: Hazy lens</button>
+  <button type="button" data-o="B" aria-pressed="false">B: Like the eye</button>
+  <button type="button" data-o="C" aria-pressed="false">C: Like Morrowind</button>
+</div>
+<canvas id="c" width="800" height="400" role="img" aria-label="A drawing of an evening sky with the sun, a tree, a roof and a wall"></canvas>
+<label>Where the sun stands <input id="x" type="range" min="60" max="740" value="246"></label>
+<p class="note">A drawing of the idea, not a picture of the game. In the game nobody has looked at it yet.</p>
+
+<h2>The three options</h2>
+<div class="grid">
+  <div class="card pick"><h3>A. Hazy lens</h3>
+    <p>A soft, wide glow over trees, roofs and ridges near the sun. Evenings feel warm and thick.</p>
+    <p><b>Cost:</b> none more, it is built. <b>Risk:</b> it can look milky; strength and reach are sliders in the test scene.</p></div>
+  <div class="card"><h3>B. Like the eye</h3>
+    <p>A small, strong glow that is gone a few sun widths away. Trees stay dark and sharp. The sun stings, the evening does not glow.</p>
+    <p><b>Cost:</b> small. <b>Risk:</b> hardly noticed.</p></div>
+  <div class="card"><h3>C. Like Morrowind</h3>
+    <p>A, and the whole screen turns orange as you look toward the sun, most when it is in the middle. You know it from the original.</p>
+    <p><b>Cost:</b> small. <b>Risk:</b> you see enemies in front of the sun worse, and our picture already darkens when you look at something bright.</p></div>
+</div>
+
+<h2>How others do it</h2>
+<ul>
+  <li><b>Morrowind, as OpenMW rebuilds it:</b> a glow picture over everything around the sun, and an orange tint over the whole screen. The tint is half strong at most, gone when the sun is 30 degrees from the middle, weak in the morning and full at midday. It shows in clear and cloudy weather, a little in fog, never in rain or storm. <a href="https://github.com/OpenMW/openmw/blob/6b464b5f36209d6026e945d9b568a23cc26ffc90/apps/openmw/mwrender/skyutil.cpp">Code</a>, <a href="https://github.com/OpenMW/openmw/blob/6b464b5f36209d6026e945d9b568a23cc26ffc90/files/openmw.cfg">numbers</a></li>
+  <li><b>Games made with Unity:</b> the artist lays pictures, such as rings and streaks, on a line through the sun. They fade with how much of the sun is seen. <a href="https://github.com/Unity-Technologies/Graphics/blob/09e812d2cbd497aa507fe67c07319cd9e384388c/Packages/com.unity.render-pipelines.core/Runtime/PostProcessing/LensFlareComponentSRP.cs">Code</a></li>
+  <li><b>Games on the DarkPlaces engine, a descendant of Quake:</b> a round glow over everything around a lamp, as strong as the lamp is seen. <a href="https://github.com/DarkPlacesEngine/DarkPlaces/blob/6d754e4372fea51fd97689231ecd2ebcbb4c9ad7/r_shadow.c">Code</a></li>
+  <li><b>The human eye:</b> Blender has the measured falloff. Six degrees from the sun it is about seven times weaker than option A, both compared with one degree. <a href="https://github.com/blender/blender/blob/5087d6fa7c838975ab2b2cad161d607fe94ca187/source/blender/compositor/cached_resources/intern/fog_glow_kernel.cc">Code</a></li>
+</ul>
+<p class="note">Articles by the makers of the big recent games could not be opened from our machines, so none is quoted. We leave out rings and streaks: they belong to a film camera.</p>
+
+<h2>Questions</h2>
+<div class="q"><h3>1. A, B or C?</h3><p class="rec">Recommended: A.</p></div>
+<div class="q"><h3>2. Should players get a slider for it in the options?</h3><p class="rec">Recommended: yes, down to none. Glare bothers some people.</p></div>
+</main>
+<script>
+const c = document.getElementById('c'), g = c.getContext('2d'), slide = document.getElementById('x');
+const W = 800, H = 400, Y = 215, R = 11, DEG = 22; // DEG: pixels a degree
+let option = 'A';
+// What stands before the sky, drawn once; its alpha is also what hides the sun.
+const front = Object.assign(document.createElement('canvas'), { width: W, height: H }), f = front.getContext('2d', { willReadFrequently: true });
+f.fillStyle = f.strokeStyle = '#15120f'; f.lineCap = 'round';
+f.fillRect(0, 330, W, 70);
+const branch = (x, y, a, l, w) => { if (l < 9) return; const u = x + Math.cos(a) * l, v = y - Math.sin(a) * l; f.lineWidth = w; f.beginPath(); f.moveTo(x, y); f.lineTo(u, v); f.stroke(); branch(u, v, a + .42, l * .76, w * .68); branch(u, v, a - .36, l * .79, w * .68); };
+branch(225, 332, 1.52, 74, 15);
+f.beginPath(); f.moveTo(400, 262); f.lineTo(490, 196); f.lineTo(580, 262); f.fill(); f.fillRect(415, 260, 150, 80);
+f.fillRect(640, 120, 110, 220);
+const alpha = f.getImageData(0, 0, W, H).data;
+function seen(x) { let n = 0; for (let i = 0; i < 64; i++) { const a = i * 2.39996, r = R * Math.sqrt((i + .5) / 64); n += alpha[(Math.round(Y + r * Math.sin(a)) * W + Math.round(x + r * Math.cos(a))) * 4 + 3] < 128; } return n / 64; }
+const wide = d => 1.5 * Math.pow(1 + (d / 1.5) ** 2, -1.5) + .3 * Math.exp(-d / 6), eye = d => 9.99 / (d + .02) ** 3 + 9.99 / (d + .02) ** 2;
+function glow(x, at, strength, reach) { const r = g.createRadialGradient(x, Y, 0, x, Y, reach); for (let i = 0; i <= 24; i++) { const t = (i / 24) ** 2, fade = 1 - t; r.addColorStop(t, `rgba(255,190,110,${Math.min(.95, strength * at(Math.max(t * reach / DEG, .25)) * fade)})`); } g.globalCompositeOperation = 'lighter'; g.fillStyle = r; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over'; }
+function draw() {
+  const x = +slide.value, s = seen(x), sky = g.createLinearGradient(0, 0, 0, 330);
+  sky.addColorStop(0, '#4a6486'); sky.addColorStop(.6, '#c08a68'); sky.addColorStop(1, '#dd9a5c');
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  glow(x, d => Math.exp(-d / 1.5), .8, 200);
+  g.fillStyle = '#fff6df'; g.beginPath(); g.arc(x, Y, R, 0, 7); g.fill();
+  g.drawImage(front, 0, 0);
+  if (option === 'A' || option === 'C') glow(x, wide, .8 * s, 420);
+  if (option === 'B') glow(x, d => eye(d) / eye(1), .5 * s, 420);
+  if (option === 'C') { g.fillStyle = `rgba(255,190,78,${.5 * s * Math.max(0, 1 - Math.abs(x - W / 2) / DEG / 30)})`; g.fillRect(0, 0, W, H); }
+}
+document.querySelectorAll('button').forEach(b => b.onclick = () => { option = b.dataset.o; document.querySelectorAll('button').forEach(o => o.setAttribute('aria-pressed', o === b)); draw(); });
+slide.oninput = draw; draw();
+</script>
+</body>
+</html>

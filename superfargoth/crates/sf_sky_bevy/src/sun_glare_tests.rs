@@ -131,11 +131,11 @@ impl Stage {
         stage
     }
 
-    fn thing(&mut self, mesh: Mesh, at: Vec3, bright: f32, alpha_mode: AlphaMode) {
+    fn thing(&mut self, mesh: Mesh, at: Vec3, bright: f32, alpha_mode: AlphaMode) -> Entity {
         let world = self.app.world_mut();
         let mesh = world.resource_mut::<Assets<Mesh>>().add(mesh);
         let material = world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial { base_color: Color::linear_rgb(bright, bright, bright), unlit: true, alpha_mode, ..default() });
-        world.spawn((Mesh3d(mesh), MeshMaterial3d(material), Transform::from_translation(at)));
+        world.spawn((Mesh3d(mesh), MeshMaterial3d(material), Transform::from_translation(at))).id()
     }
 
     /// Red of each pixel, once every pipeline is there and the glare has settled.
@@ -207,4 +207,30 @@ fn a_seen_sun_bleeds_over_a_dark_pole_and_a_hidden_one_does_not() {
     stage.thing(Cuboid::new(0.4, 0.4, 0.1).into(), Vec3::new(0.0, 0.0, -9.0), 0.0, AlphaMode::Opaque);
     let hidden = stage.shoot();
     assert!(at(&hidden, 15, 0) < 1e-4 && (at(&hidden, -15, 0) - SKY).abs() < 1e-3, "a hidden sun has none: {} {}", at(&hidden, 15, 0), at(&hidden, -15, 0));
+}
+
+#[test]
+#[ignore = "draws on a graphics adapter; lavapipe will do"]
+fn the_light_goes_in_small_steps_as_an_edge_passes_the_sun() {
+    // A disk of 40 pixels, so that an edge can stand at many places of it.
+    let radius = 20.0 / 320.0_f32;
+    let mut stage = Stage::new();
+    stage.app.world_mut().resource_mut::<SkyConfig>().0.sun_disk.angular_size = 2.0 * radius;
+    stage.thing(Circle::new(99.0 * radius).into(), Vec3::new(0.0, 0.0, -99.0), 1000.0, AlphaMode::Add);
+    // Where the light is read: dark, far from the disk.
+    stage.thing(Cuboid::new(0.2, 0.2, 0.1).into(), Vec3::new(0.0, 1.8, -10.0), 0.0, AlphaMode::Opaque);
+    let wall = stage.thing(Cuboid::new(4.0, 1.4, 0.1).into(), Vec3::new(-10.0, 0.0, -10.0), 0.0, AlphaMode::Opaque);
+    let light: Vec<f32> = (0..=10_u8)
+        .map(|step| {
+            // The wall's right edge goes from the disk's left rim to its right one.
+            let edge = (f32::from(step) / 5.0 - 1.0) * radius * 9.95;
+            stage.app.world_mut().get_mut::<Transform>(wall).expect("the wall").translation.x = edge - 2.0;
+            at(&stage.shoot(), 0, 57)
+        })
+        .collect();
+    let share: Vec<f32> = light.iter().map(|l| l / light[0]).collect();
+    eprintln!("left of the light, edge from rim to rim: {share:.2?}");
+    assert!(light[0] > 0.0 && share[10] < 0.05, "from all to nothing: {share:?}");
+    assert!((share[5] - 0.5).abs() < 0.08, "half the disk, half the light: {share:?}");
+    assert!(share.windows(2).all(|w| w[1] <= w[0] + 1e-3 && w[0] - w[1] < 0.2), "no jump: {share:?}");
 }
