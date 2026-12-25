@@ -17,7 +17,7 @@ The page: `python3 tools/ui-pictures-page.py docs/reviews/ui-pictures-2026-12-25
 
 ## Handoff (lane playtest)
 Built: the command (96 screens in the quiet look: 3 min 30 s on four cores, one screen in 2 to 5 s) and the page: "before" is batch 18 in the old look, "now" is
-fd8925491 (25 December, 09:34 Bangkok). Merged into `claude/ui` since then and not in the pictures: see `git log --first-parent`.
+787caf65b (25 December, 10:08 Bangkok). Merged into `claude/ui` since then and not in the pictures: see `git log --first-parent`.
 The old look was drawn once more in full (68d102c87), its faults are in a table of their own below; the page shows only the quiet look as "now".
 Next, in this order:
 1. After merges into `claude/ui`, when it has been quiet for some minutes: `bash tools/ui-pictures-round.sh <folder> "<attribution>"`, about 8 minutes once built (the first build takes 15). It does
@@ -29,7 +29,7 @@ Next, in this order:
 5. Meant, no faults: `creation window question` with a long text ends in half a line (it is prose one scrolls); `click` on `wear` finds texts off the screen (the view slides away to the bag); `hover` on `list`, `craft`, `trade`, `service list` and `container`
    says that something moves (it shows another row's facts).
 
-### Faults to point at, in fd8925491. Fixed on your branch already: ignore it.
+### Faults to point at, in 787caf65b. Fixed on your branch already: ignore it.
 | Lane | Screen | Fault |
 |---|---|---|
 | climb | `craft`, text at 150 % | The amount and "Make" are below the lower edge: one must scroll to find the button |
