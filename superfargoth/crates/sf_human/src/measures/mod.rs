@@ -5,9 +5,9 @@
 //! What is measured, the sliders and the ready people are records ([`Book`]): one more needs a file.
 
 mod book;
-mod fit;
-mod ruler;
-mod solve;
+pub(crate) mod fit;
+pub(crate) mod ruler;
+pub(crate) mod solve;
 
 #[cfg(test)]
 mod tests;

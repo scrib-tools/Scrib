@@ -29,7 +29,7 @@ Opened 2026-12-25. The survey of tools and licences is `docs/research/gnm-fittin
 - `sf_human`: `Deltas`, `evaluate`, the named points (`sf.human.point`, 68 of the face are Google's own), the Cholesky of `measures`.
 - `parry3d` (in the workspace) has nearest point on a mesh; an old head has a few hundred triangles, a plain loop is enough and keeps `sf_human` light.
 - `eos`, `scalismo`, `menpo3d`: C++, Scala, Python. The solve is one small linear system; the way is theirs, the code ours.
-- `png` (MIT/Apache, already built through `image`) for the page, in the tool only.
+- `image` (already used by `mw_bake`) packs the page's pictures, in the tool only.
 
 ## How
 Unknown: the numbers `z` of the face (standard deviations, `numbers` in the record) and where the old head sits (turn, shift, one size). The model is a sum, so each step
@@ -45,7 +45,7 @@ is one linear system `(I + sum JtJ / sigma^2) x = sum Jt r / sigma^2`, turn, shi
 what it does not say stays the average person's.
 
 **How sure.** `sure` = the share of how faces differ that this head pins down: 1 minus (spread left after the fit / spread among people), summed over the skin of the face. 0: we know nothing, 1: everything.
-`error`: how far the old corners lie from the new skin (middle and worst twentieth), in metres. A head far from any adult human (a snout) has a large `error`: it is written, marked `fits: false`, and the reason is said.
+`error`: how far the old corners lie from the new skin as it will be shown, no number past `farthest` (middle and worst twentieth), in metres. A head far from any adult human (a snout) has a large `error`: it is written, marked `fits: false`, and the reason is said.
 
 **Exaggeration.** `person(exaggerate)`: the numbers times one factor, each held inside `farthest`. The file keeps the numbers as found, so the factor can change without a new solve.
 
@@ -61,7 +61,9 @@ The last form is for detectors and for clicking by hand.
 `source` (hash of head, points, model and records: `is_for` says when it is old), `numbers`, `colours` (linear), `size`, `sure`, `error`, `fits`, `notes`. A person's file names its head; hair and beard stay parts.
 
 ## Open
-- **No real head and no real model has been opened by this.** Proven is: a made-up head whose numbers are known is found again, also from few polygons and from a wrong start.
+- **No real head and no real model has been opened by this.** Proven on a made-up head with six numbers, 4.6 mm from the average face: found again to 0.14 mm from 2,300 triangles
+  without points, the same from a head turned away with five points; from 196 triangles nearer than the average, but its nose is lost (the polygons jump over it). So points matter most for few polygons.
+- `sure` counts what the corners could tell when they are right; it does not know that a detail was between two corners. It is too good for coarse heads (0.92 for the 196 triangles).
 - Painted features (wrinkles, tattoos, a painted eye line) are not in the shape. Whether they come over is the page's question.
 - An old head with an open mouth or a painted smile: expression is not solved, it goes into the shape.
 - Size: the old head may be larger than life. `size` is written, not used: whether a game keeps large heads is `human-races`' choice.

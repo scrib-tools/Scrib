@@ -6,6 +6,7 @@
 
 mod deltas;
 mod evaluate;
+pub mod faces;
 mod file;
 pub mod measures;
 mod model;

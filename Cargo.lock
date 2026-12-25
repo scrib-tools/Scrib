@@ -5205,6 +5205,7 @@ dependencies = [
  "sf_controller",
  "sf_coords",
  "sf_emitters",
+ "sf_human",
  "sf_lod",
  "sf_map",
  "sf_map_bake",
