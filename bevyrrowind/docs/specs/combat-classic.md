@@ -18,8 +18,18 @@ Real blows through the whole step: `mw_player_bevy/src/tests_combat_person.rs`. 
 ## Industry comparison
 Opened in this run: OpenMW at `4e718b5` (gitlab.com/OpenMW/openmw): `apps/openmw/mwmechanics/{combat,difficultyscaling,creaturestats,character}.cpp`,
 `apps/openmw/mwclass/{npc,creature}.cpp`, `files/data-mw/scripts/omw/combat/{common,local}.lua` (armour, stagger and difficulty live there now),
-`apps/opencs/model/world/defaultgmsts.cpp` (fallback values). UESP is blocked from the cloud machine: nothing is claimed about Oblivion or Skyrim.
-Two more sources are owed (`COMMON.md` 12 a).
+`apps/opencs/model/world/defaultgmsts.cpp` (fallback values).
+Three games, opened 2026-12-25:
+
+| Game | Does a blow that touches land? | What skill does |
+|---|---|---|
+| Morrowind ([OpenMW `combat.cpp`](https://github.com/OpenMW/openmw/blob/6b464b5f36209d6026e945d9b568a23cc26ffc90/apps/openmw/mwmechanics/combat.cpp) 244, 316-350) | a roll 0..99 against the hit chance | raises the chance, not the damage |
+| Daggerfall ([Daggerfall Unity `FormulaHelper.cs`](https://github.com/Interkarma/daggerfall-unity/blob/509126a07fef1810df23238afc29442627b01064/Assets/Scripts/Game/Formulas/FormulaHelper.cs) 814-845) | a roll against skill, the armour of the part struck, stats; kept in 3..97 | raises the chance |
+| Oblivion ([UESP, the damage formula](https://en.uesp.net/wiki/Oblivion:The_Complete_Damage_Formula)) | its formula has no chance to hit | multiplies the damage: `0.2 + skill x 0.015`, the skill moved by Luck, both kept in 0..100 |
+
+By Oblivion the series had gone from a roll to a factor on the damage. We do the same with Morrowind's own numbers: its
+chance becomes the share (5 below), and the roll stays behind a switch for those who want it.
+
 
 ## Reuse check
 `mw_stats` has the fatigue term, maximum, regeneration, encumbrance and `MwGmst`; `defense.rs` has Strength term, armour rating and
