@@ -4,6 +4,7 @@ use std::time::Duration;
 
 mod attack;
 mod bench;
+mod bodies;
 mod controls;
 mod death;
 mod dev;
