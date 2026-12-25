@@ -4,5 +4,5 @@
 {
     "natural": (),
     // The same light, turned up: warm edges, bright eyes.
-    "painted": (scatter: 2.0, through: 1.6, oil: 1.4, iris: 1.6),
+    "painted": (scatter: 2.0, through: 1.6, oil: 1.4, iris: 1.28),
 }
