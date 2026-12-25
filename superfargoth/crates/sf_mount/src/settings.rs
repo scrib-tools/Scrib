@@ -10,7 +10,6 @@ macro_rules! knob {
 }
 
 /// `mounts.enabled`.
-// spec: superfargoth/docs/specs/mounts.md
 pub const MOUNTS_ENABLED: Def<bool> = def!(bool "mounts.enabled" = false)
     .help("Animals one can ride (off until the owner passed their look and their feel)")
     .source(Source::Guess)
@@ -27,5 +26,6 @@ knob!(/// The stand-in's legs.
 pub const TUNABLES: &[&dyn AnyDef] = &[&MOUNTS_ENABLED, &MOUNTS_CLIMB_S, &MOUNTS_HIPS, &MOUNTS_STRIDE, &MOUNTS_SWING_DEG];
 
 /// The switch, for the panel.
+// spec: superfargoth/docs/specs/mounts.md
 pub const MOUNTS: FeatureSwitch =
     FeatureSwitch::new(&MOUNTS_ENABLED).label("Mounts").effect(Effect::Skips).cost(&[Cost::Cpu("sf_mount_bevy::step"), Cost::Cpu("sf_mount_bevy::stand_in::draw")]).at(file!(), line!());

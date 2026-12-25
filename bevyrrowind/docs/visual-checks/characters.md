@@ -132,3 +132,11 @@ the streamed view: Shift+J mover gizmos, K foot placement on/off. `--off walkers
   no blink, no gap, no jump? (3) At camera `head`: do Jaw and Open mouth change the face?
 - Log: `level: 3 people`, no `human` warning, no shader error. Cost: console, camera still: `ab character.human.enabled false,true`.
 - Reachable (headless): `mw_exterior_bevy` `level/human_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.
+
+### HUM-2: Clothes follow the adjustable body (2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-human`. The clothes are cut from the square figures themselves, so they are as square; the right figure
+  is heavy and wears a cuirass over its shirt. Spec: superfargoth `human-dress.md`.
+- Do: Insert, "Clothes": each piece on and off on the left figure; then drag Leg length and Weight with the clothes on.
+- Questions: (1) Do the clothes follow the body, with no skin coming through? (2) Does the cuirass lie over the shirt everywhere and grow without bending?
+  (3) Everything off: is the body under it whole?
+- Log: no `human` warning. Reachable (headless): `mw_exterior_bevy` `level/human_tests.rs`. Status: awaiting owner.

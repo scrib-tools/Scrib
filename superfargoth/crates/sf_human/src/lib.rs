@@ -16,10 +16,11 @@ pub mod fit;
 mod look;
 pub mod measures;
 mod model;
+mod parts;
 pub mod races;
 mod rig;
 pub mod sample;
-pub mod settings;
+mod settings;
 
 #[cfg(test)]
 mod figure_tests;
@@ -36,6 +37,7 @@ pub use figure::{FigureError, HumanFigure, figure, figure_model, figure_wearing}
 pub use file::{FileError, MAGIC, VERSION};
 pub use look::{HumanLook, LookError, SurfaceLook};
 pub use model::{Corner, HumanModel, Joint, Mix, ModelError, Shape, ShapeKind, Surface, Twist, TwistRig, VertexGroup};
+pub use parts::{Part, Parts, PartsError};
 pub use rig::{HumanRig, JointMap, RigError, TWIST_JOINT, TwistedRig, rig};
 pub use settings::*;
 
