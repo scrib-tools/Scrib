@@ -87,6 +87,27 @@ fn the_same_seed_and_clock_give_the_same_patches() {
     assert_ne!(WeatherState::new(6).patches_between(&b, 0.0, 30.0 * DAY), all, "the seed changes them");
 }
 
+/// Under the middle of a patch the weather has the patch's name, before and after it the land's own.
+#[test]
+fn the_weather_over_a_place_is_called_by_the_patch_that_covers_it() {
+    let (b, r) = island();
+    let s = WeatherState::new(5);
+    let mut named = 0;
+    for e in s.patches_between(&b, 0.0, 60.0 * DAY) {
+        let site = r.site_at(e.target);
+        let over = s.site_under_patches(&b, &site, e.target, e.mid);
+        // One patch alone, whole and right over the place.
+        if site.len() != 1 || over.len() != 2 || over[1].1 < 0.9 {
+            continue;
+        }
+        named += 1;
+        assert_eq!(s.prevailing(&b, &over, e.mid), s.current(&b, e.row, e.mid), "at {} h", e.mid);
+        assert_ne!(s.prevailing(&b, &site, e.mid), s.current(&b, e.row, e.mid), "the land's own weather does not travel");
+    }
+    assert!(named > 3, "{named} patches looked at");
+    assert_eq!(s.prevailing(&b, &[], 12.0), None);
+}
+
 /// The local weather and the map are one sample, under patches too.
 #[test]
 fn the_map_at_the_camera_is_the_current_weather_under_patches() {
@@ -417,11 +438,13 @@ fn climates_are_drawn_as_letters() {
         corner: (-150.0, -100.0),
         legend: letters.into_iter().map(|(l, c)| (l, id(c).as_str().to_owned())).collect(),
         squares: rows.map(str::to_owned).to_vec(),
+        border_m: 40.0,
         relief: None,
     };
     let r = drawn([('w', "west"), ('e', "east")], ["wwe", " w"]).raster(&b).unwrap();
     assert_eq!((r.squares(), r.bounds().0), ((3, 2), DVec2::new(-150.0, -100.0)));
     assert_eq!((r.climate(0, 0), r.climate(2, 0)), (b.climate(&id("west")), b.climate(&id("east"))));
+    assert_eq!((r.site_at(DVec2::new(21.0, -50.0)).len(), r.site_at(DVec2::new(35.0, -50.0)).len()), (1, 2), "one climate goes over into the next in the drawing's own band");
     assert!(r.is_land(DVec2::new(0.0, 50.0)) && !r.is_land(DVec2::new(-100.0, 50.0)) && !r.is_land(DVec2::new(100.0, 50.0)));
     assert!(drawn([('w', "west"), ('e', "east")], ["wx", "w"]).raster(&b).is_err_and(|e| e.contains("'x'")), "a letter nobody explains");
     assert!(drawn([('w', "west"), ('e', "nowhere")], ["w", "w"]).raster(&b).is_err_and(|e| e.contains("nowhere")), "a climate nobody has");

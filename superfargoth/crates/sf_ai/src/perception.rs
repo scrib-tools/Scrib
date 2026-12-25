@@ -956,8 +956,10 @@ pub enum Exposure {
     /// Nobody is aware of them.
     #[default]
     Hidden,
-    /// Somebody looks, comes nearer or searches.
+    /// Somebody looks or comes nearer.
     Caution,
+    /// Somebody comes to look where they last placed them.
+    Searched,
     /// Somebody knows where they are.
     Detected,
 }
@@ -968,7 +970,8 @@ impl AwarenessBand {
     pub fn exposure(self) -> Exposure {
         match self {
             Self::Unaware => Exposure::Hidden,
-            Self::Curious | Self::Suspicious | Self::Searching => Exposure::Caution,
+            Self::Curious | Self::Suspicious => Exposure::Caution,
+            Self::Searching => Exposure::Searched,
             Self::Alerted => Exposure::Detected,
         }
     }

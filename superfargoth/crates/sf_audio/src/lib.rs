@@ -9,6 +9,7 @@ use sf_records::{RecordDb, RecordError, RecordId};
 
 mod ambience;
 mod attenuation;
+mod event_records;
 mod flight_records;
 mod footsteps;
 mod cue_records;
@@ -24,8 +25,9 @@ mod volume;
 
 pub use ambience::{AmbienceLayers, LoopChange, Space, reconcile_loops};
 pub use attenuation::{Attenuation, Rolloff};
+pub use event_records::{EVENT_KIND, EventDef, EventSounds};
 pub use flight_records::{FLIGHT_KIND, FlightSounds};
-pub use footsteps::{Foot, STEP_KIND, StepParams, StepRow, StepRows, StrideTimer};
+pub use footsteps::{Foot, STEP_KIND, Step, StepParams, StepRow, StepRows, StrideTimer};
 pub use group::{Cue, CueBank, SoundGroup, Variant};
 pub use cue_records::{CUE_KIND, CueDef};
 pub use impact_records::{IMPACT_KIND, ImpactSet, ImpactSounds};
@@ -34,7 +36,7 @@ pub use mood::{MUSIC_KIND, MoodWhen, MusicFacts, MusicMood, MusicMoods};
 pub use music::{MusicCommand, MusicPlayer, MusicVoiceId};
 pub use rng::Rng;
 pub use settings::{
-    FLIGHT_MAX_LOOPS, STEP_ENABLED, STEP_LAND_FULL_MPS, STEP_LAND_MIN_MPS, STEP_LOUD_MPS, STEP_QUIET_MPS, STEP_QUIET_VOLUME, STEP_RANGE_M,
+    EVENT_ENABLED, FLIGHT_MAX_LOOPS, STEP_ENABLED, STEP_LAND_FULL_MPS, STEP_LAND_MIN_MPS, STEP_LOUD_MPS, STEP_QUIET_MPS, STEP_QUIET_VOLUME, STEP_RANGE_M, STEP_SNEAK_VOLUME,
     IMPACT_BLOW_NS, IMPACT_BLOW_VOLUME, IMPACT_COOLDOWN_S, IMPACT_ENABLED, IMPACT_FULL_SPEED, IMPACT_MAX_PER_TICK, IMPACT_MIN_SPEED, IMPACT_MIN_VOLUME,
     IMPACT_OVERRIDE_RATIO, IMPACT_SLIDE_FADE_S, IMPACT_SLIDE_FULL, IMPACT_SLIDE_HOLD_S, IMPACT_SLIDE_MIN, IMPACT_SLIDE_MIN_LEVEL,
     MUSIC_BATTLE, MUSIC_BATTLE_HOLD_S, MUSIC_CROSSFADE_S, MUSIC_MIN_HOLD_S, SCRIPT_LINE_MAX_S, SCRIPT_OVERTIME_S, SCRIPT_SOUND, TUNABLES,
@@ -44,7 +46,8 @@ pub use volume::{
     gain_to_slider, slider_to_db, slider_to_gain,
 };
 
-/// Registers the kinds of this crate's records: the moods of the music, the sounds of a surface, those of a projectile, and the cues.
+/// Registers the kinds of this crate's records: the moods of the music, the sounds of a surface, those of a projectile, of a
+/// step and of an event, and the cues.
 ///
 /// # Errors
 /// One is registered already.
@@ -53,6 +56,7 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<ImpactSounds>(IMPACT_KIND)?;
     db.register_serde::<FlightSounds>(FLIGHT_KIND)?;
     db.register_serde::<StepRow>(STEP_KIND)?;
+    db.register_serde::<EventDef>(EVENT_KIND)?;
     db.register_serde::<CueDef>(CUE_KIND)
 }
 

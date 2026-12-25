@@ -93,7 +93,7 @@ use sf_controller_bevy::{Dormant, Held};
 use sf_interaction_bevy::HeldProp;
 use sf_controller_bevy::Mover;
 use sf_controller::balance::Footing;
-use sf_physics_bevy::stumble::{Footings, LostBalance, Shove, Stumbling};
+use sf_physics_bevy::stumble::{CHEST_AT, Footings, LostBalance, Shove, Stumbling};
 use sf_physics_bevy::{BodyProxies, ImpactOnCharacter, Ragdoll, RagdollFailed, RagdollGotUp, RagdollMode, RagdollSource, RagdollStats, ways_up};
 use sf_ragdoll::{RAGDOLL_COOK, RagdollDef, RagdollPolicy};
 use sf_records::RecordDb;
@@ -104,6 +104,8 @@ use sf_world_bevy::{ActiveWorldspace, PlacementSpawners, WorldPosOf, from_grid, 
 /// Adds physics to the streamed viewer. `db` gives item weights and the
 /// carryable lights (without it, items weigh their volume × 400 kg/m³).
 pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Option<Arc<RecordDb>>) {
+    crate::brushed::add(app);
+    crate::catch::add(app);
     let ragdolls = ragdoll_source(store.clone(), manifest.clone());
     let (body_store, body_manifest) = (store.clone(), manifest.clone());
     let bodies = move |model: &str| -> Option<Arc<BodyShape>> {
@@ -354,6 +356,9 @@ pub enum TakeoverKind {
     /// layer that holds it itself. Declined: the kinematic `HitReact` kick, or past [`KNOCKDOWN_IMPULSE`] the
     /// powered-ragdoll knockdown.
     Hit,
+    /// A push that costs a living, unheld character steps to catch itself (`crate::catch`): the layer pushes the body with its
+    /// balance reacting, and only that balance decides whether it falls. Declined: the engine's computed steps.
+    Stumble,
     /// A game-decided knockdown on a living, unheld character (combat's knockdown blow; the walkers' own impacts send
     /// [`Self::Hit`]): down along the blow, then up again.
     Knockdown,
@@ -433,7 +438,7 @@ pub(crate) fn knockdown(
     // Who ran out of steps goes down as from a blow, whatever the push was.
     let fallen: Vec<ImpactOnCharacter> = lost.iter_mut().flat_map(|l| l.read().copied().collect::<Vec<_>>()).filter_map(|l| {
         let (mover, _) = feet.get(l.entity).ok()?;
-        let point = mover.loco.position.offset(Vec3::Y * (0.7 * mover.params.height)); // tunables: const (the chest)
+        let point = mover.loco.position.offset(Vec3::Y * (CHEST_AT * mover.params.height));
         Some(ImpactOnCharacter { entity: l.entity, by: None, impulse: l.push.length().max(KNOCKDOWN_IMPULSE), point, direction: l.push.normalize_or_zero(), shape: None })
     }).collect();
     let falls = fallen.len();
@@ -450,7 +455,7 @@ pub(crate) fn knockdown(
         let footing = (i >= falls && mover && !held).then(|| feet.get(hit.entity).ok().and_then(|(m, now)| footings.ask(m, now, push))).flatten();
         let caught = footing.is_some_and(|f| f != Footing::Falls);
         if caught && let Some(shoves) = shoves.as_deref_mut() {
-            shoves.write(Shove { entity: hit.entity, push });
+            shoves.write(Shove { entity: hit.entity, push, at: Some(hit.point) });
         }
         if !action
             && !caught

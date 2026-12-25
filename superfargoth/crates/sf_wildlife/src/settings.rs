@@ -49,10 +49,10 @@ pub const WILDLIFE_DRINK_S: Def<f32> = def!(float "wildlife.drink_s" = 12.0)
     .group(Group::Characters);
 
 /// `wildlife.graze_s`.
-pub const WILDLIFE_GRAZE_S: Def<f32> = def!(float "wildlife.graze_s" = 20.0)
+pub const WILDLIFE_GRAZE_S: Def<f32> = def!(float "wildlife.graze_s" = 60.0)
     .range(0.0, 300.0)
     .unit(Unit::Seconds)
-    .help("Wild animals: the longest stand between two walks")
+    .help("Wild animals: the longest stand between two walks (0 A.D. feeds up to 60 s: specs/wildlife.md)")
     .source(Source::Guess)
     .group(Group::Characters);
 
@@ -60,6 +60,69 @@ pub const WILDLIFE_GRAZE_S: Def<f32> = def!(float "wildlife.graze_s" = 20.0)
 pub const WILDLIFE_TURN_RPS: Def<f32> = def!(float "wildlife.turn_rps" = 3.0)
     .range(0.1, 20.0)
     .help("Wild animals: how fast one turns, radians a second")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+/// `wildlife.straggle_s`.
+pub const WILDLIFE_STRAGGLE_S: Def<f32> = def!(float "wildlife.straggle_s" = 6.0)
+    .range(0.0, 60.0)
+    .unit(Unit::Seconds)
+    .help("Wild animals: when a herd wanders on, its last member sets out this long after the first")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+/// `wildlife.warn_s`.
+pub const WILDLIFE_WARN_S: Def<f32> = def!(float "wildlife.warn_s" = 4.0)
+    .range(0.5, 30.0)
+    .unit(Unit::Seconds)
+    .help("Wild animals: how long a big one warns whoever stays too near before it charges; it never charges without")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+/// `wildlife.grudge_s`.
+pub const WILDLIFE_GRUDGE_S: Def<f32> = def!(float "wildlife.grudge_s" = 20.0)
+    .range(0.0, 300.0)
+    .unit(Unit::Seconds)
+    .help("Wild animals: how long a herd that was struck fights back or runs")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+/// `wildlife.eat_s`.
+pub const WILDLIFE_EAT_S: Def<f32> = def!(float "wildlife.eat_s" = 20.0)
+    .range(0.0, 300.0)
+    .unit(Unit::Seconds)
+    .help("Wild animals: how long a hunter stays at what it killed")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+/// `wildlife.carcass_s`.
+pub const WILDLIFE_CARCASS_S: Def<f32> = def!(float "wildlife.carcass_s" = 120.0)
+    .range(1.0, 3600.0)
+    .unit(Unit::Seconds)
+    .help("Wild animals: how long a dead one lies there")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+/// `wildlife.regrow_days`.
+pub const WILDLIFE_REGROW_DAYS: Def<f32> = def!(float "wildlife.regrow_days" = 3.0)
+    .range(0.0, 60.0)
+    .help("Wild animals: days of the world until a herd has back one that was killed (the owner's answer, 2026-12-25)")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+/// `wildlife.rear_deg`.
+pub const WILDLIFE_REAR_DEG: Def<f32> = def!(float "wildlife.rear_deg" = 24.0)
+    .range(0.0, 60.0)
+    .unit(Unit::Degrees)
+    .help("Wild animals, the plain stand-in: how high one that warns rears up")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+/// `wildlife.rear_s`.
+pub const WILDLIFE_REAR_S: Def<f32> = def!(float "wildlife.rear_s" = 1.0)
+    .range(0.2, 5.0)
+    .unit(Unit::Seconds)
+    .help("Wild animals, the plain stand-in: from one rearing of one that warns to the next")
     .source(Source::Guess)
     .group(Group::Characters);
 
@@ -97,11 +160,20 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &WILDLIFE_DRINK_S,
     &WILDLIFE_GRAZE_S,
     &WILDLIFE_TURN_RPS,
+    &WILDLIFE_STRAGGLE_S,
+    &WILDLIFE_WARN_S,
+    &WILDLIFE_GRUDGE_S,
+    &WILDLIFE_EAT_S,
+    &WILDLIFE_CARCASS_S,
+    &WILDLIFE_REGROW_DAYS,
+    &WILDLIFE_REAR_DEG,
+    &WILDLIFE_REAR_S,
     &WILDLIFE_STRIDE,
     &WILDLIFE_SWING_DEG,
     &WILDLIFE_SETTLE_S,
 ];
 
 /// The feature switch on [`WILDLIFE_ENABLED`].
+// spec: superfargoth/docs/specs/wildlife.md
 pub const WILDLIFE: FeatureSwitch =
     FeatureSwitch::new(&WILDLIFE_ENABLED).label("Wild animals").effect(Effect::Skips).cost(&[Cost::Cpu("sf_wildlife_bevy::step"), Cost::Cpu("sf_wildlife_bevy::stand_in::draw")]).at(file!(), line!());

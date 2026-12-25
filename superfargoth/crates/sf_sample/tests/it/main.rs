@@ -5,6 +5,7 @@ use std::time::Duration;
 mod attack;
 mod bench;
 mod bodies;
+mod changes;
 mod controls;
 mod death;
 mod dev;
@@ -34,6 +35,7 @@ mod start;
 mod talk;
 mod use_objects;
 mod world;
+mod yard;
 
 use bevy::MinimalPlugins;
 use bevy::image::TextureAtlasPlugin;

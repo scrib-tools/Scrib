@@ -7,6 +7,8 @@
 //! - **A change** keeps the joints' entities and moves them. The new meshes and a new asset of inverse binds (the renderer keeps a
 //!   skin's matrices by that asset) come in together with them, once they had time to reach the graphics card.
 //! - **Render layers:** Bevy hands none to children, so every mesh takes those of the person's entity, now and when they change.
+//! - **On a stage** (`sf_character_bevy::OnStage` on the person's entity): that crate copies the meshes under whatever stands there. Its
+//!   look comes before the poses, so it is asked once more behind a new figure: the copies change in the frame it is shown.
 //! - **Expressions** only write the meshes' morph weights: nothing is built.
 //! - **Moved by a game's clips** (`docs/specs/human-rig.md`): [`HumanMover`] beside the [`Animator`] and its bones. The fit to the skeleton
 //!   is part of the same build, and mesh, binds, scale and proportions change in one frame, one in which the bones are written.
@@ -18,7 +20,7 @@ use std::sync::Arc;
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_asset::{Assets, Handle};
-use bevy_camera::visibility::{DynamicSkinnedMeshBounds, RenderLayers, Visibility};
+use bevy_camera::visibility::{DynamicSkinnedMeshBounds, RenderLayers, Visibility, VisibilitySystems};
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_log::{debug, warn};
@@ -33,15 +35,21 @@ use bevy_transform::components::Transform;
 use futures_lite::future;
 use sf_anim_bevy::{AnimSystems, Animator, BodyProportions, BodyTwists, SkeletonBinding, spawn_twists};
 use sf_character::RigMap;
-use sf_character_bevy::SETTLE_FRAMES;
+use sf_character_bevy::{OnStage, SETTLE_FRAMES, StageCopySystems, sync_stage_copies};
+use sf_human::races::RaceMember;
 use sf_human::{HUMAN, HUMAN_ENABLED, HumanModel, HumanShape, SurfaceLook};
+use sf_skin_bevy::{BodyPart, SkinSystems};
 use sf_tunables_bevy::TunablesAppExt;
 
 mod library;
 mod make;
 
 #[cfg(test)]
+mod library_tests;
+#[cfg(test)]
 mod moving_tests;
+#[cfg(test)]
+mod stage_look_tests;
 #[cfg(test)]
 mod tests;
 
@@ -62,12 +70,14 @@ pub struct Human {
     pub expressions: HumanShape,
     /// What is worn: garments of the library by name, in any order. A change makes the person anew.
     pub worn: Vec<String>,
+    /// Someone of a people of the library, with its build and skin; `shape` comes on top. A change makes the person anew.
+    pub member: Option<RaceMember>,
 }
 
 impl Default for Human {
     /// The made-up human as it is.
     fn default() -> Self {
-        Self { model: MADE_UP.to_owned(), shape: HumanShape::default(), expressions: HumanShape::default(), worn: Vec::new() }
+        Self { model: MADE_UP.to_owned(), shape: HumanShape::default(), expressions: HumanShape::default(), worn: Vec::new(), member: None }
     }
 }
 
@@ -109,10 +119,17 @@ struct Ready {
     model: Arc<HumanModel>,
     hung: Option<Hung>,
     joints: Vec<Vec3>,
-    /// Mesh, material, live expressions.
-    parts: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Vec<String>)>,
+    parts: Vec<ReadyPart>,
     bindposes: Handle<SkinnedMeshInverseBindposes>,
     from: u32,
+}
+
+struct ReadyPart {
+    mesh: Handle<Mesh>,
+    material: Handle<StandardMaterial>,
+    /// How it answers to light.
+    light: Option<String>,
+    live: Vec<String>,
 }
 
 impl HumanBody {
@@ -132,6 +149,12 @@ impl HumanBody {
     #[must_use]
     pub fn shape(&self) -> Option<&HumanShape> {
         self.shown.as_ref().map(|(wish, _)| &wish.shape)
+    }
+
+    /// Of which people the figure is that is shown, and who of them.
+    #[must_use]
+    pub fn member(&self) -> Option<&RaceMember> {
+        self.shown.as_ref()?.0.member.as_ref()
     }
 
     /// Whether a game's clips move it ([`HumanMover`]).
@@ -177,29 +200,39 @@ pub struct HumanStats {
     pub last_ms: f32,
 }
 
-/// One material for each surface, for all people.
+/// A surface's name; with the bits of its colour where that is a person's own.
+type SurfaceKey = (String, Option<[u32; 3]>);
+
+/// One material for each surface, for all people, and one more for each colour of skin.
 #[derive(Resource, Default)]
-struct SurfaceMaterials(HashMap<String, (SurfaceLook, Handle<StandardMaterial>)>);
+struct SurfaceMaterials(HashMap<SurfaceKey, (SurfaceLook, Handle<StandardMaterial>)>);
 
 impl SurfaceMaterials {
-    fn get(&mut self, name: &str, look: SurfaceLook, materials: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
+    fn get(&mut self, name: &str, look: &SurfaceLook, own: bool, materials: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
         let [r, g, b] = look.color;
         let (color, roughness) = (Color::linear_rgb(r, g, b), look.roughness);
-        if let Some((known, handle)) = self.0.get_mut(name) {
-            if *known != look
+        let key = (name.to_owned(), own.then(|| look.color.map(f32::to_bits)));
+        if let Some((known, handle)) = self.0.get_mut(&key) {
+            if known != look
                 && let Some(mut material) = materials.get_mut(&*handle)
             {
                 material.base_color = color;
                 material.perceptual_roughness = roughness;
-                *known = look;
+                known.clone_from(look);
             }
             return handle.clone();
         }
+        // The colours of people who are gone go too.
+        self.0.retain(|(_, own), (_, handle)| own.is_none() || matches!(handle, Handle::Strong(held) if Arc::strong_count(held) > 1));
         let handle = materials.add(StandardMaterial { base_color: color, perceptual_roughness: roughness, ..StandardMaterial::default() });
-        self.0.insert(name.to_owned(), (look, handle.clone()));
+        self.0.insert(key, (look.clone(), handle.clone()));
         handle
     }
 }
+
+/// When new figures come into the scene, in `PostUpdate`.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct HumanSystems;
 
 /// Shows every [`Human`]. After `TunablesPlugin` and the renderer's plugins.
 pub struct HumanPlugin;
@@ -222,6 +255,20 @@ impl Plugin for HumanPlugin {
                     // A new figure is shown between a clip's pose and the bones that are written from it.
                     .after(AnimSystems::Evaluate)
                     .before(AnimSystems::Apply)
+                    // A new mesh has its skin in the frame it is shown.
+                    .before(SkinSystems)
+                    .in_set(HumanSystems)
+                    .before(TransformSystems::Propagate),
+            )
+            // The stage's own look came before this frame's poses, so before a new figure: else it would draw one frame of nobody.
+            .add_systems(
+                PostUpdate,
+                sync_stage_copies
+                    .run_if(|new: Query<(), (With<OnStage>, Changed<HumanBody>)>| !new.is_empty())
+                    .after(HumanSystems)
+                    .after(StageCopySystems)
+                    .before(SkinSystems)
+                    .before(VisibilitySystems::VisibilityPropagate)
                     .before(TransformSystems::Propagate),
             );
     }
@@ -265,7 +312,12 @@ fn build(
                             warn!("{line}");
                         }
                     }
-                    let parts = made.parts.into_iter().map(|p| (meshes.add(p.mesh), surfaces.get(&p.surface, p.look, &mut materials), p.live)).collect();
+                    let parts = made.parts.into_iter().map(|p| ReadyPart {
+                        mesh: meshes.add(p.mesh),
+                        material: surfaces.get(&p.surface, &p.look, p.own, &mut materials),
+                        light: p.look.light,
+                        live: p.live,
+                    }).collect();
                     // The first figure has none to take the place of.
                     let wait = if b.root.is_some() { SETTLE_FRAMES } else { 0 };
                     let bindposes = bindposes.add(made.bindposes);
@@ -284,7 +336,7 @@ fn build(
         b.stale |= human.is_changed() || library.is_changed() || b.asked.as_ref().is_some_and(|w| w.on != on);
         if b.stale && b.task.is_none() {
             b.stale = false;
-            let wish = Wish { model: human.model.clone(), shape: human.shape.clone(), worn: human.worn.clone(), on, version: library.version };
+            let wish = Wish { model: human.model.clone(), shape: human.shape.clone(), worn: human.worn.clone(), member: human.member.clone(), on, version: library.version };
             if b.asked.as_ref() != Some(&wish) {
                 b.asked = Some(wish.clone());
                 let library = library.clone();
@@ -343,7 +395,7 @@ fn show(
     for old in body.parts.drain(..) {
         commands.entity(old.entity).try_despawn();
     }
-    for (mesh, material, live) in parts {
+    for ReadyPart { mesh, material, light, live } in parts {
         let mut e = commands.spawn((
             Mesh3d(mesh),
             MeshMaterial3d(material),
@@ -356,6 +408,9 @@ fn show(
         ));
         if let Some(layers) = layers {
             e.insert(layers.clone());
+        }
+        if let Some(light) = light {
+            e.insert(BodyPart(light));
         }
         if !live.is_empty() {
             e.insert(MeshMorphWeights::Value { weights: weights(human, &live).collect() });

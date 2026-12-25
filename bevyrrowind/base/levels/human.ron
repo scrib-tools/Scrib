@@ -16,8 +16,8 @@
         (name: "floor", shape: Ground(size: (30.0, 30.0)), at: (0.0, 0.0, 0.0)),
     ],
     humans: [
-        (model: "made-up", at: (-1.5, 0.0, 0.0), does: "walk", worn: ["shirt", "trousers", "boots", "hair"]),
-        (model: "made-up", at: (0.0, 0.0, 0.0), does: "walk", shape: [("legs", 1.0)], worn: ["trousers", "boots", "hair"]),
-        (model: "made-up", at: (1.5, 0.0, 0.0), does: "walk", shape: [("body_000", 1.5)], worn: ["shirt", "cuirass", "trousers", "boots", "hair"]),
+        (model: "made-up", at: (-1.5, 0.0, 0.0), does: "walk", worn: ["shirt", "trousers", "boots", "long_hair"]),
+        (model: "made-up", at: (0.0, 0.0, 0.0), does: "walk", shape: [("legs", 1.0)], worn: ["trousers", "boots", "long_hair", "helmet"]),
+        (model: "made-up", at: (1.5, 0.0, 0.0), does: "walk", shape: [("weight", 1.5)], worn: ["shirt", "cuirass", "trousers", "boots", "hair"]),
     ],
 )

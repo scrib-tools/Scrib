@@ -21,6 +21,7 @@ use bevy_mesh::skinning::SkinnedMesh;
 use bevy_pbr::{MeshMaterial3d, StandardMaterial};
 use bevy_transform::components::GlobalTransform;
 use sf_character::Readiness;
+use sf_skin_bevy::Undressed;
 use sf_view_bevy::Offscreen;
 
 use crate::held::HeldProps;
@@ -47,7 +48,7 @@ pub struct StageCopy;
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct StageCopySystems;
 
-type Part = (With<Mesh3d>, With<MeshMaterial3d<StandardMaterial>>, Without<ViewCopy>);
+type Part = (With<Mesh3d>, Or<(With<MeshMaterial3d<StandardMaterial>>, With<Undressed>)>, Without<ViewCopy>);
 
 /// Whether a character is on the stage, or left it this frame (its copies and its double still have to go).
 pub(crate) fn stage_in_use(staged: Query<(), With<OnStage>>, mut gone: RemovedComponents<OnStage>) -> bool {
@@ -56,9 +57,10 @@ pub(crate) fn stage_in_use(staged: Query<(), With<OnStage>>, mut gone: RemovedCo
     left || !staged.is_empty()
 }
 
-/// Every mesh of a staged character has its copy; the copies of a character that left the stage go.
+/// Every mesh of a staged character has its copy; the copies of a character that left the stage go. It runs in [`StageCopySystems`]. A crate
+/// that puts new meshes under a staged entity later in the frame than that runs it once more behind them.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)] // system parameters
-pub(crate) fn sync_stage_copies(
+pub fn sync_stage_copies(
     mut commands: Commands,
     mut staged: Query<(Entity, &OnStage, Option<&mut StageDouble>, Option<&StageReadiness>, Option<&HeldProps>)>,
     mut gone: RemovedComponents<OnStage>,

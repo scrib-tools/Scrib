@@ -62,7 +62,7 @@ use bevy_math::{Quat, Vec2, Vec3};
 use bevy_time::{Fixed, Time};
 use bevy_transform::components::Transform;
 use sf_anim_bevy::{AnimSystems, Animator};
-use sf_anim_graph::{CompiledGraph, GroundSample, NodeKind, ParamId, SlotId};
+use sf_anim_graph::{CompiledGraph, GroundSample, NodeKind, ParamId, Params, SlotId};
 use sf_controller::{
     AvoidAgent, Avoidance, CharacterFrame, Gait, GroundHit, KinematicMover, MoveInput, ProbeQuery,
     RootDelta, TurnClip, TurnInput, TurnSteps,
@@ -73,6 +73,9 @@ pub use sf_controller::{
 };
 use sf_coords::WorldPos;
 use sf_diag_bevy::DiagCounters;
+
+mod way;
+pub use way::{WAY_FAR, Way, WayMeter};
 
 #[cfg(test)]
 mod tests;
@@ -217,6 +220,7 @@ pub struct Mover {
     /// The animator (and feed generation) the dormant feed was last written to: a dormant
     /// mover's feed is constant, so it is written once, not every frame ([`feed_animators`]).
     fed_dormant: Option<(Entity, u32)>,
+    way: WayMeter,
 }
 
 /// The feed's locomotion state, kept between frames for hysteresis.
@@ -263,6 +267,7 @@ impl Mover {
             turn_value: 0.0,
             carried: false,
             fed_dormant: None,
+            way: WayMeter::default(),
         }
     }
 
@@ -283,6 +288,7 @@ impl Mover {
         self.turn = BodyTurn::default();
         self.steps = TurnSteps::default();
         self.turn_value = 0.0;
+        self.way = WayMeter::default();
     }
 
     /// The drawn body still turns in place behind the yaw (a turn clip plays, or its rest settles): a host that plays a
@@ -411,6 +417,11 @@ pub struct AnimParamNames {
     /// Bool: the applied intent holds a facing apart from its travel (`desired_facing`), so the graph plays its
     /// directional steps (backward, sideways) instead of the forward gait.
     pub strafing: Option<String>,
+    /// Float: metres gone since the body stood, in its unscaled skeleton ([`WayMeter`]).
+    pub way_gone: Option<String>,
+    /// Float: minus the metres left to where a braking body comes to rest, in its unscaled skeleton; [`WAY_FAR`] while it
+    /// does not brake on the ground ([`WayMeter`]).
+    pub way_left: Option<String>,
     /// The graph's turn-in-place clips ([`TurnClipNames`]).
     pub turn_clips: Option<TurnClipNames>,
 }
@@ -1113,6 +1124,28 @@ struct FedParams {
     speed: Option<ParamId>,
     strafing: Option<ParamId>,
     turn_clip: Option<ParamId>,
+    way_gone: Option<ParamId>,
+    way_left: Option<ParamId>,
+}
+
+impl FedParams {
+    /// Writes one mover's values to the parameters its graph has.
+    fn write(self, params: &mut Params, v: FeedValues, turn_clip: f32, strafing: bool, way: Way) {
+        for (id, on) in [(self.moving, v.moving), (self.running, v.running), (self.strafing, strafing)] {
+            if let Some(id) = id {
+                params.set_bool(id, on);
+            }
+        }
+        if let Some(id) = self.direction {
+            params.set_vec2(id, v.direction);
+        }
+        let floats = [(self.turn, v.turn), (self.turn_clip, turn_clip), (self.speed, v.speed), (self.way_gone, way.gone), (self.way_left, way.left)];
+        for (id, value) in floats {
+            if let Some(id) = id {
+                params.set_float(id, value);
+            }
+        }
+    }
 }
 
 /// [`AnimParamNames`] resolved once per compiled graph, not per mover and frame: a name lookup
@@ -1141,6 +1174,8 @@ impl FeedParamIds {
             turn: id(&names.turn),
             speed: id(&names.speed),
             strafing: id(&names.strafing),
+            way_gone: id(&names.way_gone),
+            way_left: id(&names.way_left),
             turn_clip: names.turn_clips.as_ref().and_then(|t| graph.param(&t.param)),
         };
         self.graphs.push((Arc::downgrade(graph), ids));
@@ -1208,6 +1243,15 @@ fn feed_animators<G: GroundProbe + Resource>(
         m.gait = v.gait();
         // Mover space -> the body's unscaled skeleton space.
         let inv = m.body_scale.recip();
+        let way = if dormant {
+            m.way = WayMeter::default();
+            Way::default()
+        } else {
+            let wants = m.applied.desired_velocity.length_squared() >= 1e-6;
+            let m = &mut *m;
+            let drawn = (m.drawn().position, m.drawn_moved);
+            m.way.step(&m.loco, &m.params, drawn, (wants, v.moving), inv)
+        };
         let a = &mut *animator;
         a.drive.velocity = v.velocity * inv;
         let drawn = m.drawn_frame();
@@ -1217,6 +1261,9 @@ fn feed_animators<G: GroundProbe + Resource>(
             drawn.dir_to_local(m.loco.motion.acceleration) * inv
         };
         a.drive.turn_rate = v.turn;
+        // The mover stands up to a tick ahead of the drawn root; the strides are fitted anew each update, so it does not matter.
+        let level = f32::midpoint(inv.x, inv.z);
+        a.drive.stop = m.applied.stop.filter(|_| !dormant).map(|s| (s.way * level, s.coast * level));
         // The drawn root's motion this frame (smooth at any frame rate, unlike
         // the tick's), composed until the graph's next update consumes it (A2
         // updates every other frame, AN-1); zero while dormant and after a snap.
@@ -1228,28 +1275,9 @@ fn feed_animators<G: GroundProbe + Resource>(
         a.drive.release_feet |= m.turn.gave_up();
         a.drive.settles = m.settles;
         a.drive.sway = f32::from(on_feet(&m));
-        let params = &mut a.instance.params;
-        if let Some(id) = ids.moving {
-            params.set_bool(id, v.moving);
-        }
-        if let Some(id) = ids.direction {
-            params.set_vec2(id, v.direction);
-        }
-        if let Some(id) = ids.running {
-            params.set_bool(id, v.running);
-        }
-        if let Some(id) = ids.turn {
-            params.set_float(id, if v.moving || steps { v.turn } else { 0.0 });
-        }
-        if let Some(id) = ids.turn_clip {
-            params.set_float(id, m.turn_value);
-        }
-        if let Some(id) = ids.speed {
-            params.set_float(id, v.speed);
-        }
-        if let Some(id) = ids.strafing {
-            params.set_bool(id, !dormant && m.applied.desired_facing.is_some());
-        }
+        let turn = if v.moving || steps { v.turn } else { 0.0 };
+        let strafing = !dormant && m.applied.desired_facing.is_some();
+        ids.write(&mut a.instance.params, FeedValues { turn, ..v }, m.turn_value, strafing, way);
         if (dormant && !grounded) || !settings.foot_probes {
             FootProbes::drop_samples(a);
         } else if ground.is_some() {

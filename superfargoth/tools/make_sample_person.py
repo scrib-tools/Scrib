@@ -12,7 +12,7 @@ import json
 import struct
 import sys
 
-CLIPS = ["Idle_Loop", "Walk_Loop", "Jog_Fwd_Loop", "Sprint_Loop", "Jump_Loop", "Swim_Idle_Loop", "Swim_Fwd_Loop"]
+CLIPS = ["Idle_Loop", "Walk_Loop", "Jog_Fwd_Loop", "Sprint_Loop", "Jump_Loop", "Swim_Idle_Loop", "Swim_Fwd_Loop", "Idle_Talking_Loop"]
 ATTRIBUTES = ["POSITION", "NORMAL", "JOINTS_0", "WEIGHTS_0"]
 SIZE = {5121: 1, 5123: 2, 5125: 4, 5126: 4}
 FORMAT = {5121: "B", 5123: "H", 5125: "I", 5126: "f"}

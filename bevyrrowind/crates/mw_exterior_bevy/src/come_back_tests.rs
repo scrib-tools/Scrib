@@ -93,6 +93,7 @@ pub(crate) fn content_game(root: &Path, extra: impl FnOnce(&mut App)) -> App {
             .init_resource::<AiDirectives>()
             .init_resource::<AiRuns>()
             .init_resource::<FollowEnds>()
+            .init_resource::<sf_wildlife_bevy::WildlifeLosses>()
             .insert_resource(sf_crime_bevy::CrimeView { players: vec![thief()], ..default() })
             .add_plugins(sf_map_bevy::MapPlugin)
             .insert_resource(sf_map_bevy::MapBookRes(map_book()))
@@ -208,7 +209,7 @@ pub(crate) fn play(app: &mut App) {
         assert_eq!(rpg.state.world.journal.for_quest(&id("mill_wheel")).count(), 1);
         assert_eq!(scripts.locals().iter().count(), 1, "the chest's script runs");
         rpg.state.world.topics.learn(id("grain prices"));
-        // `mw/rpg`, `mw/deaths`, `mw/put_in`, `sf/services`.
+        // `mw/rpg`, `mw/deaths`, `mw/put_in`, `mw/talked`, `sf/services`.
         let state = &mut rpg.state;
         state.npcs.modify(MILLER, 15);
         state.inventories.entry(MILLER).or_default().loadout.add(id(test_records::SHIRT_ITEM), 2, default()).unwrap();
@@ -217,6 +218,7 @@ pub(crate) fn play(app: &mut App) {
         state.pc.loadout.add(id(test_records::MISC_ITEM), 7, default()).unwrap();
         state.deaths.counts.insert(id("mill rat"), 3);
         state.deaths.unseen.insert(ActorKey(0xF00 << 64 | 2));
+        state.talked.0.insert(MILLER);
         state.put_in.note(MILLER, id(test_records::MISC_ITEM));
         assert!(rpg.track(sf_rpg::tracked::TrackCommand::Untrack), "`sf/quests`");
         rpg.services.purses.insert(MILLER, Purse { gold: 137, last_restock: sf_rpg::GameTime { day: 2, minute: 615 } });
@@ -272,6 +274,12 @@ pub(crate) fn play(app: &mut App) {
     w.resource_mut::<AiDirectives>().insert(stack);
     w.resource_mut::<FollowEnds>().insert(MILLER, told, Location::new(valley(), feet));
     w.resource_mut::<AiRuns>().0.insert(MILLER, AiRun { done: false, last: Some(AiPackageKind::Travel) });
+
+    // `sf/wildlife`: two of a herd killed, at different hours.
+    let missing = &mut w.resource_mut::<sf_wildlife_bevy::WildlifeLosses>().0;
+    for hour in [9, 17] {
+        missing.lose(valley().as_str(), 12, 3 * 86_400_000 + hour * 3_600_000);
+    }
 
     // `sf/crime`: a stolen sack, a chest picked open.
     let stolen = Taken { item: id("mill_sack"), owner: OwnerKey::Actor(MILLER), count: 2, day: 3, at: feet, currency: false, victim_dead: false };

@@ -1232,6 +1232,8 @@ pub(crate) fn anim_params() -> AnimParamNames {
         speed: Some(gp::SPEED.into()),
         // A body that holds a facing while it moves (a chair pulled out) steps backward or sideways, as the player's.
         strafing: Some(gp::STRAFING.into()),
+        way_gone: Some(gp::WAY_GONE.into()),
+        way_left: Some(gp::WAY_LEFT.into()),
         // Turns in place on the hub idle: the unarmed stance (a drawn weapon turns over its Morrowind loop).
         turn_clips: Some(turn_clip_names()),
     }
@@ -1272,7 +1274,7 @@ pub fn add_body_tunables(app: &mut App) {
     let _ = app.add_tunable(&BODY_LEAN_SCALE).bind_resource(|b: &mut AnimBody, v| b.0.lean_scale = v);
 }
 
-/// The switches a graph file may name (`anim.gait.new_loops`; bound by `SfAnimPlugin`), for the game catalog.
+/// The switches a graph file may name (`anim.gait.new_loops`, `anim.steps.clip_parts`; bound by `SfAnimPlugin`), for the game catalog.
 pub const SWITCH_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::SWITCH_TUNABLES;
 
 /// The tunables of [`add_step_tunables`].
@@ -1281,7 +1283,7 @@ pub const STEP_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::STEP_TUNABLES;
 /// Binds the settle steps' tunables (`anim.steps.*`) to every animated character's graph updates (the player's too).
 pub fn add_step_tunables(app: &mut App) {
     use sf_anim_bevy::AnimSteps;
-    use sf_anim_graph::foot_steps::{STEPS_HEIGHT, STEPS_HEIGHT_MAX, STEPS_MIN, STEPS_ON, STEPS_START_PHASE, STEPS_START_SWING, STEPS_TIME};
+    use sf_anim_graph::foot_steps::{STEPS_FIT_PACE, STEPS_HEIGHT, STEPS_HEIGHT_MAX, STEPS_MIN, STEPS_ON, STEPS_START_PHASE, STEPS_START_SWING, STEPS_TIME};
     app.init_resource::<AnimSteps>();
     let _ = app.add_tunable(&STEPS_ON).bind_resource(|s: &mut AnimSteps, v| s.0.on = v);
     let _ = app.add_tunable(&STEPS_MIN).bind_resource(|s: &mut AnimSteps, v| s.0.min = v);
@@ -1290,6 +1292,7 @@ pub fn add_step_tunables(app: &mut App) {
     let _ = app.add_tunable(&STEPS_HEIGHT_MAX).bind_resource(|s: &mut AnimSteps, v| s.0.height_max = v);
     let _ = app.add_tunable(&STEPS_START_PHASE).bind_resource(|s: &mut AnimSteps, v| s.0.start_phase = v);
     let _ = app.add_tunable(&STEPS_START_SWING).bind_resource(|s: &mut AnimSteps, v| s.0.start_swing = v);
+    let _ = app.add_tunable(&STEPS_FIT_PACE).bind_resource(|s: &mut AnimSteps, v| s.0.fit_pace = v);
 }
 
 /// The tunables of [`add_join_tunables`].

@@ -41,7 +41,8 @@ Opened 2026-12-25, by commit:
 5. **Limit.** `limit(person)`: each slider to its range; then the sliders of one page together to `farthest` from the average, pulled back alike. So no two harmless sliders add up to a body
    that cannot exist. Lengths come from the sliders' products, no model is needed.
 
-The result (`.sliders.ron`, beside the cooked model) is made once, off the game, and names the records it came from: `is_for` says when it is old.
+The result (`.sliders.ron`, beside the cooked model) is made once, off the game, and names the records it came from: `is_for` says when it is old, `fits` whether it was made from this very body (points, joints, shapes), whatever the records say.
+`HumanLibrary` reads it with the model, refuses the one of another body (its shapes would turn at random), and passes every person through `limit`; `Human::shape` keeps what was asked.
 
 ## Records (`superfargoth/base/framework/records/human.ron`)
 | Kind | What |
@@ -60,5 +61,5 @@ the average): chest +0.33, waist +0.38, hips +0.24, upper arm +0.21, thigh +0.17
 `human-looks`. `muscle` is measured at the same height and weight as a smaller waist; how much goes to arms and chest is a guess (no source separates them by tape).
 
 ## Open
-- The real model has never been opened here. First run: `docs/briefs/after/human-measures.md`. To see there: whether vertex *n* of the body's group `head` is vertex *n* of the head model (the face
-  points rest on it; the ranges of the measures say so), and how large the solved numbers are.
+- The real model was fitted on 2026-12-25: 28 sliders, nothing left out. The body's group `head` holds the head model's vertices in another order, so the face points are places in
+  the body's group, found by position against `gnm_head.npz`. Still open: `neck_girth` moves the neck by 0.11 of a step, and `muscle` thins it.

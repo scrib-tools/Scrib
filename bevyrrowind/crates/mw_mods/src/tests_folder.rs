@@ -131,6 +131,7 @@ fn several_content_files_are_choices_and_one_the_install_has_does_not_win() {
     assert_eq!(new, [("lost.esp", true), ("only_art", true), ("tide", true), ("tide.esm", false), ("broken.esp", false), ("tide_a.esp", false)]);
     let wants = list.rows().find(|r| r.id.as_str() == "lost.esp").unwrap();
     assert_eq!(wants.needs.iter().map(ModId::as_str).collect::<Vec<_>>(), ["nowhere.esm"]);
+    assert_eq!(wants.absent, ["Nowhere.esm"], "by the file's own name");
 
     let (_, loaded) = game.load();
     assert_eq!(ids(&loaded)[5..], ["only_art", "tide", "tide.esm", "tide_a.esp"]);
@@ -170,7 +171,7 @@ fn what_is_copied_in_is_what_is_listed_and_a_game_is_no_mod() {
 }
 
 #[test]
-fn numbered_parts_are_choices_and_the_first_is_on() {
+fn numbered_parts_are_choices_and_one_that_leans_on_scripts_asks_first() {
     let game = Game::new();
     let land = "user/mods/Far Land 26.11/Far Land";
     game.put(&format!("{land}/00 Core/Data Files/Land.esm"), &rock(&["Morrowind.esm"], "land.nif"));
@@ -183,10 +184,25 @@ fn numbered_parts_are_choices_and_the_first_is_on() {
     let mods = game.open();
     let list = ModList::new(&mods.repo, &mods.profile, []);
     let new: Vec<_> = list.rows().filter(|r| r.new).map(|r| (r.name.as_str(), r.on)).collect();
-    assert_eq!(new, [("Land.esm (00 Core)", true), ("Factions.esp (01 Factions)", false), ("Far Land 26.11: 02 Maps", false)]);
+    assert_eq!(new, [("Land.esm (00 Core)", false), ("Factions.esp (01 Factions)", false), ("Far Land 26.11: 02 Maps", false)]);
     let core = list.rows().find(|r| r.id.as_str() == "land.esm").unwrap();
     assert_eq!(core.unused, ["Not used: scripts for MWSE. What they add is missing (2 files)", "Not used: files for MGE XE (1 file)"]);
-    assert_eq!(core.errors, [""; 0]);
+    assert_eq!((core.asks, core.errors.len()), (true, 0));
+    // One download, one row; switched on as a whole it is its first part.
+    let blocks = list.downloads();
+    let land = blocks.iter().find(|b| b.len() == 3).unwrap();
+    assert!(land.iter().all(|r| r.download.as_deref() == Some(game.at("user/mods/Far Land 26.11").as_path())));
+    let id = land[0].id.clone();
+    let mut list = list;
+    assert!(list.set_download(&id, true, &mods.repo));
+    assert_eq!(list.rows().filter(|r| r.on && r.download.is_some()).map(|r| r.id.as_str()).collect::<Vec<_>>(), ["land.esm"]);
+    let all: Vec<ModId> = list.downloads().into_iter().find(|b| b.len() == 3).unwrap().iter().map(|r| r.id.clone()).collect();
+    for id in &all {
+        list.set(id, true, &mods.repo);
+    }
+    // Off and on again: as it was.
+    assert!(list.set_download(&id, false, &mods.repo) && list.set_download(&id, true, &mods.repo));
+    assert!(all.iter().all(|id| list.rows().any(|r| r.id == *id && r.on)));
     let (_, loaded) = game.load();
     assert_eq!((errors(&loaded), mesh(&loaded), read(&loaded, "textures/wall.dds")), (vec![], "factions.nif".into(), "maps".into()));
 }
@@ -221,4 +237,92 @@ fn a_folder_of_downloads_is_several_mods_and_what_cannot_run_is_told() {
     game.put("user/mods/Tent/MWSE/mods/tent/main.lua", b"");
     let told = game.open().repo.issues.iter().map(|i| i.kind.to_string()).collect::<Vec<_>>();
     assert!(told.iter().any(|t| t.contains("MWSE")), "{told:?}");
+}
+
+fn new_rows(game: &Game) -> Vec<(String, bool)> {
+    let mods = game.open();
+    ModList::new(&mods.repo, &mods.profile, []).rows().filter(|r| r.new).map(|r| (r.name.clone(), r.on)).collect()
+}
+
+fn named(rows: &[(&str, bool)]) -> Vec<(String, bool)> {
+    rows.iter().map(|(name, on)| ((*name).to_owned(), *on)).collect()
+}
+
+#[test]
+fn choices_in_folders_inside_folders_are_offered() {
+    let game = Game::new();
+    let town = "user/mods/Town";
+    game.put(&format!("{town}/01 Core/Town.esp"), &rock(&["Morrowind.esm"], "town.nif"));
+    game.put(&format!("{town}/01 Core/Extra/01 Lamps/Textures/lamp.dds"), b"lamps");
+    game.put(&format!("{town}/02 Options/01 Snow/Textures/wall.dds"), b"snow");
+    game.put(&format!("{town}/02 Options/02 Moss/MWSE/a.lua"), b"");
+    game.put(&format!("{town}/02 Options/02 Moss/Textures/wall.dds"), b"moss");
+    game.put(&format!("{town}/Patches/For Coast/Coast Patch.esp"), &rock(&["Coast.esp", "Town.esp"], "patch.nif"));
+    game.put(&format!("{town}/Patches/For Others/Icons/i.dds"), b"");
+    game.put(&format!("{town}/Sources/Paint/Textures/raw.dds"), b"one plain folder in another is no choice");
+    let rows = [
+        ("Town.esp (01 Core)", true),
+        ("Town: 01 Core/Extra/01 Lamps", false),
+        ("Town: 02 Options/01 Snow", false),
+        ("Town: 02 Options/02 Moss", false),
+        ("Coast Patch.esp (Patches/For Coast)", false),
+        ("Town: Patches/For Others", false),
+    ];
+    assert_eq!(new_rows(&game), named(&rows));
+    let mods = game.open();
+    let list = ModList::new(&mods.repo, &mods.profile, []);
+    let told: Vec<_> = list.rows().filter(|r| !r.unused.is_empty()).map(|r| r.name.as_str()).collect();
+    assert_eq!(told, ["Town: 02 Options/02 Moss"], "beside the part it belongs to, once");
+    let (_, loaded) = game.load();
+    assert_eq!((errors(&loaded), mesh(&loaded), read(&loaded, "textures/wall.dds")), (vec![], "patch.nif".into(), "moss".into()));
+    assert_eq!(read(&loaded, "textures/lamp.dds"), "lamps");
+}
+
+#[test]
+fn choices_beside_a_whole_mod_are_offered_and_a_folder_of_downloads_is_none() {
+    let game = Game::new();
+    game.put("user/mods/Well/Well.esp", &rock(&["Morrowind.esm"], "well.nif"));
+    game.put("user/mods/Well/Optional/01 Rust/Textures/wall.dds", b"rust");
+    game.put("user/mods/Well/Optional/Plain/Textures/wall.dds", b"plain");
+    assert_eq!(new_rows(&game), named(&[("Well.esp", true), ("Well: Optional/01 Rust", false)]));
+    let (_, loaded) = game.load();
+    assert_eq!((errors(&loaded), read(&loaded, "textures/wall.dds")), (vec![], "rust".into()));
+
+    game.put("down/Bridge/00 Core/Textures/b.dds", b"");
+    game.put("down/Bridge/01 Rope/Textures/b.dds", b"");
+    game.put("down/Holiday/photo.jpg", b"");
+    let mods = game.open();
+    assert_eq!(add_mods(&game.at("down"), &game.at("user/mods"), &mods.adapters()).unwrap().added, ["Bridge"]);
+}
+
+#[test]
+fn an_add_on_of_openmw_is_a_content_file_and_beside_another_a_choice() {
+    let game = Game::new();
+    game.put("user/mods/Pier/Pier.omwaddon", &rock(&["Morrowind.esm"], "pier.nif"));
+    game.put("user/mods/Raft/Raft.OMWADDON", &rock(&["Morrowind.esm"], "add_on.nif"));
+    game.put("user/mods/Raft/Raft.esp", &rock(&["Morrowind.esm"], "raft.nif"));
+    game.put("user/mods/Raft/raft.omwscripts", b"");
+    assert_eq!(new_rows(&game), named(&[("Pier.omwaddon", true), ("Raft", true), ("Raft.esp", true), ("Raft.OMWADDON", false)]));
+    fs::remove_dir_all(game.at("user/mods/Raft")).unwrap();
+    let (_, loaded) = game.load();
+    assert_eq!((errors(&loaded), mesh(&loaded).as_str()), (vec![], "pier.nif"));
+}
+
+#[test]
+fn a_download_moves_as_one_and_its_parts_stay_in_it() {
+    let game = Game::new();
+    game.put("user/mods/Alp/Textures/a.dds", b"");
+    game.put("user/mods/Bay/00 Core/Textures/a.dds", b"");
+    game.put("user/mods/Bay/01 More/Textures/a.dds", b"");
+    game.put("user/mods/Cap/Textures/a.dds", b"");
+    let mods = game.open();
+    let mut list = ModList::new(&mods.repo, &mods.profile, []);
+    let shown = |list: &ModList| list.rows().filter(|r| r.folder.is_some()).map(|r| r.name.clone()).collect::<Vec<_>>();
+    let id = |list: &ModList, name: &str| list.rows().find(|r| r.name == name).unwrap().id.clone();
+    let [core, more, cap] = ["Bay: 00 Core", "Bay: 01 More", "Cap"].map(|n| id(&list, n));
+    assert!(!list.shift(&core, false, &mods.repo) && !list.shift(&more, true, &mods.repo));
+    assert!(list.shift(&cap, false, &mods.repo));
+    assert_eq!(shown(&list), ["Alp", "Cap", "Bay: 00 Core", "Bay: 01 More"], "past all of it");
+    assert!(list.shift(&core, true, &mods.repo) && list.shift_download(&core, false, &mods.repo));
+    assert_eq!(shown(&list), ["Alp", "Bay: 01 More", "Bay: 00 Core", "Cap"]);
 }

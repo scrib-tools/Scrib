@@ -107,6 +107,10 @@
     value: "false",
     source: "decision: the far waves' look (WA-47) and cost are not passed yet (BG-325, 2026-12-24; framework default on)",
   )),
+  define(kind: "sf.tunable", id: "water.crest_light", value: (
+    value: "false",
+    source: "decision: the lit crests' look (WA-47) and cost are not passed yet (BG-325, 2026-12-25; framework default on)",
+  )),
   define(kind: "sf.tunable", id: "water.sea_long_swell", value: (
     value: "false",
     source: "decision: the storm sea's look (WA-47) and cost are not passed yet (BG-325, 2026-12-25; framework default on)",
@@ -130,6 +134,14 @@
   define(kind: "sf.tunable", id: "ai.awareness.sought_alertness", value: (
     value: "1",
     source: "decision: 2026-12-22: guards who notice a wanted player faster have not had their look (BG-378; framework default 2)",
+  )),
+  define(kind: "sf.tunable", id: "ai.travel.end_tolerance_m", value: (
+    value: "0.9144",
+    source: "reference: OpenMW aitravel.cpp @ 5f3aafb, endTolerance max(64 units, speed * dt) (framework default 1 m)",
+  )),
+  define(kind: "sf.tunable", id: "ai.travel.max_range_m", value: (
+    value: "102.4",
+    source: "reference: OpenMW aitravel.cpp @ 5f3aafb, isWithinMaxRange 7168 units (framework default: no cap in practice)",
   )),
   define(kind: "sf.tunable", id: "ai.nav.link.fighters", value: (
     value: "true",

@@ -47,6 +47,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   Recall (DQ-49b, `sf_rpg::recall`, spec dialogue-recall.md): memory reaches rules through the `RecallSource` seam
   (`KnownView`: fact, kind, hops, conf, age, value, teller, place); `speaker.knows.<kind>[.<detail>]` is routed by
   `RuleDb::read` to `Facts::knows` with the query's `event.fact` (default `Missing`; hosts answer with `knows_fact`).
+- `world.weather` (preset record id), `world.raining`, `world.night`: `Outside::fact` (`sf_rpg/src/rules/facts.rs`). The game writes it
+  through `Rpg::set_outside` (`mw_exterior_bevy/src/ai_ambient.rs` `tell_the_talk`) when it changes; Morrowind's `Weather` dialogue filter
+  reads the same as its index 0 to 9. `world.hour` and `world.day` are not answered.
   `once_per: fact` marks `<rule>@<fact hex>` (each deed once); rules on `talk.recall.*`/`bark.recall.*` must declare
   `voice` (`saw` adds `hops == 0`, `heard` `>= 1`); `expand`/`check_text` handle `{place}{when}{teller}{value}`. No
   `RecallSource` exists yet (DQ-49a after AI13). Flow (DQ-50): `recall::pick` tries the speaker's facts best first
@@ -104,6 +107,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   (`sf_rpg::look`, adapter `LookRules`); Morrowind's `MwLookRules` maps armour/clothing records to head, torso, legs,
   feet, hands (robe over armour over clothing; log of gold value, `mw.look.attire_full_gold`); `View::look` reads the
   loadout, the `player` record's outfit while nothing is worn. `player.look.bloody/groomed` read `Missing`.
+- **Cover for fighters that shoot** (`superfargoth/crates/sf_ai/src/cover.rs`, host `superfargoth/crates/sf_ai_bevy/src/cover.rs`): a fighter with a
+  `Launcher` and a style (`AiUsesCover`, records `sf.ai.cover`) searches a place on the navmesh, runs there, hides, steps out to shoot, leaves when found
+  out. Off (`ai.cover.enabled`); the game names styles by NPC or class (`mw_walkers_bevy/src/relations.rs` `name_covers`, `records/cover.ron`; a level actor's `cover:` wins). One that loses its foe (`Search`) comes out to look, then lets its place go and searches. Spec `superfargoth/docs/specs/ranged-cover.md`.
 - **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list, quick-reply panel (`ReplyPanel`:
   rows, bar, press = `ReplyCommand`, confirm/fade/close; DQ-39b); screens never read `sf_rpg`. Widgets
   live in `sf_ui_screens` (see ui-and-menus); the reply panel (DQ-39d) is `sf_ui_screens::replies` under the HUD
@@ -154,6 +160,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **The world reacts** (off: `magic.world.enabled`; the records: `bevyrrowind/base/records/world_reacts.ron`, scene `level-world-reacts`; `sf_effects/src/world.rs`, `sf_reactions_bevy/src/lib.rs`; magic.md "The world reacts"): records
   say which lasting states (`sf.effects.state`) things, ground patches and bodies carry and what meets what (`sf.effects.reaction`). A `Stimulus`
   meets every `Reacts` near it; only carriers whose states end, give off or pulse are ticked; slippery patches set `MoverParams::grip`, slowing states `MoverParams::pace`. Who is in the world's water (`Bathed`, from the swim rule) is met by `place.water`.
+  Shapes that strike at once (`Shape::{Around, Cone, Beam, AtPoint}`, `sf_effects/src/data.rs`): the cast writes `StrikeField`, `sf_combat/src/field.rs` says who is in it, `land_fields` in `mw_rpg_bevy/src/cast/bolts.rs` lands it.
   The game (`mw_rpg_bevy/src/cast/world.rs`): a bolt that strikes tells its effects' tags, everyone alive with stats is `body.living`; `read_words` reads the rules;
   level objects by their `tags` and the rain: `mw_exterior_bevy/src/reacts.rs`.
 - **The effect tick** (`sf_effects_bevy/src/lib.rs` `tick_sets`) goes over the characters listed in `TimedEffects` only, and not at all while
@@ -200,6 +207,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   changed. `GetAngle`, `GetPos` and the starting ones -> `Host::placed`. `MwWorld::script_pose` says what scripts can move
   (`None`, the default: logged once as not implemented). `first_unbound` still names these calls, so an object whose script
   uses them keeps its default use (activators have none).
+- **`Position`, `PositionCell`** (2026-12-25): `Host::place` -> `GameOp::Place` -> `Rpg::place`
+  (`mw_rpg_bevy/src/dialogue/script_places.rs`): the player by the door fade (`StartTravel`), anybody else through
+  `Moved` (`mw_walkers_bevy/src/hidden.rs`): out of the loaded cell, into the overlay at the new place, in there.
 - **`Disable`, `Enable`, `GetDisabled`** (DQ-7, 2026-12-23): `Host::set_enabled` / `disabled` -> `GameRun::set_enabled`
   (`mw_rpg/src/api.rs`: the run reads its own writes, keyed by actor or placement, so an object and its name agree; no op
   when nothing changes; never the player or a carried item) -> `GameOp::SetEnabled` -> `Rpg::apply` sets
@@ -339,7 +349,8 @@ No `--off` part. Unknown MWScript functions are reported once per session by `Mw
 Global and object (local) scripts run on `FixedUpdate` (`dialogue/global_scripts.rs`); unbound functions are reported
 once and read 0. Deaths (DQ-12): `mw_walkers_bevy/src/deaths.rs` sends `sf_character_bevy::death::CharacterDied` once per
 kept death, `count_deaths` (`dialogue.rs`) fills `RpgState::deaths`, read by the `Dead` filter, `GetDeadCount` and
-`OnDeath` (1 on its first read, then 0), saved as `mw/deaths`; `OnMurder` and `OnKnockout` are not bound. Moment and
+`OnDeath` (1 on its first read, then 0), saved as `mw/deaths`; `OnMurder` and `OnKnockout` are not bound. `TalkedToPc` reads `RpgState::talked` (`mw/talked`): 0 through
+the first talk, 1 from its end or a second greeting on. Moment and
 place (`mw_script` `WorldRead`): `MenuMode` (a talk or message box; pausing screens stop the scripts), `GetSecondsPassed` (the fixed step), `CellChanged`,
 `GetPCCell`, `GetDistance` (actors where they stand now, `set_actor_places`). Step limit is the tunable's default, not the store's. The guards' `PayFine`/`PayFineThief`/`GoToJail`
 and `ShowMap` leave the RPG host as messages (`dialogue/crime_hooks.rs`, DQ-15b: `MwCrimeScriptCall`, `JailDue` once

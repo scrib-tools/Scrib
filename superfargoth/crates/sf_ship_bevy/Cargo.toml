@@ -12,12 +12,18 @@ doctest = false
 bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
 glam.workspace = true
+log.workspace = true
+sf_action_bevy.workspace = true
 sf_buoyancy_bevy.workspace = true
 sf_controller.workspace = true
 sf_coords.workspace = true
+sf_interaction_bevy.workspace = true
 sf_physics.workspace = true
 sf_physics_bevy.workspace = true
+sf_records.workspace = true
 sf_ship.workspace = true
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
 sf_water.workspace = true
 sf_water_host_bevy.workspace = true
 sf_world.workspace = true
@@ -25,6 +31,9 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 bevy_time = { workspace = true, features = ["std"] }
+sf_action.workspace = true
+sf_ids.workspace = true
+sf_script_bevy.workspace = true
 sf_world_bevy.workspace = true
 
 [lints]

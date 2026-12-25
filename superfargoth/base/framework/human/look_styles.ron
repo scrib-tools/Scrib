@@ -1,0 +1,8 @@
+// How strongly people's skin and eyes answer to light, as the player picks it (`character.looks.style`; docs/specs/skin-eyes-hair.md).
+// Each number is times the look's own in looks.ron; one that is not named is 1. One more style is one more row here, and in a game one more
+// option of its settings row. The numbers of "painted" are guesses until somebody has looked at them.
+{
+    "natural": (),
+    // The same light, turned up: warm edges, bright eyes.
+    "painted": (scatter: 2.0, through: 1.6, oil: 1.4, iris: 1.28),
+}

@@ -1,14 +1,18 @@
 # What carries a generated world's roads over water (sf_worldgen::bridges; spec superfargoth/docs/specs/worldgen-bridges.md).
-# The first kind that fits a crossing is taken: `classes` (highway, main, local, track, trail; none: every road) and
-# `max_water_m`, the longest stretch of water under it. Metres. Every number is a Guess: nobody has judged the look yet.
+# The first kind that fits a crossing is taken: `classes` (highway, main, local, track, trail; none: every road), `min_road_m` to `max_road_m`, how wide the road is, and
+# `min_water_m` to `max_water_m`, the stretch of water under it. A kind with an `arch` table is of stone: arches of at most
+# `span_m` on piers in place of posts, a wall in place of the railing. `rail_from_m`: a railing only where a fall is that deep. Metres. Every number is a Guess: nobody has judged the look yet.
 format = 1
 # Dry ground a deck reaches onto at each end.
 abutment_m = 1.5
+# Where two decks would lie in each other, one is built if the other's ends are this near to its ends on both banks: the
+# greater road's, then the wider, then the shorter. 0: always both.
+share_m = 12
 
 [[kind]]
 name = "planks"
-classes = ["track", "trail"]
-max_water_m = 5
+# A path: whoever walks here walks one behind the other.
+max_road_m = 2.0
 clear_m = 0.35
 thickness_m = 0.12
 margin_m = 0.35
@@ -16,11 +20,30 @@ board_m = 1.5
 post_every_m = 3.0
 post_m = 0.16
 post_foot_m = 0.4
-rail_from_m = 1.8
+rail_from_m = 3.0
 rail_height_m = 1.0
 grade_max = 0.35
 deck_color = [0.45, 0.38, 0.29]
 wood_color = [0.32, 0.25, 0.18]
+
+[[kind]]
+name = "stone"
+# Two carts pass, or nearly.
+min_road_m = 3.5
+min_water_m = 8
+clear_m = 1.2
+thickness_m = 0.3
+margin_m = 0.5
+board_m = 1.5
+post_every_m = 3.0
+post_m = 0.3
+post_foot_m = 0.8
+rail_from_m = 3.0
+rail_height_m = 0.9
+grade_max = 0.25
+deck_color = [0.50, 0.48, 0.44]
+wood_color = [0.42, 0.40, 0.37]
+arch = { span_m = 10.0, ring_m = 0.4, pier_m = 1.4 }
 
 [[kind]]
 name = "timber"
@@ -31,7 +54,7 @@ board_m = 2.0
 post_every_m = 4.0
 post_m = 0.28
 post_foot_m = 0.6
-rail_from_m = 1.0
+rail_from_m = 3.0
 rail_height_m = 1.05
 grade_max = 0.3
 deck_color = [0.43, 0.36, 0.27]

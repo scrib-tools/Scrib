@@ -1,41 +1,43 @@
-# Ships (lane `ship`, branch `claude/after-ship-sail`)
+# Ships (lane `ship`, branch `claude/after-ship-aboard`)
 
-**To see it:** `cargo run -p sf_sample ship` (the engine's sample, made-up content). One starts on the deck of a wooden ship on a swell. No switch: without a ship in
-the level nothing of it runs, and no level of Morrowind has one. It is under sail from the start. Look for: does it make way at a good pace, does it lean without lying down, does one stay on the deck, can one walk while it sails?
-Nobody can steer it yet: that is the next row.
-Researched: spec `superfargoth/docs/specs/ships.md`, page `docs/reviews/sheet-ships-2026-12-25.html` (three ways to sail, two questions, no answer yet).
+**To see it:** `cargo run -p sf_sample ship` (made-up content). One starts behind the wheel of a wooden ship at anchor on a swell. E takes a place, the walking
+keys work it, E or a jump lets go: anchor at the bow (W raises), sail height left of the mast (W lowers it), its angle right of it (A, D), wheel aft (A, D).
+A gap in the rail on either side: one jumps off there and climbs back by the ladder below (E, then W up, S down).
+Options, Game, "Sail with the wheel only" (off): at the wheel W sails, S slows and stops, A and D steer; anchor and sails look after themselves.
+Look for: is it clear what each place does, do they answer at a good pace, does it lean without lying down, does one get back aboard?
+Researched: spec `superfargoth/docs/specs/ships.md`, page `docs/reviews/sheet-ships-2026-12-25.html`. The owner, 25 December: by hand is the default, the wheel
+only as a choice, no sinking yet.
 
-## Works (row `ship-float`)
-- `sf_ship`: a ship as data (parts, what displaces water, mass, dry rooms). `sf_ship_bevy`: `launch` and the rooms that follow the hull.
-- Row `ship-sail`: sails, rudder, anchor and the hull's glide are values of the ship in the level file; `Helm::controls` says how they stand (sail set and turned, wheel, anchor),
-  `controls` in the level how they stand at the start. The sea's wind pushes them (`ShipWind`, written by the host). `forgiving` is option B (over 0) or C (0) of the page.
-- Level word `ships` (`sf_level/src/ships.rs`). One more ship needs an entry in a level file.
-- `Layer::VESSEL` (`sf_physics`): ground for whoever is aboard, no force from characters, keeps its mass (items are clamped to 60 kg), hits the bed and docks.
-- `WorldspaceWater::set_moving_dry`: dry rooms that move, beside a level's own.
-- A hull's own rooms keep no water off the points that carry it (`FloatBody::hull`, `sample_round_hull`); without that it sank.
-- Tests, Linux, 25 December, green: `sf_ship` 2, `sf_ship_bevy` 3, `sf_buoyancy_bevy` 10, `sf_physics` 101, `sf_physics_bevy` 58, `sf_water` 312, `sf_level` 46, the sample's
-  `it ship::` (keel 1.90 to 1.17 m deep, at most 5.7 degrees, on the deck in 60 of 60 looks, standing still). Censuses, wiki refs, design check. Not run: walking on the deck,
-  the sample's other tests, all `mw_*` tests but `mw_environment_bevy` float 9 (green; three game crates compile; `Layer::WORLD` and `GROUND_LAYERS` now hold `VESSEL`), `cargo deny`, `cargo hakari`, CI.
+## Works
+- `sf_ship` (pure): a ship as data: parts, what displaces water, dry rooms, sails, rudder, anchor, `stations`; `sail.rs` its forces; `alone.rs` the wheel only.
+- `sf_ship_bevy`: `launch`, dry rooms that follow the hull, `crew` (stations through `sf_interaction`). Tunables `ship.wheel_only`, `ship.wheel_only.pull`.
+- Level word `ships`; one more ship, place or ladder is an entry in a level file. A ladder is a station that works nothing.
+- Without a ship nothing of it runs. No level of Morrowind has one.
 
-- Row `ship-sail`, tests by name, Linux, 25 December, on the merge: `sf_ship` 7, `sf_ship_bevy` 6, `sf_water` buoyancy 13, `sf_buoyancy_bevy` 5 of 11, the sample's `it ship::` (18 m in 10 s
-  under sail, at most 8.5 degrees of lean, 48 degrees of turning in 10 s at full wheel, one stands within 3 cm of one's place on the deck). Clippy of the six crates, `mw_environment_bevy` compiles.
-  Not run: the whole suites of `sf_water`, `sf_buoyancy_bevy`, `sf_level` and the sample, `cargo deny`, `cargo hakari` (`sf_ship_bevy` got the dependency `sf_controller`), CI.
+## Tests (Linux, 25 December; CI never ran)
+On the merge with `claude/after`: `sf_ship`, `sf_ship_bevy` and the sample's `ship::` and `playtest::` by name; clippy of the three crates just before that merge.
+Wheel only: 1.9 m/s after 10 s from anchor, stopped 20 s after letting go. Ladders: overboard, up, down again, on both sides of a ship on the swell.
+The sample's other tests, one merge earlier: 191 green, one red (`playtest::it_runs_the_same_in_another_process`, its program was rebuilt meanwhile), green since. Not run: `mw_*` tests (none changed), `cargo deny`, `cargo hakari` (`sf_ship_bevy` got
+`sf_tunables`, `sf_tunables_bevy`). Nobody has seen any of it.
 
 ## Known, not done
-- The numbers of the ship in `ship.ron` (sail area, glide, rudder) are guesses that sail well in a test; nobody has felt them.
-- The sea is still DRAWN inside the hull: only the query knows the room is dry. That is V3 of `water-volumes.md` (cut the drawn sea by the dry rooms); `set_moving_dry` has them.
-- `ships` holds the whole ship in the level file; a record kind, so that levels share one ship, is a small step.
-- The other game reads the level word but launches nothing: call `sf_ship_bevy::launch` in its level host (`mw_exterior_bevy`, `BuoyancyPlugin<Water>` is there already).
-- Not saved. No splash, wake or sound. Nobody has seen it, no cost is measured.
+- The sea is still DRAWN inside the hull: only the query knows the room is dry (Next, 1).
+- By hand, a ship under sail leaves behind who fell off; with the wheel only it stops by itself.
+- People of the game neither stand on deck nor man a station (the sample's people are fixed bodies).
+- No picture of how far sail and anchor are; the prompt does not say which way to push.
+- Sail area, glide, rudder, paces, the 0.5 of `pull` are guesses nobody has felt. No cost measured. Not saved. No splash, wake or sound.
+- `ships` holds the whole ship in the level file; a record kind would let levels share one.
+- The other game reads the level word but launches nothing: call `sf_ship_bevy::launch` in its level host (`mw_exterior_bevy`).
 
 ## Next
-1. `ship-crew`, branch `claude/after-ship-crew`: wheel, ropes, anchor as things to use. What was read in the code for it: spec, "Crew".
-2. The drawn sea out of the hull (V3 of `water-volumes.md`).
-3. `ship-aboard` (IN11c3a: ride with pitch and roll; a ladder on the hull).
+1. The drawn sea out of the hull (V3 of `water-volumes.md`), not begun. `WaterParams` (`sf_water_bevy/src/material.rs`, twin in `water_common.wesl`, filled by `params`
+   in `lib.rs`) is shared by the water draw, its motion vectors and the waterline: a count and a few turned boxes in it, `discard` inside them at the top of `fragment` in
+   `water_material.wesl` and `water_velocity.wesl`, for rooms that are boxes. The sample writes them from each ship's `GlobalTransform` and `dry`.
+2. A person of the game on deck; IN11c3a (ride with pitch and roll).
 
 ## Lines for the shared files
-- CHANGELOG: Ships float: a hull from a level file rides the waves, its hold stays dry, one stands on its deck (`cargo run -p sf_sample ship`).
-- CHANGELOG: Ships sail: sail, keel, rudder and anchor are values in the level file, the sea's wind pushes them.
+- CHANGELOG: Ships float, sail by wind, keel, rudder and anchor, and are worked by hand from places on deck (`cargo run -p sf_sample ship`).
+- CHANGELOG: Overboard and back: a gap in the rail and a ladder on either side; as a choice in Options one sails with the wheel only.
 - SYSTEMS: a row "Ships": ships.md, `sf_ship`, `sf_ship_bevy`.
 
-MERGED: `claude/after-ship-float`, `claude/after-ship-sail`. The next run takes `claude/after-ship-crew`.
+MERGED: `claude/after-ship-aboard` (ladders, wheel only). The lane's next branch: `claude/after-ship-dry-sea` (Next, 1).

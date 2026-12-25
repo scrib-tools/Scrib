@@ -46,9 +46,13 @@ pub const DOWNHILL: Def<f32> = def!(float "body.stumble.downhill" = 0.6)
     .help("Share of a step lost per metre of drop over a metre of way, when pushed downhill")
     .source(Source::Guess)
     .net(Net::Gameplay);
+pub const ACTIVE_MAX: Def<u32> = def!(count "body.stumble.active_max" = 4)
+    .range(0, 16)
+    .help("How many people at once catch themselves with the game's full body physics, where it has one; the others take computed steps")
+    .source(Source::Guess);
 
 /// This module's tunables (a game's catalog lists them).
-pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &MASS_KG, &FOOT_M, &STEP_M, &STEP_S, &STEPS_MAX, &DOWNHILL];
+pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &MASS_KG, &FOOT_M, &STEP_M, &STEP_S, &STEPS_MAX, &DOWNHILL, &ACTIVE_MAX];
 
 /// Height of the weight as a share of the body's height.
 const WEIGHT_AT: f32 = 0.55; // tunables: const (body measure)

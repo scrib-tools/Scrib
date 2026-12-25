@@ -26,10 +26,13 @@
 //!   - `sf/quests` ([`quests`]): the quest each player follows; a save without it follows none until the next frame picks.
 //!   - `sf/map`: what each player uncovered and found on the map, their pins, where they last stood outside
 //!     (`sf_map_bevy::map_section`); an old save without it loads an empty map.
+//!   - `sf/wildlife`: who was killed in the herds of wild animals (`sf_wildlife_bevy::save`); without it nobody is missing.
 //!   - `mw/rpg` ([`MwRpgSave`]): the rest of `RpgState`: NPC dialogue state (disposition changes,
 //!     greetings), container inventories, script locals and globals. Actor keys that are not
 //!     placement ids (entity bits of spawned characters: `dialogue.rs` `actor_key`) are left out.
 //!   - `mw/put_in` ([`PutIn`]): what players put into containers, so a break never destroys it.
+//!   - `mw/talked` ([`talked`]): who has talked with the player, so that they do not greet them as a stranger again; in a
+//!     save from before the section everybody does once more.
 //!   - `mw/deaths` ([`Deaths`]): how many actors of each base record died, and the deaths no `OnDeath` read yet.
 //!     Bodies already dead in a save from before the section are not counted.
 //!   - `mw/ai_runs` (`MA2c3b`, [`AiRunsSave`]): what the AI script reads answer
@@ -130,6 +133,7 @@ mod quests;
 mod questions;
 #[cfg(test)]
 mod rest_tests;
+mod talked;
 mod waiting;
 pub use menu::{OpenSaveLoad, SAVELOAD};
 pub use pictures::PictureRead;
@@ -503,6 +507,7 @@ pub fn register(app: &mut App) {
     app.add_systems(First, sync_identity);
     app.on_load_reset(close_menus);
     app.on_load_reset(sf_map_bevy::forget_map);
+    app.on_load_reset(sf_wildlife_bevy::save::forget_wildlife);
     app.on_load_reset(forget_rest);
     app.on_load_reset(forget_new_game_toggles);
     // NPC and creature sheets ride the overlay (`mw_rpg_bevy::stats`).
@@ -534,6 +539,7 @@ pub fn register(app: &mut App) {
         },
     ))
     .add_save_section(quests::section())
+    .add_save_section(talked::section())
     .add_save_section(sections::clock(
         |w| w.get_resource::<GameClock>().copied(),
         |w, v| {
@@ -570,6 +576,8 @@ pub fn register(app: &mut App) {
     ))
     // What the players uncovered and found on the map.
     .add_save_section(sf_map_bevy::map_section())
+    // Who was killed in the herds, until they have grown back.
+    .add_save_section(sf_wildlife_bevy::save::wildlife_section())
     // Every actor's directive stack (scripted AITravel, followers...), by stable actor key.
     .add_save_section(sections::ai(sf_ai_bevy::ai_save, sf_ai_bevy::ai_load))
     // Locks, traps and ownership play changed, each player's stolen goods (crime LW7, LW-WIRE).
@@ -2495,6 +2503,7 @@ mod tests {
         rpg.state.deaths.counts.insert(RecordId::new("rat_cave_fgrh"), 3);
         rpg.state.deaths.unseen.insert(ActorKey(0xF00 << 64 | 0xB));
         rpg.state.put_in.note(BARREL, RecordId::new("misc_com_bottle_01"));
+        assert!(rpg.state.talked.0.contains(&FARGOTH));
         let before = rpg.state.clone();
         let mut app = app(root.clone(), rpg);
         app.world().resource::<WorldOverlay>().0.write().unwrap().remove(TAKEN);

@@ -85,6 +85,9 @@ mod shader_tests;
 mod shafts;
 #[cfg(test)]
 mod shafts_tests;
+pub mod crest_light;
+#[cfg(test)]
+mod crest_light_gpu_tests;
 pub mod far_waves;
 #[cfg(test)]
 mod far_waves_gpu_tests;
@@ -141,7 +144,7 @@ pub use caustics_below::{CausticsBody, UnderwaterCaustics, UnderwaterCausticsUni
 pub use shafts::{ShaftsBody, ShaftsFrame, ShaftsHistory, ShaftsStep, ShaftsUniform, WaterShaftsSettings, SHAFTS, SHAFTS_TILES, SHAFTS_TUNABLES, ULTRA_SLICES, WATER_SHAFTS, WATER_SHAFTS_HISTORY, WATER_SHAFTS_SLICES};
 pub use lens::{LensUniform, WaterLens, WaterLensSettings, LENS, WATER_LENS};
 pub use medium::{
-    post_on, sky_occluded, soft_line_on, surface_light, view_medium_texels, MediumCue, UnderwaterUniform, WaterBelow, BELOW, TRANSLUCENT_FOG, WATER_BELOW, WATER_TRANSLUCENT_FOG, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, WaterWaveHeight, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
+    eye_medium, post_on, sky_occluded, soft_line_on, surface_light, view_medium_texels, MediumCue, UnderwaterUniform, WaterBelow, BELOW, TRANSLUCENT_FOG, WATER_BELOW, WATER_TRANSLUCENT_FOG, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, WaterWaveHeight, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
     UNDERWATER, WATERLINE, WATER_MEDIUM_HYSTERESIS_M, WATER_UNDERWATER, WATER_UNDERWATER_KD_SCALE, WATER_UNDERWATER_SKY_FILL, WATER_WATERLINE, WATER_WATERLINE_SOFT, WATERLINE_SOFT,
 };
 
@@ -247,6 +250,9 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &whitecaps::WATER_WHITECAPS_DECAY_S,
     &whitecaps::WATER_CHOPPINESS,
     &far_waves::WATER_SEA_FAR_WAVES,
+    &crest_light::WATER_CREST_LIGHT,
+    &crest_light::WATER_CREST_LIGHT_STRENGTH,
+    &crest_light::WATER_CREST_LIGHT_FALLOFF,
     &reactive::WATER_REACTIVE,
     &reactive::WATER_REACTIVE_STRENGTH,
     &reactive::WATER_REACTIVE_LASTS_S,
@@ -264,6 +270,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &reactive::WATER_REACTIVE_FOAM,
     &reactive::WATER_REACTIVE_FOAM_START_MPS,
     &reactive::WATER_REACTIVE_FOAM_FULL_MPS,
+    &reactive::WATER_REACTIVE_FOAM_CURRENT,
     &reactive::WATER_REACTIVE_CLEAR_M,
     &reactive::WATER_REACTIVE_HELD_LIFT,
     &water_map::WATER_MAP_REFRESH_S,
@@ -894,6 +901,7 @@ impl Plugin for WaterPlugin {
             app.add_plugins(RenderOrderPlugin);
         }
         load_shader_library!(app, "shaders/water_local_swell.wesl");
+        load_shader_library!(app, "shaders/water_crest_light.wesl");
         load_shader_library!(app, "shaders/water_thin_film.wesl");
         load_shader_library!(app, "shaders/water_common.wesl");
         load_shader_library!(app, "shaders/water_shore.wesl");
@@ -929,6 +937,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<sea_join::SeaJoinSettings>()
             .init_resource::<whitecaps::WhitecapSettings>()
             .init_resource::<far_waves::FarWaveSettings>()
+            .init_resource::<crest_light::CrestLightSettings>()
             .init_resource::<WaterShoreInput>()
             .init_resource::<WaterRegionsInput>()
             .init_resource::<WaterQuality>()
@@ -1526,6 +1535,8 @@ struct Shared<'a> {
     outer_surf: f32,
     /// `WaterParams::far_waves` ([`far_waves::slot`]).
     far_waves: Vec4,
+    /// `WaterParams::crest_light` ([`crest_light::CrestLightSettings::slots`]).
+    crest_light: Vec4,
     /// The water level map's frame this frame (M2-M4; `None`: no map).
     level_map: Option<&'a LevelMapFrame>,
     /// The sloping levels of the map's rest bodies drawn by their own meshes (`water-seams.md` J5 amended,
@@ -1728,6 +1739,7 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
             0.0,
         ),
         far_waves: s.far_waves,
+        crest_light: s.crest_light,
         held_look: s.held_look.filter(|_| map_on).map_or([Vec4::ZERO; 3], |l| {
             let mut t = l.table();
             t[0].w *= f32::from(u8::from(s.whitecaps));
@@ -1845,7 +1857,7 @@ fn drive(
     (shore, regions, reflections, surf, caustics): (Res<WaterShoreInput>, Res<WaterRegionsInput>, Res<WaterReflections>, Res<WaterSurfFoam>, Res<WaterCausticsSlots>),
     (cameras, gate_settings): (Query<(&GlobalTransform, Option<&WaterGate>, Option<&Frustum>), With<WaterCamera>>, Res<WaterGateSettings>),
     (rain_input, rain_settings, flow_settings, fall_settings, below, show, foam_settings, field_settings, field): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<fall::WaterFallSettings>, Res<WaterBelow>, Res<WaterShow>, Res<foam::WaterFoamSettings>, Res<foam_field::FoamFieldSettings>, Res<foam_field::FoamField>),
-    (images, caps, far, join, reactive_settings, reactive): (Option<Res<WaterImages>>, Res<whitecaps::WhitecapSettings>, Res<far_waves::FarWaveSettings>, Res<sea_join::SeaJoinSettings>, Res<reactive::WaterReactiveSettings>, Res<reactive::ReactiveWater>),
+    (images, caps, far, crests, join, reactive_settings, reactive): (Option<Res<WaterImages>>, Res<whitecaps::WhitecapSettings>, Res<far_waves::FarWaveSettings>, Res<crest_light::CrestLightSettings>, Res<sea_join::SeaJoinSettings>, Res<reactive::WaterReactiveSettings>, Res<reactive::ReactiveWater>),
     local_swell: Option<Res<WaterLocalSwell>>,
     foam_look: Option<Res<foam_swash::WaterFoamLook>>,
     level_map: Res<level_map::LevelMap>,
@@ -1928,6 +1940,7 @@ fn drive(
         whitecaps: caps.on,
         outer_surf: join.outer_surf,
         far_waves: far_waves::slot(far.levels(images.resolution)),
+        crest_light: crests.slots(hs, caps.threshold),
         reflection,
         slip: reflections.slip,
         second_bounce: reflections.second_bounce,

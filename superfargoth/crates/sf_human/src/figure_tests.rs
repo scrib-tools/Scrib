@@ -200,6 +200,27 @@ fn the_frameworks_look_reads_and_a_wrong_number_is_told() {
     assert_eq!(f.outfit.merged[0].material.base_color[..3], skin.color);
     let of = |roughness: &str| format!("(live: [], surfaces: [(\"horn\", (color: (0.1, 0.2, 0.3), roughness: {roughness}))], other: (color: (0.5, 0.5, 0.5), roughness: 0.5))");
     let one_more = HumanLook::parse(&of("0.2")).unwrap();
-    assert_eq!(one_more.surface("horn"), SurfaceLook { color: [0.1, 0.2, 0.3], roughness: 0.2 });
+    assert_eq!(one_more.surface("horn"), SurfaceLook { color: [0.1, 0.2, 0.3], roughness: 0.2, ..SurfaceLook::default() });
     assert!(matches!(HumanLook::parse(&of("7.0")), Err(LookError::Number(name)) if name == "horn"));
+}
+
+/// Only a surface that takes the person's tone has their colours, in its still and its live part, and each at its own place.
+#[test]
+fn a_persons_colours_lie_on_the_toned_surface_alone() {
+    let m = made_up();
+    let mut who = evaluate(&m, &HumanShape::default());
+    // Darker from the feet up.
+    who.colors = who.positions.iter().map(|p| [1.0 - p[1] / 2.0, 1.0, 0.5]).collect();
+    let toned = |toned| HumanLook { surfaces: vec![("skin".to_owned(), SurfaceLook { toned, ..SurfaceLook::default() })], ..look(&["mouth_open"]) };
+    let f = figure(&m, &who, &toned(true)).unwrap();
+    assert!(f.outfit.has_colors && !f.outfit.morphed.is_empty());
+    for mesh in f.outfit.meshes() {
+        for ((at, _), v) in drawn(&m, &who, &f, mesh).iter().zip(&mesh.vertices) {
+            let wanted = [1.0 - at.y / 2.0, 1.0, 0.5];
+            assert!((0..3).all(|c| (f32::from(v.color[c]) / 255.0 - wanted[c]).abs() < 0.004), "{:?} at {at}", v.color);
+        }
+    }
+    assert!(!figure(&m, &who, &toned(false)).unwrap().outfit.has_colors);
+    who.colors.pop();
+    assert!(figure(&m, &who, &toned(true)).is_err(), "one colour short");
 }

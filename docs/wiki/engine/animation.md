@@ -108,7 +108,9 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   an NPC's mover 0 while it falls, swims or flies (an NPC's graph is never told `on_ground`).
   Runs before `FootPlacement`. The landing dip (`springs`) and the crouch join of that spec are not built.
 - **Parts of a gait** (`superfargoth/crates/sf_anim_graph/src/instance/parts.rs`, no game graph uses them yet): a start or stop state is a distance-matched clip; `WayFits` lets it in
-  only when the way fits, `PhaseNear` at the right foot, and `at` on a transition says where in its cycle the loop takes over (foot-steps.md "Design of 3").
+  only when the way fits, `PhaseNear` at the right foot, and `at` on a transition says where in its cycle the loop takes over (foot-steps.md "Design of 3"). The humanoid graph has them
+  as `walk_off.*` / `walk_out.*` behind `anim.steps.clip_parts` (off); the metres come from `superfargoth/crates/sf_controller_bevy/src/way.rs`, for walkers and the player.
+  A walker that knows its stop (`LocomotionIntent::stop`) changes its strides by up to `anim.steps.fit_pace` so that the last step's feet fit (`superfargoth/crates/sf_anim_graph/src/instance/parts.rs` `fit_strides`).
 - **Settle steps** (`superfargoth/crates/sf_anim_graph/src/foot_steps.rs`, off: `anim.steps.on`): in a switch into a stance (both contact curves up, no gait, no montage of its own
   footwork), and when a stance lock lets go, each leg of `FootPlacement` has a `Step` instead of a lock: it stands on its spot, swings to its place in the new pose (led by the braking) one at a
   time, then becomes a steady lock. Anything else ends it into the common release at the foot's own speed. Bound by `walkers::add_step_tunables`; `FootStats::stepped` counts them.

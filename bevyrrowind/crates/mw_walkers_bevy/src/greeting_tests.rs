@@ -30,7 +30,6 @@ use super::directive_drive_tests::{HZ, spawn};
 use super::drive_tests::{app_with, home, nav_ws};
 use crate::greeting::{GreetSystems, Greeting, GreetingState, GreetingsRead, HELLO, HelloAsk};
 use sf_people_bevy::performer::WalkerBody;
-use crate::physics::Dead;
 
 const PLAYER: PerceptTarget = PerceptTarget::Player(HOST_KEY);
 /// The sight clock's (frozen) tick: nothing advances it on this harness.
@@ -285,7 +284,7 @@ fn gates_fight_swimming_package_unseen_dead_player_not_alerted() {
     });
     assert_eq!(unseen, none, "unseen");
     let dead = asks_with(vec![], |app, _, player| {
-        app.world_mut().entity_mut(player).insert(Dead);
+        app.world_mut().entity_mut(player).insert(super::script_fights_tests::corpse());
     });
     assert_eq!(dead, none, "the player is dead");
     // A Travel package (`GoTo`) greets, as a Wander does.

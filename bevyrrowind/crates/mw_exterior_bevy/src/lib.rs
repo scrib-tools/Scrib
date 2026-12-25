@@ -28,6 +28,7 @@ mod teardown;
 pub mod level;
 mod loading_screen;
 mod foot_shapes;
+mod surface_looks;
 mod item_surfaces;
 pub mod nav_links;
 mod item_lamp_mobility;
@@ -39,6 +40,7 @@ pub mod main_menu;
 pub mod menu_backdrop;
 mod menu_saves;
 pub mod pause_menu;
+mod looks_option;
 pub mod prepare_again;
 pub mod phase;
 #[cfg(test)]

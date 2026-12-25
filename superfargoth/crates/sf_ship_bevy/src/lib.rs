@@ -4,6 +4,8 @@
 //! What stands on [`Helm`] sails it: before each step the pushes of its sails, rudder and anchor (`sf_ship::sail`) in the wind
 //! [`ShipWind`], which the host writes.
 //!
+//! [`crew`]: its stations worked by hand, or with [`Hands::wheel_only`] the wheel alone.
+//!
 //! The hull is on [`Layer::VESSEL`]: one stands on it as on the ground, and puts no force on it.
 //! The host adds `BuoyancyPlugin<Water>` and orders its water step before the physics.
 
@@ -20,12 +22,17 @@ use sf_physics::{BodyDesc, BodyId, BodyKind, Layer, Pontoon, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsBody, PhysicsSettings, PhysicsStats, PhysicsSystems};
 pub use sf_ship;
 use sf_ship::{Controls, Motion, ShipDef};
+use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
+use sf_tunables_bevy::TunablesAppExt;
 use sf_water::{WaterQuery, DryVolumes, Placement, RecordId, Volume, VolumeShape};
 use sf_water_host_bevy::Water;
 use sf_world::WorldspaceId;
 
+pub mod crew;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_crew;
 
 /// A ship afloat; its body and pose are its [`PhysicsBody`]'s.
 #[derive(Component, Clone, Debug)]
@@ -53,10 +60,44 @@ impl Helm {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct ShipWind(pub Vec3);
 
+/// `ship.wheel_only`: the player's choice between a crew's work and a boat ride.
+pub const WHEEL_ONLY: Def<bool> = def!(bool "ship.wheel_only" = false)
+    .help("At a ship's wheel one steers, goes and stops; its anchor and sails look after themselves. Off: each is worked by hand")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+/// `ship.wheel_only.pull`: a boat ride must not get stuck facing the wind.
+pub const WHEEL_ONLY_PULL: Def<f32> = def!(float "ship.wheel_only.pull" = 0.5)
+    .range(0.0, 1.0)
+    .help("With ship.wheel_only: the least a set sail pulls ahead, as a share of what a following wind would do")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+pub const TUNABLES: &[&dyn AnyDef] = &[&WHEEL_ONLY, &WHEEL_ONLY_PULL];
+
+/// Who works the ships: the live values of [`TUNABLES`].
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct Hands {
+    pub wheel_only: bool,
+    pub pull: f32,
+}
+
+impl Default for Hands {
+    fn default() -> Self {
+        Self { wheel_only: WHEEL_ONLY.default_value(), pull: WHEEL_ONLY_PULL.default_value() }
+    }
+}
+
 pub struct ShipPlugin;
 
 impl Plugin for ShipPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<Hands>();
+        let _ = app.add_tunable(&WHEEL_ONLY).bind_resource(|h: &mut Hands, v| h.wheel_only = v);
+        let _ = app.add_tunable(&WHEEL_ONLY_PULL).bind_resource(|h: &mut Hands, v| h.pull = v);
         app.init_resource::<ShipWind>()
             .add_systems(FixedUpdate, sail.in_set(BuoyancySystems::Apply).run_if(any_with_component::<Ship>))
             .add_systems(FixedUpdate, rooms.after(PhysicsSystems::Step).run_if(any_with_component::<Ship>.or_else(any_match_removed)));
@@ -75,7 +116,7 @@ pub fn launch(physics: &mut Physics, ws: &WorldspaceId, def: &ShipDef, pose: Wor
     if let Some(problem) = def.problem() {
         return Err(problem.to_owned());
     }
-    let hulls: Vec<_> = def.parts.iter().map(sf_ship::Part::corners).collect();
+    let hulls: Vec<_> = def.parts.iter().chain(def.stations.iter().map(|s| &s.place)).map(sf_ship::Part::corners).collect();
     let shape = fit_authored(&hulls, &FitSettings::default()).map_err(|e| e.to_string())?;
     let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Body(Arc::new(shape)), Layer::VESSEL);
     let id: BodyId = physics.insert(ws, &BodyDesc { mass: Some(def.mass_kg), ..desc });
@@ -93,7 +134,7 @@ fn sail(
     mut ships: Query<(&Ship, &mut Helm, &PhysicsBody)>,
     mut physics: ResMut<Physics>,
     water: Option<Res<Water>>,
-    wind: Res<ShipWind>,
+    (wind, hands): (Res<ShipWind>, Res<Hands>),
     settings: Res<PhysicsSettings>,
     stats: Res<PhysicsStats>,
 ) {
@@ -111,7 +152,12 @@ fn sail(
         let motion = Motion { rotation: pose.rotation, velocity, spin, mass_center, wind: wind.0 };
         let place = |at: Vec3| pose.pos.offset(pose.rotation * at);
         let helm = helm.bypass_change_detection();
-        let mut pushes: Vec<_> = def.sails.iter().zip(&helm.controls.sails).map(|(sail, trim)| sail.push(*trim, &motion, def.forgiving)).collect();
+        let mut forgiving = def.forgiving;
+        if hands.wheel_only {
+            def.trim_alone(&mut helm.controls, &motion, dt);
+            forgiving = forgiving.max(hands.pull);
+        }
+        let mut pushes: Vec<_> = def.sails.iter().zip(&helm.controls.sails).map(|(sail, trim)| sail.push(*trim, &motion, forgiving)).collect();
         if let Some(rudder) = &def.rudder {
             let at = place(rudder.at);
             let wet = water.as_ref().and_then(|w| w.world.sample_round_hull(&ws, at)).filter(|s| s.height > at.to_f64().y);

@@ -51,6 +51,19 @@ pub struct Kind {
     pub fears: Vec<String>,
     #[serde(default)]
     pub hunts: Vec<String>,
+    /// Whom it stands up to: it warns them once they are within `guard_m`, and charges if they stay.
+    #[serde(default)]
+    pub guards: Vec<String>,
+    #[serde(default)]
+    pub guard_m: f64,
+    /// What it can take before it dies.
+    pub health: f64,
+    /// How it hurts; without one it only ever runs.
+    #[serde(default)]
+    pub bite: Option<Bite>,
+    /// Hours a meal keeps a hunter from the next hunt.
+    #[serde(default)]
+    pub hunger_h: f64,
 
     /// Herds per km2 where everything suits it.
     #[serde(default)]
@@ -102,6 +115,23 @@ pub struct Look {
     pub color: [f32; 3],
 }
 
+/// A bite, a kick, a gore.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bite {
+    pub damage: f64,
+    pub reach_m: f64,
+    /// Seconds from one to the next.
+    pub every_s: f64,
+    /// Struck, it fights back while more than this share of its health is left, and runs below it.
+    pub flees_below: f64,
+}
+
+/// Above 0 and below `most`; a NaN is not.
+fn within(v: f64, most: f64) -> bool {
+    v > 0.0 && v < most
+}
+
 impl Kind {
     #[must_use]
     pub fn awake_at(&self, hour: f64) -> bool {
@@ -113,7 +143,7 @@ impl Kind {
         let positive = [
             ("walk_mps", self.walk_mps), ("run_mps", self.run_mps), ("notice_m", self.notice_m), ("safe_m", self.safe_m),
             ("roam_m", self.roam_m), ("leash_m", self.leash_m), ("spread_m", self.spread_m), ("thirst_h", self.thirst_h),
-            ("climb_deg", self.climb_deg), ("look.height_m", self.look.height_m), ("look.length_m", self.look.length_m),
+            ("climb_deg", self.climb_deg), ("health", self.health), ("look.height_m", self.look.height_m), ("look.length_m", self.look.length_m),
         ];
         if let Some((name, v)) = positive.iter().find(|(_, v)| !(v.is_finite() && *v > 0.0)) {
             return Err(format!("{name} = {v} is not above 0"));
@@ -126,6 +156,22 @@ impl Kind {
         }
         if self.awake.iter().any(|h| !(0.0..=24.0).contains(h)) {
             return Err("awake: hours from 0 to 24".into());
+        }
+        if let Some(b) = self.bite {
+            if [b.damage, b.reach_m, b.every_s].iter().any(|v| !(v.is_finite() && *v > 0.0)) || !(0.0..=1.0).contains(&b.flees_below) {
+                return Err("bite: damage, reach_m and every_s above 0, flees_below from 0 to 1".into());
+            }
+        } else if !(self.hunts.is_empty() && self.guards.is_empty()) {
+            return Err("it hunts or guards and has no bite".into());
+        }
+        if !self.guards.is_empty() && !within(self.guard_m, self.safe_m) {
+            return Err("guard_m must be above 0 and less than safe_m".into());
+        }
+        if !self.hunts.is_empty() && !within(self.hunger_h, f64::INFINITY) {
+            return Err("it hunts: hunger_h must be above 0".into());
+        }
+        if let Some(t) = self.guards.iter().find(|t| self.fears.contains(t)) {
+            return Err(format!("it both fears and guards against \"{t}\""));
         }
         if self.safe_m <= self.notice_m {
             return Err("safe_m must be more than notice_m, or it flees and calms down in turn".into());

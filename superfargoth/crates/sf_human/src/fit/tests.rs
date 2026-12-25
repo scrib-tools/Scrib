@@ -9,8 +9,12 @@ use super::*;
 use crate::{Corner, Deltas, EvaluatedHuman, HumanModel, HumanShape, VertexGroup, evaluate, sample};
 
 /// The made-up human with every triangle in four, twice: skin much finer than its clothes.
-fn fine(mut m: HumanModel) -> HumanModel {
-    for _ in 0..2 {
+fn fine(m: HumanModel) -> HumanModel {
+    finer(m, 2)
+}
+
+pub(super) fn finer(mut m: HumanModel, times: u32) -> HumanModel {
+    for _ in 0..times {
         let mut middle = std::collections::HashMap::new();
         let mut corners = std::collections::HashMap::new();
         let mut pairs: Vec<[usize; 2]> = Vec::new();
@@ -72,7 +76,7 @@ fn person(shape: &[(&str, f32)]) -> HumanShape {
 }
 
 /// Thin, as made, heavy, tall, tall and heavy.
-fn people() -> Vec<(&'static str, HumanShape)> {
+pub(super) fn people() -> Vec<(&'static str, HumanShape)> {
     vec![
         ("thin", person(&[("body_000", -1.2)])),
         ("as made", HumanShape::default()),
@@ -82,7 +86,7 @@ fn people() -> Vec<(&'static str, HumanShape)> {
     ]
 }
 
-fn dressed(cloth: &HumanModel, model: &HumanModel, names: &[&str]) -> (Vec<Arc<BoundGarment>>, FitSettings) {
+pub(super) fn dressed(cloth: &HumanModel, model: &HumanModel, names: &[&str]) -> (Vec<Arc<BoundGarment>>, FitSettings) {
     let wardrobe = Wardrobe::framework().unwrap();
     let parts = crate::Parts::framework().unwrap();
     let parted = |m: &HumanModel| {
@@ -97,7 +101,7 @@ fn dressed(cloth: &HumanModel, model: &HumanModel, names: &[&str]) -> (Vec<Arc<B
 
 /// Seen skin outside a garment that covers it, and garment points inside the skin; at rest or with `turn` of each joint.
 /// Counted on the skin that `at` picks by its place before the pose.
-fn faults(model: &HumanModel, body: &EvaluatedHuman, worn: &Worn, settings: &FitSettings, turn: impl Fn(&str) -> Quat, at: impl Fn(Vec3) -> bool) -> (usize, usize) {
+pub(super) fn faults(model: &HumanModel, body: &EvaluatedHuman, worn: &Worn, settings: &FitSettings, turn: impl Fn(&str) -> Quat, at: impl Fn(Vec3) -> bool) -> (usize, usize) {
     let mut place: Vec<(Quat, Vec3)> = Vec::new();
     for (j, joint) in model.joints.iter().enumerate() {
         let at = Vec3::from(body.joints[j]);
@@ -144,6 +148,19 @@ fn nothing_pokes_through_on_any_body() {
                 assert_eq!(faults(&model, &body, &worn, &settings, |_| Quat::IDENTITY, |_| true), (0, 0), "{names:?} on {who}, {} vertices", model.positions.len());
                 assert!(worn.garments.iter().flat_map(|g| &g.positions).flatten().all(|c| c.is_finite()));
             }
+        }
+    }
+}
+
+/// Also on a figure of square tubes, where a cloth's edges face no side of the body.
+#[test]
+fn trousers_hang_on_the_joints_under_them() {
+    let model = sample::made_up();
+    let (bound, _) = dressed(&model, &model, &["trousers"]);
+    for (p, s) in bound[0].garment.positions.iter().zip(&bound[0].skin) {
+        for (&j, _) in s.joints.iter().zip(s.weights).filter(|(_, w)| *w > 0.0) {
+            let joint = &model.joints[usize::from(j)];
+            assert!(p[1] < 0.6 || !joint.name.contains("foot"), "{p:?} hangs on {}", joint.name);
         }
     }
 }
@@ -205,6 +222,7 @@ fn a_plate_stays_flat_and_grows() {
         over: vec!["torso".to_owned()],
         layer: 1,
         plates: vec![(0..9).collect()],
+        ..Garment::default()
     });
     let settings = Wardrobe::framework().unwrap().fit;
     let bound = Arc::new(bind(&model, &garment, &settings).unwrap());
@@ -231,6 +249,31 @@ fn hidden_skin_goes_and_what_shows_stays() {
     assert!(count(&figure, "skin") < count(&naked, "skin"));
     assert_eq!(count(&figure, "shirt"), worn.garments[0].triangles.len());
     assert_eq!(naked.outfit.joints, figure.outfit.joints, "one palette, so a game's skeleton fits it dressed too");
+}
+
+/// The owner's pick: a helmet sits on the head, not on the hair; hair shows where it hangs out, and nowhere through the steel.
+#[test]
+fn hair_hangs_out_from_under_a_helmet() {
+    let model = fine(sample::made_up());
+    let (bound, settings) = dressed(&model, &model, &["long_hair", "helmet"]);
+    for (who, shape) in people() {
+        let body = evaluate(&model, &shape);
+        let alone = wear(&model, &body, &bound[1..], &settings).unwrap();
+        let worn = wear(&model, &body, &bound, &settings).unwrap();
+        let [hair, helmet] = &worn.garments[..] else { panic!("two garments") };
+        assert_eq!(helmet.positions, alone.garments[0].positions, "{who}: the hair lifts nothing");
+        let low = |g: &WornGarment, v: u32| g.positions[v as usize][1];
+        let rim = helmet.triangles.iter().flatten().map(|&v| low(helmet, v)).fold(f32::MAX, f32::min);
+        assert!(hair.triangles.len() < hair.bound.garment.triangles.len(), "{who}: what is covered is gone");
+        assert!(hair.triangles.iter().any(|t| t.iter().all(|&v| low(hair, v) < rim)), "{who}: the rest hangs out");
+        let places: Vec<Vec3> = helmet.positions.iter().map(|&p| p.into()).collect();
+        let normals: Vec<Vec3> = helmet.normals.iter().map(|&p| p.into()).collect();
+        let steel = Surface::new(&places, &normals, &helmet.bound.garment.triangles).unwrap();
+        // The rim is not level to the millimetre.
+        for p in hair.triangles.iter().flatten().map(|&v| Vec3::from(hair.positions[v as usize])).filter(|p| p.y > rim + 0.005) {
+            assert!(steel.height(p, settings.reach).is_none_or(|(h, _)| h < 0.0), "{who}: {p} stands out");
+        }
+    }
 }
 
 #[test]

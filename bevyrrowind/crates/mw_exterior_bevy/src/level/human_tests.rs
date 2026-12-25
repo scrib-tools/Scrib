@@ -36,17 +36,21 @@ fn show(on: bool) -> App {
 
 /// The scene's people and panel as `level::add` puts them in.
 fn show_with(on: bool, vfs: Arc<sf_vfs::Vfs>) -> App {
-    let (level, ws) = (level(), crate::level::worldspace(LEVEL));
+    show_level(LEVEL, on, vfs)
+}
+
+fn show_level(name: &str, on: bool, vfs: Arc<sf_vfs::Vfs>) -> App {
+    let (level, ws) = (crate::level::find(name).expect("the level loads").1, crate::level::worldspace(name));
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), BigSpaceMinimalPlugins, TunablesPlugin))
         .init_asset::<Mesh>()
         .init_asset::<StandardMaterial>()
         .init_asset::<SkinnedMeshInverseBindposes>()
-        .add_plugins((GameHumanPlugin(Arc::clone(&vfs)), ScenekitPlugin, sf_anim_bevy::SfAnimPlugin))
+        .add_plugins((GameHumanPlugin(Arc::clone(&vfs), None), ScenekitPlugin, sf_anim_bevy::SfAnimPlugin))
         .insert_resource(SharedVfs(vfs))
         .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 60.0)))
         .init_resource::<WorldspaceRegistry>();
-    crate::level::kit::add(&mut app, Some(LEVEL));
+    crate::level::kit::add(&mut app, Some(name));
     add(&mut app, &level, &ws);
     app.world_mut().run_system_cached(spawn).expect("it runs");
     let entry = WorldspaceRegistry::ensure_in(app.world_mut(), &ws);
@@ -123,6 +127,15 @@ fn every_slider_reaches_the_person_who_is_shown() {
     let mut app = show(true);
     until(&mut app, "nobody is shown", |w| first(w).shape().is_some());
     let kit = app.world().resource::<ActiveKit>().kit.clone();
+    let book = {
+        use sf_human_bevy::sf_human::measures::{Book, apply_default_records, register_kinds};
+        let mut db = sf_records::RecordDb::new();
+        register_kinds(&mut db).unwrap();
+        let source = db.add_source("framework", &[]);
+        apply_default_records(&mut db, source).unwrap();
+        Book::from_records(&db)
+    };
+    let for_the_real: Vec<&str> = kit.sections.iter().find(|s| s.name == "Converted body only").expect("its section").rows.iter().map(Row::id).collect();
     let mut moved = (0, 0);
     for row in kit.rows() {
         let (Row::Slider { max, .. }, Ok(Bind::Action(action))) = (row, row.bind()) else { continue };
@@ -133,9 +146,11 @@ fn every_slider_reaches_the_person_who_is_shown() {
         if let Some(name) = action.strip_prefix("human.shape.") {
             moved.0 += 1;
             until(&mut app, action, |w| first(w).shape().is_some_and(|s| s.get(name) == Some(weight)));
-            // Known to the model: a name it lacks would change nothing and only be told in the log.
+            // A slider people are fitted with, so it is there on a converted body too.
+            assert!(book.sliders.contains_key(name), "{name}");
             let model = Arc::clone(first(app.world_mut()).model().unwrap());
-            assert!(model.shape(name).is_some() || model.mixes.iter().any(|m| m.name == name), "{name}");
+            let known = model.shape(name).is_some() || model.mixes.iter().any(|m| m.name == name);
+            assert_eq!(known, !for_the_real.contains(&row.id()), "{name}: a slider that does nothing here stands apart");
         } else if let Some(name) = action.strip_prefix("human.face.") {
             moved.1 += 1;
             assert!(first(app.world_mut()).live().any(|l| l == name), "{name} can move");
@@ -145,11 +160,14 @@ fn every_slider_reaches_the_person_who_is_shown() {
             });
         }
     }
-    assert_eq!(moved, (3, 1), "legs, weight and jaw; the mouth");
-    // The others stay as the file has them.
+    assert_eq!(moved, (9, 1), "six for every body, three for a converted one; the mouth");
+    // The others stay as the file has them, in whatever order the world lists them.
     let world = app.world_mut();
-    let others: Vec<_> = world.query_filtered::<&Human, Without<Adjusted>>().iter(world).map(|h| h.shape.0.clone()).collect();
-    assert_eq!(others, level().humans[1..].iter().map(|h| h.shape.clone()).collect::<Vec<_>>());
+    let mut others: Vec<_> = world.query_filtered::<&Human, Without<Adjusted>>().iter(world).map(|h| h.shape.0.clone()).collect();
+    let mut asked: Vec<_> = level().humans[1..].iter().map(|h| h.shape.clone()).collect();
+    others.sort_by_key(|shape| format!("{shape:?}"));
+    asked.sort_by_key(|shape| format!("{shape:?}"));
+    assert_eq!(others, asked);
 }
 
 #[test]
@@ -178,7 +196,7 @@ fn every_switch_of_the_clothes_reaches_the_figure() {
     let mut app = show(true);
     until(&mut app, "nobody is shown", |w| first(w).shape().is_some());
     let kit = app.world().resource::<ActiveKit>().kit.clone();
-    let wardrobe = Arc::clone(app.world().resource::<sf_human_bevy::HumanLibrary>().wardrobe());
+    let wardrobe = Arc::clone(app.world().resource::<HumanLibrary>().wardrobe());
     for worn in level().humans.iter().flat_map(|h| &h.worn) {
         assert!(wardrobe.garments.iter().any(|g| g.name == *worn), "{worn}");
     }
@@ -196,7 +214,7 @@ fn every_switch_of_the_clothes_reaches_the_figure() {
         let now = if before { meshes - 1 } else { meshes + 1 };
         until(&mut app, action, |w| first(w).meshes().count() == now);
     }
-    assert_eq!(switches, 5);
+    assert_eq!(switches, 6);
 }
 
 #[test]
@@ -209,9 +227,11 @@ fn a_level_without_the_word_has_none() {
 /// Each person's lowest drawn point over the ground, and where its left foot is along its way, in metres of the world.
 fn feet(world: &mut World) -> Vec<(f32, f32)> {
     use bevy::mesh::skinning::SkinnedMesh;
-    let all: Vec<(Entity, bool)> = world.query::<(Entity, &HumanBody)>().iter(world).map(|(e, b)| (e, b.moved())).collect();
+    let mut all: Vec<(Entity, bool, f32)> = world.query::<(Entity, &HumanBody, &Transform)>().iter(world).map(|(e, b, at)| (e, b.moved(), at.translation.x)).collect();
+    // A query has an order of its own; the level's is from left to right.
+    all.sort_by(|a, b| a.2.total_cmp(&b.2));
     let mut out = Vec::new();
-    for (who, _) in all.into_iter().filter(|(_, moved)| *moved) {
+    for (who, ..) in all.into_iter().filter(|(_, moved, _)| *moved) {
         let b = world.get::<HumanBody>(who).unwrap();
         let model = Arc::clone(b.model().unwrap());
         let person = sf_human_bevy::sf_human::evaluate(&model, b.shape().unwrap());
@@ -253,8 +273,8 @@ fn all_walk_on_the_ground_and_the_panel_makes_them_stand() {
         seen
     };
     for ([low, high, back, front], place) in watch(&mut app).into_iter().zip(level().humans) {
-        // The made-up foot is one stiff block, so its tip dips where a toe would bend; `body_000` makes that block longer.
-        let dip = if place.shape.iter().any(|(n, _)| n == "body_000") { 0.10 } else { 0.03 };
+        // The made-up foot is one stiff block, so its tip dips where a toe would bend; `weight` makes that block longer.
+        let dip = if place.shape.iter().any(|(n, _)| n == "weight") { 0.10 } else { 0.03 };
         assert!(low > -dip && high < 0.02, "on the ground: {low}..{high}");
         assert!(front - back > 0.3, "a stride: {back}..{front}");
     }
@@ -281,4 +301,37 @@ fn without_their_clips_the_people_stand() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(feet(app.world_mut()).is_empty() && !app.world().contains_resource::<moves::Moves>());
+}
+
+/// HUM-3: everyone of the scene is of a people that is loaded, and the panel picks another people and another person for the first.
+#[test]
+fn the_peoples_of_their_scene_are_there_and_the_panel_picks_among_them() {
+    const RACES_LEVEL: &str = "human-races";
+    let mut app = show_level(RACES_LEVEL, true, vfs());
+    let level = crate::level::find(RACES_LEVEL).unwrap().1;
+    let known = races(app.world());
+    let places: Vec<RaceMember> = level.humans.iter().map(|h| RaceMember { race: h.race.clone().expect("of a people"), person: h.person }).collect();
+    assert!(places.iter().all(|m| known.contains(&m.race)), "{known:?}");
+    until(&mut app, "not all are shown", |w| w.query::<&HumanBody>().iter(w).filter(|b| b.member().is_some()).count() == places.len());
+    let world = app.world_mut();
+    let shown: Vec<_> = world.query::<&HumanBody>().iter(world).filter_map(|b| b.member().cloned()).collect();
+    assert!(places.iter().all(|m| shown.contains(m)));
+    for body in world.query::<&HumanBody>().iter(world) {
+        assert!(body.meshes().all(|m| {
+            let mesh = &world.get::<Mesh3d>(m).unwrap().0;
+            world.resource::<Assets<Mesh>>().get(mesh).unwrap().contains_attribute(Mesh::ATTRIBUTE_COLOR)
+        }));
+    }
+    let kit = app.world().resource::<ActiveKit>().kit.clone();
+    let row = |id: &str| kit.rows().find(|r| r.id() == id).expect("its row");
+    let other = known.iter().position(|r| *r != places[0].race).expect("another people");
+    press(app.world_mut(), "race", Some(KitValue::Index(other))).expect("it is bound");
+    press(app.world_mut(), "person", Some(KitValue::Float(17.0))).expect("it is bound");
+    assert_eq!(current(app.world(), row("race")), Some(KitValue::Index(other)), "the panel shows it");
+    assert_eq!(current(app.world(), row("person")), Some(KitValue::Float(17.0)));
+    let wanted = RaceMember { race: known[other].clone(), person: 17 };
+    until(&mut app, "the first is another", |w| first(w).member() == Some(&wanted));
+    let catalog = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
+    let actions = app.world().resource::<KitActions>();
+    kit.check_bindings(|t| catalog.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
 }

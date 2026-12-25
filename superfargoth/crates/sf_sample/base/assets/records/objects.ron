@@ -80,4 +80,39 @@
   define(kind: "sf.interact.outcome", id: "sample/door_unbolt", value: (
     verb: "unbolt", def: Some("sample/door"), removes: ["bolted"],
   )),
+
+  // The places on a ship one works it from; which there are, and what each moves, is the level's `ships`. Held, the stick is the
+  // station's (no `Move` in `until`); `let-go` or a jump ends it. One more kind of place is one more def with its verb.
+  define(kind: "sf.interact.verb", id: "steer", value: (label: "Take")),
+  define(kind: "sf.interact.verb", id: "raise-anchor", value: (label: "Raise or drop")),
+  define(kind: "sf.interact.verb", id: "hoist", value: (label: "Lower or raise")),
+  define(kind: "sf.interact.verb", id: "swing", value: (label: "Turn")),
+  define(kind: "sf.interact.verb", id: "let-go", value: (label: "Let go of")),
+  define(kind: "sf.interact.def", id: "sample/wheel", value: (verbs: {
+    "steer": Some((requires: Some((none: ["manned"])))), "let-go": Some((requires: Some((all: ["manned"])))),
+  })),
+  define(kind: "sf.interact.def", id: "sample/anchor-winch", value: (verbs: {
+    "raise-anchor": Some((requires: Some((none: ["manned"])))), "let-go": Some((requires: Some((all: ["manned"])))),
+  })),
+  define(kind: "sf.interact.def", id: "sample/halyard", value: (verbs: {
+    "hoist": Some((requires: Some((none: ["manned"])))), "let-go": Some((requires: Some((all: ["manned"])))),
+  })),
+  define(kind: "sf.interact.def", id: "sample/brace", value: (verbs: {
+    "swing": Some((requires: Some((none: ["manned"])))), "let-go": Some((requires: Some((all: ["manned"])))),
+  })),
+  define(kind: "sf.interact.outcome", id: "sample/steer", value: (verb: "steer", adds: { "manned": UntilRemoved }, held: Some((until: [Jump, Hit])))),
+  define(kind: "sf.interact.outcome", id: "sample/raise-anchor", value: (verb: "raise-anchor", adds: { "manned": UntilRemoved }, held: Some((until: [Jump, Hit])))),
+  define(kind: "sf.interact.outcome", id: "sample/hoist", value: (verb: "hoist", adds: { "manned": UntilRemoved }, held: Some((until: [Jump, Hit])))),
+  define(kind: "sf.interact.outcome", id: "sample/swing", value: (verb: "swing", adds: { "manned": UntilRemoved }, held: Some((until: [Jump, Hit])))),
+  define(kind: "sf.interact.outcome", id: "sample/let-go", value: (verb: "let-go", removes: ["manned"])),
+  // A ladder down a ship's side, its foot under water: on the ship's right (the hull toward -x) and on its left.
+  define(kind: "sf.interact.verb", id: "climb", value: (label: "Climb")),
+  define(kind: "sf.interact.def", id: "sample/hull-ladder-right", value: (slots: { "way": (
+    kind: Ladder((chain: [(0.35, 0.0, 0.0), (0.35, 3.2, 0.0)], rung_spacing: 0.3)), verb: "climb",
+    entrances: [(side: Bottom, approach: (0.9, 0.0, 0.0)), (side: Top, approach: (-0.95, 3.25, 0.0))],
+  ) })),
+  define(kind: "sf.interact.def", id: "sample/hull-ladder-left", value: (slots: { "way": (
+    kind: Ladder((chain: [(-0.35, 0.0, 0.0), (-0.35, 3.2, 0.0)], rung_spacing: 0.3)), verb: "climb",
+    entrances: [(side: Bottom, approach: (-0.9, 0.0, 0.0)), (side: Top, approach: (0.95, 3.25, 0.0))],
+  ) })),
 ]

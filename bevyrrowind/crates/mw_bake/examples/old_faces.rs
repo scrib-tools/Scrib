@@ -3,7 +3,9 @@
 //! `cargo run --release -p mw_bake --example old_faces -- target/human/gnm_body.sfhuman [part of a head's id]`
 //!
 //! Writes into `faces/` beside the model: `<head>.face.ron`, `page.html` with old and new side by side, and for a detector or for marking by
-//! hand `<head>.<view>.png`. A `<head>.points.ron` found there (`sf_human::faces::Marks`) is used. Without a model: an error, nothing is made up.
+//! hand `<head>.<view>.png`. A `<head>.points.ron` found there (`sf_human::faces::Marks`) is used, and so is a
+//! `<head>.fitted.obj`, the same head as Google's own fitter found it (`superfargoth/tools/fit_heads.py`): then the shape is its, and only size and
+//! colours come from the old head. Without a model: an error, nothing is made up.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -16,7 +18,7 @@ use mw_install::MorrowindInstall;
 use sf_anim::Skeleton;
 use sf_character::{CharacterSource, CharacterState, DecodedPart, PartKind, PartLookup, SkinSurface};
 use sf_human::HumanModel;
-use sf_human::faces::{Fitter, Likeness, Marks, OldHead, PageRow, Picture, Shot, apply_face_records, page, register_face_kinds, rule_of, view};
+use sf_human::faces::{FittedHead, Fitter, Likeness, Marks, OldHead, PageRow, Picture, Shot, apply_face_records, page, register_face_kinds, rule_of, view};
 use sf_human::measures::{Book, apply_default_records, register_kinds};
 use sf_model::{CookSettings, Cooked, CookedSkinned, ModelImporter};
 use sf_records::{RecordDb, RecordId};
@@ -72,7 +74,13 @@ fn main() -> Result<(), Error> {
         }
         let points = out.join(format!("{name}.points.ron"));
         let marks = if points.exists() { Marks::from_text(&fs::read_to_string(&points)?)? } else { Marks::default() };
-        let found = fitter.fit(&old, &marks)?;
+        let by_google = out.join(format!("{name}.fitted.obj"));
+        let found = if by_google.exists() {
+            let head = FittedHead::from_obj(&fs::read_to_string(&by_google)?).map_err(|e| format!("{}: {e}", by_google.display()))?;
+            fitter.follow_head(&old, &marks, &head)?
+        } else {
+            fitter.fit(&old, &marks)?
+        };
         fs::write(out.join(format!("{name}.face.ron")), found.to_text()?)?;
         Ok((name, old, found))
     };
@@ -86,7 +94,8 @@ fn main() -> Result<(), Error> {
     for (id, result) in results {
         match result {
             Ok(r) => {
-                println!("{:32} known {:.2}  off {:.1} mm  worst {:.1} mm  {}", r.0, r.2.sure, r.2.error.0 * 1000.0, r.2.error.1 * 1000.0, if r.2.fits { "" } else { "NO FIT" });
+                let how = r.2.gap.map_or_else(|| "OWN FIT".to_owned(), |g| format!("fitted head, gap {:.1} mm", g * 1000.0));
+                println!("{:32} known {:.2}  off {:.1} mm  worst {:.1} mm  {how}  {}", r.0, r.2.sure, r.2.error.0 * 1000.0, r.2.error.1 * 1000.0, if r.2.fits { "" } else { "NO FIT" });
                 found.push(r);
             }
             Err(e) => println!("{:32} ERROR {e}", id.as_str()),

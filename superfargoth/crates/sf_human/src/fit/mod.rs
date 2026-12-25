@@ -1,7 +1,8 @@
 //! Clothes, armour and hair on a person of any shape (`docs/specs/human-dress.md`): [`bind`] ties a garment to the model's template
-//! once, [`wear`] puts bound garments on one person. Off the frame, both.
+//! once, [`wear`] puts bound garments on one person. One made for another body is first laid onto the template ([`lay`](lay())). Off the frame, both.
 
 mod bind;
+mod lay;
 mod plates;
 mod shell;
 mod surface;
@@ -9,10 +10,13 @@ mod wardrobe;
 mod wear;
 
 #[cfg(test)]
+mod edge_tests;
+#[cfg(test)]
 mod tests;
 
 pub use bind::{BoundGarment, bind};
-pub use shell::{Shell, shell};
+pub use lay::{LaySettings, OldPiece, lay};
+pub use shell::Shell;
 pub use wardrobe::{GarmentRow, Wardrobe, WardrobeError};
 pub use wear::{Worn, WornGarment, wear};
 
@@ -21,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use crate::SurfaceLook;
 
 /// A garment as it sits on the model's template (every weight at 0), in the model's space.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Garment {
     pub name: String,
     pub positions: Vec<[f32; 3]>,
@@ -36,6 +40,10 @@ pub struct Garment {
     pub over: Vec<String>,
     /// What is worn over what: the higher lies outside.
     pub layer: u8,
+    /// What sort of thing it is, for the `flattens` of others.
+    pub kind: String,
+    /// Sorts of things under it that give way instead of lifting it, and are seen only where it does not cover them.
+    pub flattens: Vec<String>,
     /// Pieces that stay stiff, each a list of vertices.
     pub plates: Vec<Vec<u32>>,
 }
@@ -72,6 +80,8 @@ pub enum FitError {
     Broken { garment: String, what: &'static str, vertices: usize },
     #[error("garment {garment:?} lies over {group:?}, which this human model does not have")]
     Group { garment: String, group: String },
+    #[error("garment {garment:?}, made for another body: {what}")]
+    Old { garment: String, what: String },
     #[error("garment {0:?} was bound to another human model")]
     Model(String),
 }

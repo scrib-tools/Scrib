@@ -22,6 +22,7 @@ use sf_ui::progress::WorkFailure;
 use sf_ui::setup_parts::{PartNow, PartState, Stock};
 use sf_ui::setup::{SetupNow, SetupPlace, SetupReason, SetupWhy};
 use sf_ui::setup_folders::{FolderPage, FolderSpot};
+use sf_ui::typing::TypeKeysDef;
 use sf_ui::{Align, Block, PageView, Paragraph, RichDoc, RunStyle};
 use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, RichReader, ScreenStackRes, Subtitles, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
 use sf_ui_inventory::{InventoryData, QuantityPicker};
@@ -30,9 +31,11 @@ use super::clip::{ClipFault, clip_faults, shown_texts};
 use super::{ActorKey, DemoContainer, DemoInventory, PlayerId, RecordDb, RecordFormat, apply_record_file, id, open_dialogue, world};
 use crate::chargen_screen::{ChargenAnswer, ChargenFacts};
 use crate::journal::{JournalIntent, JournalPanel};
+use crate::legend::LegendLabels;
 use crate::reading::{Paper, spawn_reading};
+use crate::type_screen::{TYPE_SCREEN, TypeScreen};
 use crate::{
-    ChargenBody, ChargenFigure, ChargenLink, ChargenOptionView, ChargenScreen, ChargenScreenModel, ChargenTab, ChargenWindowPart, ChargenWindowsModel, ChargenWindowsScreen, ComposeOption, ComposeQuestion, ComposeRow,
+    ChargenBody, ChargenFigure, ChargenLink, ChargenOptionView, ChargenRow, ChargenRowKind, ChargenScreen, ChargenScreenModel, ChargenTab, ChargenWindowPart, ChargenWindowsModel, ChargenWindowsScreen, ComposeOption, ComposeQuestion, ComposeRow,
     ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftPageView, CraftScreen, CraftScreenModel, CraftSlotView,
     DeathScreen, DeathScreenModel, DialogueScreen,
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
@@ -60,6 +63,8 @@ const MORE_SCREENS: &str = r#"[
   define(kind: "ui.screen", id: "reading", value: (layer: Menu, pause: WhileOpen, implementation: Template("reading"))),
   // content: code (the engine's own message box, which each game's records place: the demo is a game of its own)
   define(kind: "ui.screen", id: "sf.message_box", value: (layer: Modal, input: "modal", implementation: Template("message_box"))),
+  // content: code (the engine's own keyboard, placed as the message box above)
+  define(kind: "ui.screen", id: "sf.typing", value: (layer: Modal, implementation: Template("typing"))),
   define(kind: "ui.setting", id: "ui.size.text", value: (label: "Text size", page: "interface", kind: Float(default: 100, min: 75, max: 150, step: 25))),
 ]"#;
 
@@ -295,6 +300,7 @@ pub const SMALL: &[SizeCase] = &[
     SizeCase { name: "creation text", open: |w, long| creation(w, long, 0) },
     SizeCase { name: "creation options", open: |w, long| creation(w, long, 1) },
     SizeCase { name: "creation review", open: |w, long| creation(w, long, 2) },
+    SizeCase { name: "creation shape", open: |w, long| creation(w, long, 3) },
     SizeCase { name: "creation window text", open: creation_window_text },
     SizeCase { name: "creation window lists", open: creation_window_lists },
     SizeCase { name: "creation window portrait", open: creation_window_portrait },
@@ -307,6 +313,7 @@ pub const SMALL: &[SizeCase] = &[
     SizeCase { name: "creation window long text", open: creation_window_long_text },
     SizeCase { name: "loading", open: loading },
     SizeCase { name: "message box", open: message_box },
+    SizeCase { name: "typing", open: typing },
     SizeCase { name: "hud", open: hud },
     SizeCase { name: "quick replies", open: quick_replies },
     SizeCase { name: "quick replies picked", open: quick_replies_picked },
@@ -694,7 +701,7 @@ fn sheet(w: &mut World, long: bool) -> Entity {
         ..SheetRow::default()
     };
     let section = |i, n: usize| SheetSectionView { title: name(long, i, "Few"), rows: (0..n).map(row).collect() };
-    let model = SheetScreenModel { heading: name(long, 0, "Ash"), about: name(long, 1, "Of nowhere"), columns: vec![vec![section(0, 5), section(1, 8)], vec![section(2, 27)]] };
+    let model = SheetScreenModel { heading: name(long, 0, "Ash"), about: name(long, 1, "Of nowhere"), columns: vec![vec![section(0, 5), section(1, 8)], vec![section(2, 27)]], ..SheetScreenModel::default() };
     open(w, "lockpick", SheetScreen::new(model))
 }
 
@@ -922,11 +929,14 @@ fn start_mod(long: bool, i: usize) -> StartMod {
         on: i != 3,
         new: i == 2,
         missing: i == 4,
+        absent: if i == 1 { vec![name(long, i, "Tar")] } else { Vec::new() },
         needs: (0..i % 3).map(|n| name(long, n, "Rope")).collect(),
         refuses: (0..i % 2).map(|n| name(long, n + 2, "Old rope")).collect(),
         loses_to: vec![name(long, i + 1, "Best knots")],
         errors: Vec::new(),
         unused: if i == 1 { vec![if long { description() } else { "Not used: songs for the pipe (3 files)".into() }] } else { Vec::new() },
+        asks: false,
+        parts: Vec::new(),
     }
 }
 
@@ -1167,6 +1177,15 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
     let text = ChargenBody::Text { value: name(long, 0, "Ash"), hint: name(long, 1, "Any name"), suggest: Some(pick(long, "Another", LONG_BUTTON)) };
     let rows = (0..3).map(|i| ChargenAnswer { label: pick(long, "Moniker", LONG_BUTTON), value: name(long, i, "Ash"), tab: i }).collect();
     let review = ChargenBody::Review { rows, facts: vec![facts("Body", lines(0, 3, "40")), facts("Mind", lines(3, 8, "35")), facts("Gives", lines(5, 2, ""))] };
+    let slider = |at| ChargenRowKind::Slider { at, range: (0.0, 1.0), step: 0.05 };
+    let row = |label: &str, i: usize, value: &str, kind| ChargenRow { label: pick(long, label, LONG_BUTTON), value: if value.is_empty() { String::new() } else { name(long, i, value) }, kind };
+    let rows = vec![
+        row("Start from", 0, "A tall one", ChargenRowKind::Choice),
+        row("A little like", 1, "Nobody", ChargenRowKind::Choice),
+        row("How much", 2, "40 %", slider(0.4)),
+        row("Height", 3, "1.80 m", slider(1.0)),
+        row("Shape further", 4, "", ChargenRowKind::Button),
+    ];
     let page = |title: &str, i: usize, missing: bool, body| ChargenTab {
         title: pick(long, title, LONG_BUTTON),
         question: name(long, i, "Which one are you?"),
@@ -1181,7 +1200,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
         page("Moniker", 0, false, text),
         page("Sort", 1, false, ChargenBody::Options { options, picked: Some(1) }),
         page("All", 2, true, review),
-        more("Kin", 3),
+        page("Build", 3, false, ChargenBody::Rows { page: 0, rows }),
         more("Looks", 4),
         more("Trade", 5),
         more("Star", 6),
@@ -1296,6 +1315,25 @@ fn creation_window_review(w: &mut World, long: bool) -> Entity {
 
 fn loading(w: &mut World, long: bool) -> Entity {
     w.spawn(LoadingScreen::new(LoadingModel { image: None, progress: Some(0.4), hint: pick(long, "Loading", &description()) })).id()
+}
+
+/// The keyboard with rows as long as the shipped letters, a name half typed.
+fn typing(w: &mut World, long: bool) -> Entity {
+    if long {
+        let l = &mut *w.resource_mut::<LegendLabels>();
+        for word in [&mut l.capitals, &mut l.symbols, &mut l.space, &mut l.delete, &mut l.done] {
+            *word = LONG_BUTTON.into();
+        }
+    }
+    let rows = |rows: [&str; 3]| rows.map(str::to_owned).to_vec();
+    let keys = TypeKeysDef {
+        order: 0,
+        small: rows(["abcdefghij", "klmnopqrst", "uvwxyzmwmw"]),
+        capitals: rows(["ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZMWMW"]),
+        symbols: rows(["1234567890", "àâäçéèêëîï", "ñôöùûüß:/-"]),
+    };
+    let field = w.spawn_empty().id();
+    open(w, TYPE_SCREEN, TypeScreen::new(field, keys, name(long, 0, "Ash"), None))
 }
 
 fn message_box(w: &mut World, long: bool) -> Entity {

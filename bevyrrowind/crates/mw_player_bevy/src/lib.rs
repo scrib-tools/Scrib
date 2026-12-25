@@ -86,6 +86,7 @@ pub mod swim_keys;
 pub mod unstuck;
 pub mod takeover;
 pub mod vitals;
+pub mod whistle;
 pub mod encumbrance;
 
 use std::borrow::Cow;
@@ -198,8 +199,28 @@ pub fn player_slots_with(files: &PlayerFiles) -> Vec<String> {
     for sheet in std::iter::once(&files.sword_1h).chain(files.movesets.values()) {
         out.extend(files.sheet(sheet).map(|def| def.slots()).unwrap_or_default());
     }
+    out.extend(drive_slots(files));
     let mut seen = std::collections::HashSet::new();
     out.retain(|s| seen.insert(s.clone()));
+    out
+}
+
+/// The clip slots of the rules that keep their own speed ([`sf_action::Drive`]), a wall run's also per side of the wall
+/// (`<slot>.left`, `<slot>.right`). One more such move brings its slots by its record.
+fn drive_slots(files: &PlayerFiles) -> Vec<String> {
+    let mut set = RuleSetBuilder::new();
+    for text in &files.rules {
+        set.add_ron(&Origin::Framework, text);
+    }
+    let Ok(rules) = set.build() else { return Vec::new() }; // `rules_with_rigs` says why
+    let mut out = Vec::new();
+    for r in rules.iter() {
+        match r.rule.drive {
+            Some(sf_action::Drive::WallRun { .. }) => out.extend(r.rule.slots.iter().flat_map(|s| [s.clone(), format!("{s}.left"), format!("{s}.right")])),
+            Some(_) => out.extend(r.rule.slots.iter().cloned()),
+            None => {}
+        }
+    }
     out
 }
 
@@ -591,8 +612,12 @@ pub fn rules_with_rigs(files: &PlayerFiles, clips: &[SlotClip], sheet: Option<&C
     // The loader took only the pose clips of known families ([`pose_clips_to_load`]): any other clip named by the
     // pose contract is one of the player's own slots.
     let own = player_slots_with(files);
+    let driven = drive_slots(files);
     for c in clips {
-        if TRAVERSAL_SLOTS.contains(&c.slot.as_str()) {
+        if driven.contains(&c.slot) {
+            let info = if c.clip.loop_range.is_some() { SlotInfo::looping() } else { SlotInfo::once(c.clip.duration) };
+            slots = slots.with(&c.slot, info);
+        } else if TRAVERSAL_SLOTS.contains(&c.slot.as_str()) {
             slots = slots.with(&c.slot, SlotInfo::once(c.clip.duration));
         } else if sf_interaction_bevy::pose_clip_family(&c.slot).is_some() && !own.contains(&c.slot) {
             // A seat clip is timed under its own name: the seat rules reach it through the
@@ -676,6 +701,8 @@ pub fn spawn_controls(commands: &mut Commands, keymap: &sf_ui::Keymap, body: Ent
     bind(commands, keymap, Control::ReadyWeapon, ready, |_, _| {});
     let next = commands.spawn((ActionOf::<PlayerControls>::new(body), Action::<combat::NextSpellAction>::new())).id();
     bind(commands, keymap, Control::NextSpell, next, |_, _| {});
+    let whistle = commands.spawn((ActionOf::<PlayerControls>::new(body), Action::<whistle::WhistleAction>::new())).id();
+    bind(commands, keymap, Control::Whistle, whistle, |_, _| {});
     combat::spawn_lock(commands, keymap, body);
     spawn_camera_controls(commands, keymap, body, |tag| {
         let control = match tag {

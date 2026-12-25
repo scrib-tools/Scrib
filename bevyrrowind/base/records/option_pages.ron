@@ -10,7 +10,7 @@
     ]),
     (id: "details", rows: [
       "groundcover.enabled", "terrain.blend.enabled", "terrain.detail.enabled", "sky.froxels.enabled", "water.caustics",
-      "water.shafts", "water.lens",
+      "water.shafts", "water.lens", "sky.sun_glow.enabled", "sky.sun_glow.strength", "character.looks.style",
     ]),
   ])),
   define(kind: "ui.option_page", id: "audio", value: (order: 20, groups: [
@@ -48,7 +48,7 @@
   define(kind: "ui.option_page", id: "keybinds", value: (order: 70, groups: [
     (id: "bind-walk", rows: ["gameplay.move_forward", "gameplay.move_back", "gameplay.move_left", "gameplay.move_right", "gameplay.move", "gameplay.jump", "gameplay.sprint", "gameplay.walk", "gameplay.sneak"]),
     (id: "bind-look", rows: ["gameplay.look", "gameplay.toggle_view", "gameplay.zoom", "gameplay.zoom_hold"]),
-    (id: "bind-hands", rows: ["gameplay.use", "gameplay.use_secondary"]),
+    (id: "bind-hands", rows: ["gameplay.use", "gameplay.use_secondary", "gameplay.whistle"]),
     (id: "bind-fight", rows: ["gameplay.ready_weapon", "gameplay.attack", "gameplay.heavy_attack", "gameplay.guard", "gameplay.lock_on", "gameplay.cast", "gameplay.next_spell"]),
     (id: "bind-windows", rows: ["ui.open_menu", "gameplay.inventory", "gameplay.character", "gameplay.journal", "ui.open_map", "gameplay.quicksave", "gameplay.quickload"]),
     (id: "bind-answers", rows: ["quick_replies.reply_1", "quick_replies.reply_2", "quick_replies.reply_3", "quick_replies.reply_4"]),

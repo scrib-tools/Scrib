@@ -285,6 +285,7 @@ impl Rpg {
     /// again.
     pub fn end_talk(&mut self, talk: &mut Talk, sheets: &dyn MwSheets) {
         let speaker = talk.speaker;
+        self.content.first_talk = None;
         // The service windows close with the conversation; staged items never moved.
         self.sessions.close_player(talk.session.ctx().player);
         self.close_service_lists(talk.session.ctx().player);

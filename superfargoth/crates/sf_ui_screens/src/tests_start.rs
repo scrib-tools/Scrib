@@ -307,13 +307,13 @@ fn trouble_beside_the_parts_is_the_status() {
 #[test]
 fn a_mod_shows_its_marks_and_what_is_wrong_with_it() {
     let mut mods = mods(3);
-    mods.rows[0] = StartMod { new: true, needs: vec!["Rope".into(), "Tar".into()], refuses: vec!["Old net".into()], errors: vec!["net.toml cannot be read".into()], ..mods.rows[0].clone() };
+    mods.rows[0] = StartMod { new: true, absent: vec!["Pitch.dat".into()], needs: vec!["Rope".into(), "Tar".into()], refuses: vec!["Old net".into()], errors: vec!["net.toml cannot be read".into()], ..mods.rows[0].clone() };
     mods.rows[1] = StartMod { missing: true, on: false, needs: vec!["Rope".into()], ..mods.rows[1].clone() };
     mods.rows[2] = StartMod { about: "A finer net.".into(), loses_to: vec!["Net 1".into()], unused: vec!["Not used: songs (2 files)".into()], ..mods.rows[2].clone() };
     let (mut ui, root) = open(StartPageModel { mods, ..harbour(true, Vec::new()) });
     click(&mut ui, root, &StartAct::Mods);
     focused(&ui, root, &StartAct::AddMods);
-    let wrong = ["Net 0", "New", "On", "Up", "Down", "Details", "Needs: Rope, Tar", "Conflicts with: Old net", "net.toml cannot be read"];
+    let wrong = ["Net 0", "New", "On", "Up", "Down", "Details", "Missing: Pitch.dat. Add the mod it belongs to.", "Needs: Rope, Tar", "Conflicts with: Old net", "net.toml cannot be read"];
     assert_eq!(row(&mut ui, root, "net0"), wrong);
     assert_eq!(row(&mut ui, root, "net1"), ["Net 1", "Not in the folder", "Off", "Up", "Down", "Details"], "off, so what it lacks harms nothing");
     let about = StartAct::About("net2".into());
@@ -428,4 +428,49 @@ fn a_mod_that_goes_leaves_the_focus_beside_it() {
     change(&mut ui, root, |m| m.mods.rows.clear());
     assert!(said(&mut ui, root).contains("The mods folder is empty"));
     assert!(ui.focus().is_some());
+}
+
+#[test]
+fn a_download_is_one_row_that_opens() {
+    let mut mods = mods(3);
+    let mut parts = std::mem::take(&mut mods.rows);
+    let alone = parts.pop().unwrap();
+    parts[1].on = false;
+    mods.rows = vec![StartMod { id: "0/Nets".into(), name: "Nets".into(), on: true, parts, ..StartMod::default() }, alone];
+    let (mut ui, root) = open(StartPageModel { mods, ..harbour(true, Vec::new()) });
+    click(&mut ui, root, &StartAct::Mods);
+    assert_eq!(row(&mut ui, root, "0/Nets"), ["Nets", "On", "Up", "Down", "Show parts", "Parts on: 1 of 2"]);
+    assert!(!said(&mut ui, root).contains("Net 0"));
+    click(&mut ui, root, &StartAct::Parts("0/Nets".into()));
+    assert_eq!(row(&mut ui, root, "0/Nets")[4], "Hide parts");
+    assert_eq!(row(&mut ui, root, "net1"), ["Net 1", "Off", "Up", "Down", "Details"]);
+    for act in [StartAct::Up("net0".into()), StartAct::Down("net1".into())] {
+        click(&mut ui, root, &act);
+    }
+    assert_eq!(asked(&mut ui), [], "a part stays in its download");
+    for act in [StartAct::Switch("net1".into()), StartAct::Down("0/Nets".into())] {
+        click(&mut ui, root, &act);
+    }
+    assert_eq!(asked(&mut ui), [StartIntent::SwitchMod { id: "net1".into(), on: true }, StartIntent::MoveMod { id: "0/Nets".into(), down: true }]);
+    click(&mut ui, root, &StartAct::Parts("0/Nets".into()));
+    assert!(!said(&mut ui, root).contains("Net 1"));
+}
+
+#[test]
+fn a_mod_that_may_do_little_is_switched_on_by_a_second_press() {
+    let mut mods = mods(2);
+    mods.rows[0] = StartMod { on: false, asks: true, unused: vec!["Not used: songs (2 files)".into()], ..mods.rows[0].clone() };
+    let (mut ui, root) = open(StartPageModel { mods, ..harbour(true, Vec::new()) });
+    click(&mut ui, root, &StartAct::Mods);
+    assert_eq!(row(&mut ui, root, "net0"), ["Net 0", "Off", "Up", "Down", "Details", "Not used: songs (2 files)"]);
+    let switch = StartAct::Switch("net0".into());
+    click(&mut ui, root, &switch);
+    assert_eq!(asked(&mut ui), []);
+    assert_eq!(row(&mut ui, root, "net0"), ["Net 0", "Switch on anyway", "Up", "Down", "Details", "Not used: songs (2 files)", "Much of this mod may not work."]);
+    // Anything else takes the question back.
+    click(&mut ui, root, &StartAct::About("net1".into()));
+    assert_eq!(row(&mut ui, root, "net0")[1], "Off");
+    click(&mut ui, root, &switch);
+    click(&mut ui, root, &switch);
+    assert_eq!(asked(&mut ui), [StartIntent::SwitchMod { id: "net0".into(), on: true }]);
 }

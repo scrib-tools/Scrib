@@ -1,5 +1,5 @@
 //! What a ship is (`docs/specs/ships.md`), as data: boxes one stands on, one box that displaces water, rooms that stay dry,
-//! and what sails, steers and holds it ([`Sail`], [`Rudder`], [`Anchor`]).
+//! what sails, steers and holds it ([`Sail`], [`Rudder`], [`Anchor`]), and where that is worked by hand ([`Station`]).
 //! The ship's own frame: metres, the bow toward -z, y up, the origin at the keel's middle.
 
 use std::f32::consts::PI;
@@ -7,11 +7,14 @@ use std::f32::consts::PI;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+mod alone;
 mod sail;
+mod station;
 #[cfg(test)]
 mod tests_sail;
 
 pub use sail::{Anchor, Controls, Glide, Motion, Push, Rudder, Sail, Trim};
+pub use station::{Control, Push as StickPush, Station, Work};
 
 /// Most cells of a hull's floating box: each asks the water once a tick.
 pub const MAX_CELLS: u32 = 64; // tunables: const (a guard against a typing error in a file)
@@ -87,6 +90,8 @@ pub struct ShipDef {
     pub rudder: Option<Rudder>,
     #[serde(default)]
     pub anchor: Option<Anchor>,
+    #[serde(default)]
+    pub stations: Vec<Station>,
 }
 
 impl ShipDef {
@@ -141,7 +146,7 @@ impl ShipDef {
         } else if !self.anchor.is_none_or(|a| a.at.is_finite() && good(a.chain_m) && good(a.slack_m) && good(a.holds_n)) {
             Some("anchor: chain_m, slack_m and holds_n must be >= 0")
         } else {
-            None
+            self.stations_problem()
         }
     }
 }
@@ -152,7 +157,7 @@ pub(crate) mod tests {
 
     pub(crate) fn raft() -> ShipDef {
         let hull = Part { size: Vec3::new(4.0, 2.0, 10.0), at: Vec3::ZERO };
-        ShipDef { mass_kg: 40_000.0, parts: vec![hull], displaces: Displaces { size: hull.size, at: hull.at, cells: [2, 1, 5] }, dry: Vec::new(), glide: Glide::default(), sails: Vec::new(), forgiving: 0.0, rudder: None, anchor: None }
+        ShipDef { mass_kg: 40_000.0, parts: vec![hull], displaces: Displaces { size: hull.size, at: hull.at, cells: [2, 1, 5] }, dry: Vec::new(), glide: Glide::default(), sails: Vec::new(), forgiving: 0.0, rudder: None, anchor: None, stations: Vec::new() }
     }
 
     #[test]

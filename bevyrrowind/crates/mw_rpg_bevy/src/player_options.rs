@@ -74,6 +74,8 @@ mod tests {
             .register_tunables(SIZE_TUNABLES)
             .register_tunables(mw_player_bevy::combat::MW_COMBAT_TUNABLES)
             .register_tunables(&[&sf_rpg_ui::LAYOUT])
+            .register_tunables(sf_skin_bevy::TUNABLES)
+            .register_tunables(sf_sky_bevy::sf_sky::glare::TUNABLES)
             .register_tunables(sf_ui::HUD_TUNABLES);
         let empty = UiRegistry::build(&RecordDb::new()).0;
         app.insert_resource(UiSettingsStore(SettingsStore::new(&empty))).insert_resource(UiRegistryRes(empty));
@@ -217,6 +219,39 @@ mod tests {
             app.update();
             app.update();
             assert_eq!((rules(&app), shown(&app)), (want, seen), "{key}");
+        }
+    }
+
+    /// "Sun glare": both rows start at the tunables' defaults, today's look; the slider is there while the switch is on, and both reach the tunables.
+    #[test]
+    fn the_sun_glare_options_reach_the_glow() {
+        use sf_sky_bevy::sf_sky::glare::{GLOW_ENABLED, GLOW_STRENGTH, TUNABLES};
+        let mut app = App::new();
+        app.add_plugins(sf_tunables_bevy::TunablesPlugin).register_tunables(TUNABLES);
+        let empty = UiRegistry::build(&RecordDb::new()).0;
+        app.insert_resource(UiSettingsStore(SettingsStore::new(&empty))).insert_resource(UiRegistryRes(empty));
+        app.add_plugins(PlayerOptionsPlugin);
+        app.finish();
+        app.cleanup();
+        app.update();
+        let rows = registry();
+        let slider = rows.settings().find(|d| d.id.as_str() == GLOW_STRENGTH.name()).expect("its row");
+        let state = |app: &App| {
+            let (store, t) = (&app.world().resource::<UiSettingsStore>().0, app.world().resource::<Tunables>());
+            let shown = sf_ui::evaluate(&slider.def.visible_if, &|key: &str| store.get(key).cloned(), &|_: &str| true, "");
+            (t.read(t.id_of(&GLOW_ENABLED).unwrap()), t.read(t.id_of(&GLOW_STRENGTH).unwrap()), shown)
+        };
+        assert_eq!(state(&app), (true, 1.0, true));
+        let store = &app.world().resource::<UiSettingsStore>().0;
+        assert_eq!((store.get(GLOW_ENABLED.name()), store.get(GLOW_STRENGTH.name())), (Some(&SettingValue::Bool(true)), Some(&SettingValue::Float(1.0))));
+        for (key, value, want) in [
+            (GLOW_STRENGTH.name(), SettingValue::Float(2.0), (true, 2.0, true)),
+            (GLOW_ENABLED.name(), SettingValue::Bool(false), (false, 2.0, false)),
+        ] {
+            app.world_mut().resource_mut::<UiSettingsStore>().0.set(key, value).unwrap();
+            app.update();
+            app.update();
+            assert_eq!(state(&app), want, "{key}");
         }
     }
 

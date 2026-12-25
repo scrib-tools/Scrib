@@ -520,6 +520,16 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
   ground about as bright as such a sky should make it?
 - Log: no shader error. Cost: `ab sky.clouds.env.enabled false,true`, camera still (GPU spans `clouds_env`, `clouds_env_apply`). Status: awaiting owner.
 
+## Falling leaves (superfargoth `docs/specs/fall-leaves.md`)
+
+### LEAF-1: Leaves and needles fall from the trees (2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-fall-leaves` (10:00, clear, camera `glade`; the scene turns `fx.leaves.enabled` on, it stays off in the game).
+- Do: Insert: Wind 0 to 15; Season autumn, winter; How many; Go to camera `ground`, `under`.
+- Questions: (1) Do they read as leaves and needles by how they rock, turn and drift? (2) Is a gust a flurry, and calm air about right? (3) Do they lie
+  flat on the slope and go quietly?
+- Log: no shader error, no `sf.fx.shed` or `sf.fx.effect` refused. Cost: console, camera still: `ab fx.leaves.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/fall_leaves_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.
+
 ## Sun glare (superfargoth `docs/specs/sun-glare.md`)
 
 ### GLARE-1: A low sun bleeds over what stands before it (2026-12-25)
@@ -529,7 +539,7 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - Questions: (1) Does the tree look seen through a lens, not cut out of paper? (2) Does the glare come and go softly at the pillars, no flicker?
   (3) Is the wall free of it? (4) Right strength and reach?
 - Log: no shader error. Cost: console, camera still: `ab sky.sun_glare.enabled false,true`.
-- Reachable (headless): `mw_exterior_bevy` `level/sun_glare_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.
+- Reachable (headless): `mw_exterior_bevy` `level/sun_glare_tests.rs`. Not proven: the look, a real card. Status: dropped, the owner kept today's look (2026-12-25).
 
 ## Wild animals (superfargoth `sf_wildlife`)
 
@@ -539,5 +549,13 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - Do: wait two or three minutes, then walk up to a herd. Insert: what they do now, on / off, how long they stand and drink.
 - Questions: (1) Do they wander, stand and drink like animals? (2) Do they run at the right distance, and calm down? (3) Is the hunt to be
   seen? (4) Does one slide, jump, or walk into the water or a rock?
-- Log: `level: 3 herds of wild animals`, no `level:` error. Known: they pass through each other; the hunter never bites.
+- Log: `level: 3 herds of wild animals`, no `level:` error. Known: they pass through each other.
+- Reachable (headless): `mw_exterior_bevy` `level/wildlife_tests.rs`. Not proven: the look, a real card, the cost. Status: awaiting owner.
+
+### WILD-2: Big animals warn, then charge; hunters kill (owner's answer B, 2026-12-25)
+- Kind: test scene, the same one: `bevyrrowind scene level-wildlife`. The large brown ones no longer run from the player.
+- Do: walk up to one; the herd turns to you and rears. Go away once, the second time stay; then strike one. Insert: how long they warn, days until a killed one is back.
+- Questions: (1) Is the warning easy to see, and long enough to go? (2) Left alone when you go, one charge and one blow when you stay: fair?
+  (3) Struck, does it fight back, and run once badly hurt? (4) Does the dark hunter catch a small one and eat?
+- Log: `level: 3 herds of wild animals`. Known: no sound; a bite asks no armour; blocks only.
 - Reachable (headless): `mw_exterior_bevy` `level/wildlife_tests.rs`. Not proven: the look, a real card, the cost. Status: awaiting owner.

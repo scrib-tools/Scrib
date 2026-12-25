@@ -41,7 +41,12 @@ is an event and an `info!` line.
 - **Steps** (`mw_audio_bevy/src/steps.rs`; `sf_audio/src/footsteps.rs` `StepRows`): the clips' `SoundGen` keys (graph `footstep` events; walkers and
   action bodies alike, found from the animator up to its `Footsteps`), else a `StrideTimer`, play the rows of `sf.audio.step`
   (`base/records/step_sounds.ron`): by event, ground and footwear, the best fit of each layer. `audio.step.enabled` (off): the ground (`water` for feet
-  in it, `InWater`), louder the faster, `land` after a fall, swimming strokes. Off: the footwear alone. Terrain has no surface word yet.
+  in it, `InWater`), louder the faster, `land` after a fall, swimming strokes. Off: the footwear alone. The land (`TerrainHeights`) is the surface
+  `ground` (`SurfaceId::GROUND`), whatever its texture; a run's rows have `from_mps`; a sneaking body is silent (`audio.step.sneak_volume`). Files of
+  the install that no record names become sounds in `base/records/sounds.ron` (`SOUN`).
+- **Events** (`mw_audio_bevy/src/events.rs`; `sf_audio/src/event_records.rs` `EventSounds`): a refused locked thing, a try at a lock or trap, an opened container
+  (at the thing) and the player's raised skill play the cue of the `sf.audio.event` record (`base/records/event_sounds.ron`): by the thing's record id, its kind
+  (`door`, `container`), else the event's own. `audio.event.enabled` (off). A closing chest and a lock opened with its key are silent.
 - **A shooter's clips** (`mw_audio_bevy/src/clip_sounds.rs` `anim_sounds`): the `Sound: <id>` keys (`mw_anim::events::SOUND`) of a move's clip play on
   the body whose `Wielded` class shoots (`ArmedClass::shoots`): the pull and the release, as the clip has them. Each key once, whatever the clip's weight
   (it may still blend in); never those of the first-person arms, a walk or a melee class. An id without a cue is silent. While `combat.ranged.enabled`
