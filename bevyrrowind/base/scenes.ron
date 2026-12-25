@@ -1279,6 +1279,16 @@
             checks: ["WA-48"],
         ),
         (
+            name: "level-wade-river",
+            level: "wade-river",
+            spec: "superfargoth/docs/specs/wading.md",
+            hour: 12.0,
+            description: "Wading in a river, slow where it is wide and fast where it is narrow, one person standing in each. You start as the player on the bank (Insert kit panel: foam round who stands, from which current, legs splash, ripples, cameras start, fast, slow, overview)",
+            look_for: "the fast stretch foams round standing legs and trails downstream, the slow one stays clear",
+            flags: ["--weather", "clear", "--set", "fx.enabled=true", "--set", "fx.wading.enabled=true", "--set", "water.reactive=true", "--set", "water.reactive.foam_current=4", "--set", "water.foam.look=true", "--set", "water.foam.field=true"],
+            checks: ["WA-51"],
+        ),
+        (
             name: "level-upscale",
             level: "upscale-lab",
             camera: "front",
