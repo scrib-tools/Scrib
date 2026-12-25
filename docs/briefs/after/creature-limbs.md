@@ -24,3 +24,5 @@ The step forward stops where an upright blade would land; a bent one reaches les
 
 ## Nobody has seen
 Any of it: no picture, no Morrowind files. The real rat with the real sword moves was not measured again (`swings_at_a_rat`, needs the bake).
+
+Line for `docs/bugs.md`, BG-434: 2026-12-25: headless on a made-up low body the lean lands 113 of the 116 blows that any angle lands, upright none; not on the real clips; ledger combat-feel. Also: `combat.lean.enabled` is on since 2026-12-24.
