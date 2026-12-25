@@ -11232,6 +11232,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_wildlife"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "ron",
+ "serde",
+ "sf_ai",
+ "sf_base",
+ "sf_records",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "sf_wind"
 version = "0.1.0"
 dependencies = [

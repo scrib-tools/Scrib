@@ -95,6 +95,7 @@ workspace-members = [
     "sf_weather",
     "sf_wind",
     "sf_world",
+    "sf_wildlife",
     "sf_worldgen",
     "sf_vfs",
     # Game cores (bevyrrowind/crates): all but `mw_assets` (the Bevy asset loaders) are Bevy-free.
