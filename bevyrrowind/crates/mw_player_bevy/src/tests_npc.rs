@@ -831,6 +831,7 @@ fn a_weapons_own_numbers_reach_the_contact_only_with_the_switch_on() {
     let (mut app, player) = armed_with(|app| {
         app.add_plugins(TunablesPlugin);
     });
+    app.world_mut().write_message(SetTunable::new("mw.combat.rules", "modern", SetBy::Console));
     let blade = tests_weapon_class::hold(&mut app, player, "zorp_blade");
     assert!(app.world().get::<Character>(blade).is_some());
     let npc = walker(&mut app, player, 1.2);
@@ -858,6 +859,7 @@ fn two_people_strike_with_their_own_records_weapons() {
     use tes3::esp::{Weapon, WeaponType};
     let struck_by = |own: &[&str]| {
         let (mut app, player) = armed_with(mw_walkers_bevy::sight::add::<tests::Statics>);
+        by_the_modern_rules(&mut app);
         let mut db = RecordDb::new();
         db.register::<Weapon>("WEAP").unwrap();
         let src = db.add_source("test", &[]);
@@ -959,6 +961,10 @@ fn a_beasts_shot_deals_the_shots_damage_and_its_next_bite_its_own() {
     assert!(bite.kind != shot && (2.0..=3.0).contains(&bite.damage.total()), "{bite:?}");
 }
 
+fn by_the_modern_rules(app: &mut App) {
+    app.world_mut().resource_mut::<combat::ModernRules>().0.set = mw_combat::modern::RuleSet::Modern;
+}
+
 /// The first of the logged hits from `from` on that `by` lands on `on`, waited for.
 fn next_hit(app: &mut App, by: Entity, on: Entity, from: usize) -> HitLanded {
     for _ in 0..300 {
@@ -974,6 +980,7 @@ fn next_hit(app: &mut App, by: Entity, on: Entity, from: usize) -> HitLanded {
 /// `on`: `mw.combat.creature_damage.enabled`; `combat`: its combat skill (200 never misses in the original).
 fn beast_of_2_to_3(on: bool, combat: u32) -> (App, Entity, Entity) {
     let (mut app, player) = armed_with(mw_walkers_bevy::sight::add::<tests::Statics>);
+    by_the_modern_rules(&mut app);
     let mut db = RecordDb::new();
     db.register::<tes3::esp::Creature>("CREA").unwrap();
     let src = db.add_source("test", &[]);

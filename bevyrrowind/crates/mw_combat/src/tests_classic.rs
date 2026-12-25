@@ -28,7 +28,7 @@ fn weapon() -> WeaponStats {
 }
 
 fn rules(by: PersonStats, to: PersonStats, armor_rating: f32) -> ModernRules {
-    let mut r = ModernRules { set: RuleSet::Morrowind, ..ModernRules::default() };
+    let mut r = ModernRules::of(RuleSet::Morrowind);
     // The two terms are the modern set's: Morrowind's reads neither.
     let attack = AttackStats { weapon: weapon(), str_term: 9.0, skill_term: 9.0 };
     r.stats.insert(A, CombatStats { attack: Some(attack), person: Some(by), ..CombatStats::default() });
@@ -240,7 +240,7 @@ fn a_shot_is_worth_bow_and_arrow() {
     assert_eq!(shot.traits, NORMAL);
     let magic = AttackStats { weapon: WeaponStats { normal: false, ..bow.weapon }, ..bow };
     assert_eq!(r.shot_power(&fighter(A), &magic, &WeaponStats { silver: true, ..weapon() }, 0.5).traits, SILVER);
-    assert_eq!(ModernRules::default().shot_power(&fighter(A), &bow, &weapon(), 0.5).accuracy, None);
+    assert_eq!(ModernRules::of(RuleSet::Modern).shot_power(&fighter(A), &bow, &weapon(), 0.5).accuracy, None);
 }
 
 /// 5, the switch: skill 45 has 56 percent; what lands deals all 20, the rest misses.
@@ -422,7 +422,7 @@ fn the_slider_scales_health_not_wear() {
     let of = |by, to| {
         let mut r = rules(by, to, 0.0);
         r.difficulty = 100.0;
-        assert!(r.own_difficulty() && !ModernRules::default().own_difficulty());
+        assert!(r.own_difficulty() && !ModernRules::of(RuleSet::Modern).own_difficulty());
         deal(&r, &chop())
     };
     let taken = of(sure, PersonStats { player, ..person() });
@@ -435,7 +435,7 @@ fn the_slider_scales_health_not_wear() {
 /// Nobody known: the fighters' own numbers, as the engine's rules have them.
 #[test]
 fn strangers_fight_by_the_standard_rules() {
-    let r = ModernRules { set: RuleSet::Morrowind, ..ModernRules::default() };
+    let r = ModernRules::of(RuleSet::Morrowind);
     let (a, d) = (fighter(A), fighter(D));
     let standard = StandardRules::default();
     let (ours, theirs) = (r.resolve_contact(&chop(), &a, &d), standard.resolve_contact(&chop(), &a, &d));

@@ -57,6 +57,7 @@ use sf_action_bevy::{ActionCharacter, PlayerInput};
 use sf_anim::RootMotionMode;
 use sf_anim_bevy::Animator;
 use sf_anim_graph::{MontageClip, SlotId, SlotRequest};
+use mw_combat::modern::RuleSet;
 use sf_character::{Readiness, ReadyChange, ReadyClip};
 use sf_character_bevy::{CharacterReadiness, CharacterSystems};
 use sf_combat::{
@@ -387,6 +388,13 @@ pub fn read_tunables(
         let hit_roll = switch(&mw_combat::classic::HIT_ROLL);
         if hit_roll != rules.0.hit_roll {
             rules.0.hit_roll = hit_roll;
+        }
+        let set = tunables.id_of(&mw_combat::modern::RULES).map_or_else(|_| RuleSet::default(), |id| RuleSet::of(tunables.read(id)));
+        let slider = tunables.id_of(&mw_combat::classic::DIFFICULTY).map_or_else(|_| mw_combat::classic::DIFFICULTY.default_value(), |id| tunables.read(id));
+        #[allow(clippy::cast_precision_loss)] // at most 100
+        let difficulty = slider as f32;
+        if (set, difficulty) != (rules.0.set, rules.0.difficulty) {
+            (rules.0.set, rules.0.difficulty) = (set, difficulty);
         }
     }
 }

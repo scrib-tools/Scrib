@@ -26,7 +26,8 @@
   ])),
   define(kind: "ui.option_page", id: "gameplay", value: (order: 40, groups: [
     (id: "fight", rows: [
-      "sf.combat_difficulty", "sf.combat_assist_slow_windups", "sf.combat_assist_wide_parry", "sf.combat_assist_early_buffer",
+      "mw.combat.rules", "mw.combat.classic.difficulty", "sf.combat_difficulty",
+      "sf.combat_assist_slow_windups", "sf.combat_assist_wide_parry", "sf.combat_assist_early_buffer",
     ]),
     (id: "saves", rows: ["save.autosave.interval_min", "save.autosave.on_travel", "save.autosave.on_rest", "save.on_exit"]),
     (id: "help", rows: ["player.stuck", "setup.again"]),

@@ -423,11 +423,29 @@ impl ModernParams {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RuleSet {
     /// Morrowind's own ([`crate::classic`]).
+    #[default]
     Morrowind,
     /// This module's.
-    #[default]
     Modern,
 }
+
+impl RuleSet {
+    /// The choices of [`RULES`], the default first.
+    // content: code (each is a set of formulas in this crate)
+    pub const NAMES: &[&str] = &["morrowind", "modern"];
+
+    /// The set of a choice's name; an unknown one: the default.
+    #[must_use]
+    pub fn of(name: &str) -> Self {
+        if name == Self::NAMES[1] { Self::Modern } else { Self::Morrowind }
+    }
+}
+
+/// `mw.combat.rules`: the player's option "Combat rules"; the next blow, swing and rest go by it.
+pub const RULES: Def<&'static str> = def!(choice "mw.combat.rules" = "morrowind")
+    .choices(RuleSet::NAMES)
+    .help("Whose formulas decide damage, blocking, knockdowns and fatigue. morrowind: the original's (attributes, skill, weapon), without its misses; modern: ours")
+    .net(Net::Gameplay);
 
 /// `StandardRules` with Morrowind's numbers (module docs), or Morrowind's own rules, by `set`.
 #[derive(Clone, Debug, Default)]
@@ -447,6 +465,12 @@ pub struct ModernRules {
 }
 
 impl ModernRules {
+    /// By `set`, nobody known.
+    #[must_use]
+    pub fn of(set: RuleSet) -> Self {
+        Self { set, ..Self::default() }
+    }
+
     /// The damage multiplier on `ty` for this attacker and defender: armour and resistances (1 without the
     /// defender's stats: its flat absorb is already in the total).
     fn type_mult(&self, ty: DamageType, traits: u32, defend: Option<&DefendStats>) -> f32 {
@@ -651,7 +675,7 @@ mod tests {
     /// Attacker: the sword, `str_term` 1.2, `skill_term` 1; defender: AR 60 (absorb 0.4), Resist Normal Weapons 50,
     /// fire 25.
     fn rules(weapon: WeaponStats, werewolf: bool) -> ModernRules {
-        let mut r = ModernRules::default();
+        let mut r = ModernRules::of(RuleSet::Modern);
         r.stats.insert(A, CombatStats { attack: Some(AttackStats { weapon, str_term: 1.2, skill_term: 1.0 }), ..Default::default() });
         let defend = DefendStats { armor_rating: 60.0, resist: vec![(FIRE, 25.0)], resist_normal: 50.0, werewolf, evasion: 0.0 };
         r.stats.insert(D, CombatStats { defend: Some(defend), ..Default::default() });
@@ -667,7 +691,7 @@ mod tests {
     #[test]
     fn a_creatures_attack_deals_a_value_inside_its_records_range() {
         let (a, d) = fighters();
-        let mut r = ModernRules::default();
+        let mut r = ModernRules::of(RuleSet::Modern);
         let deals = |r: &ModernRules, kind: &str| -r.resolve_contact(&contact(kind, DamageSplit::single(PHYSICAL), false), &a, &d).defender.health / (1.5 * 0.5);
         let flat = deals(&r, "attack1");
         r.stats.insert(A, CombatStats { natural: Some(NaturalAttacks { ranges: [(3.0, 3.0), (1.0, 9.0), (0.0, 0.0)], accuracy: 0.0 }), ..Default::default() });
@@ -691,7 +715,7 @@ mod tests {
     fn a_creatures_blow_is_worth_its_chance_to_hit() {
         let (a, d) = fighters();
         let deals = |r: &ModernRules| -r.resolve_contact(&contact("attack1", DamageSplit::single(PHYSICAL), false), &a, &d).defender.health;
-        let mut r = ModernRules::default();
+        let mut r = ModernRules::of(RuleSet::Modern);
         let bite = NaturalAttacks { ranges: [(8.0, 8.0); 3], accuracy: hit_term(40.0, 50.0, 50.0, 1.25) };
         r.stats.insert(A, CombatStats { natural: Some(bite), ..Default::default() });
         let evasion = hit_term(0.0, 40.0, 40.0, 1.25);
@@ -843,7 +867,7 @@ mod tests {
         let (a, mut d) = fighters();
         d.defense.absorb = 0.3;
         let (split, _) = DamageSplit::from_ratios(&[(PHYSICAL, 0.75), (FIRE, 0.25)]).unwrap();
-        let modern = ModernRules::default();
+        let modern = ModernRules::of(RuleSet::Modern);
         for guarded in [false, true] {
             for kind in ["slash", "bash"] {
                 let c = contact(kind, split, guarded);
@@ -863,7 +887,7 @@ mod tests {
         let (split, _) = DamageSplit::from_ratios(&[(PHYSICAL, 1.0)]).unwrap();
         let c = contact("slash", split, false);
         let avg = crate::push::BodyStats { strength: 50.0, agility: 50.0 };
-        let mut r = ModernRules::default();
+        let mut r = ModernRules::of(RuleSet::Modern);
         let base = r.resolve_contact(&c, &a, &d).push;
         assert!((base - r.params.push.base_ns * c.mv * c.strength).abs() < 1e-3, "{base}");
         r.stats.insert(A, CombatStats { body: Some(crate::push::BodyStats { strength: 100.0, ..avg }), ..CombatStats::default() });
@@ -873,7 +897,7 @@ mod tests {
         r.stats.insert(D, CombatStats { body: Some(crate::push::BodyStats { agility: 100.0, ..avg }), ..CombatStats::default() });
         assert!(r.resolve_contact(&c, &a, &d).push < strong);
         let heavy = ModernParams::from_values(|x| if x.name() == crate::push::BASE_NS.name() { 70.0 } else { x.default_value() });
-        let r2 = ModernRules { params: heavy, ..ModernRules::default() };
+        let r2 = ModernRules { params: heavy, ..ModernRules::of(RuleSet::Modern) };
         assert!((r2.resolve_contact(&c, &a, &d).push - 2.0 * base).abs() < 1e-2);
     }
 }

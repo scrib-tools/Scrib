@@ -13,7 +13,7 @@
 use sf_action::{ActionClass, TICK_HZ, Tick};
 use sf_combat::{Contact, DamagePacket, DamageType, Fighter, Outcome, Paid, PoolDelta, RegenState, ShotPower, Tier, add_capped, packet_sum, roll};
 use sf_combat::{CombatRules, StandardRules};
-use sf_tunables::{Def, Net, def};
+use sf_tunables::{Def, Net, Source, def};
 
 use crate::STAMINA_PER_FATIGUE;
 use crate::modern::{AttackStats, DefendStats, ModernRules, NORMAL, NaturalAttacks, PHYSICAL, SILVER, SwingType, WeaponStats, hit_term, resist_mult, str_term};
@@ -21,6 +21,13 @@ use crate::modern::{AttackStats, DefendStats, ModernRules, NORMAL, NaturalAttack
 /// `mw.combat.classic.hit_roll.enabled`: the original's roll to hit instead of the chance as a share of the damage.
 pub const HIT_ROLL: Def<bool> = def!(bool "mw.combat.classic.hit_roll.enabled" = false)
     .help("Morrowind's combat rules: a blow that touches can miss by the original's dice roll and then deals its full damage; off: it always lands and is worth its damage times that chance")
+    .net(Net::Gameplay);
+
+/// `mw.combat.classic.difficulty`: the original's slider ([`ClassicParams::difficulty`]).
+pub const DIFFICULTY: Def<i64> = def!(int "mw.combat.classic.difficulty" = 0)
+    .range(-100, 100)
+    .help("Morrowind's combat rules: its difficulty slider. Over 0 others hurt the player more and the player hurts them less (100: 6 times and a sixth), under 0 the other way round")
+    .source(Source::Reference("OpenMW mwmechanics/difficultyscaling.cpp, commit 4e718b5"))
     .net(Net::Gameplay);
 
 macro_rules! settings {

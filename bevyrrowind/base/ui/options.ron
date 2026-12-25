@@ -41,6 +41,15 @@
     label: "set-rumble", description: "set-rumble-desc", page: "interface", group: "edges",
     kind: Bool(default: true),
   )),
+  define(kind: "ui.setting", id: "mw.combat.rules", value: (
+    label: "set-combat-rules", description: "set-combat-rules-desc", page: "gameplay", group: "fight",
+    kind: Choice(default: "morrowind", options: ["morrowind", "modern"]),
+  )),
+  define(kind: "ui.setting", id: "mw.combat.classic.difficulty", value: (
+    label: "set-damage-slider", description: "set-damage-slider-desc", page: "gameplay", group: "fight",
+    kind: Int(default: 0, min: -100, max: 100, step: 5),
+    visible_if: [(setting: "mw.combat.rules", is: "morrowind")],
+  )),
   define(kind: "ui.setting", id: "camera.edges.sprint", value: (
     label: "set-edges-sprint", description: "set-edges-sprint-desc", page: "interface", group: "edges",
     kind: Float(default: 1.5, min: 0.0, max: 2.0, step: Some(0.1)), format: percent,
