@@ -742,3 +742,9 @@ THE SOFTWARE.
 - Source: https://github.com/renzora/engine, commit `b16ad202f`, `crates/renzora_atmosphere/src/glare.{rs,wesl}`.
 - Licence: MIT OR Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0); Copyright (c) 2025 Nixi Studios.
 - Adapted into: `crates/sf_sky_bevy/src/sun_glare.rs`, `src/shaders/sun_glare.wesl`, with the changes the head of the shader lists.
+
+## Quaternius, Universal Animation Library (the sample's person)
+
+- Source: https://quaternius.itch.io/universal-animation-library, the copy in `bevyrrowind/assets/animation/quaternius/` (`UAL1_RM.glb`, its `PROVENANCE.md`).
+- Licence: CC0 1.0 Universal (public domain dedication); credit is not asked for and gladly given.
+- Used as: `crates/sf_sample/base/assets/models/person.glb`, the figure and seven of its clips, cut down by `tools/make_sample_person.py`.
