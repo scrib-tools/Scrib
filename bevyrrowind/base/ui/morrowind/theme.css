@@ -515,6 +515,12 @@
     color: var(--mw-normal);
 }
 
+/* The two steps beside a value and beside an amount: bare signs, so the value has the room. */
+.sf-compose-step,
+.sf-craft-step {
+    min-width: 40px;
+}
+
 /* ---------------------------------------------------------------- HUD
    Vanilla's corner: three thin framed bars bottom left (health, magicka, fatigue, the ini
    `color_health/magic/fatigue`), no labels (the labels stay in the tree for other themes). */

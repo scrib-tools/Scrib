@@ -46,5 +46,5 @@ something with several verbs, open the HUD layout (Messages, Subtitles, Boss hea
 
 ## State
 2026-12-25, 09:25 (Bangkok), merged with `claude/ui`. Ran: `sf_ui_bevy` tests `notify`, `hud`; `sf_ui_screens` tests `hud`, `sizes`, `idle`; the theme tests in `mw_boot_bevy`
-(four red ones were spellmaking's, not the HUD's); clippy of both `sf_ui` crates; the censuses. Seen as pictures on llvmpipe: HUD, HUD layout, message box, loading screen, in both looks. Not run: the whole
+(four red ones were spellmaking's: repaired here, `compose_screen.rs`: a choice with no room beside its name goes under it, narrow steps in the old look too); clippy of both `sf_ui` crates; the censuses. Seen as pictures on llvmpipe: HUD, HUD layout, message box, loading screen, in both looks. Not run: the whole
 suites, CI, the game.
