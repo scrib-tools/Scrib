@@ -15,8 +15,7 @@ Kit(
   checks: [
     ( id: "RIDE-1", look_for: "three plain block animals ahead of you; the big grey one is slow and kneels to let you on. Walk to one, press Use at the prompt Ride. Push the stick to go, tap Sprint for a faster gait, Sneak for a slower one, Jump over the ditch at a trot or faster. Ride up the yellow ramp and at the edge of the grey block. Press Use again to get off. Walk away and whistle: H, or on a pad hold D-pad left; it comes and waits. Known: the rider stands in the saddle, there is no sitting pose yet.", questions: [
       "Does it feel like riding an animal with weight: slow to start, wide turns when fast?",
-      "Do you get over the ditch when you jump, and does it stop by itself when you do not?",
-      "Does it always stop at the edge of the grey block, also at a gallop?",
+      "Does it jump the ditch when you ask, and else always stop by itself there and at the edge of the grey block?",
       "Do you get on and off without a jerk, beside the animal and never inside something?",
       "Does it come when you whistle, and stop beside you without pushing you?",
     ]),

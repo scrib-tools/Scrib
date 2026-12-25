@@ -256,6 +256,6 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 ### RIDE-1: Get on an animal and ride it (`owner_launch.sh scene level-ride`; superfargoth mounts.md)
 - Kind: test scene `level-ride` (10:00, clear); it turns `mounts.enabled` on, which stays off in the game. Three block animals (the big grey one kneels), a ditch, a grey block with a ramp, hills, a wall.
 - Do: walk to one, `E` at "Ride"; stick to go, tap sprint for a faster gait, sneak for a slower one, jump over the ditch; up the yellow ramp to the edge; `E` to get off; walk away, `H` (pad: hold D-pad left) calls it.
-- Questions: (0) Does it come at the whistle and stop beside you? (1) Does it feel like an animal with weight? (2) Over the ditch on a jump, stopped before it without? (3) Does it always stop at the edge? (4) On and off without a jerk?
+- Questions: (1) Does it feel like an animal with weight? (2) Over the ditch on a jump, else always stopped there and at the edge? (3) On and off without a jerk? (4) Does it come at the whistle and stop beside you?
 - Log: `level: 3 mounts`, no `level:` error. Known: the rider stands in the saddle, there is no sitting pose yet; every number is a guess.
 - Reachable (headless): `mw_exterior_bevy` `level/ride_tests.rs`. Not proven: the look, a real card, the keys on a real device. Status: awaiting owner.
