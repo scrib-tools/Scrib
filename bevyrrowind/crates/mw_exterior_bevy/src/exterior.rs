@@ -307,6 +307,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         app.insert_resource(sf_audio_bevy::SessionMute(true));
     }
     app.insert_resource(sf_character_bevy::CharacterSettings { bodies: options.bodies });
+    // Rain wets and puts out (`magic.world.enabled`, off).
+    crate::reacts::add(&mut app);
     // `--off farnpcs`: characters past the crowd C0 threshold hide (crowd-lod.md CROWD-1 ceiling).
     app.insert_resource(sf_character_bevy::CrowdSettings { hide_far: perf.off.has(Part::FarNpcs) });
     // CW-2 selection gates and CW-7 skin uploads as live tunables (`select.gate`,
@@ -686,6 +688,10 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
             .add_plugins(crate::trails::deform_plugin)
             .add_systems(PostUpdate, crate::trails::terrain_raise.after(sf_surface_bevy::SurfaceSystems))
             .add_observer(no_surface_shelter_terrain);
+        // Whose feet leave which print (`foot_shapes.rs`; `surface.prints.enabled`).
+        if let Some(db) = &options.actors {
+            crate::foot_shapes::add(&mut app, db);
+        }
         // AU-1: weather loops and region one-shots into the audio plugin (`crate::audio`).
         app.add_plugins(sf_audio_bevy::weather::WeatherAudioPlugin);
         mw_audio_bevy::merge_bank(&mut app, &weather.sounds);
@@ -793,7 +799,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
             ..sf_atmos_bevy::sf_atmos::StormShape::default()
         }));
         app.add_plugins(crate::fog_ground::FogGroundPlugin);
-        app.add_plugins(crate::strike_land::StrikeLandPlugin { store: options.store.clone(), manifest: manifest.clone() });
+        app.add_plugins(crate::strike_land::StrikeLandPlugin { store: options.store.clone(), manifest: manifest.clone(), world: options.worldgen.as_ref().map(|w| w.ground.clone()) });
         if !perf.off.has(Part::FarShadows) {
             app.add_systems(
                 PostUpdate,
@@ -898,6 +904,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     app.add_plugins(sf_cloth_push_bevy::ClothPushPlugin);
     // Hot air bends the picture behind it (heat-haze.md), `heat.enabled` off until the owner passed it.
     app.add_plugins(mw_fx_bevy::GameHeatPlugin(options.actors.clone()));
+    // The adjustable human (parametric-human.md), `character.human.enabled` off until the owner passed it.
+    app.add_plugins(mw_fx_bevy::GameHumanPlugin(vfs.clone()));
     // Wild animals where a world or a level has some, `wildlife.enabled` off until the owner passed them.
     app.add_plugins(sf_wildlife_bevy::WildlifePlugin);
     // W-SEASTATE: `--off seastate` copies the weather's wind verbatim on the classic 20 km fetch.
@@ -2058,6 +2066,7 @@ fn sea_wind(
     weather: Option<Res<sf_weather_bevy::CurrentWeather>>,
     sea: Option<ResMut<mw_environment_bevy::water::WaterWind>>,
     state: Option<Res<mw_environment_bevy::water::SeaState>>,
+    spectrum: Option<Res<sf_water_bevy::OceanSpectrum>>,
     mut committed: Local<Option<[u32; 3]>>,
 ) {
     let Some(mut sea) = sea else { return };
@@ -2086,7 +2095,7 @@ fn sea_wind(
         return;
     }
     let (mid, wander) = weather.as_deref().map_or((f32::NAN, f32::NAN), |w| (w.frame.wind_mid_speed, w.frame.wind().velocity.length()));
-    let (fetch, hs) = state.map_or((f32::NAN, f32::NAN), |s| (s.fetch(), s.expected_hs(now.0)));
+    let (fetch, hs) = state.zip(spectrum.as_deref()).map_or((f32::NAN, f32::NAN), |(s, sea)| (s.fetch(), s.expected_hs(now.0, sea)));
     info!(
         "water: sea state weather {mid:.1} m/s (wandering {wander:.1}) -> sea {:.1} m/s toward ({:.2}, {:.2}), fetch {:.0} km, expected Hs {hs:.2} m",
         now.0,

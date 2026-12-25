@@ -25,10 +25,16 @@ use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 mod cloth;
+mod descent;
+#[cfg(test)]
+mod descent_tests;
 mod effects;
 mod heat;
+mod human;
+mod ships;
 mod volumes;
 mod land;
+mod law;
 #[cfg(test)]
 mod land_tests;
 mod lights;
@@ -44,10 +50,14 @@ mod scatter_tests;
 mod tests;
 
 pub use cloth::{LevelCloth, LevelShelter, LevelWind};
+pub use descent::{Descent, Stones};
 pub use effects::{EffectStands, StandingEffect};
 pub use heat::HeatPlace;
+pub use human::HumanPlace;
+pub use ships::LevelShip;
 pub use volumes::{LevelVolume, VolumeForm};
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
+pub use law::{Kept, LevelLaw};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
 pub use movers::{LevelMover, MoverShape, Points};
@@ -76,6 +86,9 @@ pub struct Level {
     /// Content records the host places as it places them in its own world (see [`Placed`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub placed: Vec<Placed>,
+    /// Who keeps the law here (see [`LevelLaw`]); none: the host's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub law: Option<LevelLaw>,
     /// Pieces of the level many times over (see [`Repeat`]). Empty once parsed: the copies are in `objects` and `placed`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repeat: Vec<Repeat>,
@@ -126,6 +139,9 @@ pub struct Level {
     /// Hot air at places of the level (see [`HeatPlace`]). Empty: none.
     #[serde(default)]
     pub heat: Vec<HeatPlace>,
+    /// Adjustable people (see [`HumanPlace`]). Empty: none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub humans: Vec<HumanPlace>,
     /// Enclosed: no sky, this ambient (see [`Interior`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interior: Option<Interior>,
@@ -148,6 +164,9 @@ pub struct Level {
     /// Closed shapes with no water in them, whatever water is round them. Empty: none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dry: Vec<LevelVolume>,
+    /// Ships afloat in the level's water. Empty: none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ships: Vec<LevelShip>,
     /// An open sea at the level's edge with its swell (see [`LevelSea`]); `None`: no sea. Not with `water`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sea: Option<LevelSea>,
@@ -444,6 +463,9 @@ pub struct Placed {
     /// `at` is where it stands: the lowest point of its shape, which only the host knows, not its origin.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stands: bool,
+    /// Whose it is and how it is shut (see [`Kept`]); none: nobody's, open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<Kept>,
 }
 
 /// An item the player wears from the start (see [`Level::player_worn`]).
@@ -493,6 +515,9 @@ pub struct Object {
     /// What its collider or its body is made of, a word of the host's records ("stone", or any other); `None`: the host's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface: Option<String>,
+    /// What it is to the host's rules (made of wood, ground that is wet): open words, dots from wide to narrow; none: nothing.
+    #[serde(default)]
+    pub tags: Vec<String>,
     /// A prop: a dynamic body of this mass (kg) instead of a static
     /// collider (boxes only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -532,6 +557,11 @@ impl Object {
         let empty = self.surface.as_ref().is_some_and(|s| s.trim().is_empty());
         let nowhere = self.surface.is_some() && !self.collide && self.dynamic.is_none();
         [(empty, "empty surface"), (nowhere, "a surface needs a collider")].into_iter().filter_map(|(wrong, what)| wrong.then_some(what))
+    }
+
+    /// What is wrong with `tags`.
+    fn tag_problems(&self) -> impl Iterator<Item = &'static str> {
+        self.tags.iter().filter(|t| t.trim().is_empty()).map(|_| "empty tag")
     }
 
     /// What is wrong with `held` (its holder: [`Level::problems`]).
@@ -642,6 +672,8 @@ pub enum Material {
     Blue,
     Red,
     Purple,
+    /// Polished metal, without the grid: it shows the light and the reflections of what stands around.
+    Metal,
 }
 
 impl Material {
@@ -658,7 +690,20 @@ impl Material {
             Self::Blue => [0.22, 0.42, 0.80],
             Self::Red => [0.75, 0.18, 0.16],
             Self::Purple => [0.52, 0.30, 0.70],
+            Self::Metal => [0.92, 0.92, 0.90],
         }
+    }
+
+    /// Whether it is bare metal.
+    #[must_use]
+    pub fn is_metal(self) -> bool {
+        matches!(self, Self::Metal)
+    }
+
+    /// How rough it is (perceptual, `[0, 1]`).
+    #[must_use]
+    pub fn roughness(self) -> f32 {
+        if self.is_metal() { 0.08 } else { 0.85 }
     }
 }
 
@@ -691,7 +736,7 @@ impl Level {
 
     /// Everything wrong with the level (empty when valid).
     pub fn problems(&self) -> Vec<String> {
-        let mut out = Vec::new();
+        let mut out = ships::problems(&self.ships);
         if self.name.trim().is_empty() {
             out.push("empty name".to_owned());
         }
@@ -731,7 +776,7 @@ impl Level {
             if let Some(p) = o.shape.problem() {
                 out.push(format!("object {label}: {p}"));
             }
-            out.extend(o.surface_problems().chain(o.held_problems()).map(|p| format!("object {label}: {p}")));
+            out.extend(o.surface_problems().chain(o.tag_problems()).chain(o.held_problems()).map(|p| format!("object {label}: {p}")));
             if let Some(by) = o.held.as_ref().and_then(|h| h.by.as_ref())
                 && !self.actors.iter().any(|a| a.spawn.eq_ignore_ascii_case(by))
             {
@@ -761,13 +806,11 @@ impl Level {
                 out.push(format!("placed #{i} {:?}: position or yaw not finite", p.id));
             }
         }
+        self.law_problems(&mut out);
         out.extend(self.lights.as_ref().and_then(LightRig::problem));
         self.problems_of_what_moves(&mut out);
         if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
             out.push("interior: ambient not finite".to_owned());
-        }
-        if self.water.is_some_and(|w| !w.level.is_finite()) {
-            out.push("water: level not finite".to_owned());
         }
         if let Some(sea) = self.sea {
             if self.water.is_some() {
@@ -797,12 +840,16 @@ impl Level {
     fn problems_of_what_moves(&self, out: &mut Vec<String>) {
         out.extend(self.effects.as_ref().and_then(EffectStands::problem).into_iter().chain(self.standing.iter().filter_map(StandingEffect::problem)));
         out.extend(self.heat.iter().filter_map(HeatPlace::problem));
+        out.extend(self.humans.iter().filter_map(HumanPlace::problem));
         self.volume_problems(out);
         self.cloth_problems(out);
     }
 
-    /// What is wrong with the volumes and the dry rooms.
+    /// What is wrong with the still water, the volumes and the dry rooms.
     fn volume_problems(&self, out: &mut Vec<String>) {
+        if self.water.is_some_and(|w| !w.level.is_finite()) {
+            out.push("water: level not finite".to_owned());
+        }
         let mut names = HashSet::new();
         for v in self.volumes.iter().chain(&self.dry) {
             if !names.insert(v.name.to_ascii_lowercase()) {

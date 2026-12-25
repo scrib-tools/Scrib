@@ -1,9 +1,12 @@
 //! One patch of travelling weather and the shape it has (weather/patches.md "Design" 3-4).
 
+use std::sync::Arc;
+
 use glam::{DVec2, IVec3, Vec3};
 use smallvec::SmallVec;
 
 use crate::book::ClimateIx;
+use crate::ground::GroundTable;
 use crate::map::Site;
 use crate::records::Window;
 use crate::state::CHANNELS;
@@ -23,8 +26,24 @@ fn smooth(t: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// The land a patch drifts over, as its kind and its wind meet it.
+#[derive(Clone, Debug)]
+pub struct PatchGround {
+    pub(crate) table: Arc<GroundTable>,
+    pub(crate) kind: u32,
+    /// Where it drifts to, eighths of a turn.
+    pub(crate) wind: f32,
+}
+
+/// By the table itself, not its content: it is one per world.
+impl PartialEq for PatchGround {
+    fn eq(&self, o: &Self) -> bool {
+        Arc::ptr_eq(&self.table, &o.table) && self.kind == o.kind && self.wind.to_bits() == o.wind.to_bits()
+    }
+}
+
 /// A patch from birth to death. Its centre lies at `target` in the middle of its life and moves on a straight line.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PatchEvent {
     /// The row of its kind ([`WeatherBook::patch_rows`]).
     pub row: ClimateIx,
@@ -46,6 +65,8 @@ pub struct PatchEvent {
     pub ragged: f64,
     pub strength: f64,
     pub seed: u32,
+    /// `None`: the land does nothing to it.
+    pub ground: Option<PatchGround>,
 }
 
 impl PatchEvent {
@@ -71,12 +92,13 @@ impl PatchEvent {
             weight: (self.strength * envelope) as f32,
             phase: ((t - self.birth()) / LUMP_HOURS) as f32,
             seed: self.seed,
+            ground: self.ground.clone(),
         }
     }
 }
 
 /// A patch at one moment.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LivePatch {
     pub row: ClimateIx,
     /// World X, Z, meters.
@@ -89,6 +111,8 @@ pub struct LivePatch {
     /// How far its edge has changed since its birth.
     pub phase: f32,
     pub seed: u32,
+    /// `None`: the land does nothing to it.
+    pub ground: Option<PatchGround>,
 }
 
 impl LivePatch {
@@ -109,7 +133,8 @@ impl LivePatch {
         let q = d / (self.radius * LUMP as f32);
         let r = away + self.ragged * (2.0 * noise(Vec3::new(q.x, q.y, self.phase), self.seed) - 1.0);
         let t = ((self.radius + 0.5 * self.edge - r) / self.edge).clamp(0.0, 1.0);
-        self.weight * t * t * (3.0 - 2.0 * t)
+        let gain = self.ground.as_ref().map_or(1.0, |g| g.table.gain(g.kind, g.wind, p));
+        (self.weight * t * t * (3.0 - 2.0 * t) * gain).min(1.0)
     }
 }
 
@@ -125,7 +150,9 @@ pub(crate) fn same_picture(a: &[LivePatch], b: &[LivePatch]) -> bool {
             #[allow(clippy::cast_possible_truncation)]
             let (moved, lump) = (a.centre.distance(b.centre) as f32, a.radius * LUMP as f32);
             let lumps = 2.0 * a.ragged * 1.5 * (moved * std::f32::consts::SQRT_2 / lump + (a.phase - b.phase).abs());
-            (a.row, a.seed) == (b.row, b.seed) && (a.weight - b.weight).abs() + 1.5 * (moved + lumps) / a.edge <= SAME_WEIGHT
+            // The land's factor stands still, and is under 2.
+            let most = if a.ground.is_some() { 2.0 } else { 1.0 };
+            (a.row, a.seed) == (b.row, b.seed) && a.ground == b.ground && most * ((a.weight - b.weight).abs() + 1.5 * (moved + lumps) / a.edge) <= SAME_WEIGHT
         })
 }
 

@@ -262,6 +262,20 @@ impl EquipRules {
     }
 }
 
+/// What a character wears on its feet: from `worn` (item ids as `CharacterState::worn` has them), else its record's own pick,
+/// the one that dresses it (levelled lists rolled by record, beast races without boots).
+pub fn worn_boots<'a>(db: &'a RecordDb, rules: &EquipRules, npc: &RecordId, worn: Option<&[RecordId]>) -> Option<Item<'a>> {
+    if let Some(worn) = worn {
+        let mut items = worn.iter().filter_map(|i| Item::find(db, &RecordId::new(i.as_str().split('#').next()?)));
+        return items.find(|i| i.slots().contains(&EquipSlot::Boots));
+    }
+    let npc = db.get::<Npc>(npc)?;
+    let beast = db.get::<Race>(&RecordId::new(&npc.race)).is_some_and(|r| r.data.flags.contains(tes3::esp::RaceFlags::BEAST_RACE));
+    let items = crate::held::npc_items(db, npc, crate::held::LevelledSeed::BY_RECORD);
+    let equipped = auto_equip(db, rules, items.iter().map(RecordId::as_str), &npc_skills(db, npc), beast);
+    equipped.into_iter().find(|(slot, _)| *slot == EquipSlot::Boots).map(|(_, item)| item)
+}
+
 /// The items an NPC equips from `items` (ids, inventory order): one per
 /// slot, in [`EquipSlot`] order. Shields are left to the held-item rules.
 pub fn auto_equip<'a, 'i>(

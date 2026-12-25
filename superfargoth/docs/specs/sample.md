@@ -46,7 +46,7 @@ level by `sf_level_bevy::points`; prompt: `sf_ui_screens`' HUD, styled by `sf_ui
 
 - `superfargoth/crates/sf_sample`: a library and a thin `main`, so that tests build the same app.
 - Its content is `base/` in the crate (`base/sample` beside a shipped exe).
-- The character is a grey capsule with a box for a face: the repo has no licensed humanoid.
+- The player, the people and the creatures that fight are a plain figure with a skeleton that stands, walks, runs, falls and swims ([sample-model.md](sample-model.md)); who has no `sample.body` record is a grey capsule with a box for a face.
 - A level does not stream: it is small and stands at the origin (a generated world does, "A generated world"). The level stands under a worldspace's root (`sf_world_bevy::WorldspacePlugin`), built by the engine's
   level host; its floating origin stays at the root's middle, so all places are plain world metres. The characters, the items and the camera are outside
   the root, on the shared render layer; the camera, the sun and a lit lamp have both layers. `big_space` does the transforms, not Bevy's `TransformPlugin`.
@@ -297,6 +297,7 @@ What items do by themselves (`src/meters.rs`; decided by the agents, owner to co
 | `assets/controls.toml` | keys and pad buttons, saving and loading too, and the windows' own (`[ui]`); what a reset brings back |
 | `assets/loading/` | pictures for the loading screen (png, tga, bmp, dds), one at random; the sample brings none |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
+| `assets/records/bodies.ron`, `assets/models/`, `assets/animation/person.animgraph.ron` | who shows a model, the model with its clips, which clip plays when ([sample-model.md](sample-model.md)) |
 
 One more benchmark, box, lamp, door, item, meter, container, loot list, person, job, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
 
@@ -398,3 +399,6 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
     game's: the bed of streamed terrain, the optics by region (`mw_environment_bevy/src/water.rs` `add`) and the quality tier. The simulated shore of a level is the engine's too (`sf_shore_host_bevy`); each game's: the surf's sound, and when its rivers rest. Each game's: harm to who has no stat sheet, a death move without a blow (here `src/pool.rs` `drown`).
 32. **Who shoots:** each host says, tick by tick, that a fighter has something to shoot (`Launcher`: `mw_rpg_bevy/src/shot.rs:141`; here `src/shots.rs` `ready`), and what its things are through
     `sf_shots_bevy::ShotItems`. The flight, its look, the hit and what stays are the engine's, and both games use them.
+33. **From a model's file to a walking body:** every step is the engine's (import, clips, graph, skin), what strings them together is not: read the two files, make them ready beside the game, hang the
+    figure on whoever wears it, tell the graph how they move (here `src/bodies.rs` `make`, `dress`, `drive`; the other game has baked products and `sf_character_bevy`'s `CharacterContent`).
+    Of moves (`sf_action` slots) the graph hears nothing here, so blows, hits and deaths have no clips; the weapon and what is held do not hang on the hand.

@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-use crate::{HeatPlace, Level, LevelError, LevelShore, Material, Shape, WornItem};
+use crate::{HeatPlace, HumanPlace, Level, LevelError, LevelShore, Material, Shape, WornItem};
 
 const SAMPLE: &str = r#"
 (
@@ -65,6 +65,14 @@ fn a_surface_is_an_open_word_of_what_can_be_touched() {
     for bad in ["surface: \" \"", "surface: \"goo\", collide: false"] {
         assert!(matches!(with(bad), Err(LevelError::Invalid { problems, .. }) if problems.len() == 1), "{bad}");
     }
+}
+
+#[test]
+fn tags_are_open_words_and_none_is_empty() {
+    let with = |words: &str| Level::parse(&SAMPLE.replace("material: Orange", &format!("material: Orange{words}")));
+    assert_eq!(with(", tags: [\"zorp.stuff\", \"goo\"]").unwrap().objects[1].tags, ["zorp.stuff", "goo"]);
+    assert!(with("").unwrap().objects[1].tags.is_empty());
+    assert!(matches!(with(", tags: [\" \"]"), Err(LevelError::Invalid { problems, .. }) if problems.len() == 1));
 }
 
 #[test]
@@ -452,6 +460,22 @@ fn hot_places_parse_with_defaults_and_are_checked() {
         assert!(matches!(with(&format!("({bad}, at: (0.0, 0.0, 0.0))")), Err(LevelError::Invalid { .. })), "{bad}");
     }
     assert!(matches!(with(r#"(source: "a")"#), Err(LevelError::Parse(_))), "no place");
+}
+
+/// `humans` is a list of people under the host's names; one that could not stand anywhere, or a weight that is none, is refused.
+#[test]
+fn people_parse_with_defaults_and_are_checked() {
+    let with = |list: &str| Level::parse(&SAMPLE.replace("objects:", &format!("humans: [{list}],\n    objects:")));
+    assert_eq!(Level::parse(SAMPLE).unwrap().humans, []);
+    let humans = with(r#"(model: "zz_body", at: (1.0, 0.0, -2.0)), (model: "zz_body", at: (0.0, 0.0, 4.0), yaw: 30.0, shape: [("zz_arms", 1.5)], face: [("zz_grin", 0.5)])"#).expect("parses").humans;
+    assert_eq!(humans, [
+        HumanPlace { model: "zz_body".to_owned(), at: Vec3::new(1.0, 0.0, -2.0), yaw: 0.0, shape: vec![], face: vec![] },
+        HumanPlace { model: "zz_body".to_owned(), at: Vec3::new(0.0, 0.0, 4.0), yaw: 30.0, shape: vec![("zz_arms".to_owned(), 1.5)], face: vec![("zz_grin".to_owned(), 0.5)] },
+    ]);
+    for bad in [r#"model: " ""#, r#"model: "a", yaw: NaN"#, r#"model: "a", shape: [("", 1.0)]"#, r#"model: "a", face: [("b", inf)]"#] {
+        assert!(matches!(with(&format!("({bad}, at: (0.0, 0.0, 0.0))")), Err(LevelError::Invalid { .. })), "{bad}");
+    }
+    assert!(matches!(with(r#"(model: "a")"#), Err(LevelError::Parse(_))), "no place");
 }
 
 #[test]

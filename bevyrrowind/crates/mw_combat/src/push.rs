@@ -9,8 +9,8 @@
 //! - `mv × strength`: the move's motion value and charge (the sheet's data: a heavy pushes more than a light);
 //! - `weapon`: [`crate::modern::ModernParams::poise_mult`] of the attacker's weapon (its weight against the
 //!   reference weight, the swing type, blunt): 1 without attack stats;
-//! - `attacker`: `(Strength / ref)^str_exp × skill_term^skill_exp` (`skill_term` the damage formula's weapon skill
-//!   term; each 1 when unknown);
+//! - `attacker`: `(Strength / ref)^str_exp × skill^skill_exp` (`skill`: [`skill_of`] its hit chance's attack term; each 1 when
+//!   unknown);
 //! - `defender`: `1 / footing`, `footing = (Agility / ref)^agi_exp × (tired + (1 - tired) × stamina share)`: an agile
 //!   rested body gives less, an exhausted one more (Delirium's WEAK set: low agility or low health).
 //!
@@ -60,11 +60,11 @@ pub const STR_EXP: Def<f32> = def!(float "mw.combat.push.str_exp" = 1.0)
     .net(Net::Presentation)
     .lifetime(Lifetime::Live);
 
-/// How much the attacker's weapon skill scales the push (exponent on the damage formula's skill term).
+/// How much the attacker's weapon skill scales the push (exponent on [`skill_of`]).
 pub const SKILL_EXP: Def<f32> = def!(float "mw.combat.push.skill_exp" = 0.5)
     .range(0.0, 3.0)
     .unit(Unit::Ratio)
-    .help("Hit push: exponent on the attacker's weapon skill term")
+    .help("Hit push: exponent on how well the attacker hits, 1 at average skill, Agility and Luck")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Presentation)
@@ -118,6 +118,15 @@ pub struct BodyStats {
     pub agility: f32,
 }
 
+/// The attack term of a rested average attacker: skill, Agility and Luck 50, `(50 + 10 + 5) × 1.25`.
+const AVERAGE_AIM: f32 = 81.25; // tunables: const (the reference that keeps the push of an average blow at its base)
+
+/// How well an attacker hits against an average one's 1, of its hit chance's attack term (`crate::classic::ClassicParams::attack_term`).
+#[must_use]
+pub(crate) fn skill_of(aim: Option<f32>) -> f32 {
+    aim.map_or(1.0, |aim| aim / AVERAGE_AIM)
+}
+
 /// One blow's inputs (module docs).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Blow {
@@ -125,8 +134,8 @@ pub struct Blow {
     pub mv: f32,
     /// The weapon's poise multiplier (1: unknown).
     pub weapon: f32,
-    /// The damage formula's weapon skill term (1: unknown).
-    pub skill_term: f32,
+    /// [`skill_of`] the attacker's aim (1: unknown).
+    pub skill: f32,
     pub attacker: Option<BodyStats>,
     pub defender: Option<BodyStats>,
     /// The defender's stamina share 0-1 (1: rested).
@@ -149,10 +158,10 @@ impl PushParams {
 
     /// The attacker's factor (module docs).
     #[must_use]
-    pub fn attacker(&self, body: Option<BodyStats>, skill_term: f32) -> f32 {
+    pub fn attacker(&self, body: Option<BodyStats>, skill: f32) -> f32 {
         let r = self.ref_attr.max(1.0);
         let strength = body.map_or(1.0, |b| (b.strength.max(0.0) / r).powf(self.str_exp));
-        strength * skill_term.max(0.0).powf(self.skill_exp)
+        strength * skill.max(0.0).powf(self.skill_exp)
     }
 
     /// The defender's footing (module docs); never under a tenth.
@@ -167,7 +176,7 @@ impl PushParams {
     /// The push of `blow`, N s.
     #[must_use]
     pub fn push(&self, blow: &Blow) -> f32 {
-        let p = self.base_ns * blow.mv.max(0.0) * blow.weapon.max(0.0) * self.attacker(blow.attacker, blow.skill_term) / self.footing(blow.defender, blow.stamina);
+        let p = self.base_ns * blow.mv.max(0.0) * blow.weapon.max(0.0) * self.attacker(blow.attacker, blow.skill) / self.footing(blow.defender, blow.stamina);
         if p.is_finite() { p.clamp(0.0, self.max_ns.max(0.0)) } else { 0.0 }
     }
 }
@@ -178,7 +187,7 @@ mod tests {
     use super::*;
 
     fn blow(mv: f32) -> Blow {
-        Blow { mv, weapon: 1.0, skill_term: 1.0, attacker: None, defender: None, stamina: 1.0 }
+        Blow { mv, weapon: 1.0, skill: 1.0, attacker: None, defender: None, stamina: 1.0 }
     }
 
     /// Average everything: base × mv; a light stays under Delirium's hard hit (50), a heavy passes it.
@@ -197,7 +206,7 @@ mod tests {
         let avg = BodyStats { strength: 50.0, agility: 50.0 };
         let base = p.push(&Blow { attacker: Some(avg), defender: Some(avg), ..blow(1.0) });
         assert!((base - 35.0).abs() < 1e-3);
-        let strong = p.push(&Blow { attacker: Some(BodyStats { strength: 100.0, ..avg }), skill_term: 1.44, defender: Some(avg), ..blow(1.0) });
+        let strong = p.push(&Blow { attacker: Some(BodyStats { strength: 100.0, ..avg }), skill: 1.44, defender: Some(avg), ..blow(1.0) });
         assert!((strong - 35.0 * 2.0 * 1.2).abs() < 1e-2, "{strong}");
         let agile = p.push(&Blow { attacker: Some(avg), defender: Some(BodyStats { agility: 100.0, ..avg }), ..blow(1.0) });
         assert!(agile < base);

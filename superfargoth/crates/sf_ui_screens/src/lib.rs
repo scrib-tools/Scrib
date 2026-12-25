@@ -117,6 +117,7 @@ mod stock_words;
 mod stick_scroll;
 pub mod sweet_spot_screen;
 pub mod talk_host;
+pub mod talk_layout;
 pub mod theme;
 pub mod trade;
 pub mod wear;
@@ -270,6 +271,8 @@ impl Plugin for SfScreensPlugin {
             .init_resource::<SetupLabels>()
             .init_resource::<StartLabels>()
             .init_resource::<sf_ui_bevy::HudLayout>()
+            .init_resource::<talk_layout::TalkLayouts>()
+            .register_tunables(&[&sf_rpg_ui::LAYOUT])
             .add_message::<DialogueRequestEvent>()
             .add_message::<InventoryEvent>()
             .add_message::<ContainerEvent>()
@@ -474,6 +477,12 @@ impl Plugin for SfScreensPlugin {
                             .or_else(resource_exists_and_changed::<sf_ui_bevy::UiSettingsStore>)
                             .or_else(resource_exists_and_changed::<sf_ui_bevy::UiLocalizer>),
                     ),
+                    talk_layout::follow_choice.run_if(resource_exists_and_changed::<sf_tunables_bevy::Tunables>),
+                    talk_layout::offer.after(talk_layout::follow_choice).run_if(
+                        resource_changed::<talk_layout::TalkLayouts>
+                            .or_else(resource_exists_and_changed::<sf_ui_bevy::UiSettingsStore>)
+                            .or_else(resource_exists_and_changed::<sf_ui_bevy::UiLocalizer>),
+                    ),
                     inventory::follow_text_size.run_if(resource_changed::<UiSettings>.or_else(resource_changed::<InventoryGridStyle>)),
                 )
                     .before(ScreenSystems::Spawn))
@@ -496,6 +505,7 @@ impl Plugin for SfScreensPlugin {
                 Update,
                 (
                     (dialogue::sync_dialogue, dialogue::scroll_dialogue).chain().in_set(Moved::Dialogue),
+                    talk_layout::arrange.run_if(talk_layout::moved),
                     hud_systems(),
                     keybinds::sync_keybinds.in_set(Moved::Keybinds),
                     inventory::sync_inventory.in_set(Moved::Inventory),

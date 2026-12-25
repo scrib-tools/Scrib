@@ -142,6 +142,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **Magic as files, off in the game** (`magic.words.enabled`; the host's half: `mw_rpg_bevy/src/cast/words.rs`, tables: `read_words` in
   `mw_rpg_bevy/src/effects.rs`, content: `base/records/magic_words.ron`; `superfargoth/docs/specs/magic.md` M1; `sf_effects/src/data.rs`): records
   `sf.effects.effect`, `.word`, `.spell`; `MagicTables::build` reads them, leaves bad ones out and names them (`MagicIssue`).
+  How it is cast can be a word too (`Word::Casts`, behind the first word). `SpellDraft` (`sf_effects/src/draft.rs`) puts a sentence together word by word: what fits next and why not
+  (`SentenceError`), what each word costs; no window uses it yet.
   A spell is a sentence of words that `compile` (`sf_effects/src/words.rs`) makes into `SourceDef`s; limits `magic.words.*`
   (`WordLimits`). Tags: `EffectDef::grants` and `Effects::tags`, asked by `has_tag`; `needs` asks them at the landing
   (`sf_effects/src/facts.rs`). `run_casts` and
@@ -149,6 +151,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   which says what it did in `CastStepMessage`; only `run_casts` starts one and lists it in `ActiveCasts`, and it runs only for a command or a
   listed clock (so do the host's `gone` and `aim`; its `report_blows` waits for a blow, `let_go` for a held button); triggers (`fire`, `sf_effects/src/trigger.rs:152`) answer `TriggerFactMessage`s and landings with
   `EffectOp::Release` on the next tick, within `magic.trigger.*`. The dead answer nothing but their death; a load drops both waiting messages (`mw_saves_bevy` `forget_commands`).
+- **The world reacts** (off: `magic.world.enabled`; the records: `bevyrrowind/base/records/world_reacts.ron`, scene `level-world-reacts`; `sf_effects/src/world.rs`, `sf_reactions_bevy/src/lib.rs`; magic.md "The world reacts"): records
+  say which lasting states (`sf.effects.state`) things, ground patches and bodies carry and what meets what (`sf.effects.reaction`). A `Stimulus`
+  meets every `Reacts` near it; only carriers whose states end, give off or pulse are ticked; slippery patches set `MoverParams::grip`, slowing states `MoverParams::pace`.
+  The game (`mw_rpg_bevy/src/cast/world.rs`): a bolt that strikes tells its effects' tags, everyone alive with stats is `body.living`; `read_words` reads the rules;
+  level objects by their `tags` and the rain: `mw_exterior_bevy/src/reacts.rs`.
 - **The effect tick** (`sf_effects_bevy/src/lib.rs` `tick_sets`) goes over the characters listed in `TimedEffects` only, and not at all while
   there is none. At rest only two empty loops of the effect step run (`end_failed_holds`, `publish_requests`); the others wait for their cause. A set reaches a character by `EffectCommand` or by inserting `Effects`; written into the component otherwise it is not ticked.
 - **Worn enchantments** (`mw_rpg_bevy/src/worn.rs`, switch `magic.worn.enabled`, off): each fixed tick `feed_worn` lists the

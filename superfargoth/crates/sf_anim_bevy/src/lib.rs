@@ -31,7 +31,11 @@
 //! virtual delta, so nothing catches up or pops.
 
 pub mod lod;
+pub mod param_switch;
+#[cfg(test)]
+mod param_switch_tests;
 pub mod pose_override;
+pub mod proportions;
 #[cfg(test)]
 mod tests;
 pub mod tint;
@@ -55,11 +59,15 @@ use sf_anim_graph::{
     MontageId, ParamId, UpdateInputs, Variety, WarpTarget,
 };
 use sf_diag_bevy::DiagCounters;
+use sf_tunables_bevy::{Tunables, TunablesAppExt};
 
 pub use lod::{AnimBudget, AnimLod, AnimLodSettings, AnimTier};
+pub use param_switch::SWITCH_TUNABLES;
 pub use pose_override::{JointOverride, PoseOverride};
+pub use proportions::{BodyProportions, BodyTwists, spawn_twists};
 pub use sf_anim_graph::asset::{FOOT_TUNABLES, FootTuning};
 pub use sf_anim_graph::body::{BODY_TUNABLES, BodyTuning};
+pub use sf_anim_graph::foot_steps::{STEP_TUNABLES, StepTuning};
 pub use sf_anim_graph::join::{JOIN_TUNABLES, JoinTuning};
 /// A hit for the graph's `HitReact` op (`Animator::instance.hit`).
 pub use sf_anim_graph::{CLOTH_LEG_FOLLOW, ClothBinding, ClothRun, Hit};
@@ -85,6 +93,7 @@ impl Plugin for SfAnimPlugin {
             .init_resource::<AnimFrame>()
             .init_resource::<FootPlacementTuning>()
             .init_resource::<AnimBody>()
+            .init_resource::<AnimSteps>()
             .init_resource::<AnimJoins>()
             .configure_sets(
                 PostUpdate,
@@ -109,10 +118,19 @@ impl Plugin for SfAnimPlugin {
                     .chain()
                     .in_set(AnimSystems::Lod),
             )
+            .register_tunables(SWITCH_TUNABLES)
+            .add_observer(param_switch::follow_on_insert)
+            .add_systems(PostUpdate, param_switch::follow_switches.run_if(resource_changed::<Tunables>).before(AnimSystems::Lod))
             .add_systems(PostUpdate, evaluate.in_set(AnimSystems::Evaluate))
             .add_systems(
                 PostUpdate,
-                (pose_override::apply_overrides.before(write_bones), write_bones, apply_root_and_events).in_set(AnimSystems::Apply),
+                (
+                    (pose_override::apply_overrides, proportions::apply_proportions).chain().before(write_bones),
+                    proportions::write_twists.after(proportions::apply_proportions).run_if(any_with_component::<BodyTwists>),
+                    write_bones,
+                    apply_root_and_events,
+                )
+                    .in_set(AnimSystems::Apply),
             );
         // Drawn only when the app added Bevy's gizmo plugin (headless apps and
         // tests run without it).
@@ -184,6 +202,10 @@ pub struct AnimJoins(pub JoinTuning);
 /// The body's tunables (`anim.body.*`) as set now, for every animated character (the host binds them).
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct AnimBody(pub BodyTuning);
+
+/// The settle steps' tunables (`anim.steps.*`) as set now, for every animated character (the host binds them).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct AnimSteps(pub StepTuning);
 
 /// Per-update inputs from gameplay and the Probe stage, character space.
 #[derive(Clone, Debug)]
@@ -282,7 +304,7 @@ impl Animator {
 
     /// Plays `asset` from now on (a re-baked graph swapped in during play): a fresh instance, so
     /// states, slots and montages restart; the parameters both graphs name and the playback rate
-    /// carry over.
+    /// carry over (the switched ones too, `param_switch.rs`).
     pub fn rebind(&mut self, asset: Arc<AnimAsset>) {
         let mut next = Self::new(asset);
         next.time_scale = self.time_scale;
@@ -337,11 +359,11 @@ impl Animator {
 
     /// One graph update (what Evaluate runs per character, with [`FootPlacementTuning`]).
     pub fn update(&mut self, dt: f32, tier: AnimTier) {
-        self.update_tuned(dt, tier, FootTuning::default(), JoinTuning::default(), BodyTuning::default());
+        self.update_tuned(dt, tier, FootTuning::default(), JoinTuning::default(), BodyTuning::default(), StepTuning::default());
     }
 
-    /// [`Self::update`] with the foot placement, join and body tunables over the graph's own.
-    fn update_tuned(&mut self, dt: f32, tier: AnimTier, foot: FootTuning, joins: JoinTuning, body: BodyTuning) {
+    /// [`Self::update`] with the foot placement, join, body and step tunables over the graph's own.
+    fn update_tuned(&mut self, dt: f32, tier: AnimTier, foot: FootTuning, joins: JoinTuning, body: BodyTuning, steps: StepTuning) {
         let Self {
             asset,
             instance,
@@ -358,6 +380,7 @@ impl Animator {
             release_feet: drive.release_feet,
             foot,
             body: body.swaying(drive.sway),
+            steps,
             settles: drive.settles,
             joins,
             body_lift: drive.body_lift - drive.aim_sink,
@@ -663,11 +686,11 @@ fn evaluate(
     mut chars: Query<(&mut Animator, &mut AnimLod, Option<&PhysicsPose>)>,
     mut stats: ResMut<AnimStats>,
     mut budget: ResMut<AnimBudget>,
-    (foot, joins, body): (Res<FootPlacementTuning>, Res<AnimJoins>, Res<AnimBody>),
+    (foot, joins, body, steps): (Res<FootPlacementTuning>, Res<AnimJoins>, Res<AnimBody>, Res<AnimSteps>),
     counters: Option<Res<DiagCounters>>,
 ) {
     let start = Instant::now();
-    let (foot, joins, body) = (foot.0, joins.0, body.0);
+    let (foot, joins, body, steps) = (foot.0, joins.0, body.0, steps.0);
     let ns: [AtomicU64; 4] = Default::default();
     let count: [AtomicU64; 4] = Default::default();
     chars.par_iter_mut().for_each(|(mut animator, mut lod, physics)| {
@@ -686,7 +709,7 @@ fn evaluate(
         }
         let t0 = Instant::now();
         let dt = std::mem::take(&mut lod.pending);
-        animator.update_tuned(dt, lod.tier, foot, joins, body);
+        animator.update_tuned(dt, lod.tier, foot, joins, body, steps);
         // Consumed: the motion from here on is the next update's input.
         animator.drive.moved = RootDelta::default();
         animator.drive.clip_yaw = 0.0;

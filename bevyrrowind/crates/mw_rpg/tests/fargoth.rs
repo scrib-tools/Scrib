@@ -279,6 +279,7 @@ impl Host<'_> {
             | ResultEffect::ForceGreeting { .. }
             | ResultEffect::SetEnabled { .. }
             | ResultEffect::MoveObject { .. }
+            | ResultEffect::Spell { .. }
             | ResultEffect::DeathSeen { .. }) => {
                 self.events.push(e);
             }

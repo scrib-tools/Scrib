@@ -27,6 +27,8 @@ mod input;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_freerun;
+#[cfg(test)]
 mod tests_mantle;
 #[cfg(test)]
 mod tests_taken;
@@ -40,12 +42,12 @@ use bevy_time::{Fixed, Time, Virtual};
 use bevy_transform::components::Transform;
 use sf_action::{
     ActionClass, ActionOutput, ActionState, CharacterId, CharacterParams, ClassSet, ClipOutput, Command, Focus, LoadClass, Obstacle, ObstacleClass, RuleSet,
-    Aliased, MoveKind, Sense, SlotSource, StepCtx, SwimSense, Tick, WarpOutput,
+    Aliased, MoveKind, Sense, SlotSource, StepCtx, SwimSense, Tick, WallSense, WarpOutput,
 };
-pub use sf_action::{EventKind, INPUT_TUNABLES, PlayerId, SWIM_PITCH_BELOW_M, SWIM_VERTICAL_RATIO, SeatSense, SlotAliases, TICK_HZ, VIEW_FACING_TUNABLES};
+pub use sf_action::{EventKind, FREERUN_TUNABLES, INPUT_TUNABLES, PlayerId, SWIM_PITCH_BELOW_M, SWIM_VERTICAL_RATIO, SeatSense, SlotAliases, TICK_HZ, VIEW_FACING_TUNABLES};
 use sf_controller::{
     Affordance, ContextHit, ContextParams, ContextProbes, ContextQuery, ContextRequest, CorrectionParams, GroundProbe, KinematicMover, Locomotion,
-    MoveInput, MoverMode, MoverParams, RenderCorrection, RootMotion,
+    MoveInput, MoverMode, MoverParams, RenderCorrection, RootMotion, Side,
 };
 use sf_anim::RootDelta;
 use sf_coords::WorldPos;
@@ -486,10 +488,46 @@ fn step_actions<G: GroundProbe + Resource>(
             load: load.map_or(LoadClass::Light, |l| l.0),
             variant: variant.and_then(|v| v.0),
             limit: limit.map_or_else(sf_action::MoveLimit::default, |l| l.0),
+            wall: ground.as_ref().filter(|_| wants_wall(c, body)).and_then(|g| sense_wall(&mut probes, &**g, body)),
+            low_ceiling: c.params.freerun.enabled && c.output.body_height.is_some() && ground.as_ref().is_some_and(|g| sense_low_ceiling(&mut probes, &**g, body)),
         };
         sf_action::step(&ctx, &mut c.state, &c.command, &sense, &mut c.output);
         log_traversal_press(&rules.rules, &c.command, obstacle.as_ref(), &c.output);
     }
+}
+
+/// A wall is asked for only with the free run on and the body moving through the air ([`Sense::wall`]).
+fn wants_wall(c: &ActionCharacter, body: &ActionBody) -> bool {
+    c.params.freerun.enabled && body.loco.grounded.is_none() && !body.loco.traversing && swim_sense(body).is_none()
+}
+
+/// How far from the body's centre line a wall carries a run, in body radii.
+const WALL_REACH_RADII: f32 = 2.5; // tunables: const (an arm's length from the wall, by the body's own size)
+
+/// The nearer wall beside the way the body moves.
+fn sense_wall(probes: &mut ContextProbes, ground: &dyn GroundProbe, body: &ActionBody) -> Option<WallSense> {
+    let v = body.loco.motion.velocity;
+    let dir = Vec3::new(v.x, 0.0, v.z).try_normalize()?;
+    let params = ContextParams::from_mover(&body.params);
+    let ask = |side| ContextRequest { feet: body.loco.position, dir, params: &params, query: ContextQuery::WallBeside { side, range: WALL_REACH_RADII * body.params.radius } };
+    let mut out = [None, None];
+    probes.run(&[ask(Side::Left), ask(Side::Right)], ground, &mut out);
+    let hit = out.into_iter().flatten().min_by(|a, b| a.depth.total_cmp(&b.depth))?;
+    Some(WallSense { normal: hit.normal })
+}
+
+/// No room to stand up where the body is ([`Sense::low_ceiling`]).
+fn sense_low_ceiling(probes: &mut ContextProbes, ground: &dyn GroundProbe, body: &ActionBody) -> bool {
+    let params = ContextParams::from_mover(&body.params);
+    let mut out = [None];
+    let query = ContextQuery::Ceiling { height: body.params.height };
+    probes.run(&[ContextRequest { feet: body.loco.position, dir: sf_controller::forward(body.loco.motion.yaw), params: &params, query }], ground, &mut out);
+    out[0].is_some()
+}
+
+/// The body kept low for this tick ([`ActionOutput::body_height`]), as the mover sees it.
+fn low_params(params: &MoverParams, share: f32) -> MoverParams {
+    MoverParams { height: (params.height * share).max(2.0 * params.radius).max(params.step_up), ..*params }
 }
 
 /// The body swims ([`MoverMode::Swim`], its `surface` above the feet): the feet's depth under the
@@ -628,8 +666,13 @@ fn clip_root(loco: &Locomotion, clip: &ClipOutput) -> RootMotion {
 /// Standing or walking bodies another mover owns (townspeople, animals): an [`ActionBody`] doesn't walk through them
 /// ([`sf_controller::block_by`]), it slides round. The host fills the list before [`ActionSystems::Move`], every tick, with
 /// the bodies of the space the action bodies are in.
+/// Who starts the list anew does it in [`ListOthers`]; who adds to it goes after that set.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct OtherBodies(pub Vec<OtherBody>);
+
+/// `FixedUpdate`, before [`ActionSystems::Move`]: [`OtherBodies`] is filled anew.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ListOthers;
 
 /// One of the [`OtherBodies`].
 #[derive(Clone, Copy, Debug)]
@@ -675,6 +718,8 @@ fn move_bodies<G: GroundProbe + Resource>(
     // In `FixedUpdate` the generic clock is the fixed one.
     let dt = time.delta_secs();
     let mut bodies: Vec<_> = characters.iter_mut().collect();
+    // The low bodies' own measures: they outlive the mover's inputs.
+    let low: Vec<Option<MoverParams>> = bodies.iter().map(|(c, body, _)| c.output.body_height.map(|h| low_params(&body.params, h))).collect();
     let mut items: Vec<MoveInput<'_>> = Vec::with_capacity(bodies.len());
     let mut ghosts: Vec<MoveInput<'_>> = Vec::new();
     // The colliding bodies (index into `bodies`, feet before the step) for actor separation.
@@ -698,6 +743,10 @@ fn move_bodies<G: GroundProbe + Resource>(
         if let Some(v) = c.output.launch {
             body.loco.launch(v);
         }
+        if let Some(rise) = c.output.rise {
+            // The mover takes this tick's fall off again.
+            body.loco.vertical_speed = rise + body.params.gravity * dt;
+        }
         let mut intent = c.output.intent;
         let root = c.output.clip.map_or(body.root, |clip| clip_root(&body.loco, &clip));
         if let Some(no_clip) = no_clip {
@@ -706,7 +755,7 @@ fn move_bodies<G: GroundProbe + Resource>(
             ghosts.push(MoveInput { loco: &mut body.loco, intent, params: &body.params, root });
         } else {
             solid.push((index, body.loco.position));
-            items.push(MoveInput { loco: &mut body.loco, intent, params: &body.params, root });
+            items.push(MoveInput { loco: &mut body.loco, intent, params: low[index].as_ref().unwrap_or(&body.params), root });
         }
     }
     mover.step_batch(&mut items, &*ground, dt);

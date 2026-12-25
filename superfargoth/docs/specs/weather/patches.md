@@ -91,6 +91,42 @@ calls it, and the game's switch does (`weather.moving`, off). Where it differs f
   grow_minutes: 30)]` and `WeatherEnds("<patch record>")`, over the player; the console's `weather.park <record> [hours] [radius_m]` and
   `weather.let_go <record>`; the weather lab's panel. An unknown kind is refused with the names there are.
 
+## The land (as built, 2026-12-25)
+
+`sf_weather::ground`: a factor on a patch's weight for each square of the raster, eight winds and each kind of patch, read by `LivePatch::weight_at`
+and by `map.wgsl` (binding 5) from the same bytes, so the sky overhead, the map, wet ground, lightning and shelter agree. Off with the rest (`weather.moving`).
+
+- **What it does**, a number each in the patch's record (`ground: (climb, shadow, valley, inland)`, all 0 by default): stronger where the wind climbs,
+  weaker behind a ridge, fog in valleys and thin on summits, weaker after a long way over land. How high, deep and far count is the main record's `land`.
+- **More births** where the factor is high: a patch's place is drawn among six by the factor. The rate makes up for what the land takes, so an island
+  gets about the rain its records ask (made-up island: 0.223 with the ridge, 0.226 flat).
+- **Limits.** A patch's own weight tops out at 1, so a slope makes it wider and more often there, not wetter at its heart. A parked patch
+  (a script's) ignores the land. Each climate still gets its own number of patches: the land moves rain within it and at its borders.
+- **Heights:** `ClimateRaster::set_heights` (the host: Morrowind's baked terrain, once it is read, `strike_land.rs`; until then the weather is a plain's);
+  a drawn land has `relief`, digits over the same squares. Live: `weather.patches.land`, x all four.
+- **Measured in a cloud test build:** 16 ms for 64 x 64 squares, 189 ms for 256 x 256, once per world or slider step, on the main thread: a much larger
+  world should do it in a task. Rain before the ridge against behind it: 0.36 to 0.21.
+- **Sources opened:** PISM `OrographicPrecipitationSerial.cc` (the linear theory of Smith and Barstad 2004: rain follows the rise along the wind and falls out
+  downwind of it, negative rain is cut off); SMRF `utils/wind/model.py` (Winstral's shelter: the steepest slope found upwind within a distance); mapgen4 `map.ts`
+  `assignRainfall` (Red Blob Games: moisture carried from cell to cell, lost where the ground is high). Reused as ideas, no code taken: a transform per wind suits
+  neither a shader nor a wind that turns, and moisture passed from cell to cell has no storms in it. No shipped game was found that documents this.
+
+## Every world (as built, 2026-12-25)
+
+**Owner** (25 December, 12:15): "do we apply that to each world's geography (like Vvardenfell)?" That fixes the design: every world, not one.
+
+- **A generated world** (`scene world-walk`, any folder with `climate/`) brings its own climates and heights: `sf_weather::ClassClimates` turns its classes
+  into a raster (most common class per square, half water or more is sea, mean height over the sea). Until now such a world had the regions, the baked
+  heights and the lightning targets of the game's own island under it.
+- **Which class has which climate** is a text file (`bevyrrowind/base/weather/world-classes.ron`, records in `world-climates.ron`), read through the VFS. A class
+  it does not name takes `other` and the console says so. The chances are guesses in the order of the classes' yearly rain.
+- **Not done:** a world's own wind. `climate.wind_toward_deg` steers the world's making, the main weather's `drift_deg` the patches; both blow about
+  east today. Trees and houses of a generated world are no lightning targets. A folder without `climate/` keeps the regions.
+- **Industry comparison** (opened 2026-12-25): Minecraft Bedrock, `Mojang/bedrock-samples` `behavior_pack/biomes/taiga.biome.json`: temperature, `downfall` and snow
+  stand in the biome's file. Veloren `server/src/weather/sim.rs`: the humidity of the generated land under a cell moves pressure and rain. Cataclysm-DDA
+  `src/weather_gen.cpp`, `data/json/weather_type.json`: a base humidity in the generator's data, conditions per weather in a file. All three let the made land decide, two by data.
+- **Reuse check:** `ClimateRaster`, `set_heights` and the climate records are ours and unchanged; `sf_worldgen::ClimateMap` had the classes. No code taken.
+
 ## The weather map
 
 One Bevy-free function samples the field at a time; both views use it.

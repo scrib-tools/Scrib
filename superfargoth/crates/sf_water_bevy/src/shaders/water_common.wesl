@@ -1,7 +1,7 @@
 // sf_water_bevy: what the water draw and the velocity redraw share (water.md "Mesh",
 // "Floating origin"): the clipmap's vertex placement and the cascade lookups.
 
-import super::water_local_swell::{LocalSwell, ocean_attenuation, sea_at, square_distance};
+import super::water_local_swell::{LocalSwell, ocean_attenuation, sea_at, sea_breaking, square_distance};
 import super::water_thin_film::film_level;
 
 struct WaterParams {
@@ -146,6 +146,8 @@ struct WaterParams {
     // the ocean while a body in the map is drawn by its own mesh (it leaves them); z the map's levels `map_owner`
     // reads (a mesh in the map carries the map's origins and shape with `map_shape.x` 0, so `map_sample` stays off).
     join: vec4<f32>,
+    // Waves out to the clipmap's end (`far_waves.rs`): (the displacement's coarsest mip a vertex reads, 0 = off; 0, 0, 0).
+    far_waves: vec4<f32>,
     // The look of the held water (river, lake) the ocean draws from the map (BG-350), laid out as one entry of
     // `looks`; `[2].w` 1 = on.
     held_look: array<vec4<f32>, 3>,
@@ -442,10 +444,31 @@ fn local_swell_weight(s: LocalSwell, xz: vec2<f32>) -> f32 {
     return 1.0 - smoothstep(0.0, LOCAL_SWELL_RAMP_M, square_distance(s, local_swell_aligned(s, xz)));
 }
 
+// What is drawn of (the local swell, our own FFT swell and shore trains). The two seas know nothing of each other, so shares by
+// height partly cancel (-30 % half way); with `step.z` they share by power and the height stays. Twin `LocalSwell::shares`.
+fn local_swell_shares(s: LocalSwell, xz: vec2<f32>) -> vec2<f32> {
+    let w = local_swell_weight(s, xz);
+    if s.step.z < 0.5 || w <= 0.0 || w >= 1.0 { return vec2<f32>(w, 1.0 - w); }
+    return vec2<f32>(sin(w * 0.5 * SW_PI), cos(w * 0.5 * SW_PI));
+}
+
+// Foam of the local swell's waves that break on the way in (`water.sea_outer_surf`, `step.w`): the shore trains' bore behind each
+// crest too high for the depth there.
+fn outer_surf(p: WaterParams, xz: vec2<f32>) -> f32 {
+    let s = p.local_swell;
+    if s.step.w <= 0.0 { return 0.0; }
+    let share = local_swell_shares(s, xz).x;
+    if share <= 0.0 { return 0.0; }
+    let b = sea_breaking(s, local_swell_aligned(s, xz));
+    let birth = surf_birth(p, b.x);
+    if birth <= 0.0 { return 0.0; }
+    return saturate(s.step.w * share * birth * bore_profile(p, behind_crest(p, b.y + 0.5 * SW_PI)));
+}
+
 // The local swell at render-space `xz` seen with `footprint` m: (height m, world slope x, world slope z, lost),
 // weighted. Zero when off or beyond the ramp.
 fn local_swell_at(s: LocalSwell, xz: vec2<f32>, footprint: f32) -> vec4<f32> {
-    let w = local_swell_weight(s, xz);
+    let w = local_swell_shares(s, xz).x;
     if w <= 0.0 { return vec4<f32>(0.0); }
     let a = sea_at(s, local_swell_aligned(s, xz), footprint);
     // Local slopes and velocities turn to render xz: `ex * v.x + ez * v.y`.
@@ -473,7 +496,7 @@ fn shore_waves(p: WaterParams, sh: vec4<f32>, bed: f32, xz: vec2<f32>, t: f32, l
         let late = w >= 0.5;
         out = ShoreWave(mix(prior.offset, to.offset, w), mix(prior.slope, to.slope, w), mix(prior.crest, to.crest, w), mix(prior.breaking, to.breaking, w), mix(prior.crest_cos, to.crest_cos, w), select(prior.phase, to.phase, late), vec2(mix(prior.swash.x, to.swash.x, w), select(prior.swash.y, to.swash.y, late)), mix(prior.lifecycle, to.lifecycle, w));
     }
-    let keep = 1.0 - local_swell_weight(p.local_swell, xz);
+    let keep = local_swell_shares(p.local_swell, xz).y;
     if keep >= 1.0 { return out; }
     return ShoreWave(out.offset * keep, out.slope * keep, out.crest * keep, out.breaking * keep, out.crest_cos * keep, out.phase, vec2(out.swash.x * keep, out.swash.y), vec2(out.lifecycle.x, out.lifecycle.y * keep));
 }
@@ -606,10 +629,10 @@ fn shore_wave_offset(p: WaterParams, sh: vec4<f32>, bed: f32, x0: vec2<f32>, cam
 }
 
 // (swell, chop) amplitude scales at a shore sample (`sf_water::ShoreField::swell_scale` and
-// `chop_scale` are the CPU twins), times the body's own scales. The swell keeps `1 - local_swell_weight(xz)` of
+// `chop_scale` are the CPU twins), times the body's own scales. The swell keeps `local_swell_shares(xz).y` of
 // itself (S3b: `sea_at` takes its place around a shore square; the chop stays ours).
 fn shore_scales(p: WaterParams, sh: vec2<f32>, xz: vec2<f32>) -> vec2<f32> {
-    let swell = sh.y * smoothstep(0.0, p.shore2.y, sh.x) * (1.0 - local_swell_weight(p.local_swell, xz));
+    let swell = sh.y * smoothstep(0.0, p.shore2.y, sh.x) * local_swell_shares(p.local_swell, xz).y;
     let chop = (p.shore2.w + (1.0 - p.shore2.w) * sh.y) * smoothstep(0.0, p.shore2.z, sh.x);
     return vec2(swell, chop) * p.waves.xy;
 }
@@ -618,7 +641,7 @@ fn shore_scales(p: WaterParams, sh: vec2<f32>, xz: vec2<f32>) -> vec2<f32> {
 // twin): the swell fades as above, the chop's shore ramp holds at the normal floor (`misc2.z`) so
 // wind wavelets stay where the vertices have settled. Floor 0 = `shore_scales`.
 fn shore_normal_scales(p: WaterParams, sh: vec2<f32>, xz: vec2<f32>) -> vec2<f32> {
-    let swell = sh.y * smoothstep(0.0, p.shore2.y, sh.x) * (1.0 - local_swell_weight(p.local_swell, xz));
+    let swell = sh.y * smoothstep(0.0, p.shore2.y, sh.x) * local_swell_shares(p.local_swell, xz).y;
     let chop = (p.shore2.w + (1.0 - p.shore2.w) * sh.y) * max(smoothstep(0.0, p.shore2.z, sh.x), p.misc2.z);
     return vec2(swell, chop) * p.waves.xy;
 }
@@ -702,9 +725,21 @@ fn cascade_uv(p: WaterParams, c: u32, xz: vec2<f32>) -> vec2<f32> {
 // Vertex displacement weight of cascade `c` at horizontal distance `d`: a cascade fades out
 // where the clipmap's spacing (≈ d/48) can no longer carry its shortest waves. A function of
 // distance, not of the ring, so two rings meeting at an edge displace it identically.
-fn displacement_weight(p: WaterParams, c: u32, d: f32) -> f32 {
+// With `far_waves` the mips take the short waves out (`displacement_level`), so the cascade stays until the spacing
+// passes its coarsest mip's texel. `px`: the displacement's texels across.
+fn displacement_weight(p: WaterParams, c: u32, d: f32, px: f32) -> f32 {
+    if p.far_waves.x > 0.0 {
+        let coarsest = p.sizes[c] / px * exp2(p.far_waves.x);
+        return 1.0 - smoothstep(1.0, 2.0, d / LOCAL_SWELL_SPACING_D / coarsest);
+    }
     let l = p.lambda_min[c];
     return 1.0 - smoothstep(10.0 * l, 16.0 * l, d);
+}
+
+// The displacement's mip at distance `d`: its texel is half the clipmap's vertex spacing there (0 without `far_waves`). The box and
+// the bilinear read take the rest; a whole spacing lost 14 % of the height the vertices carry at 400 m (`far_waves_gpu_tests.rs`).
+fn displacement_level(p: WaterParams, c: u32, d: f32, px: f32) -> f32 {
+    return clamp(log2(max(0.5 * d / LOCAL_SWELL_SPACING_D * px / p.sizes[c], 1.0)), 0.0, p.far_waves.x);
 }
 
 // The FFT cascades' offset at Lagrangian point `x0` (dx, dy, dz), faded out past the displacement range.
@@ -714,10 +749,11 @@ fn fft_offset(p: WaterParams, tex: texture_2d_array<f32>, s: sampler, x0: vec2<f
     let d = distance(x0, camera);
     var disp = vec3(0.0);
     let n = u32(p.misc.x);
+    let px = f32(textureDimensions(tex).x);
     for (var c = 0u; c < n; c++) {
-        let w = displacement_weight(p, c, d) * cascade_scale(c, scales) * att[c];
+        let w = displacement_weight(p, c, d, px) * cascade_scale(c, scales) * att[c];
         if w > 0.0 {
-            disp += w * textureSampleLevel(tex, s, cascade_uv(p, c, x0), i32(c), 0.0).xyz;
+            disp += w * textureSampleLevel(tex, s, cascade_uv(p, c, x0), i32(c), displacement_level(p, c, d, px)).xyz;
         }
     }
     let fade = 1.0 - smoothstep(p.misc.z * 0.75, p.misc.z, d);

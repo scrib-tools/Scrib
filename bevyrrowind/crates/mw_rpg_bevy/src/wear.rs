@@ -12,8 +12,10 @@
 //!   piece is the place that also sounds and trains ([`StruckMaterial::place`]).
 //! - **At 0**: `files/data/scripts/omw/mechanics/globalcontroller.lua` `onModifyItemCondition` 25-33.
 //!
-//! Differs: every creature strikes with its own attacks here, a skeleton's sword included (`mw_player_bevy::defense`), so
-//! no creature wears armour. The toast is ours.
+//! Differs: no creature's blow wears armour, a skeleton's sword included. The toast is ours.
+//!
+//! How whole the weapon in the player's hand is counts in what it deals ([`hand_condition`]), switched on or not: bashing wears it and
+//! found pieces are worn.
 
 use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
@@ -23,6 +25,7 @@ use mw_actors::{CREATURE_KIND, LEVELED_CREATURE_KIND};
 use mw_game_core::player::PlayerBody;
 use mw_interaction::wear_points;
 use mw_player_bevy::combat::Wielded;
+use mw_player_bevy::defense::HeldCondition;
 use mw_player_bevy::hit_feel::ARMOUR_SLOTS;
 use mw_player_bevy::npc_fighters::Dressed;
 use mw_rpg::{ATTR_HEALTH, MwEquipRules, MwItemClass, MwSlot, item_health, trade_item};
@@ -76,6 +79,7 @@ pub struct ItemBroke {
 pub fn add(app: &mut App) {
     app.init_resource::<WearSettings>().register_tunables(TUNABLES);
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut WearSettings, v| s.enabled = v);
+    app.add_systems(FixedUpdate, hand_condition.before(CombatSystems::Stats).run_if(resource_exists::<Rpg>));
     app.add_message::<ItemBroke>()
         .add_systems(
             FixedUpdate,
@@ -94,6 +98,31 @@ pub fn add(app: &mut App) {
 pub fn condition(db: &RecordDb, item: &RecordId, attrs: &Attrs) -> Option<i32> {
     let facts = trade_item(db, item).filter(|t| matches!(t.class, MwItemClass::Weapon | MwItemClass::Armor))?;
     facts.max_health.filter(|max| *max > 0).map(|max| item_health(attrs, max))
+}
+
+/// A body with a weapon class, and how whole its weapon was.
+type Armed = (Entity, Ref<'static, Wielded>, Option<&'static mut HeldCondition>);
+
+/// Keeps the player's [`HeldCondition`] at the piece it fights with. A weapon that is not the one in the hand slot (a test level's, or
+/// one changed during the swing) is whole.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn hand_condition(mut commands: Commands, rpg: Res<Rpg>, mut players: Query<Armed, With<PlayerBody>>) {
+    for (body, wielded, now) in &mut players {
+        if now.is_some() && !rpg.is_changed() && !wielded.is_changed() {
+            continue;
+        }
+        let Some(weapon) = &wielded.weapon else { continue };
+        let (pc, db) = (&rpg.state.pc, rpg.records());
+        let piece = pc.loadout.slot(MwSlot::CarriedRight.id()).and_then(|s| pc.loadout.inventory().get(s)).filter(|held| held.item == *weapon);
+        let best = trade_item(db, weapon).and_then(|t| t.max_health).filter(|max| *max > 0);
+        #[allow(clippy::cast_precision_loss, reason = "condition points")]
+        let share = piece.zip(best).map_or(1.0, |(p, best)| item_health(&p.attrs, best) as f32 / best as f32);
+        let next = HeldCondition { weapon: weapon.clone(), share };
+        match now {
+            Some(mut now) => _ = now.set_if_neq(next),
+            None => _ = commands.entity(body).insert(next),
+        }
+    }
 }
 
 /// Whether `stack` is a weapon or armour at condition 0: it can't be put on (`mwclass/weapon.cpp:293`, `armor.cpp:351`).
