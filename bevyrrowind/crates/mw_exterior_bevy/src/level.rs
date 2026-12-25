@@ -44,9 +44,13 @@ pub use sf_level_bevy::place::{self, LevelHost, LevelObject, LevelProp, PlacedAs
 pub mod actors;
 pub mod ai_lab;
 pub mod ai_lab_data;
+pub mod burning;
 pub mod cloud_lab;
 pub mod day;
+pub mod cloth;
 pub mod effects;
+pub mod heat;
+pub mod movers;
 pub mod nav;
 mod pack;
 pub mod rock_lab;
@@ -67,6 +71,8 @@ pub mod steps;
 pub mod street_life;
 #[cfg(test)]
 mod fight_music_tests;
+#[cfg(test)]
+mod upscale_lab_tests;
 #[cfg(test)]
 mod impact_sounds_tests;
 #[cfg(test)]
@@ -108,6 +114,8 @@ mod life_joins_measure_tests;
 mod creature_lab_reach_tests;
 pub mod texture_stream_lab;
 pub mod water_lab;
+pub mod weather_pick;
+pub mod wind;
 pub mod known;
 pub mod land;
 pub mod scatter;
@@ -115,7 +123,7 @@ pub mod scatter;
 mod forest_lab_tests;
 pub mod shore;
 pub mod terrain;
-pub mod standing;
+pub use sf_water_host_bevy::standing;
 #[cfg(test)]
 mod land_tests;
 #[cfg(test)]
@@ -220,12 +228,12 @@ pub fn pick_camera<'a>(level: &'a Level, flag: &mut Option<String>) -> &'a sf_le
     named.unwrap_or(&level.cameras[0])
 }
 
-/// A test level performs every move, with its clip or a stand-in (`perform.stand_ins`, `mw_walkers_bevy::stand_in`),
+/// A test level performs every move, with its clip or a stand-in (`perform.stand_ins`, `sf_people_bevy::stand_in`),
 /// and its walkers and fighters cross navmesh links (`ai.nav.link.walkers`, `.fighters`): on at the preset layer, so a command line or the console still turns it off.
 fn stand_ins_on(tunables: Option<ResMut<sf_tunables_bevy::Tunables>>) {
     use sf_ai_bevy::link_cross::{LINK_FIGHTERS, LINK_WALKERS};
     let Some(mut t) = tunables else { return };
-    for switch in [&mw_walkers_bevy::stand_in::PERFORM_STAND_INS, &LINK_WALKERS, &LINK_FIGHTERS] {
+    for switch in [&sf_people_bevy::stand_in::PERFORM_STAND_INS, &LINK_WALKERS, &LINK_FIGHTERS] {
         if let Ok(id) = t.0.id_of(switch) {
             let _ = t.0.write(id, true, sf_tunables_bevy::sf_tunables::SetBy::Preset);
         }
@@ -245,12 +253,12 @@ fn file_text(file: &str) -> Option<(PathBuf, String)> {
     file_text_in(&mw_base::GAME, file)
 }
 
-/// The names of the levels in `levels/` of a base folder (every `<name>.ron` that is not a kit), sorted.
+/// The names of the levels in `levels/` of a base folder (every `<name>.ron`; a kit or emitters have a second ending), sorted.
 pub fn names_in(base: &mw_base::BaseFolder) -> Vec<String> {
     base.files("levels", "ron")
         .iter()
         .filter_map(|f| f.strip_prefix("levels/")?.strip_suffix(".ron"))
-        .filter(|n| !Path::new(n).extension().is_some_and(|e| e.eq_ignore_ascii_case("kit")))
+        .filter(|n| Path::new(n).extension().is_none())
         .map(str::to_owned)
         .collect()
 }
@@ -360,10 +368,16 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     held::add(app, &setup.level);
     sf_level_bevy::points::add(app, &setup.level);
+    sf_level_bevy::view::add(app, &setup.level);
     link_names::add(app, &setup.level);
     known::add(app, &setup.level);
     sparring_drinks::add(app, &setup.level);
     effects::add(app, &setup.level, &setup.worldspace);
+    heat::add(app, &setup.level, &setup.worldspace);
+    burning::add(app, &setup.level, &setup.worldspace);
+    cloth::add(app, &setup.level, &setup.worldspace);
+    movers::add(app, &setup.level, &setup.worldspace);
+    wind::add(app, &setup.level, &setup.worldspace);
     if setup.level.name == ai_lab::LEVEL
         && let Some(lab) = ai_lab::LabParts::of(&setup)
     {
@@ -372,10 +386,12 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     day::add(app, &setup.worldspace);
     land::add(app, &setup.level, &setup.worldspace, store);
     scatter::add(app, &setup.level);
-    shore::add(app, &setup.level);
+    shore::add(app, &setup.level, &setup.worldspace);
     standing::add(app, &setup.level, &setup.worldspace);
     if setup.level.name == street_life::LEVEL {
         street_life::add(app, &setup.worldspace);
+    } else if let Some(weathers) = kit::find(&setup.level.name).ok().flatten().and_then(|k| weather_pick::of_kit(&k)) {
+        weather_pick::add(app, &setup.worldspace, weathers);
     }
     if setup.level.name == water_lab::LEVEL {
         water_lab::add(app);
@@ -459,14 +475,13 @@ fn spawn(mut host: LevelHost, level: Res<ActiveLevel>, aims: Option<ResMut<Focus
         if let (Some(point), Some(body)) = (&p.point, p.body) {
             aims.insert(ws, body, FocusBody { placement: point.placement, record: point.def.as_str().to_owned(), fallback: p.name.clone() });
         }
-        let mut spawned = host.commands.entity(p.entity);
+        mark(&mut host.commands.entity(p.entity), &level.objects[p.index], p.kind);
         if p.kind != PlacedAs::Prop
             && let Some(id) = p.body
         {
             // The console's click finds it by its body: its mesh is the renderer's alone.
-            spawned.insert(mw_player_bevy::console_pick::BodyVisual { worldspace: ws.clone(), id });
+            host.commands.entity(p.entity).insert(mw_player_bevy::console_pick::BodyVisual { worldspace: ws.clone(), id });
         }
-        mark(&mut spawned, &level.objects[p.index], p.kind);
     }
     let root = host.registry.ensure(&mut host.commands, ws).root;
     spawn_dummies(&mut host.commands, level, root);

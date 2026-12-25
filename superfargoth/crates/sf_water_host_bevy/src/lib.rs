@@ -4,6 +4,7 @@
 //! - [`add`]: felt, without a renderer: the query for swimmers and floaters, and the pool's surface entity.
 //! - [`add_step`]: the fixed step, for water that moves with time (waves). A still pool needs none.
 //! - [`add_sea`], [`add_shore`]: the one sea, its wind and its shore ([`level`]: as a level file says it).
+//! - [`standing::add`]: what stands in a level's water, and its land as the bed.
 //! - [`add_drawn`]: seen: `sf_water_bevy`, its tunables, the camera, its medium, the ground cover and the sky's light.
 //!
 //! **What the game hands in:** its water ([`add_interiors`] makes the pools of worldspaces with a level), a look and an extent for each
@@ -30,6 +31,7 @@ use sf_world_bevy::{ActiveWorldspace, WorldspaceRegistry};
 pub mod level;
 mod light;
 mod sea;
+pub mod standing;
 #[cfg(test)]
 mod tests;
 pub mod tunables;

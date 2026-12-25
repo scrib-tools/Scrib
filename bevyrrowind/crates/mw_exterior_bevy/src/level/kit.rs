@@ -41,6 +41,16 @@ pub(crate) fn console_rows(app: &mut App, kit: &Kit) {
     }
 }
 
+/// The value of a readout that says which upscaler or anti-aliasing really runs, whatever was asked for.
+const UPSCALER: &str = "upscaler";
+
+/// Registers [`UPSCALER`] for a kit that shows it.
+pub(crate) fn upscaler_row(app: &mut App, kit: &Kit) {
+    if kit.rows().any(|r| matches!(r, Row::Readout { action: Some(action), .. } if action == UPSCALER)) {
+        app.kit_value(UPSCALER, |w| w.get_resource::<sf_sky_bevy::ActiveUpscaling>().map(|u| KitValue::Text(u.0.to_string())));
+    }
+}
+
 /// The foam pictures the water found, named without the extension (what `water.foam.texture` takes).
 pub(crate) fn foam_options(world: &World) -> Vec<String> {
     let Some(files) = world.get_resource::<sf_water_bevy::foam::WaterFoamFiles>() else { return Vec::new() };
@@ -77,6 +87,8 @@ pub fn add(app: &mut App, level: Option<&str>) {
                 camera_row(app, &lvl);
             }
             console_rows(app, &kit);
+            upscaler_row(app, &kit);
+            super::wind::rows(app, &kit);
             info!("scene kit {name}: {:?}, {} rows", kit.title, kit.rows().count());
             app.insert_resource(ActiveKit { scene: scene.map_or_else(|| format!("level-{name}"), |s| s.name.clone()), kit });
             app.world_mut().get_resource_or_init::<VerdictFile>().path = mw_boot_bevy::mods::user_data().map(|d| d.join("scene-verdicts.toml"));
@@ -164,5 +176,9 @@ mod tests {
         assert!(super::find("first-person").is_ok_and(|k| k.is_some()), "the kit is found by its level's name");
         let scenes = mw_base::GAME.text("scenes.ron");
         assert!(scenes.contains("level: \"first-person\"") && scenes.contains("checks: [\"FP-5\"]"));
+        // BG-569: it opens as the player on the ground, in first person, not as a flying view.
+        let scene = scenes.split("name: \"level-first-person\"").nth(1).and_then(|s| s.split("checks:").next()).expect("the scene");
+        assert!(!scene.contains("camera: \""), "a scene with a camera of its own starts as a flying view");
+        assert_eq!(level.player_view, Some(sf_level::PlayerView::FirstPerson));
     }
 }

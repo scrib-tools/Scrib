@@ -78,7 +78,7 @@ fn a_named_level_is_as_strict_as_ever() {
     let visit = folder(&[("assets/levels/river.ron", &text)]);
     let content = Content::load_mod(visit.path(), "river").expect("the files are sound");
     let why = SamplePlugin::new(content).err().expect("it names things that are not there");
-    assert!(why.contains("no item, container, person or creature `misc_com_redware_cup`"), "{why}");
+    assert!(why.contains("no item, container, table, person or creature `misc_com_redware_cup`"), "{why}");
     for name in ["start", "duel", "town"] {
         assert_eq!(Content::load(name).expect("it loads").left_out, [""; 0], "{name}");
     }
@@ -110,7 +110,7 @@ fn another_game_s_sea_has_its_swell_its_bed_and_its_shore() {
     use sf_water_host_bevy::Water;
     let file = river().with_file_name("beach-lab.ron");
     let content = Content::load(utf8(&file)).expect("it loads");
-    assert!(!content.left_out.iter().any(|l| l.contains("`sea`")), "{:#?}", content.left_out);
+    assert!(!content.left_out.iter().any(|l| l.contains("`sea`") || l.contains("`shore`")), "{:#?}", content.left_out);
     let ws = sf_world::WorldspaceId::new(&content.level.name);
     let mut run = Run::new(content);
     let at = |x: f32, z: f32| WorldPos::new(IVec3::ZERO, Vec3::new(x, 0.0, z));
@@ -134,6 +134,7 @@ fn another_game_s_sea_has_its_swell_its_bed_and_its_shore() {
     }
     assert!(has_shore(&run), "no shore");
     assert!(run.app.world().resource::<Water>().world.sample(&ws, at(20.0, 10.0)).is_none(), "the sand is dry");
+    assert!(run.app.world().resource::<Water>().world.get(&ws).is_some_and(|w| w.solids().is_some()), "the pier's posts stand in it");
     let world = run.app.world_mut();
     assert_eq!(world.query::<&sf_water_bevy::OceanSurface>().iter(world).count(), 1, "one sea is drawn");
 }

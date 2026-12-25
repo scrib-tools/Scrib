@@ -28,9 +28,13 @@ pub struct TunableRowsPlugin {
 
 /// Leaves `ui` only the rows that set a declared tunable, each with the value in force as its default: what a mod gave the
 /// tunable shows, is what a reset brings back, and stays until the player chooses. For a game without readers of its own for
-/// the other rows (the built-in volumes and start videos).
+/// the other rows (the built-in volumes and start videos). The row that opens the keys stays: it sets nothing, and without it
+/// no option leads there.
 pub fn keep_tunable_rows(ui: &mut UiRegistry, tunables: &Tunables) {
     ui.retain_settings(|key, def| {
+        if key.as_str() == sf_ui::KEYBINDS_KEY {
+            return true;
+        }
         let Some(id) = tunables.id(key.as_str()) else { return false };
         match (&mut def.kind, tunables.get(id)) {
             (SettingKind::Bool { default }, Value::Bool(now)) => *default = *now,

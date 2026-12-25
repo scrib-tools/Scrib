@@ -94,6 +94,7 @@ fn only_rows_of_declared_tunables_are_kept_and_they_start_at_the_value_in_force(
     let mut ui = rows();
     keep_tunable_rows(&mut ui, &tunables);
     let kept: Vec<_> = ui.settings().map(|d| d.id.as_str()).collect();
-    assert_eq!(kept, [LINE.name(), LOOPS.name()], "nor the engine's sound rows");
+    assert_eq!(kept.len(), 3, "nor the engine's sound rows: {kept:?}");
+    assert!([LINE.name(), LOOPS.name(), sf_ui::KEYBINDS_KEY].iter().all(|id| kept.contains(id)), "the way to the keys stays: {kept:?}");
     assert_eq!(SettingsStore::new(&ui).get(LINE.name()), Some(&SettingValue::Float(30.0)));
 }

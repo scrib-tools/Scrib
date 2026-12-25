@@ -23,6 +23,8 @@ bevy_render.workspace = true
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 glam.workspace = true
 log.workspace = true
+sf_camera.workspace = true
+sf_camera_bevy.workspace = true
 sf_controller.workspace = true
 # `Surfaces`: what the names in `surface` mean.
 sf_controller_bevy.workspace = true

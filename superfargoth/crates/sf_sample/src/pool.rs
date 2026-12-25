@@ -21,8 +21,8 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_ui_bevy::UiLocalizer;
 use sf_ui_screens::HudBar;
 use sf_water::{Cascades, DefaultWaterSource, SeaWind, SeaWindSettings, ShoreSettings, WaterBody, WaterKind, WaterShape, WaterWorld, WaveTerms, WorldspaceWater};
-use sf_water_host_bevy::level::{LandBed, sea_of};
-use sf_water_host_bevy::{Pool, Pools, Sea, Water, WaterHostSystems, WaterLook, sea_parts, tunables};
+use sf_water_host_bevy::level::sea_of;
+use sf_water_host_bevy::{Pool, Pools, Sea, Water, WaterHostSystems, WaterLook, sea_parts, standing, tunables};
 use sf_world::WorldspaceId;
 
 use crate::fight::{Creature, PLAYER, Placed};
@@ -93,10 +93,7 @@ fn sea(app: &mut App, level: &Level, id: &WorldspaceId) {
     let mut settings = ShoreSettings::default();
     tunables::bind_shore(app, &mut settings);
     let sea = Sea { place: input.place(), params, cascades: Cascades::default(), seed: SEA_SEED, shore: settings };
-    let mut water = sea.water(bodies);
-    if level.land.is_some() {
-        water.set_bed(Some(Arc::new(LandBed(Arc::new(level.clone())))));
-    }
+    let water = sea.water(bodies);
     let mut world = WaterWorld::new();
     world.insert(id.clone(), water);
     sf_water_host_bevy::add(app, world, Pools::default());
@@ -115,7 +112,7 @@ pub(crate) fn add(app: &mut App, level: &Level, records: &RecordDb) {
     for list in tunables::LISTS {
         app.register_tunables(list);
     }
-    app.register_tunables(sf_water::TUNABLES);
+    app.register_tunables(sf_water::TUNABLES).register_tunables(sf_shore::TUNABLES);
     if level.water.is_none() && level.sea.is_none() {
         // Known all the same: a value in the records for one is no mistake.
         app.register_tunables(swim::TUNABLES).register_tunables(swim::SPEED_TUNABLES).register_tunables(swim::STROKE_TUNABLES);
@@ -128,6 +125,7 @@ pub(crate) fn add(app: &mut App, level: &Level, records: &RecordDb) {
     } else {
         sea(app, level, &id);
     }
+    standing::add(app, &Arc::new(level.clone()), &WorldspaceId::new(&level.name));
     app.insert_resource(Swimmers(records.iter::<Swimmer>().map(|(id, s)| (id.clone(), *s)).collect()))
         .configure_sets(FixedUpdate, ControllerSystems::Drive.after(ActionSystems::Move))
         .add_plugins((SwimPlugin::<Water>::default(), BreathPlugin::<Water>::default()))

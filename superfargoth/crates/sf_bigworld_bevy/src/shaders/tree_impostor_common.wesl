@@ -6,6 +6,9 @@
 
 import super::canopy_math::{canopy_fade_in_level, canopy_keep, canopy_rank};
 import super::packed_instance::{tree_turn, turned, turned_back, unpack_instance};
+import super::tree_wind::{TreeWindLook, tree_phase, tree_sway, tree_wind_reach, trunk_move};
+@if(TREE_WIND)
+import sf_wind_bevy::wind::{wind_sample, wind_sample_prev};
 import sf_lod_bevy::shaders::octa::{AtlasLayer, ImpostorSample, blend_frames, frame_basis, frame_uv, sample_blend};
 import bevy_pbr::render::{mesh_functions, mesh_view_bindings::view, view_transformations::position_world_to_clip};
 
@@ -14,23 +17,35 @@ struct TreeImpostorParams {
     atlas: vec4<u32>,
     // x: entries of `trees` per cluster (its header and its trees), yzw: unused
     pool: vec4<u32>,
-    // x: edge of a tile (m), y: alpha cutoff, z: roughness, w: unused
+    // x: edge of a tile (m), y: alpha cutoff, z: 1 = lit as the meshes are, w: unused
     look: vec4<f32>,
     // Metres from the camera. x, y: the trees leave for the far forest between them. z: how far a mesh reaches per metre of
     // the tree's height (0: no meshes), w: how far the meshes may lag the camera
     reach: vec4<f32>,
     // x: share of the mesh's reach over which a card comes in under it, y: metres within which no mesh is missing, zw: unused
     fade: vec4<f32>,
+    // Read under TREE_WIND only, as the near trees' (`near_tree_common.wesl`).
+    wind: TreeWindLook,
+}
+
+struct Species {
+    // At scale 1: height of the pictured sphere's centre over the foot, its radius (0: not drawn), the tree's height, 0.
+    shape: vec4<f32>,
+    // The near trees' materials: roughness, reflectance, share of light through it, thickness (m).
+    leaf: vec4<f32>,
+    bark: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> params: TreeImpostorParams;
-// Per species, at scale 1: height of the pictured sphere's centre over the foot, its radius (0: not drawn), the tree's height, 0.
-@group(constants::MATERIAL_BIND_GROUP) @binding(1) var<storage, read> species: array<vec4<f32>>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(1) var<storage, read> species: array<Species>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var albedo_atlas: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var atlas_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var normal_depth_atlas: texture_2d_array<f32>;
 // Clusters of a header (lowest and highest foot of the tile over the box's centre as f32 bits, tree count, 0) and its trees.
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var<storage, read> trees: array<vec4<u32>>;
+// `sf_lod::shade`: read under CROWN_SHADE only.
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var shade_atlas: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(7) var shade_sampler: sampler;
 
 struct Vertex {
     @builtin(instance_index) instance_index: u32,
@@ -52,11 +67,22 @@ struct Card {
     @location(6) @interpolate(flat) turn: vec4<f32>,
     // `canopy_fade_in_level`.
     @location(7) @interpolate(flat) level: i32,
+    // Metres from where the tree's own motion has this point now to where it had it last frame.
+@if(TREE_WIND && MOTION_VECTOR_PREPASS && PREPASS_PIPELINE)
+    @location(8) moved: vec3<f32>,
+}
+
+// Metres the wind moves a point `up` metres over the foot of a tree, at time `t`: linear in the height, so a card stays flat
+// and the foot stays. It is a mesh's move at the foot and at the top, and up to a quarter of the lean off between them.
+@if(TREE_WIND)
+fn card_move(v: vec3<f32>, t: f32, phase: f32, height: f32, away: f32, up: f32) -> vec3<f32> {
+    let share = up / max(height, 0.001);
+    return trunk_move(tree_sway(params.wind, v, t, phase, height, away), share, share);
 }
 
 // The camera-facing card of one tree, or four corners in one point: nothing is rasterised. Both passes run exactly this, so
-// the main pass can test depth-equal.
-fn card_vertex(v: Vertex) -> Card {
+// the main pass can test depth-equal. `times`: this frame's and the last one's (s), for the wind.
+fn card_vertex(v: Vertex, times: vec2<f32>) -> Card {
     var out: Card;
     out.position = vec4<f32>(0.0, 0.0, 0.0, 1.0);
 
@@ -71,7 +97,7 @@ fn card_vertex(v: Vertex) -> Card {
     if tree.species >= arrayLength(&species) {
         return out;
     }
-    let shape = species[tree.species];
+    let shape = species[tree.species].shape;
     let middle = mesh_functions::get_world_from_local(v.instance_index)[3].xyz;
     let foot = middle + tree.pos - vec3<f32>(0.5 * tile_m, 0.0, 0.5 * tile_m);
     let away = distance(view.world_position, foot);
@@ -89,14 +115,25 @@ fn card_vertex(v: Vertex) -> Card {
     let dir = select(normalize(view.world_position - center), normalize(view.world_from_view[2].xyz), ortho);
     let quad = frame_basis(dir);
     let world = center + (quad[0] * v.corner.x + quad[1] * v.corner.y) * radius;
+    var moved = vec3<f32>(0.0);
+@if(TREE_WIND) {
+    let height = shape.z * tree.scale;
+    if away < tree_wind_reach(params.wind, height) {
+        let phase = tree_phase(turned(turn, vec3<f32>(1.0, 0.0, 0.0)));
+        let up = world.y - foot.y;
+        moved = card_move(wind_sample(foot, height), times.x, phase, height, away, up);
+@if(MOTION_VECTOR_PREPASS && PREPASS_PIPELINE)
+        out.moved = card_move(wind_sample_prev(foot, height), times.y, phase, height, away, up) - moved;
+    }
+}
 
     let n = params.atlas.x;
     let mode = params.atlas.y;
     let dm = turned_back(turn, dir);
     let q = turned_back(turn, world - center) / radius;
     let blend = blend_frames(mode, n, dm);
-    out.position = position_world_to_clip(world);
-    out.world_position = vec4<f32>(world, 1.0);
+    out.position = position_world_to_clip(world + moved);
+    out.world_position = vec4<f32>(world + moved, 1.0);
     out.uv01 = vec4<f32>(frame_uv(mode, n, blend.a, q, dm), frame_uv(mode, n, blend.b, q, dm));
     out.uv2 = frame_uv(mode, n, blend.c, q, dm);
     out.weights = blend.weights;

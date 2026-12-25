@@ -492,7 +492,7 @@ impl UiRegistry {
         self.settings.retain(|key, d| keep(key, &mut d.def));
     }
 
-    /// Takes the option pages' order (`ui.option_page`) from `db` instead of its own: for a host that builds its settings
+    /// Takes the option pages (`ui.option_page`) from `db` instead of its own: for a host that builds its settings
     /// itself, at the start and after a record reload.
     pub fn set_option_pages(&mut self, db: &RecordDb) {
         self.option_pages = collect::<OptionPageDef, _>(db, String::from).into_iter().map(|d| (d.id.clone(), d)).collect();
@@ -506,6 +506,14 @@ impl UiRegistry {
     /// The entries of a menu (`ui.menu_entry`), by their order, then load order.
     pub fn menu_entries(&self, menu: &str) -> &[Def<String, MenuEntryDef>] {
         self.menu_entries.get(menu).map_or(&[], Vec::as_slice)
+    }
+
+    /// Where the option pages put a setting: page, group, place in the group. `None`: no page names it (its own record says).
+    pub fn option_place(&self, key: &str) -> Option<(&str, &str, usize)> {
+        self.option_pages.values().find_map(|page| {
+            let row = |g: &'_ crate::records::OptionGroupDef| g.rows.iter().position(|r| r == key);
+            page.def.groups.iter().find_map(|g| row(g).map(|at| (page.id.as_str(), g.id.as_str(), at)))
+        })
     }
 
     /// Contributions to a slot, ordered by priority, then load order.

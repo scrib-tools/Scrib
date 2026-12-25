@@ -32,7 +32,7 @@ variant (`--off ...`, `--dlss ...`) itself; the owner never types commands or re
    | key | does |
    |---|---|
    | WASD, Q/E, mouse | fly (free camera; Shift runs at 80 m/s) |
-   | F1 | show/hide the help overlay |
+   | F1 | show/hide the developers' text (hidden at the start) |
    | F2 | sun shadows on/off |
    | F3 | perf panel: off, compact, full (frame, main/render/GPU, bound by; CW-17) |
    | Shift+F3 | terrain far shadows on/off (shadows past the cascades) |
@@ -83,8 +83,9 @@ the index line goes; the entry stays as the repro).
 
 One line per open ID: `ID | status | file | title`. Entries live in [`visual-checks/`](visual-checks/); closed ones in [`archive/visual-checks-closed.md`](archive/visual-checks-closed.md). Add a new entry to the right system file and a line here.
 
-### Awaiting owner (153)
+### Awaiting owner (154)
 
+DJ-8a | awaiting owner | [player-ui](visual-checks/player-ui.md) | The camera shows who you talk to: third person beside your back, first person turns the look, switch on the panel (scene level-talk-lab)
 GF-4 | run 3 2026-12-15: dots gone, blue near and far, no jump; FAILED on fog; fix built (same fog as the land, Fog glow slider), awaiting owner run 4 | [rendering](visual-checks/rendering.md) | The Ghostfence glows blue on its own, near and far; no dots without a source (BG-292, BG-294): `scene ghostfence-far`, panel (Insert) emitter switch, Forcefield nits, floor and tint sliders, fog switch (2026-12-15)
 EM-1 | works, values later (owner 2026-12-14: classes = classic at start values, sliders drive flames to white, nothing wrongly blown out) | [rendering](visual-checks/rendering.md) | Emitter classes: `scene emitters-census-fire` first (fire, sparks, candles), then `emitters-balmora-night`; Alt+5 classic/classes, flame and glow sliders; do flames glow hot, smoke stay as before, lanterns stay lit by day
 LOOK-1 | switches work, taste later (owner 2026-12-13: ACES liked for contrast, lacks colour, crushes blacks a bit) | [rendering](visual-checks/rendering.md) | The high-contrast look by eye: tonemapper (Alt+7), bloom (Alt+8), exposure, contrast, saturation in the Look tab; `scene level-sky-light`, then `balmora-sky-light` (2026-12-13)
@@ -199,6 +200,8 @@ SH-39 | owner FAIL 2026-11-29 (BG-76, ROADMAP 1.38 F5; preset, `shadow.sun.split
 SH-40 | owner FAIL 2026-11-29, temporal better, default reverted (BG-77, ROADMAP 1.38 F6; `shadow.filter.stable`) | [shadows](visual-checks/shadows.md) | Shadow lab kernel view (`scene level-shadow-lab-kernel`, 15:30 clear, clock held, Tab A/B): sun shadow edges under DLSS, stable kernels vs the per-frame temporal one (2026-11-29)
 SH-41 | owner FAIL 2026-11-29, temporal better, default reverted (BG-77, ROADMAP 1.38 F6; `shadow.filter.stable`) | [shadows](visual-checks/shadows.md) | Shadow lab cage at night (`scene level-shadow-lab-cage-kernel`, 22:00 clear, Tab A/B): lamp shadow edges under DLSS, stable kernels vs the per-frame temporal one (2026-11-29)
 SH-42 | owner 2026-11-29, no visible difference, default reverted (BG-78, ROADMAP 1.38 F7; `shadow.sun.hold.movers`) | [shadows](visual-checks/shadows.md) | Shadow lab movers (`scene level-shadow-lab-movers`, 15:30 clear, clock held, Tab A/B): a turning arm and a sliding block 17 m away, held cascade redrawn for movers vs the old every-4th-frame hold (2026-11-29)
+SH-55 | awaiting owner (not run yet; `shadow.lamp.day_gate.by_sight`, BG-120) | [shadows](visual-checks/shadows.md) | A lamp under a roof keeps its shadows at noon, its twin in the sun does not need them (`scene level-lamp-porch`, Tab A new / B old)
+SH-54 | awaiting owner (not run yet; `shadow.lamp.day_gate.by_sight`, BG-120) | [shadows](visual-checks/shadows.md) | A lamp at noon: its drowned shadows are left out unnoticed (`scene level-shadow-lab-lamp-day`, Tab A new / B old)
 SH-53 | awaiting owner (not run yet; `shadow.sun.anchor`, BG-522) | [shadows](visual-checks/shadows.md) | Sun shadows glide while the sun turns (`scene level-sun-turn`)
 SH-43 | owner FAIL 2026-11-29, A loses a lamp's shadows, default reverted (BG-79, ROADMAP 1.38 F8; `shadow.lamp.bias.texel`) | [shadows](visual-checks/shadows.md) | Shadow lab contact corner (`scene level-shadow-lab-contact`, 22:00 clear, clock held, Tab A/B): small things on a table by a candle and a figure's feet under a street light, texel bias + 5 cm near plane vs the old 8 cm bias + 25 cm near plane (2026-11-29)
 SH-49 | PASS 2026-11-30 (A more complete than B) (local-shadows v2 before default; `shadow.lamp.v2`, off by default) | [shadows](visual-checks/shadows.md) | Balmora street at 22:00 (`scene lamps-v2-street`, Tab A new / B old): lamp and torch shadows from the start, walkers' shadows smooth, nothing pops or goes missing, A at least as complete as B
@@ -250,7 +253,7 @@ KM-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Pad: d-pad dow
 KM-3 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Pad: Start, Journal opens the journal, B back to play; J as before; view "Seyda Neen" (2026-12-23)
 KM-4 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Pad: tap d-pad up switches first / third person, hold it and the right stick zooms; Tab as before; scene level-sparring (2026-12-23)
 KM-5 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Pad: the right stick scrolls menus and pans the map, the mouse cursor hides; view "Seyda Neen" (2026-12-23)
-KM-6 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Pad: a line at the bottom of the menus names the buttons; view "Seyda Neen" --set ui.legend.enabled=true (2026-12-23)
+KM-6 | awaiting owner | [player-ui](visual-checks/player-ui.md) | A line at the bottom of the menus names the keys or the pad's buttons, a click is the key; view "Seyda Neen" (2026-12-25)
 SNK-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Sneaking: an eye above the crosshair says hidden, noticed or seen; scene level-sneak-eye (2026-12-23)
 IN-32 | partly confirmed 2026-11-26 (q4 "Sit" prompt, q8 bed E breaks nothing); q1-q3, q5-q7 awaiting owner | [interaction](visual-checks/interaction.md) | Activation through the interaction contract: talk, container, take, door unchanged; chair prompts "Sit" (IN32c)
 IN-19 | PASS 2026-12-01 (candles; no lantern found; candelabras not snuffable BG-148) | [interaction](visual-checks/interaction.md) | Snuff / relight candles and lanterns: prompt, light and flame out and back, stays out across a cell reload (IN19c)
@@ -340,7 +343,11 @@ CB-WORDS | awaiting owner | [combat](visual-checks/combat.md) | Spells made of w
 CB-25 | awaiting owner | [combat](visual-checks/combat.md) | A target spell in flight: model, light, glare, facing, hit on a target and a wall (scene level-spell-range, 2026-12-22)
 CB-26 | awaiting owner | [combat](visual-checks/combat.md) | Bow, crossbow, throwing knives: the flight, where it lands, click against hold, the reload, the empty hand (scene level-archery, 2026-12-22)
 CB-28 | awaiting owner | [combat](visual-checks/combat.md) | An enemy who shoots: seeing the draw in time, its aim, its body, what it does close by (scene level-archer, 2026-12-22)
+UP-1 | awaiting owner | [rendering](visual-checks/rendering.md) | FSR for every graphics card next to DLSS and TAA: fences, wires, leaves, a runner, particles (scene level-upscale, 2026-12-25)
 FX-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Every particle effect from the files on its own stand: what it reads as, size, light, how it ends (scene level-particles, 2026-12-22)
+FX-2 | awaiting owner | [rendering](visual-checks/rendering.md) | Torches, a fire, chimney smoke: the old way and on the graphics card, by a switch (scene level-fire, 2026-12-24)
+CLO-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Cloth in the wind: flag, banner, tent wall, sail, lamp behind cloth, a sheltered flag (scene level-cloth-lab, 2026-12-24)
+HAZE-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Heat haze: plumes before a barred wall, a post in front of one, a hot slab at a flat angle; strength and speed (scene level-heat-haze, 2026-12-25)
 CB-7 | awaiting owner | [combat](visual-checks/combat.md) | The sparring partner duels by its tactics: closes, waits its turn, strikes, chains, guards and dodges (scene level-sparring, 2026-12-18)
 CB-5 | awaiting owner | [combat](visual-checks/combat.md) | First-person melee: swings where you look, soft aim bends onto the dummy, no lock in first person (scene level-arena, 2026-11-10)
 CB-5b | awaiting owner | [combat](visual-checks/combat.md) | First-person attack look limits: the view stops ~45 deg off the body mid-swing, released at recovery; view model on and off (scene level-arena, 2026-11-10)

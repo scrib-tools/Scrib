@@ -208,7 +208,7 @@ pub fn bind_flow(app: &mut App) {
     use sf_water_bevy::{
         WaterFlowSettings as F, WATER_FLOW_ADVECT_SCALE, WATER_FLOW_CYCLE_S, WATER_FLOW_FOAM, WATER_FLOW_FOAM_FULL_MPS, WATER_FLOW_FOAM_START_MPS,
         WATER_FLOW_ANISOTROPY, WATER_FLOW_DIRECTIONS, WATER_FLOW_DRIFT_MPS, WATER_FLOW_FINE_RATIO, WATER_FLOW_NOISE_CELL_M, WATER_FLOW_NORMAL_GAIN, WATER_FLOW_PHASE_NOISE,
-        WATER_FLOW_RIPPLES, WATER_FLOW_RIPPLE_FULL_MPS, WATER_FLOW_RIPPLE_SLOPE, WATER_FLOW_RIPPLE_TILE_M, WATER_FLOW_STREAK, WATER_JOIN_FADE,
+        WATER_FLOW_RIPPLES, WATER_FLOW_RIPPLE_FULL_MPS, WATER_FLOW_RIPPLE_SLOPE, WATER_FLOW_RIPPLE_TILE_M, WATER_FLOW_STREAK, WATER_JOIN_FADE, WATER_JOIN_LOOK,
     };
     let _cycle = app.add_tunable(&WATER_FLOW_CYCLE_S).bind_resource(|f: &mut F, v| f.cycle_s = v);
     let _advect = app.add_tunable(&WATER_FLOW_ADVECT_SCALE).bind_resource(|f: &mut F, v| f.advect_scale = v);
@@ -219,6 +219,7 @@ pub fn bind_flow(app: &mut App) {
     let _full = app.add_tunable(&WATER_FLOW_FOAM_FULL_MPS).bind_resource(|f: &mut F, v| f.foam_full_mps = v);
     let _foam = app.add_tunable(&WATER_FLOW_FOAM).bind_resource(|f: &mut F, v| f.foam = v);
     let _join = app.add_tunable(&WATER_JOIN_FADE).bind_resource(|f: &mut F, v| f.join_fade = v);
+    let _join_look = app.add_tunable(&WATER_JOIN_LOOK).bind_resource(|f: &mut F, v| f.join_look = v);
     // FL-2 + RF-3: the rivers' own ripples.
     let _own = app.add_tunable(&WATER_FLOW_RIPPLES).bind_resource(|f: &mut F, v| f.ripples = v);
     let _slope = app.add_tunable(&WATER_FLOW_RIPPLE_SLOPE).bind_resource(|f: &mut F, v| f.ripple_slope = v);
@@ -305,6 +306,7 @@ pub fn bind_reactive(app: &mut App) {
     let _foam_start_mps = app.add_tunable(&r::WATER_REACTIVE_FOAM_START_MPS).bind_resource(|s: &mut S, v| s.foam_start_mps = v);
     let _foam_full_mps = app.add_tunable(&r::WATER_REACTIVE_FOAM_FULL_MPS).bind_resource(|s: &mut S, v| s.foam_full_mps = v);
     let _clear_m = app.add_tunable(&r::WATER_REACTIVE_CLEAR_M).bind_resource(|s: &mut S, v| s.clear_m = v);
+    let _held_lift = app.add_tunable(&r::WATER_REACTIVE_HELD_LIFT).bind_resource(|s: &mut S, v| s.held_lift = v);
 }
 
 /// The carried foam (FO-2, `sf_water_bevy::foam_field`) and the water's map it reads.

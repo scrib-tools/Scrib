@@ -6,8 +6,8 @@
 // everything else is `terrain_sand.wesl` verbatim.
 
 import super::terrain_sand;
-import super::terrain_sand_far::sand_far_state;
-import super::common::{pf, P_GROUND, P_GROUND_AXES, ground_wet, ground_wet_sampler};
+import super::terrain_sand_far::{sand_far_state, sand_submerged, sand_ripple_border, sand_washed_smooth};
+import super::common::{pf, P_GROUND, P_GROUND_AXES, P_GROUND_SAND, ground_wet, ground_wet_sampler, ground_water_at};
 
 // The sand state (moisture, film, ripple strength, packing) at render-space XZ `xz` (world XZ `wxz`, height `y`):
 // the window's state blended with the far state (`terrain_sand_far.wesl`) by the window's weight, the far state alone outside it (the
@@ -26,6 +26,16 @@ fn sand_state_at(xz: vec2<f32>, wxz: vec2<f32>, y: f32, sea: f32) -> vec4<f32> {
     return far;
   }
   return mix(far, textureSampleLevel(ground_wet, ground_wet_sampler, local / f.z + 0.5, 0.0), w);
+}
+
+// How far the sand at render-space XZ `xz` and height `y` lies under water: the window's own water inside it, the still
+// sea outside. `P_GROUND_SAND.w` 0 (`terrain.sand_look.water_depth` off): the still sea everywhere.
+fn sand_submerged_at(xz: vec2<f32>, y: f32, sea: f32) -> f32 {
+  var water = vec2<f32>(0.0);
+  if pf(P_GROUND_SAND).w > 0.5 {
+    water = ground_water_at(xz);
+  }
+  return sand_submerged(y, sea, water.x, water.y);
 }
 
 // Wind and wave travel directions at the terrain material (world XZ, unit): inland along the window's local +Z
@@ -55,8 +65,9 @@ fn sand_look(
   dx: vec2<f32>,
   dy: vec2<f32>,
   macro_slope: vec2<f32>,
-  state: vec4<f32>,
+  state_in: vec4<f32>,
   sea: f32,
+  submerged: f32,
   wind: vec2<f32>,
   time: f32,
   sun: vec3<f32>,
@@ -69,7 +80,12 @@ fn sand_look(
   rippleMap: texture_2d<f32>,
   samp: sampler,
 ) -> SandLook {
-  let submerged = smoothstep(0.0, 0.004, sea - y);
+  var state = state_in;
+  var border = sea;
+  if pf(P_GROUND_SAND).w > 0.5 {
+    border = sand_ripple_border(xz, sea);
+    state.z *= sand_washed_smooth(y, border);
+  }
   var P: terrain_sand::sand_Point;
   P.xz = xz;
   P.y = y;
@@ -79,7 +95,7 @@ fn sand_look(
   P.macroSlope = macro_slope;
   P.wind = wind;
   P.waves = wind;
-  P.flavour = terrain_sand::sand_rippleFlavour(y, sea);
+  P.flavour = terrain_sand::sand_rippleFlavour(y, border);
   P.submerged = submerged;
   P.relief = 0.0;
   P.sun = sun;
@@ -111,21 +127,19 @@ struct SandWetting {
 }
 
 // Swash `sand_surface`'s moisture steps (moisture 0.1-0.3 damp, from 0.72 to 1 saturated; film or water above it
-// soaks it) on `albedo` and `roughness` at world XZ `xz` (height `y`), the film laid as `sand_look` lays it.
+// soaks it) on `albedo` and `roughness` at world XZ `xz` (`submerged` from `sand_submerged_at`), the film laid as `sand_look` lays it.
 fn sand_wetting(
   albedo: vec3<f32>,
   roughness: f32,
   xz: vec2<f32>,
-  y: f32,
   dx: vec2<f32>,
   dy: vec2<f32>,
   state: vec4<f32>,
-  sea: f32,
+  submerged: f32,
   time: f32,
   noiseMap: texture_2d<f32>,
   samp: sampler,
 ) -> SandWetting {
-  let submerged = smoothstep(0.0, 0.004, sea - y);
   let m = clamp(state.x, 0.0, 1.0);
   let film = clamp(state.y, 0.0, 1.0) * (1.0 - submerged);
   let damp = smoothstep(0.10, 0.30, m);

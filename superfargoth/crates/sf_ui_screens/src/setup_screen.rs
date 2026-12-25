@@ -10,7 +10,7 @@
 //! - **Back** goes back to the folder there was, where there was one. It never closes the screen and never stops the work.
 //! - **Busy:** a folder is looked at; what was on the screen stays, only "Quit" answers.
 //!
-//! Parts: `sf-setup` (the opaque root), `-page`, `-body`, `-title`, `-note`, `-bad`, `-paths`, `-hint`, `-field`, `-list-title`,
+//! Parts: `sf-setup` (the opaque root, on `kit::full_screen`, whose title it uses), `-page`, `-body`, `-note`, `-bad`, `-paths`, `-hint`, `-field`, `-list-title`,
 //! `-list`, `-folder`, `-more`, `-stage`, `-bar`, `-bar-fill`, `-left`, `-foot`, `-buttons`, `-button`.
 
 use std::path::{Path, PathBuf};
@@ -29,9 +29,11 @@ use sf_ui::setup_folders::{FolderPage, FolderSpot, typed_folder};
 use sf_ui_bevy::{FileDragAndDrop, ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
 use crate::keyed::KeyedChildren;
+use crate::kit::{self, GAP};
+use crate::scroll_mark::WholeLines;
 use crate::setup_labels::SetupLabels;
 use crate::widgets::{
-    ScreenColors, WINDOW_MAX_WIDTH, breaks_words, button, column, framed_button, label, line, part, part_as, relabel, role, scroll_box, set_disabled, set_label,
+    ScreenColors, breaks_words, button, column, framed_button, label, line, part, part_as, relabel, role, scroll_box, set_disabled, set_label,
     show, text_field, text_px,
 };
 use crate::{is_target, on_target, screen_of};
@@ -414,38 +416,38 @@ fn spawn_text(commands: &mut Commands, parent: Entity, name: &'static str, color
     commands.spawn((label(name, "", colors), breaks_words(), node, ChildOf(parent))).id()
 }
 
+/// See [`spawn_text`]; a side note.
+fn spawn_small(commands: &mut Commands, parent: Entity, name: &'static str, colors: &ScreenColors) -> Entity {
+    let node = Node { display: Display::None, flex_shrink: 0.0, ..Node::default() };
+    commands.spawn((kit::small_text(name, "", colors), node, ChildOf(parent))).id()
+}
+
 pub(crate) fn spawn_setup_screen(mut commands: Commands, colors: Res<ScreenColors>, roots: Query<Entity, Added<SetupScreen>>) {
     for root in &roots {
-        commands.entity(root).insert((
-            part("sf-setup"),
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                justify_content: JustifyContent::Center,
-                padding: UiRect::axes(Val::Px(0.0), Val::Vh(3.0)),
-                ..Node::default()
-            },
-            BackgroundColor(colors.panel.with_alpha(1.0)),
-        ));
-        let page = Node { width: text_px(PAGE_WIDTH), max_width: WINDOW_MAX_WIDTH, height: Val::Percent(100.0), ..column(16.0) };
-        let page = commands.spawn((part("sf-setup-page"), page, ChildOf(root))).id();
-        let body = Node { flex_grow: 0.0, flex_basis: Val::Auto, ..scroll_box() };
-        let body = commands.spawn((part("sf-setup-body"), body, ScrollArea, ScrollPosition::default(), ChildOf(page))).id();
-        let [title, note, bad, paths, hint] = ["sf-setup-title", "sf-setup-note", "sf-setup-bad", "sf-setup-paths", "sf-setup-hint"].map(|name| spawn_text(&mut commands, body, name, &colors));
+        let frame = kit::full_screen(&mut commands, root, "sf-setup", "", &colors);
+        // Nothing lies behind the first screen: its ground hides the window whole, also without a theme.
+        commands.entity(root).insert(BackgroundColor(colors.panel.with_alpha(1.0)));
+        let title = frame.title;
+        let page = Node { width: text_px(PAGE_WIDTH), max_width: Val::Percent(100.0), min_height: Val::Px(0.0), ..column(GAP[2]) };
+        let page = commands.spawn((part("sf-setup-page"), page, ChildOf(frame.body))).id();
+        let body = Node { flex_grow: 0.0, flex_basis: Val::Auto, min_height: Val::Px(0.0), row_gap: text_px(GAP[1] * 2.0), padding: UiRect::right(text_px(GAP[1] * 2.0)), ..scroll_box() };
+        let body = commands.spawn((part("sf-setup-body"), body, ScrollArea, WholeLines::default(), ScrollPosition::default(), ChildOf(page))).id();
+        let [note, bad, paths] = ["sf-setup-note", "sf-setup-bad", "sf-setup-paths"].map(|name| spawn_text(&mut commands, body, name, &colors));
+        let hint = spawn_small(&mut commands, body, "sf-setup-hint", &colors);
         let field_line = commands.spawn((part("sf-setup-field-line"), line(), ChildOf(body))).id();
         let field = text_field(&mut commands, field_line, "sf-setup-field", PATH_MAX, &colors);
         // A long path is one line, along which one moves.
         commands.entity(field).insert((SetupPart::Field, TextLayout::no_wrap()));
-        let list_title = spawn_text(&mut commands, body, "sf-setup-list-title", &colors);
+        let list_title = spawn_small(&mut commands, body, "sf-setup-list-title", &colors);
         let list = commands.spawn((part("sf-setup-list"), Node { flex_shrink: 0.0, ..column(2.0) }, ChildOf(body))).id();
-        let [more, stage] = ["sf-setup-more", "sf-setup-stage"].map(|name| spawn_text(&mut commands, body, name, &colors));
+        let more = spawn_small(&mut commands, body, "sf-setup-more", &colors);
+        let stage = spawn_text(&mut commands, body, "sf-setup-stage", &colors);
         let bar = Node { height: Val::Px(14.0), flex_shrink: 0.0, overflow: Overflow::clip(), ..Node::default() };
         let bar = commands.spawn((part_as("sf-setup-bar", role::BOX), bar, BackgroundColor(colors.bar_track), ChildOf(body))).id();
         let fill = Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Percent(0.0), height: Val::Percent(100.0), ..Node::default() };
         let fill = commands.spawn((part("sf-setup-bar-fill"), fill, BackgroundColor(colors.bar_fill), ChildOf(bar))).id();
-        let [left, foot] = ["sf-setup-left", "sf-setup-foot"].map(|name| spawn_text(&mut commands, body, name, &colors));
-        let buttons = Node { flex_wrap: FlexWrap::Wrap, row_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(8.0), Val::Px(0.0)), ..line() };
+        let [left, foot] = ["sf-setup-left", "sf-setup-foot"].map(|name| spawn_small(&mut commands, body, name, &colors));
+        let buttons = Node { flex_shrink: 0.0, flex_wrap: FlexWrap::Wrap, row_gap: text_px(GAP[1]), column_gap: text_px(GAP[1]), ..line() };
         let buttons = commands.spawn((part("sf-setup-buttons"), buttons, ChildOf(page))).id();
         let (rows, acts) = (KeyedChildren::new(list), KeyedChildren::new(buttons));
         commands.entity(root).insert(SetupScreenParts {

@@ -110,6 +110,8 @@ const ROWS: &[(&str, Open, Told, Moved)] = &[
     ("rest", Open::Rest, Told::Rest, Moved::Rest),
     ("level up", Open::LevelUp, Told::LevelUp, Moved::LevelUp),
     ("sheet", Open::Sheet, Told::Sheet, Moved::Sheet),
+    ("list", Open::List, Told::List, Moved::List),
+    ("list empty", Open::List, Told::List, Moved::List),
     ("map", Open::Map, Told::Map, Moved::Map),
     ("hud edit", Open::HudEdit, Told::HudEdit, Moved::HudEdit),
     ("creation text", Open::Chargen, Told::Chargen, Moved::Chargen),

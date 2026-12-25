@@ -52,7 +52,7 @@ pub use coords::{GRID_SWITCH, WorldPosOf, from_grid, to_grid, transform_to_grid,
 pub use debug::{StreamingDebug, level_color};
 pub use fade::{FADE_Z, FadeCutHooks, FadePhase, FadeTransition, StartBlackout, StartTravel, TravelArrived};
 pub use far::{CellProxies, FarProxies, ProxySpawnCx};
-pub use lod_live::{BlendSubject, EndInputs, LodChain, LodPart, ResolvedEnd, bucket_end};
+pub use lod_live::{BlendSubject, ChainOf, EndInputs, LodChain, LodPart, ResolvedEnd, bucket_end};
 pub use compile_pool::{PipelineCompilePoolPlugin, PipelineCompileThreads, compile_pool_threads, precache_limit};
 pub use resident_warm::{RESIDENT_TAG, ResidentScan, ResidentWarmup, add_resident_material};
 pub use reveal::{RevealAsk, RevealCheck, RevealGate, RevealHolds, RevealInputs, RevealPending, RevealStatus, RevealStep, SETTLE_FRAMES};
@@ -163,6 +163,9 @@ impl Plugin for WorldStreamingPlugin {
             let _cap = app
                 .add_tunable(&sf_world::warmup::PRECOMPILE_MAX_S)
                 .bind_resource(|g: &mut RevealGate, v| g.precompile_max_secs = v);
+            let _words = app
+                .add_tunable(&sf_world::warmup::WORDS_AFTER_S)
+                .bind_resource(|g: &mut RevealGate, v| g.words_after_secs = v);
             let _blend = app
                 .add_tunable(&sf_world::terrain_blend::TERRAIN_BLEND_MIN_HEIGHT_M)
                 .bind_resource(|b: &mut TerrainBlend, v| b.0.min_height_m = v);

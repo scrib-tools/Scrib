@@ -10,10 +10,11 @@ use thiserror::Error;
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 use crate::ids::{ActorKey, PlayerId};
 use crate::link::{LinkError, LinkRules, TopicLinker};
-use crate::quest::Topics;
+use crate::quest::{HeardLine, Topics};
 use crate::options::{self, OptionEnv, OptionRow, OptionState};
 use crate::checks::{self, CheckTry};
 use crate::rules::{Concept, DialogueEffect, DialogueTick, FactValue, Query, QueryCtx, RuleIdx, Selection, event};
+use crate::state::RpgCommand;
 use crate::walk::{SessionMode, WalkCursor};
 
 /// What a topic is for.
@@ -168,6 +169,17 @@ pub enum DialogueOutput {
     /// The player's own thought in a skill's name (a passive check, DQ-41c): shown before the
     /// options, no voice, never in the NPC's history.
     Interjection { skill: RecordId, topic: RecordId, response: RecordId, text: String },
+}
+
+impl DialogueOutput {
+    /// A line about a conversation topic as `speaker` said it, for the player's list of what was heard; `None` for any other output.
+    #[must_use]
+    pub fn heard(&self, db: &DialogueDb, speaker: &str) -> Option<RpgCommand> {
+        let Self::Line { topic, response, text } = self else { return None };
+        db.topic(topic).filter(|t| t.kind == TopicKind::Conversation)?;
+        let line = HeardLine { source: response.clone(), speaker: speaker.to_owned(), text: text.clone() };
+        Some(RpgCommand::HearLine { topic: topic.clone(), line })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

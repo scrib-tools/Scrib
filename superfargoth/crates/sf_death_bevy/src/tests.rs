@@ -19,6 +19,8 @@ use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 
 use super::*;
 
+mod screen;
+
 const ID: CharacterId = CharacterId(1);
 
 fn fighter(health: f32) -> Fighter {
