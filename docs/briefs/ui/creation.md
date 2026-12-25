@@ -86,7 +86,7 @@ Pictures looked at: rest, hover, long, 1280x720, 2560x1440, text 75 and 150. The
 Nobody has seen, for want of the game's data and a graphics card:
 - The screen with a real body, real class and sign pictures (their paths come from OpenMW, not from a look into the files), real texts. The demo has a checkerboard and an empty middle.
 - Turning by drag and wheel on this screen: the way from the mouse to the turn has no test, only the turn itself. The first place is the front (the windows open a little turned).
-- Holding a key down in the list of peoples builds a body for each one passed: it may stutter. If it does: build it once the focus rests.
+- A key held down in the list of peoples: a body is built only once the choice has stood for `ui.chargen.body_rest_s` (0.15 s, 2026-12-24). Whether that feels right, and what one body costs.
 - After the window changes its size, the limit of a picture's width follows with the next move, not at once.
 - The other theme (`morrowind`): not looked at. A picked row has no mark of its own there; the open step has.
 
@@ -130,6 +130,4 @@ The four `*_small*` tests the order gave this lane are green: `sf-chargen-option
 Next for whoever goes on, small first:
 1. Not this lane's file: `bevyrrowind/docs/specs/chargen-classic.md` (row 3 "Ten questions", "a question has a Back ... to the class menu, which forgets the answers") is out of date:
    Back opens the question before, and only in the first leaves.
-2. A body per people passed while a key is held (repeat: 0.08 s): in `dress` (`mw_rpg_bevy/src/chargen_figure.rs`) keep the wanted person and when it was first wanted (real time), and
-   build once it stood for a tunable of about 0.15 s; the first body at once. The system runs each frame while the screen is there, so nothing has to wake it.
-3. `cargo test -p bevyrrowind --test made_up_install` (the scripts that press Begin twice): not run.
+2. `cargo test -p bevyrrowind --test made_up_install` (the scripts that press Begin twice): not run.
