@@ -149,6 +149,10 @@ pub struct ActionState {
     /// before its move may exit). Not serialized: a load drops a draw, let go or not.
     #[serde(skip)]
     pub let_go: ClassSet,
+    /// Built-up speed and the running drive (parkour.md). Not serialized, as [`Self::warp`]: a save mid-slide loads
+    /// with none, and the move ends on its first tick.
+    #[serde(skip)]
+    pub freerun: crate::FreerunState,
 }
 
 /// The slot a character sits in ([`ActionState::seat`]).
@@ -224,6 +228,7 @@ impl ActionState {
             seat_sensed: None,
             approach: None,
             let_go: ClassSet::EMPTY,
+            freerun: crate::FreerunState::default(),
         }
     }
 }
@@ -381,6 +386,10 @@ pub struct CharacterParams {
     /// With [`crate::Command::turn_with_view`], standing: the view this far off the body turns the
     /// body, radians ([`VIEW_TURN_LIMIT_DEG`]).
     pub view_turn_limit: f32,
+    /// Built-up sprint speed and the moves with a drive (parkour.md); the host fills it from
+    /// [`crate::FREERUN_TUNABLES`]. Off by default, not part of a saved body.
+    #[serde(skip)]
+    pub freerun: crate::FreerunParams,
 }
 
 /// How far and high a character's own running jump goes ([`CharacterParams::running_jump`]).
@@ -426,6 +435,7 @@ impl Default for CharacterParams {
             swim_pitch_below: SWIM_PITCH_BELOW_M.default_value(),
             view_sprint_cone: VIEW_SPRINT_CONE_DEG.default_value().to_radians(),
             view_turn_limit: VIEW_TURN_LIMIT_DEG.default_value().to_radians(),
+            freerun: crate::FreerunParams::default(),
         }
     }
 }

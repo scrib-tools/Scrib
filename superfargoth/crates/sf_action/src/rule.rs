@@ -190,6 +190,8 @@ pub enum ProbeNeed {
     /// An obstacle ahead of one of these classes whose top is within `height`, in character
     /// heights ([`crate::CharacterParams::height`]).
     Obstacle { classes: Vec<ObstacleClass>, height: (f32, f32) },
+    /// A wall beside the body that may be run on ([`crate::Sense::wall`]).
+    Wall,
 }
 
 /// Movement profile (action.md "Mode profiles"). `Combat` stance layers over these.
@@ -319,6 +321,8 @@ pub enum ExitOn {
     /// An [`Owner::Physics`] move's exit: the physics layer handed the body back this tick
     /// ([`crate::Sense::handed_back`]). Not on its first tick.
     HandBack,
+    /// A [`MoveRule::drive`]'s exit: it is spent (too slow, its time over, the wall gone). Not while there is no room to stand up.
+    Spent,
     /// A [`MoveRule::hold`] move's exit: the last of its classes held is let go, `after` or later into the move (a bow
     /// drawn far enough). Let go sooner, or gone with no release (the controls went away, a save was loaded), the move
     /// only lapses. Not on its first tick.
@@ -425,6 +429,13 @@ pub struct MoveRule {
     /// Where the host plays the move's clips ([`Layer`]).
     #[serde(default)]
     pub layer: Layer,
+    /// Sim owner: the move keeps its own speed ([`crate::Drive`], parkour.md) instead of following the stick. It starts
+    /// only while [`crate::FreerunParams::enabled`], lasts until its exit or a press in [`Self::breaks`].
+    #[serde(default)]
+    pub drive: Option<crate::Drive>,
+    /// Request classes that may break a [`Self::drive`] off at any moment (a jump out of a slide).
+    #[serde(default)]
+    pub breaks: Vec<ActionClass>,
 }
 
 fn yes() -> bool {
@@ -649,6 +660,18 @@ impl RuleSetBuilder {
             }
             if r.look.is_some_and(|l| !l.valid()) {
                 errors.push(err(origin, r, "look: yaw must be in (0, 180], pitch min <= max inside +-90, ease >= 0".into()));
+            }
+            if r.drive.is_some_and(|d| !d.valid()) {
+                errors.push(err(origin, r, "drive: numbers must be finite and >= 0, times above 0, height in (0, 1]".into()));
+            }
+            if r.drive.is_some() && r.owner != Owner::Sim {
+                errors.push(err(origin, r, "a drive needs the Sim owner".into()));
+            }
+            if r.drive.is_some() && !r.exits.iter().any(|e| e.on == ExitOn::Spent) {
+                errors.push(err(origin, r, "a drive needs an exit on Spent".into()));
+            }
+            if r.drive.is_none() && (!r.breaks.is_empty() || r.exits.iter().any(|e| e.on == ExitOn::Spent)) {
+                errors.push(err(origin, r, "breaks and an exit on Spent need a drive".into()));
             }
             if r.eye_follow.is_some_and(|f| !(0.0..=1.0).contains(&f)) {
                 errors.push(err(origin, r, "eye_follow: must be in 0..=1".into()));

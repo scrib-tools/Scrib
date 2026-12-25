@@ -1,24 +1,26 @@
-// A torch that burns on: a few tongues that stand on its head and lean with the wind, sparks, a thread of smoke. Put it where the
-// flame starts. `Upright` cards stand on their place, `tall` times as high as wide; `erode`: noise runs up them and eats them away
-// while their opacity falls; `core`: the colour where the flame is thick, `color` is its edge.
+// A torch that burns on: a flame that stands on its head and leans with the wind, sparks, a thread of smoke. Put it where the flame
+// starts. `Upright` cards stand on their place, `tall` times as high as wide; `flipbook`: their picture is a sheet of frames, made by
+// superfargoth/tools/fluid_sheet; `core`: the colour where the flame is bright, `color` where it is weak.
 // (`sf.fx.effect`; the other words are explained in spark_burst.ron.) Every value is a Guess until the owner looked, but the glow: the
 // numbers of the game's emitter class `flame` (superfargoth/docs/specs/emitters.md, E2).
 [
   define(kind: "sf.fx.effect", id: "torch_flame", value: (
     max_distance_m: 120.0,
     emitters: [
-      // The tongues, about four at a time, 0.26 m wide and 0.55 m high at their largest.
+      // The flame: a sheet of a simulated fire that goes round (`flipbook`), about two cards at a time, each from a moment of its own, half
+      // of them mirrored. The card is 0.4 m wide and 0.8 m high, the flame on it about 0.55 m.
       (
-        spawn: Rate(6),
-        shape: Disc(radius: 0.03),
-        life_s: (0.5, 0.85),
-        size_m: [(0.0, 0.14), (0.35, 0.26), (1.0, 0.18)],
-        color: [(0.0, (1.0, 0.21, 0.007, 0.35)), (0.25, (1.0, 0.21, 0.007, 1.0)), (1.0, (0.69, 0.022, 0.0015, 0.0))],
-        facing: Upright, tall: 2.1, lean: 0.04,
-        erode: (cell_m: 0.09, rise_m_s: 1.3, bend: 0.3, feather: 0.25),
+        spawn: Rate(0.8),
+        shape: Disc(radius: 0.015),
+        life_s: (2.5, 2.5),
+        size_m: [(0.0, 0.4)],
+        color: [(0.0, (1.0, 0.21, 0.007, 0.0)), (0.3, (1.0, 0.21, 0.007, 1.0)), (0.7, (1.0, 0.21, 0.007, 1.0)), (1.0, (1.0, 0.21, 0.007, 0.0))],
+        facing: Upright, tall: 2.0, lean: 0.04,
+        texture: "framework/fx/torch.png", flipbook: (columns: 8, rows: 8, per_s: 30, motion: 0.1525),
         core: (1.0, 0.79, 0.26),
-        cover: 0.3,
+        cover: 0.6,
         light: Glow(nits: 115.2, on_screen: 0.25),
+        soft_m: 0.05,
         capacity: 64,
         inherit_tint: false,
       ),
@@ -48,9 +50,10 @@
         gravity: -0.02,
         drag: 0.4,
         wind: 0.6,
-        size_m: [(0.0, 0.1), (1.0, 0.7)],
+        size_m: [(0.0, 0.15), (1.0, 0.95)],
         color: [(0.0, (0.2, 0.19, 0.18, 0.0)), (0.25, (0.2, 0.19, 0.18, 0.14)), (1.0, (0.3, 0.3, 0.3, 0.0))],
-        start_deg: (0, 360), spin_deg_s: 12,
+        start_deg: (-40, 40), spin_deg_s: 4,
+        texture: "framework/fx/smoke.png", flipbook: (columns: 8, rows: 8, motion: 0.0315, lit: true),
         light: Lit, soft_m: 0.3,
         capacity: 64,
         inherit_tint: false,
