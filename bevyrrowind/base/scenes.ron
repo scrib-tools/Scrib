@@ -1755,6 +1755,16 @@
             flags: ["--weather", "clear"],
             checks: ["DJ-15", "DJ-19"],
         ),
+        (
+            name: "level-talk-night",
+            level: "talk-lab",
+            camera: "talk",
+            hour: 0.0,
+            description: "Talk lab at midnight: the same five people, for the light on the person talked to (talk-layout.md); F11 player at the camera",
+            look_for: "talk to the trader: a soft warm light comes onto the face from beside the camera and goes with the talk; the panel switches it during a talk",
+            flags: ["--weather", "clear", "--set", "light.face.enabled=true"],
+            checks: ["DJ-20"],
+        ),
         // ---- life actions (levels/life-actions.ron, MQ23 first ambient batch) ----
         (
             name: "level-life-actions",
