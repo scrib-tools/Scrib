@@ -38,6 +38,9 @@ Built, off in the game. To see it: `scene level-open-sea-evening` (18:30, 20 m/s
 water and not like glass? Turned away, are they dark? Nobody has seen it. Camera `low` looks west, where the evening sun stands (by the levels cloth-lab and sun-glare). Not checked: the cost (one shadow read
 per pixel of a lit crest, nothing elsewhere), crests far off, where the mips take the pinch out.
 
+Green on the merge of 25 December, 19:45: `sf_water_bevy` (159, with the crest light on a software card) and `sf_water_host_bevy` (9) whole, `open_sea` in `mw_exterior_bevy`, the
+settings' binding in `mw_environment_bevy`, clippy of the four with all targets. Not run: the rest of the two game crates, `cargo deny`, `hakari`, CI. MERGED: `claude/after-sea`.
+
 ## Next (the owner's answer of 15:19: look B, 5 m, spray)
 1. Slice 8, foam that spreads: `water_whitecaps.wesl` keeps the foam in `held` (a buffer read and written in place); a blur needs last frame's foam apart from this one's, so
    a second buffer or last frame's image. Switch `water.whitecaps.spread`; `FoldUniform` has room. No flicker with a paused clock (`dt` 0 must not blur).
