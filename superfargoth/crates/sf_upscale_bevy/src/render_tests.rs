@@ -8,6 +8,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::camera::RenderTarget;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::image::{ImageSampler, TextureFormatPixelInfo};
+use bevy::camera::Hdr;
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
@@ -47,7 +48,9 @@ impl Lab {
         )
         .add_plugins(FsrUpscalingPlugin);
         let mut images = app.world_mut().resource_mut::<Assets<Image>>();
-        let picture = images.add(Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8Unorm, None));
+        let mut picture = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8Unorm, None);
+        picture.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+        let picture = images.add(picture);
         let mut pattern = Image::new_fill(
             Extent3d { width: 512, height: 512, depth_or_array_layers: 1 },
             TextureDimension::D2,
