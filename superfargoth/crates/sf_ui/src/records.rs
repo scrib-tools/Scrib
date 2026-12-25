@@ -255,6 +255,13 @@ pub struct ThemeDef {
     pub variants: BTreeMap<String, String>,
 }
 
+impl ThemeDef {
+    /// [`Self::sheets`] with the frame set `frames` in use, empty for none.
+    pub fn sheets_with(&self, frames: &str) -> impl Iterator<Item = String> {
+        self.sheets.iter().filter(move |path| !frames.is_empty() || !path.contains(FRAMES_IN_PATH)).map(move |path| path.replace(FRAMES_IN_PATH, frames))
+    }
+}
+
 /// What stands for the id of the frame set in use in a path of [`ThemeDef::sheets`].
 pub const FRAMES_IN_PATH: &str = "{frames}";
 

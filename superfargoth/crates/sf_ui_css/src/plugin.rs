@@ -18,7 +18,6 @@ use bevy_flair::style::{FlairStylePlugin, StyleSheet, StyleSystems};
 use bevy_log::warn;
 use bevy_picking::hover::Hovered;
 use bevy_ui_widgets::Button;
-use sf_ui::records::FRAMES_IN_PATH;
 use sf_ui_bevy::{
     Device, FallbackFontPlugin, FallbackFonts, HudPlaceSystems, InputMode, ReaderTailSystems, UiRegistryRes, UiScreenRoot, UiSettings,
     UiStyleRoot, UiTextSizeSystems,
@@ -262,12 +261,8 @@ fn composition(
     let chain = registry.0.theme_chain(settings.theme.as_str());
     for theme in &chain {
         c.theme(Some(theme.owner.as_str()), theme.def.stylesheet.clone());
-        for path in &theme.def.sheets {
-            if !path.contains(FRAMES_IN_PATH) {
-                c.theme(Some(theme.owner.as_str()), path.clone());
-            } else if !settings.frames.is_empty() {
-                c.theme(Some(theme.owner.as_str()), path.replace(FRAMES_IN_PATH, &settings.frames));
-            }
+        for path in theme.def.sheets_with(&settings.frames) {
+            c.theme(Some(theme.owner.as_str()), path);
         }
     }
     if settings.high_contrast {
