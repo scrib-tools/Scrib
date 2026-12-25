@@ -19,6 +19,9 @@ Candidate 4. A generated ground that is built again keeps what was sculpted by h
 ### head-rig
 Candidate 8. An offline tool that gives a head without face shapes a jaw, lids and brows from a few points in a text file, so that any modded head can talk and blink. Only after the rows above; the smallest piece: jaw and lids on one made-up head.
 
+### golden-frames
+After the rows of Renzora 1 to 3. The owner: "Maybe we can procedurally generate a hd version that is higher quality than vanilla." An offline tool in `superfargoth/` draws window frames, strips and buttons from a text file: metal relief, ornament, wear, corners that fit, at any size (2x, 4x), sharp when sliced. Our own art, never made from or copied after Bethesda's files; so it may go into git. A theme choice, not the default: the owner compares it first. Scene: the same window in several sizes.
+
 ## Features for today (owner, 25 December, 09:40), before every other free row
 From `origin/claude/after` if it exists, else `origin/claude/after-hosts`, not from `main`. The direction is approved, so no sheet and no waiting: the smallest piece one can see, in a scene of its own, off in the game, with one line in plain words for the owner (scene, switch, what to look for). In `claude/after` by 14:30 = the owner can try it this afternoon. Look in the code first: some of it may exist.
 
