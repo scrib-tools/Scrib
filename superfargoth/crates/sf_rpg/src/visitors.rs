@@ -4,6 +4,8 @@
 //! A draw is a pure function of the records, the facts, the plan and a seed, as a loot list's: the same after a load. Every
 //! record rolls once in each hour from a stream of its own, so one more visitor does not move when the others come.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use sf_records::{RecordDb, RecordError, RecordId};
 
@@ -14,6 +16,9 @@ use crate::rules::{Condition, FactKey, FactResolver, FactTable, FactValue, fnv1a
 /// The record kind of [`VisitorData`].
 pub const VISITOR_RECORD: &str = "sf.rpg.visitor";
 
+/// The fact that names the area the player rests in ([`VisitorData::areas`]).
+pub const AREA_FACT: &str = "world.region";
+
 /// A visitor in file form.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,6 +28,9 @@ pub struct VisitorData {
     pub who: Option<String>,
     /// Of a hundred hours, in how many they come.
     pub chance: f32,
+    /// The same for single areas, by the id [`AREA_FACT`] gives; an area that is not named has `chance`, 0 is a safe one.
+    #[serde(default)]
+    pub areas: BTreeMap<String, f32>,
     /// They also come while the player only waits.
     #[serde(default)]
     pub awake: bool,
@@ -54,7 +62,23 @@ pub struct Visitor {
     pub awake: bool,
     pub away: (f32, f32),
     pub hostile: bool,
+    /// The fact that names the area, and the chance in each that has its own.
+    areas: Option<(FactKey, BTreeMap<RecordId, f32>)>,
     when: Condition,
+}
+
+impl Visitor {
+    /// In how many of a hundred hours they come where and when `facts` says; 0 where they never do.
+    fn chance_at(&self, asleep: bool, facts: &mut dyn FnMut(FactKey) -> FactValue) -> f32 {
+        if !(asleep || self.awake) || !self.when.holds(facts) {
+            return 0.0;
+        }
+        let own = self.areas.as_ref().and_then(|(key, areas)| match facts(*key) {
+            FactValue::Id(area) => areas.get(&area).copied(),
+            _ => None,
+        });
+        own.unwrap_or(self.chance)
+    }
 }
 
 /// Every visitor of a load, by id.
@@ -91,6 +115,9 @@ impl VisitorTables {
         if !(0.0..=100.0).contains(&data.chance) {
             return Err(format!("chance: must be from 0 to 100, not {}", data.chance));
         }
+        if let Some((area, chance)) = data.areas.iter().find(|(_, c)| !(0.0..=100.0).contains(*c)) {
+            return Err(format!("areas `{area}`: must be from 0 to 100, not {chance}"));
+        }
         let (near, far) = data.away;
         if !(near > 0.0 && near <= far && far.is_finite()) {
             return Err(format!("away: goes from {near} to {far}; the nearer one comes first, and is over 0"));
@@ -100,7 +127,13 @@ impl VisitorTables {
             return Err(format!("who: there is no list `{who}`"));
         }
         let when = Condition::parse_all(&data.when, &mut self.facts, resolver).map_err(|(i, e)| format!("when[{i}] `{}`: {e}", data.when[i]))?;
-        Ok(Visitor { id: id.clone(), who, chance: data.chance, awake: data.awake, away: data.away, hostile: data.hostile, when })
+        let areas = if data.areas.is_empty() {
+            None
+        } else {
+            let key = self.facts.intern(AREA_FACT, resolver).map_err(|e| format!("areas: {e}"))?;
+            Some((key, data.areas.iter().map(|(area, chance)| (RecordId::new(area), *chance)).collect()))
+        };
+        Ok(Visitor { id: id.clone(), who, chance: data.chance, awake: data.awake, away: data.away, hostile: data.hostile, areas, when })
     }
 
     /// The facts the conditions name.
@@ -118,9 +151,22 @@ impl VisitorTables {
             let mut read = |key| facts(key, after);
             let visitor = self.visitors.iter().find(|v| {
                 let roll = Stream(seed(&[seed_of, fnv1a64(v.id.as_str().as_bytes()), after.into()])).percent();
-                (asleep || v.awake) && roll < v.chance * often && v.when.holds(&mut read)
+                roll < v.chance_at(asleep, &mut read) * often
             })?;
             Some(Visit { visitor, after })
         })
+    }
+
+    /// How likely one of the visitors that `counts` breaks off `plan`, 0 to 1: what [`Self::draw`] comes to over many nights.
+    #[must_use]
+    pub fn risk(&self, plan: &RestPlan, often: f32, counts: impl Fn(&Visitor) -> bool, facts: &mut dyn FnMut(FactKey, u32) -> FactValue) -> f32 {
+        let asleep = plan.sleep();
+        let mut quiet = 1.0;
+        for after in 1..=plan.hours {
+            for visitor in self.visitors.iter().filter(|v| counts(v)) {
+                quiet *= 1.0 - (visitor.chance_at(asleep, &mut |key| facts(key, after)) * often / 100.0).clamp(0.0, 1.0);
+            }
+        }
+        1.0 - quiet
     }
 }

@@ -204,3 +204,29 @@ fn the_scene_turns_them_on_and_the_panel_binds() {
     kit.check_bindings(|t| catalog.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
     assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["RIDE-1"]);
 }
+
+/// Off the mount, some way over the meadow, a whistle brings it; and the kinds' names and the player's lines have words.
+#[test]
+fn a_whistle_brings_it_over_the_meadow() {
+    let (mut app, me) = show();
+    let at = beast(&mut app).0;
+    app.world_mut().get_mut::<ActionBody>(me).expect("a body").loco.position = WorldPos::from_f64((at + Vec3::NEG_X * 1.4).as_dvec3());
+    frames(&mut app, 5);
+    get_on(&mut app, me);
+    use_key(&mut app);
+    frames(&mut app, 120);
+    assert!(app.world().get::<Riding>(me).is_none(), "on foot");
+    app.world_mut().get_mut::<ActionBody>(me).expect("a body").loco.position = WorldPos::from_f64((at + Vec3::new(35.0, 0.0, 12.0)).as_dvec3());
+    frames(&mut app, 5);
+    app.world_mut().write_message(Whistle { rider: me });
+    frames(&mut app, 1200);
+    let (at, speed, _) = beast(&mut app);
+    assert!(at.distance(feet(&app, me)) < 2.8 && speed < 0.05, "it waits beside them: {at} {}", feet(&app, me));
+    let words = mw_base::GAME.text("l10n/en/bevyrrowind.ftl");
+    for (stands, ..) in &app.world().resource::<Mounts>().0 {
+        assert!(words.contains(&format!("object-mount-{} = ", stands.kind)), "{}", stands.kind);
+    }
+    for key in ["ride-no-room", "ride-no-mount", "ride-too-far", "ride-no-way"] {
+        assert!(words.contains(&format!("\n{key} = ")), "{key}");
+    }
+}
