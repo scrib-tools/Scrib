@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use bevy_app::{App, Plugin, PostUpdate};
-use bevy_asset::{AssetApp, AssetId, Assets, Handle, embedded_asset};
+use bevy_asset::{AssetApp, AssetEvent, AssetId, Assets, Handle, embedded_asset};
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
 use bevy_log::warn;
@@ -27,7 +27,7 @@ mod shader_tests;
 #[cfg(test)]
 mod tests;
 
-pub use look::{BodyLook, Looks};
+pub use look::{BodyLook, Looks, Style, Styles};
 pub use material::{BodyKind, BodyLight, BodyMaterial, BodyUniform, material, table_image};
 
 /// `character.looks.enabled`.
@@ -43,7 +43,13 @@ pub const FULL: Def<bool> = def!(bool "character.looks.full" = false)
     .source(Source::Guess)
     .group(Group::Characters);
 
-pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &FULL];
+/// `character.looks.style`: a name of [`BodyStyles`].
+pub const STYLE: Def<&'static str> = def!(text "character.looks.style" = "natural")
+    .help("How strongly skin and eyes answer to light: a name of framework/human/look_styles.ron")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &FULL, &STYLE];
 
 /// The switch on the Features panel.
 // spec: superfargoth/docs/specs/skin-eyes-hair.md
@@ -61,15 +67,25 @@ pub struct Undressed(Handle<StandardMaterial>);
 #[derive(Resource, Clone, Debug, Default)]
 pub struct BodyLooks(pub Looks);
 
-#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+/// The styles there are, written anew by the host as [`BodyLooks`].
+#[derive(Resource, Clone, Debug, Default)]
+pub struct BodyStyles(pub Styles);
+
+#[derive(Resource, Clone, Debug, PartialEq, Eq)]
 pub struct BodySettings {
     pub enabled: bool,
     pub full: bool,
+    /// Of [`BodyStyles`]; a name that is none draws the looks as they are.
+    pub style: String,
 }
+
+/// Where the meshes get their looks, in `PostUpdate`. What hands out a mesh with a [`BodyPart`] before it is never drawn without one.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SkinSystems;
 
 impl Default for BodySettings {
     fn default() -> Self {
-        Self { enabled: ENABLED.default_value(), full: FULL.default_value() }
+        Self { enabled: ENABLED.default_value(), full: FULL.default_value(), style: STYLE.default_value().to_owned() }
     }
 }
 
@@ -101,14 +117,33 @@ impl Plugin for SkinPlugin {
             warn!("no looks for skin, eyes and hair: {e}");
             Looks::default()
         });
+        let styles = Styles::framework().unwrap_or_else(|e| {
+            warn!("no styles for skin, eyes and hair: {e}");
+            Styles::default()
+        });
         app.init_resource::<BodySettings>();
         let _bound = app.add_tunable(&ENABLED).bind_resource(|s: &mut BodySettings, v| s.enabled = v);
         let _bound = app.add_tunable(&FULL).bind_resource(|s: &mut BodySettings, v| s.full = v);
-        app.add_feature_switch(&LOOKS).insert_resource(BodyLooks(looks)).init_resource::<Made>().add_systems(
+        let _bound = app.add_tunable(&STYLE).bind_resource(|s: &mut BodySettings, v| v.clone_into(&mut s.style));
+        app.add_feature_switch(&LOOKS).insert_resource(BodyLooks(looks)).insert_resource(BodyStyles(styles)).init_resource::<Made>().add_systems(
             PostUpdate,
-            (undress.run_if(resource_changed::<BodySettings>.or_else(resource_changed::<BodyLooks>)), dress.run_if(|s: Res<BodySettings>| s.enabled)).chain(),
+            (
+                undress.run_if(
+                    resource_changed::<BodySettings>.or_else(resource_changed::<BodyLooks>).or_else(resource_changed::<BodyStyles>).or_else(own_changed),
+                ),
+                dress.run_if(|s: Res<BodySettings>| s.enabled),
+            )
+                .chain()
+                .in_set(SkinSystems),
         );
     }
+}
+
+/// A material something is made of was written.
+fn own_changed(mut events: MessageReader<AssetEvent<StandardMaterial>>, made: Res<Made>) -> bool {
+    // All are read, also when nothing is made.
+    let written: Vec<_> = events.read().filter_map(|e| if let AssetEvent::Modified { id } = e { Some(*id) } else { None }).collect();
+    !made.materials.is_empty() && written.iter().any(|id| made.materials.keys().any(|(own, _)| own == id))
 }
 
 /// Everything back to its own material; `dress` starts anew if the switch is on.
@@ -123,7 +158,7 @@ fn undress(mut commands: Commands, mut made: ResMut<Made>, parts: Query<(Entity,
 fn dress(
     mut commands: Commands,
     settings: Res<BodySettings>,
-    looks: Res<BodyLooks>,
+    (looks, styles): (Res<BodyLooks>, Res<BodyStyles>),
     mut made: ResMut<Made>,
     parts: Query<(Entity, &BodyPart, &MeshMaterial3d<StandardMaterial>)>,
     standard: Res<Assets<StandardMaterial>>,
@@ -131,8 +166,17 @@ fn dress(
     mut images: ResMut<Assets<Image>>,
     mut told: Local<std::collections::HashSet<String>>,
 ) {
+    if parts.is_empty() {
+        return;
+    }
+    let style = styles.0.0.get(&settings.style).copied().unwrap_or_else(|| {
+        if told.insert(settings.style.clone()) {
+            warn!("no style {:?} for skin, eyes and hair: they are drawn as they are", settings.style);
+        }
+        Style::default()
+    });
     for (entity, part, own) in &parts {
-        let Some(look) = looks.0.0.get(&part.0) else {
+        let Some(look) = looks.0.0.get(&part.0).map(|l| l.styled(&style)) else {
             if told.insert(part.0.clone()) {
                 warn!("no look {:?} for skin, eyes or hair", part.0);
             }
@@ -143,11 +187,11 @@ fn dress(
         let Made { materials, tables } = &mut *made;
         let handle = materials.entry((own.0.id(), part.0.clone())).or_insert_with(|| {
             // The texture slot of an eye or of hair stays the renderer's white.
-            let table = match look {
+            let table = match &look {
                 BodyLook::Skin(s) => Some(tables.entry(s.scatter.to_bits()).or_insert_with(|| images.add(table_image(s.scatter))).clone()),
                 BodyLook::Eye(_) | BodyLook::Hair(_) => None,
             };
-            bodies.add(material(base, look, table, settings.full))
+            bodies.add(material(base, &look, table, settings.full))
         });
         commands.entity(entity).remove::<MeshMaterial3d<StandardMaterial>>().insert((MeshMaterial3d(handle.clone()), Undressed(own.0.clone())));
     }

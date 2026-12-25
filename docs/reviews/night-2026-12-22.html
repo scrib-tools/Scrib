@@ -6,12 +6,12 @@
 <p>At your 2560x1440, full screen, plugged in. Your targets are in brackets.</p>
 <table>
 <tr><th>Scene</th><th>Typical frame</th><th>Slowest 1 %</th></tr>
-<tr><td>Balmora, walking, High</td><td>14.0 and 14.3 ms, 70 fps (16.7: met)</td><td>19.1 and 21.7 ms (20: missed on one of two runs)</td></tr>
+<tr><td>Balmora, walking, High</td><td>14.0 and 14.3 ms, 70 fps (16.7: met on version 12)</td><td>19.1 and 21.7 ms (20: missed on one of two)</td></tr>
 <tr><td>Balmora, walking, Medium, new interface</td><td>12.4 and 12.0 ms, 81 to 83 fps (11.1: missed)</td><td>18.6 and 16.9 ms (13.3: missed)</td></tr>
-<tr><td>Balmora, standing, High</td><td>16.6 and 16.7 ms, 60 fps (16.7: met, at the limit)</td><td>18.7 and 19.1 ms (20: met)</td></tr>
+<tr><td>Balmora, standing, High</td><td>16.6 and 16.7 ms, 60 fps (16.7: at the limit on version 12)</td><td>18.7 and 19.1 ms (20: met)</td></tr>
 <tr><td>Balmora, standing, Medium, new interface</td><td>13.0 ms, 77 fps (11.1: missed)</td><td>16.1 and 14.7 ms (13.3: missed)</td></tr>
 </table>
-<p>Two runs each. High is version 12, 24 December; nothing later was measured on High, so not what you play this afternoon. Medium is a trial build of the new interface, 25 December. The interface costs nothing that can be measured. Since version 9 Medium lost about 0.4 ms, the cause is not known (BG-564).</p>
+<p>Two runs each. High is version 12, 24 December. Nothing later was measured on High, and no frame of either of today's builds was measured: for what you play, High is not known. Medium is a trial build of the new interface, 25 December. The interface costs nothing that can be measured. Since version 9 Medium lost about 0.4 ms, the cause is not known (BG-564).</p>
 <p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. Standing, the graphics card is the limit; walking on Medium, the processor, with about 1,600 small jobs a frame (BG-565). The slowest frames come when a street's textures and models arrive. Four changes to the picture wait for your look: together 0.8 ms on Medium, 0.95 on High.</p>
 
 <h2>What you can do now</h2>
@@ -40,7 +40,7 @@
 <li>People follow you or attack when a quest says so.</li>
 </ul>
 <h2>New today, after version 1</h2>
-<p>Only in the second build: step sounds by the ground, spells made of words, people who settle their feet and catch themselves when pushed, a river from its spring to the sea, skin and eyes that answer to light, a break-in from start to end. In trial builds since 11:00. A script opened each test place and turned its switches both ways; the log showed no error. Nobody has judged the look, and no frame time was measured. All of it is in the list for this afternoon.</p>
+<p>Only in the second build: step sounds by the ground, spells made of words, people who settle their feet and catch themselves when pushed, a river from its spring to the sea, skin and eyes that answer to light, a break-in from start to end. A script opened each of these seven places once, for half a minute, switches on: no error in the log. Nothing in them was played: no step heard, no spell cast, nobody pushed, no chest picked. Nobody has judged the look, and no frame time was measured. All of it is in the list for this afternoon.</p>
 <ul>
 <li><b>The shore:</b> its simulated square moves beside the frame instead of stalling it, wet sand reaches under the waves, and a river keeps its own colour down to the sea.</li>
 <li><b>New flames and smoke</b> for candles, torches, fires and chimneys, off. </li>
@@ -59,7 +59,6 @@
 <tr><td>Items and scrolls that cast</td><td><code>set magic.items.enabled true</code></td></tr>
 <tr><td>Picking a lock by hand (only a test opened one this way)</td><td><code>set lock.by_hand true</code></td></tr>
 <tr><td>Repairing your gear with a hammer from the bag (batch 7)</td><td><code>set self_repair.enabled true</code></td></tr>
-<tr><td>A bar that shows how much a person likes you (batch 7)</td><td><code>set ui.dialogue.standing true</code></td></tr>
 <tr><td>Small ripples on Medium's water</td><td><code>set water.cascades 4</code></td></tr>
 <tr><td>The followed quest on screen</td><td><code>set quests.hud.tracked_line always</code></td></tr>
 <tr><td>Bows: draw, aim, shoot (one arrow tried in the test level, it hit)</td><td><code>set mw.combat.ranged.enabled true</code></td></tr>
