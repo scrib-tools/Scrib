@@ -4,7 +4,7 @@
 use sf_records::RecordId;
 
 use crate::book::SourceDef;
-use crate::data::{SpellData, Word, WordData};
+use crate::data::{SpellData, Word};
 use crate::def::EffectTable;
 use crate::settings::Limits;
 use crate::words::{At, SentenceError, Words, sources};
@@ -102,8 +102,9 @@ impl SpellDraft {
     }
 
     fn with(&self, word: &RecordId, g: Grammar) -> Result<Self, SentenceError> {
-        let is = |w: &RecordId, kind: fn(&Word) -> bool| g.words.get(w).is_some_and(|w: &WordData| kind(&w.word));
-        let (travels, casts): (fn(&Word) -> bool, fn(&Word) -> bool) = (|w| matches!(w, Word::Travels { .. }), |w| matches!(w, Word::Casts { .. }));
+        let is = |w: &RecordId, kind: fn(&Word) -> bool| g.words.get(w).is_some_and(|w| kind(&w.word));
+        let travels = |w: &Word| matches!(w, Word::Travels { .. });
+        let casts = |w: &Word| matches!(w, Word::Casts { .. });
         let mut words = self.0.clone();
         if is(word, travels) {
             let last = words.iter().rposition(|w| is(w, travels));

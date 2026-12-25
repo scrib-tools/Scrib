@@ -240,7 +240,7 @@ fn sentence(id: &RecordId, words: &[Placed<'_>], effects: &EffectTable, limits: 
                 out[slot].triggers.push(Trigger {
                     on: *on,
                     while_running: Some(EffectKey::new(effect)),
-                    when: Conditions::parse(when, None).map_err(|e| SentenceError::When { word: word.into(), message: e.to_string() })?,
+                    when: Conditions::parse(when, None).map_err(|message| SentenceError::When { word: word.into(), message })?,
                     chance: *chance,
                     cooldown: ticks_for(*cooldown_s, limits.dt),
                     to: *to,
