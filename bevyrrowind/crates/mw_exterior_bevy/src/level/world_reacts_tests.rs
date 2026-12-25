@@ -273,8 +273,12 @@ fn a_friend_burns_too() {
     yard.seconds(1);
     assert!(!yard.is(friend, "state.burning"));
 
+    // Out of the puddle first: who is wet does not catch.
+    yard.put(friend, -7.5, 0.0);
+    yard.ticks(3);
     yard.app.world_mut().write_message(StartOver);
     yard.ticks(3);
+    assert!(!yard.is(friend, "state.wet"));
     yard.cast_at_crate("ember_dart", 3);
     yard.put(friend, -0.75, -1.0);
     yard.seconds(3);
