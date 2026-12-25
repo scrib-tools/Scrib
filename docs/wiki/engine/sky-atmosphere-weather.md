@@ -49,7 +49,8 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   runs: the perf report shows `GPU ms/run` and `runs/frame` and sums the per-frame share (`sf_diag` `PassTiming`).
   A run still lands on one frame (a ~0.7 ms spike every 8th); spreading it over frames (UE-style) is not done.
 - **Clouds in the env map** (off, `sky.clouds.env.enabled`): `superfargoth/crates/sf_atmos_bevy/src/env_clouds.rs` marches one cube face a frame into a kept
-  layer and blends it over the sky's cube before each filtering; spec sky-lighting.md "Clouds in the environment map".
+  layer and blends it over the sky's cube before each filtering; surfaces of that camera then keep
+  only `sky.clouds.env.flat_share` (0) of the flat deck light (`thin_flat_light`, render world only); spec `clouds-in-sky-light.md`.
 - **Night sky.** Stars, textured moons and sun glare are drawn after the water and before the cloud composite (`night.rs`); the moon
   light is separate from the drawn disks. Morrowind's moons follow OpenMW's path model (`mw_weather/src/moons.rs`) under
   `MoonHorizon::Rise` (default since 2026-11-17): opaque and textured from the horizon, dimmed by the atmosphere's
@@ -118,6 +119,7 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   `bevyrrowind/crates/mw_exterior_bevy/src/strike_land.rs`, or a drawn land's `relief`).
   Live factors on the patches: `weather.patches.amount/size/speed/land`; one put over a place for a time: `WeatherRequest`
   (`sf_weather_bevy/src/request.rs`), from a rule file's effect `Weather(..)`, the console's `weather.park` or the lab's panel.
+  A generated world has its own climates and heights: `sf_weather/src/classes.rs`, `mw_environment_bevy/src/world_climates.rs`, `bevyrrowind/base/weather/world-classes.ron`.
   Where the player stands: `WorldWeatherMap::under_patches`. A patch's own lightning: `sf_weather/src/storm.rs`; the ground its
   rain wets: `sf_surface/src/rained.rs` (128 m nodes, not saved: a loaded game steps the last hours again).
 - **Weather.** `WeatherPlugin` (`superfargoth/crates/sf_weather_bevy/src/lib.rs:184`): `evaluate` into
