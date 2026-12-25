@@ -1,25 +1,28 @@
-# Feet that wade splash (row `wading`, lane playtest)
-Branch `claude/after-wading`: `claude/after` at 5c374c4b1 with `claude/after-splashes` merged in (no conflict). **Nothing new is built and nothing was compiled here yet:** a player sees no difference.
-The rule for one foot is there and tested (`sf_fx/src/wade.rs`, by 16 tests on its own branch); nobody calls it. What is missing, and what falls into water: `splashes.md`.
+# Feet that wade splash (row `wading`, lane touch)
+**To test:** `bevyrrowind scene level-wade` (switch "Legs splash", Insert; on there, off in the game: `fx.wading.enabled`). You start on a dry deck, the pool gets
+deeper to the east, one person walks and one runs through it. Look for: a small splash at the foot at each step in shallow water, water thrown ahead of the
+legs where it is deeper, more at a run; a few drips back on the deck; nothing while you stand still.
+In the game: console `fx.wading.enabled true`, then walk into any water.
 
-## Read against the code on 25 December, ready to build
-1. **Switch** `fx.wading.enabled` (off) in `sf_fx/src/settings.rs`, beside `FX_WATER` and in `TUNABLES`; not `water.wading` as `splashes.md` says: every asker's switch is `fx.<who>.enabled`.
-2. **Engine system** `sf_water_fx_bevy/src/wading.rs`: `WadingPlugin` (needs no renderer) and a resource the host fills each frame: per foot a key, its place (`DVec3`), the water's height there
-   (`Option<f64>`), the body's girth, and the rules. One `WadingLimb` per key; a key not fed goes. A `WadeCue` becomes `PlayFx { size: cue.size * girth, dir, .. }` at `FxPlace::World`.
-   The crate needs `sf_fx` with the feature `bevy`, `sf_coords`, `bevy_time`: then `cargo hakari generate`.
-3. **Where feet are**, a function in `sf_controller_bevy/src/lib.rs` beside `FootProbes`: for each `animator.asset.graph` leg with `support`,
-   `frame.to_world((output.model.translation(leg.effector()) - Vec3::Y * leg.sole) * scale)`, only if `animator.posed()`. Not `output.probe_origins`.
-   Tests: `walk_asset()` in that crate's `tests.rs` gives an animator with a synthetic walk.
-4. **Game feeder** `mw_environment_bevy`, in `PostUpdate` like `reactive_bodies::add`, the same people: `ActionBody` (frame: `CharacterFrame::new(body.frame_origin.offset(transform.translation), Mover::yaw_of(transform.rotation))`,
-   scale from the animator's own `Transform`) and `Mover` without `Dormant` (`drawn_frame()`, `body_scale`, `mover.animator`); an `ActionBody` wins; skip `ViewArms`. The distance to the
-   eye before the water is asked. Worldspace: `crate::swim::worldspace`. Rules: `LiveRecords`, then `Loaded`, as `Asks` in `water_fx.rs`. It must run after the pose of the frame; the order against `AnimSystems` was not looked up.
-   Off, or no `wade` in the record: returns before any query.
-5. **Data:** `wade:` in `base/records/water_fx.ron`; `base/records/fx/wade_throw.ron` and `wade_drip.ron` after the pattern of `splash_small.ron`.
-6. **Scene** `level-wade`, level `wade`: the pool and ramp of `water-lab.ron` (depth 0 at 1.3 m, 0.5 m at 3.5 m, 1 m at 5.7 m along the ramp), without its Morrowind lamps and bubbles. Somebody walks to and fro by
-   `actors: [(.., path: Some((points: [..], mode: PingPong, speed: 1.4, wait: 1.5)))]`, one more with `run: true, speed: 4.0` (`robe-walk.ron`); whether a path leads through water was not tried. Panel: `particles.kit.ron` is the pattern. Flags `--set fx.enabled=true --set fx.wading.enabled=true`.
-7. Tests in the game: as `water_fx_tests.rs` (`asking`, `Seen`), a made-up record, one person through the lake: asks while the feet are wet, none on dry ground, none while off.
-8. The wiki's "Splashes" and its known limits, a ledger line, a visual check, this file's first line in the owner's words. Then into `claude/after` with a line in `moves.md`.
+## How
+- Rule of one foot: `sf_fx/src/wade.rs`, by the foot's own speed. Numbers: `wade` in `base/records/water_fx.ron`; looks: `base/records/fx/wade_{step,push,drip}.ron`. All guesses. One more needs: a file.
+- Engine: `sf_water_fx_bevy/src/wading.rs` (`WadingPlugin`; the host lists feet in `WadingFeet`), `sf_controller_bevy` `drawn_feet`.
+- Game: `mw_environment_bevy/src/wading.rs` lists the feet of who is within `reach_m` of the eye. Off, no water or no `wade`: nothing is looked at.
+- Wiki `particles.md` "Splashes"; check WA-48.
 
-## Also this lane's, not begun
-`claude/after-sea` (storm sea) goes into `claude/after`: a trial merge on 25 December, 10:03, had no conflict with it (5c374c4b1; the shore branch came in since). To do: merge, compile, its named tests (`sea.md`), push, the line in `moves.md`.
-How the owner tries it is in `sea.md`: `scene level-open-sea` and `scene level-swash`.
+## Tested
+TESTED
+
+## Nobody has seen
+- Any of it on a screen; no milliseconds. Whether 16 + 14 drops a step are too many or too few.
+- Real creatures: their legs count if their graph names them as carrying (`support`); a rat's or a guar's were not looked at.
+- Somebody who stops far from the player goes to rest at once and no longer drips.
+
+## Next
+1. The owner's look, then `ab fx.wading.enabled false,true` with several people in the water.
+2. WH-2 to WH-4 of the old row (`bevyrrowind/docs/archive/ROADMAP-to-2026-12-21.md`:164); WH-4 (wet band) and spray at the shore touch the shore's files.
+3. The sample has no wading yet: it has water; its host would list its people's feet the same way.
+
+## Lines to add
+- CHANGELOG: Feet that wade splash, push water ahead and drip (`fx.wading.enabled`, off; scene `level-wade`).
+- ROADMAP: WH-1 `[~]` built, headless, off; awaiting the owner's look (WA-48).
