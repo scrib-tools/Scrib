@@ -286,6 +286,13 @@ pub struct ClipRules {
     /// Absent: the clip cooks as before and the bake key doesn't change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pose_match: Option<crate::PoseMatch>,
+    /// Make a one-stride gait loop's left and right steps the same, so it
+    /// faces where it travels (`symmetric.rs`). Applied on the target rig
+    /// after the pelvis fit, before the foot lock
+    /// ([`crate::Retargeter::clip_post`]); [`cook_clip_report`] ignores it.
+    /// Absent: the clip cooks as before and the bake key doesn't change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symmetric: Option<crate::Symmetric>,
 }
 
 impl ClipRules {

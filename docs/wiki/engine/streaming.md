@@ -55,6 +55,10 @@ placement ends at the far handoff if far-eligible, else its ring's unload radius
 **Reveal.** A cell group stays `Visibility::Hidden` until `reveal` in the `Upload` stage (`stream.rs:1575`); `RevealGate`
 (`reveal.rs`) is what loading and door fades wait on.
 
+**What a burst waits for.** Until R0 and R1 are in; then R2 (things of 4 m radius and more, out to 3 km) comes at 1 ms of spawning a frame. Fine
+where a far field stands there; a generated world has none and most of its trees are R2. `stream.burst.far` (off; on in the `world-walk` scenes): the burst waits for R2 too
+(`SchedulerConfig::burst_to`), so a start's loading screen stays longer and nothing drips in after it.
+
 **Spread over frames (2026-12-25, off by default).** `stream.arrivals.paced`: the `.ktx2` and `.sfmesh` loaders await
 `ArrivalGate::admit` (`superfargoth/crates/sf_arrivals_bevy/src/lib.rs`) before they return, under `stream.arrivals.mib_per_frame`; no
 budget while a reveal holds or in a burst (`sf_world_bevy/src/arrivals.rs`). `stream.reveal.spread`: `reveal` hides a near group's batches again

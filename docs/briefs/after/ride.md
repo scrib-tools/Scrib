@@ -1,27 +1,28 @@
 # Handoff: mounts (lane `ride`, branch `claude/after-ride-seat`)
 
-**For the owner:** nothing to see yet. The page with the options: `docs/reviews/sheet-mounts-2026-12-25.html` (two questions). Researched: yes, but Rockstar's own slides are blocked here.
+**For the owner:** nothing to see yet; the scene is the next step. The page with the options: `docs/reviews/sheet-mounts-2026-12-25.html` (two questions). Researched: yes, but Rockstar's own slides are blocked here.
 Spec: `superfargoth/docs/specs/mounts.md`. CI never ran.
 
 ## Built
-- `superfargoth/crates/sf_mount` (no Bevy) and `superfargoth/base/framework/mounts/mounts.toml`: gaits, turning, stopping before a cliff, jump, saddle, sides. 7 tests, clippy green. **Nothing in a game uses it.** All numbers are guesses.
+- `sf_mount` (no Bevy): the rules, `mounts.toml`, the tunables `mounts.*` (`mounts.enabled` off). All numbers are guesses.
+- `sf_mount_bevy`: `MountPlugin<G>`, `Mount`, `Riding`, `spawn` (blocks). Headless over flat ground with a ditch: get on, walk, get off; stops before the ditch, jumps it when asked; the mount gone: the rider falls; switched off: nothing.
+  **No game uses it yet**, and nobody has seen it.
 
-## Next: slice 2, `sf_mount_bevy` and the scene `level-ride` (what the reading found, nothing of it tried)
-1. **Body.** An entity with its own `Locomotion`, `MoverParams`, previous and current `TickPose`; a system in `FixedUpdate`, `ActionSystems::Command`, moves it by `KinematicMover::step_batch` against the ground resource
-   `G` (generic plugin like `SfActionPlugin<G>`). Set `springs.turn = TurnRates::uniform(wish.turn_rps)`, `halflife_velocity` / `halflife_brake` from the file, `desired_facing: None`; jump by `Locomotion::launch`. `advance_capped` in `sf_controller/src/motion.rs`
-   needs a goal over 1e-3 m/s to turn, which is why `Ride::step` never wishes less.
-2. **Ground ahead** for `dares`: downward `ProbeQuery`s along the way it goes, out to its stopping distance.
-3. **Rider.** `sf_interaction_bevy/src/ladder.rs` is the pattern, line by line: approved use, claim, glide on, `Carried` + `Operated`, `emptied` command, let go when struck, moved, held or lost, `Carried::rest` for the save. `Carried.feet` is the rider's
-   feet: saddle minus its hip height. `carry` zeroes the velocity: jumping off at speed must set it after removing `Carried`.
-   The rider's stick in `Command` is world x/z already (the camera's turn is in it, see `push` in `ladder.rs`).
-4. **To be aimed at**, the mount needs a `PlacementId`, a def with a `Pose` slot (`IndexChange::Insert`, `reanchor` as it moves) and a body the focus ray hits; how a moving object reaches the game's ray (`FocusBodies` in `mw_exterior_bevy/src/level.rs`) was not read. `seat.rs` also answers
-   `Pose` slots: keep it off mounts, perhaps by `Occupancy::Attach`, which nothing reads yet as far as I saw.
-5. **Not walked through:** `OtherBodies` (the host rewrites it every tick: add the mount after that, before `Move`), `BlockingBodies` for people.
-6. **Drawing:** the block animal of `sf_wildlife_bevy/src/stand_in.rs` (it looks along -z, a mount along +z).
-7. **Scene:** copy `wildlife.ron`, `wildlife.kit.ron`, `level/wildlife.rs`, the `level-wildlife` entry in `scenes.ron`; `levels/ride.mounts.toml` says which mount stands where. Tunable `mounts.enabled` (off) with its `FeatureSwitch`, crate in `CATALOG` (`mw_devtools_bevy/src/perf/tunables.rs`),
-   visual check RIDE-1. New Bevy crate: `cargo hakari generate && manage-deps`.
-Then slices 3 to 6 of the spec.
+## Next: the scene `level-ride`
+1. `bevyrrowind/crates/mw_exterior_bevy/src/exterior.rs`, beside `WildlifePlugin`: `sf_mount_bevy::MountPlugin::<sf_physics_bevy::Physics>::default()`, after the action, interaction and tunables plugins.
+2. `level/ride.rs` after the pattern of `level/wildlife.rs`: reads `levels/ride.mounts.toml` (which mount stands where, its colours), calls `sf_mount_bevy::spawn` on `OnEnter(WorldAlive)` after the level's `spawn`; the entities go with the world's root.
+3. The record: `bevyrrowind/base/records/mounts.ron` with the verb `ride` ("Ride") and the def `mount/strider` (both are in `sf_mount_bevy/src/tests.rs`, `RECORDS`); the name `object-mount-strider` in `l10n/en/bevyrrowind.ftl`.
+4. **Aiming at it** (without it the prompt never shows): `mw_player_bevy/src/lib.rs` `Aimable::actor_shapes` takes `AimBody` capsules: add one per `Mount::circles()`, handle `ScriptHandle(placement.0)`. `update_focus` then looks the placement up in
+   `FocusBodies::of`, which only knows things with a physics body: give it a list of placements without one.
+5. A gate like `mw_interaction_bevy/src/ladder.rs`: who carries or sits may not get on; a rider uses nothing else; the weapon goes away. The use key reaches the mount through `Command` (`ActionClass::Interact`): check that the game binds it there.
+6. `wildlife.ron`, `wildlife.kit.ron`, the `level-wildlife` entry of `scenes.ron` and `wildlife_tests.rs` are the patterns: hills, a ditch 2 m wide, a cliff, a wall; `mounts.enabled` on the panel; `("sf_mount", sf_mount::settings::TUNABLES)` in `CATALOG` (`mw_devtools_bevy/src/perf/tunables.rs`); visual check RIDE-1.
+7. Townspeople walk through a mount: add its circles to `BlockingBodies` as `sf_physics_bevy/src/body_block.rs` does. The player and fighters are blocked already.
+8. The mount's place is not saved; a rider's save puts it beside the mount.
+
+Then: the sitting pose with hands and feet by IK (the rider stands in the saddle now), leaning with the ground, whistle, people who ride (slices 3 to 6 of the spec).
+
+A cloud session needs `apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev` before the first build.
 
 ## Lines for others
-- ROADMAP: `ride-seat` `[~]`: rules built, body and scene next.
+- ROADMAP: `ride-seat` and `ride-steer` `[~]`: engine half built, scene next.
 - `interaction-vehicles.md` section 8: mounts are in `mounts.md` now.

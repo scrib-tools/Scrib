@@ -15,11 +15,11 @@ use bevy_render::sync_world::MainEntity;
 use bevy_render::{ExtractSchedule, MainWorld, RenderApp};
 
 /// Bytes of one slot (`GpuMeshInstance`).
-pub(crate) const SLOT_BYTES: usize = 64;
+pub const SLOT_BYTES: usize = 64;
 
 /// Appends one slot: its mesh turned and scaled by `m`, at `at`; `tag` is the shader's (`mesh_functions::get_tag`). A slot of
 /// zeros is an unused one.
-pub(crate) fn push_slot(out: &mut Vec<u8>, m: Mat3, at: Vec3, tag: u32) {
+pub fn push_slot(out: &mut Vec<u8>, m: Mat3, at: Vec3, tag: u32) {
     for (i, t) in at.to_array().into_iter().enumerate() {
         out.extend(m.row(i).extend(t).to_array().into_iter().flat_map(f32::to_le_bytes));
     }
@@ -28,7 +28,7 @@ pub(crate) fn push_slot(out: &mut Vec<u8>, m: Mat3, at: Vec3, tag: u32) {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WriteTarget {
+pub enum WriteTarget {
     /// The slots of a `GpuBatchedMesh3d`.
     Batch(Entity),
     /// The trees of the impostors.
@@ -37,7 +37,8 @@ pub(crate) enum WriteTarget {
 
 /// One run into a buffer.
 #[derive(Clone, Debug)]
-pub(crate) struct SlotWrite {
+pub struct SlotWrite {
+    /// Where to.
     pub target: WriteTarget,
     /// In bytes; `bytes` holds whole elements.
     pub offset: u64,
@@ -46,17 +47,17 @@ pub(crate) struct SlotWrite {
 
 /// Main world: the runs of this frame. Render world: the ones not written yet.
 #[derive(Resource, Default)]
-pub(crate) struct SlotUploads(pub Vec<SlotWrite>);
+pub struct SlotUploads(pub Vec<SlotWrite>);
 
 impl SlotUploads {
     /// Forgets what was queued for `target` this frame, e.g. because it goes away.
-    pub(crate) fn drop_target(&mut self, target: WriteTarget) {
+    pub fn drop_target(&mut self, target: WriteTarget) {
         self.0.retain(|w| w.target != target);
     }
 }
 
 /// Adds the render world's half, once however many plugins ask.
-pub(crate) fn finish(app: &mut App) {
+pub fn finish(app: &mut App) {
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
     if render_app.world().contains_resource::<SlotUploads>() {
         return;
@@ -105,7 +106,7 @@ fn publish(
         if w.offset + w.bytes.len() as u64 <= size {
             queue.write_buffer(buffer, w.offset, &w.bytes);
         } else {
-            log::error!("sf_bigworld_bevy: {} bytes from byte {} are past the end of {:?}", w.bytes.len(), w.offset, w.target);
+            log::error!("instance slots: {} bytes from byte {} are past the end of {:?}", w.bytes.len(), w.offset, w.target);
         }
         false
     });
