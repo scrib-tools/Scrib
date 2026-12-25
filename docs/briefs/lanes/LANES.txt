@@ -21,3 +21,15 @@ mods trig_015P4mh1aH8RtJa8jhgZuTdH claude/after-mod-install
 net trig_01UfPsdNcHkWJNEdCVQyDsYc claude/after-net-spike
 minds trig_01AwC85E7HCakBxb1TGmafXF claude/after-minds
 hands trig_014E2FWjkMKEjDHk9gtW1WuU claude/after-hands
+magic trig_01T4MXVmvEUPbRwpmYwm6vec claude/after-magic-words
+quests trig_018kS6sSN7m3o4UP7XtL8di1 claude/after-quest-commands
+law trig_01DrdpEyaxTYjMPoaZi9FNz2 claude/after-law-table
+water trig_01Arn4SxfN1skCpNeFKxXgeu claude/after-water-fall
+speed trig_01NNeRnowu7yJ9iZKjpgSCWr claude/after-speed-reveal
+looks trig_0124MyccWamsu1Uz8QMBSRzH claude/after-human-looks
+dress trig_01S95vyfM6tgvYnwyqgN7XLC claude/after-human-dress
+ground trig_01PWUZVxzikUo16Drch6rdWy claude/after-foot-shapes
+moves trig_016PvQsoidK5TCADfvLLF6KR claude/after-moves-start-stop
+bodies trig_0125DcoFMafK9RuFvrRhTXea claude/after-bodies-stumble
+bugs trig_01CNrRAJi2T7g77uneaRwsc5 claude/after-bugs
+sample trig_01MQBWq5npgdVxU97vqzCvFG claude/after-sample-model
