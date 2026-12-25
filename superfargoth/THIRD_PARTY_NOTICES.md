@@ -665,7 +665,8 @@ SOFTWARE.
 - Sources: `bevy_framegen` 0.1.2 (crates.io; `src/fsr/`, `tests/fsr.rs`), whose backend comes from `sp-fidelity-wgpu` 0.3.3
   (https://github.com/stevepryde/sp-fidelity), a port of AMD's FidelityFX SDK 1.1.4 (FSR 3.1.4).
 - Licence: MIT, all three.
-- Ported into: `crates/sf_upscale/src/backend.rs`, `fsr.rs`, `fsr_tests.rs`, with the changes listed in each file's header. The shaders
+- Ported into: `crates/sf_upscale/src/backend.rs`, `fsr.rs`, `fsr_tests.rs`, with the changes listed in each file's header; the input copy
+  (`src/inputs.wgsl`) and the wait before a rebuild (`src/camera.rs`) into `crates/sf_upscale_bevy/src/`. The shaders
   and AMD's host code are the unmodified crate `sp-fidelity` 0.3.3, compiled into the game: its notices are here too.
 
 ```text
