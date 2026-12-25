@@ -9872,6 +9872,7 @@ dependencies = [
  "serde",
  "sf_controller",
  "sf_coords",
+ "sf_ship",
  "thiserror 2.0.21",
 ]
 
@@ -10648,6 +10649,7 @@ dependencies = [
  "sf_ai_bevy",
  "sf_app_bevy",
  "sf_base",
+ "sf_buoyancy_bevy",
  "sf_camera",
  "sf_camera_bevy",
  "sf_combat",
@@ -10681,6 +10683,7 @@ dependencies = [
  "sf_save_bevy",
  "sf_scenekit_bevy",
  "sf_script_bevy",
+ "sf_ship_bevy",
  "sf_shore",
  "sf_shore_host_bevy",
  "sf_shots_bevy",
@@ -10912,6 +10915,34 @@ dependencies = [
  "semver",
  "sf_diag_bevy",
  "sf_script",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_ship"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "serde",
+]
+
+[[package]]
+name = "sf_ship_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_time",
+ "glam 0.33.12",
+ "sf_buoyancy_bevy",
+ "sf_coords",
+ "sf_physics",
+ "sf_physics_bevy",
+ "sf_ship",
+ "sf_water",
+ "sf_water_host_bevy",
+ "sf_world",
+ "sf_world_bevy",
  "workspace-hack",
 ]
 
