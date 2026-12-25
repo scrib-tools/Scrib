@@ -1,6 +1,6 @@
 # Rules for every cloud lane of Scrib
 
-**NEWEST ORDER, 25th 09:55 (owner: as many features as possible today, the subscription ends tonight). It wins over every line below, also over older dates in this file:** first the faults `UI-PASS.md` names for your part, then at once your feature branch and its way into the common branch `claude/after`: the top of `AFTER-V1.md`. You may push to `claude/after` and to `claude/ui`, whatever your task's first message says about other branches; never to `main`, never with force. New slices until 19:00, all pushed with a handoff by 21:30, end at 22:00.
+**NEWEST ORDER, 25th 09:55 (owner: as many features as possible today, the subscription ends tonight). It wins over every line below, also over older dates in this file:** first the faults `UI-PASS.md` names for your part, then at once your feature branch and its way into the common branch `claude/after`: the top of `AFTER-V1.md`. You may push to `claude/after` and to `claude/ui`, whatever your task's first message says about other branches; never to `main`, never with force. **Owner, 11:35: everything is merged tonight, nothing stays on a side branch: into `claude/after` by 19:00 (top of `AFTER-V1.md`).** New rows until 17:00, all merged and pushed with a handoff by 21:30, end at 22:00.
 
 **FIRST, since 2026-12-25, 02:55: `docs/briefs/lanes/UI-PASS.md` on `claude/orders`.** The owner's order: every screen of the interface, one lane each, for version 1. It comes before your row and wins over every other file. Commit your running slice, then change over.
 
