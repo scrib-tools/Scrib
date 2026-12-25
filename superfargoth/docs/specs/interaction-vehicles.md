@@ -212,6 +212,8 @@ section before IN22 is built (travel roadmap §5).
 
 ### 8. Mounts (IN25, IN26, IN10; TV17, TV18; decision 6, design only)
 
+**2026-12-25: [mounts.md](mounts.md) is the current spec; what follows stays for stamina, buck-off and the whistle.**
+
 - **IN25 profile.** A `MoverParams` profile in record data per creature: speed per gait, acceleration and braking
   half-lives (momentum), turn rate falling with speed, a **gait ladder** (e.g. walk, trot, canter, gallop): a sprint
   tap raises a gait, holding keeps it, releasing settles one gait per `interact.mount.gait_settle_s`. A pack's
