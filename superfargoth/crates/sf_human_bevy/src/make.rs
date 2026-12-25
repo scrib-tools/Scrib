@@ -12,6 +12,7 @@ use sf_anim::{Proportions, Skeleton, TwistShare};
 use sf_character::RigMap;
 use sf_character_bevy::{assembled_mesh_to_mesh, outfit_inverse_bindposes};
 use sf_human::fit::wear;
+use sf_human::races::{RaceMember, tint};
 use sf_human::{HumanModel, HumanShape, SurfaceLook, evaluate, figure_rigged, figure_wearing, rig};
 
 use crate::HumanLibrary;
@@ -23,6 +24,7 @@ pub(crate) struct Wish {
     pub model: String,
     pub shape: HumanShape,
     pub worn: Vec<String>,
+    pub member: Option<RaceMember>,
     /// None: it stands.
     pub on: Option<Bones>,
     /// Of the library.
@@ -72,6 +74,8 @@ pub(crate) struct MadePart {
     pub mesh: Mesh,
     pub surface: String,
     pub look: SurfaceLook,
+    /// Its colour is this person's, not the file's.
+    pub own: bool,
     /// The live expressions it carries, in the order of the mesh's morph targets.
     pub live: Vec<String>,
 }
@@ -79,12 +83,33 @@ pub(crate) struct MadePart {
 pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
     let ReadyModel { model, sliders, told } = library.model(&wish.model);
     let start = Instant::now();
-    // Sliders far out all at once are no person any more.
-    let person = match &sliders {
-        Some(sliders) => evaluate(&model, &sliders.limit(&wish.shape)),
-        None => evaluate(&model, &wish.shape),
-    };
     let mut told: Vec<String> = told.into_iter().collect();
+    let races = library.races();
+    let of = wish.member.as_ref().and_then(|m| {
+        let race = races.all.get(&m.race);
+        if race.is_none() {
+            told.push(format!("there is no people {:?}: its persons are as the model is", m.race));
+        }
+        Some((race?, m.person))
+    });
+    let mut shape = wish.shape.clone();
+    // The person's own weights come on top: one of 0 leaves them as they are.
+    for (name, weight) in of.map(|(race, person)| race.drawn(person).0).unwrap_or_default() {
+        match shape.0.iter_mut().rfind(|(n, _)| *n == name) {
+            Some((_, own)) => *own += weight,
+            None => shape.0.push((name, weight)),
+        }
+    }
+    // Sliders far out all at once are no person any more.
+    let mut person = match &sliders {
+        Some(sliders) => evaluate(&model, &sliders.limit(&shape)),
+        None => evaluate(&model, &shape),
+    };
+    let skin = of.and_then(|(race, n)| Some(tint(&model, &race.skin.as_ref()?.of(n), &races.rule)));
+    let skin = skin.map(|t| {
+        person.colors = t.shares;
+        t.color
+    });
     let mut bound = Vec::new();
     for name in &wish.worn {
         // One that cannot be worn is left out: better a person without a hat than none.
@@ -117,10 +142,14 @@ pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
         .outfit
         .meshes()
         .map(|m| {
+            let mut look = bound.iter().find(|b| b.garment.name == m.material.name).map_or_else(|| library.look().surface(&m.material.name), |b| b.garment.look.clone());
+            let own = skin.filter(|_| look.toned);
+            look.color = own.unwrap_or(look.color);
             Ok(MadePart {
+                own: own.is_some(),
+                look,
                 mesh: assembled_mesh_to_mesh(m, figure.outfit.has_colors, RenderAssetUsages::RENDER_WORLD, true).map_err(|e| e.to_string())?,
                 surface: m.material.name.clone(),
-                look: bound.iter().find(|b| b.garment.name == m.material.name).map_or_else(|| library.look().surface(&m.material.name), |b| b.garment.look.clone()),
                 live: m.morph_targets.iter().map(|t| t.name.clone()).collect(),
             })
         })

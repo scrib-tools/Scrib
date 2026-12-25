@@ -62,6 +62,20 @@ pub struct Mount {
     pub shy: f32,
     /// Steepest ground it walks on, degrees.
     pub slope_deg: f32,
+    /// How long getting on and off takes, against `mounts.climb_s`: a tall one takes longer.
+    #[serde(default = "one")]
+    pub climb: f32,
+    /// How far it lowers its back while somebody gets on or off, m; 0: it stays up.
+    #[serde(default)]
+    pub kneel: f32,
+    /// The fastest gait it comes at when it is called.
+    pub comes: String,
+    /// How far from its caller it stops and waits, from its middle, m.
+    pub waits: f32,
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 /// The shipped mounts, under `superfargoth/base/`.
@@ -113,16 +127,21 @@ impl Mount {
             ("slow_down", self.slow_down),
             ("brake", self.brake),
             ("slope_deg", self.slope_deg),
+            ("climb", self.climb),
+            ("waits", self.waits),
         ];
         if let Some((name, _)) = sizes.iter().find(|(_, v)| !(v.is_finite() && *v > 0.0)) {
             return Err(format!("`{name}` must be above 0"));
         }
-        let least = [("jump", self.jump), ("drop", self.drop), ("shy", self.shy)];
+        let least = [("jump", self.jump), ("drop", self.drop), ("shy", self.shy), ("kneel", self.kneel)];
         if let Some((name, _)) = least.iter().find(|(_, v)| !(v.is_finite() && *v >= 0.0)) {
             return Err(format!("`{name}` must be 0 or more"));
         }
         if !self.saddle.iter().chain(&self.reins).chain(&self.stirrup).all(|v| v.is_finite()) {
             return Err("`saddle`, `reins` and `stirrup` must be numbers".to_owned());
+        }
+        if self.kneel >= self.saddle[1] {
+            return Err("`kneel` puts its saddle under the ground".to_owned());
         }
         if self.sides.is_empty() {
             return Err("`sides` names no side to get on from".to_owned());
@@ -133,7 +152,7 @@ impl Mount {
         if !self.gaits.windows(2).all(|w| w[0].speed < w[1].speed) {
             return Err("its gaits must go from slow to fast".to_owned());
         }
-        for (field, name) in [("cruise", &self.cruise), ("jumps_from", &self.jumps_from)] {
+        for (field, name) in [("cruise", &self.cruise), ("jumps_from", &self.jumps_from), ("comes", &self.comes)] {
             if self.gait(name).is_none() {
                 return Err(format!("`{field}` names no gait of it: \"{name}\""));
             }

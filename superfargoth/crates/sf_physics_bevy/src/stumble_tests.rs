@@ -52,7 +52,7 @@ fn ticks(app: &mut App, n: u32) {
 
 fn shoved(on: bool, ns: f32) -> (App, Entity) {
     let (mut app, body) = app(on);
-    app.world_mut().write_message(Shove { entity: body, push: Vec3::X * ns });
+    app.world_mut().write_message(Shove { entity: body, push: Vec3::X * ns, at: None });
     ticks(&mut app, 180);
     (app, body)
 }
@@ -90,10 +90,24 @@ fn the_driver_goes_on_with_its_own_intent_afterwards() {
     let (mut app, body) = app(true);
     let own = LocomotionIntent { desired_velocity: Vec3::Z, ..LocomotionIntent::IDLE };
     app.world_mut().get_mut::<MoveIntent>(body).expect("an intent").0 = own;
-    app.world_mut().write_message(Shove { entity: body, push: Vec3::X * 80.0 });
+    app.world_mut().write_message(Shove { entity: body, push: Vec3::X * 80.0, at: None });
     ticks(&mut app, 2);
     assert!(app.world().get::<Stumbling>(body).is_some());
     assert_eq!(app.world().get::<MoveIntent>(body).expect("an intent").0, own);
     ticks(&mut app, 180);
     assert!(at(&app, body).z > 1.0, "{}", at(&app, body));
+}
+
+/// Who the game's physics layer took doesn't step here; the next push without it does.
+#[test]
+fn a_body_the_games_layer_caught_takes_no_computed_step() {
+    let (mut app, body) = app(true);
+    app.world_mut().resource_mut::<Caught>().0.insert(body);
+    app.world_mut().write_message(Shove { entity: body, push: Vec3::X * 80.0, at: None });
+    ticks(&mut app, 30);
+    assert!(at(&app, body).x.abs() < 1e-3);
+    assert!(app.world().resource::<Caught>().0.is_empty(), "for this tick's pushes only");
+    app.world_mut().write_message(Shove { entity: body, push: Vec3::X * 80.0, at: None });
+    ticks(&mut app, 30);
+    assert!(at(&app, body).x > 0.1);
 }

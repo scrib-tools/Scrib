@@ -26,11 +26,16 @@ sf_action.workspace = true
 # The rider: its command, its body carried on the mount's back.
 sf_action_bevy.workspace = true
 sf_controller.workspace = true
+sf_controller_bevy.workspace = true
 sf_coords.workspace = true
+sf_ids.workspace = true
 sf_interaction.workspace = true
 # Getting on is an approved use of the mount.
 sf_interaction_bevy.workspace = true
 sf_mount.workspace = true
+# A called mount goes round what stands in its way.
+sf_nav.workspace = true
+sf_nav_bevy.workspace = true
 sf_records.workspace = true
 sf_tunables_bevy.workspace = true
 sf_world.workspace = true
@@ -39,7 +44,6 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 bevy = { workspace = true, features = ["3d"] }
-sf_ids.workspace = true
 sf_script_bevy.workspace = true
 smallvec.workspace = true
 

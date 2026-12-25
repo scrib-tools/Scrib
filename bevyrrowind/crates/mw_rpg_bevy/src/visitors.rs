@@ -5,6 +5,7 @@
 //!   stand nobody comes, and the rest goes on.
 //! - **After it** ([`arrive`]): each becomes a placement of the world's changes, as anything a game puts there, so a save keeps
 //!   them; a line says that the player was woken.
+//! - **Told beforehand** ([`unsafe_here`]): the rest screen says so where somebody hostile is likely in a night.
 //! - **To fight** ([`set_on`]): once the body is there and can perceive, by the order scripts use ([`ScriptFight::Start`]).
 //! - **Off** (`rest.visitors.enabled`) until the owner has seen it.
 
@@ -15,6 +16,7 @@ use bevy_math::Quat;
 use mw_game_core::player::{HOST_KEY, PlayerBody};
 use mw_rpg::{LevelledRoll, levelled_creature};
 use mw_walkers_bevy::script_fights::ScriptFight;
+use mw_world::place::CellHere;
 use sf_action_bevy::ActionBody;
 use sf_ai::PerceptTarget;
 use sf_ai_bevy::{AiActor, AiAwareness, AiHostilities, PerceivablePose};
@@ -24,11 +26,11 @@ use sf_player_bevy::{StandRoom, stand_place};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::ActorKey;
 use sf_rpg::loot::{LootAsk, LootTables, seed};
-use sf_rpg::rest::RestPlan;
+use sf_rpg::rest::{RestKind, RestPlan};
 use sf_rpg::rules::{FactKey, FactTable, FactValue, NoResolver};
-use sf_rpg::visitors::VisitorTables;
+use sf_rpg::visitors::{AREA_FACT, VisitorTables};
 use sf_sky_bevy::{GameClock, SkyConfig};
-use sf_sky_bevy::sf_ids::clock::MS_PER_HOUR;
+use sf_sky_bevy::sf_ids::clock::{GameInstant, MS_PER_HOUR};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_ui_bevy::{Toasts, UiLocalizer};
@@ -40,6 +42,7 @@ use tes3::esp::Region;
 use crate::dialogue::WorldSheets;
 use crate::inventory::{ItemRecords, player_level};
 use crate::place::PlayerCell;
+use crate::rest::hours_of;
 
 /// Salt of a night's rolls, apart from the other users of the clock.
 const NIGHT_SALT: u64 = 0x4E49_4748_5453; // tunables: const (seed layout: "NIGHTS")
@@ -83,8 +86,28 @@ pub const STEP_M: Def<f32> = def!(float "rest.visitors.step_m" = 0.8)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `rest.visitors.warn_from`: from which risk the rest screen calls a place unsafe.
+pub const WARN_FROM: Def<f32> = def!(float "rest.visitors.warn_from" = 0.1)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("The rest screen warns where a night's sleep is broken off by somebody hostile at least this often")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// `rest.visitors.warn_hours`: the night that the warning judges.
+pub const WARN_HOURS: Def<i64> = def!(int "rest.visitors.warn_hours" = 8)
+    .range(1, 24)
+    .unit(Unit::Count)
+    .help("How many hours of sleep from now on the rest screen's warning is about")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
 /// The visitors' tunables (the game catalog lists them).
-pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &OFTEN, &RADIUS_M, &STEP_M];
+pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &OFTEN, &RADIUS_M, &STEP_M, &WARN_FROM, &WARN_HOURS];
 
 /// The tunables' live values.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -92,12 +115,14 @@ pub struct VisitorSettings {
     pub enabled: bool,
     pub often: f32,
     pub room: StandRoom,
+    pub warn_from: f32,
+    pub warn_hours: u32,
 }
 
 impl Default for VisitorSettings {
     fn default() -> Self {
         let room = StandRoom { radius: RADIUS_M.default_value(), step: STEP_M.default_value() };
-        Self { enabled: ENABLED.default_value(), often: OFTEN.default_value(), room }
+        Self { enabled: ENABLED.default_value(), often: OFTEN.default_value(), room, warn_from: WARN_FROM.default_value(), warn_hours: hours_of(WARN_HOURS.default_value()) }
     }
 }
 
@@ -112,6 +137,8 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&OFTEN).bind_resource(|s: &mut VisitorSettings, v| s.often = v);
     let _ = app.add_tunable(&RADIUS_M).bind_resource(|s: &mut VisitorSettings, v| s.room.radius = v);
     let _ = app.add_tunable(&STEP_M).bind_resource(|s: &mut VisitorSettings, v| s.room.step = v);
+    let _ = app.add_tunable(&WARN_FROM).bind_resource(|s: &mut VisitorSettings, v| s.warn_from = v);
+    let _ = app.add_tunable(&WARN_HOURS).bind_resource(|s: &mut VisitorSettings, v| s.warn_hours = hours_of(v));
     app.add_systems(Update, set_on.run_if(|c: Res<ComingToFight>| !c.0.is_empty()));
 }
 
@@ -123,43 +150,88 @@ pub struct Expected {
     pub hostile: bool,
 }
 
+/// Where and when the player rests: what the records' conditions ask.
+struct Night {
+    now: GameInstant,
+    day_ms: u64,
+    level: u16,
+    here: Option<CellHere>,
+    worldspace: WorldspaceId,
+}
+
+impl Night {
+    fn of(world: &mut World) -> Option<Self> {
+        Some(Self {
+            worldspace: world.get_resource::<ActiveWorldspace>()?.0.clone()?,
+            now: world.get_resource::<GameClock>()?.now,
+            day_ms: world.get_resource::<SkyConfig>().map_or_else(|| SkyConfig::default().day_ms(), SkyConfig::day_ms),
+            level: player_level(&WorldSheets(world)),
+            here: world.get_resource::<PlayerCell>().and_then(|c| c.0.clone()),
+        })
+    }
+
+    /// A fact's value `after` hours from now.
+    fn value(&self, facts: &FactTable, key: FactKey, after: u32) -> FactValue {
+        let here = self.here.as_ref();
+        match facts.text(key) {
+            #[expect(clippy::cast_possible_truncation, reason = "an hour of the day")]
+            "world.hour" => FactValue::Float(self.now.plus(u64::from(after) * MS_PER_HOUR).hour_of_day(self.day_ms) as f32),
+            "world.inside" => FactValue::Int(here.is_some_and(|h| h.interior).into()),
+            AREA_FACT => here.and_then(|h| h.region.as_deref()).map_or(FactValue::Missing, |r| FactValue::Id(RecordId::new(r))),
+            "world.place" => FactValue::Id(here.map_or_else(|| RecordId::new(self.worldspace.as_str()), |h| RecordId::new(&h.name))),
+            "player.level" => FactValue::Int(self.level.into()),
+            other => {
+                warn!("visitors: nothing answers `{other}`");
+                FactValue::Missing
+            }
+        }
+    }
+
+    /// The region's own list ([`own_list`]).
+    fn own_list(&self, db: &RecordDb) -> Option<RecordId> {
+        own_list(db, self.here.as_ref()?.region.as_deref()?)
+    }
+}
+
+/// The records of a load, read; what is wrong is logged.
+fn tables(db: &RecordDb) -> (LootTables, VisitorTables) {
+    let (lists, wrong) = LootTables::build(db, |id| is_actor(db, id), &NoResolver);
+    let (visitors, odd) = VisitorTables::build(db, |id| lists.contains(id), &NoResolver);
+    wrong.iter().map(ToString::to_string).chain(odd).for_each(|e| warn!("visitors: {e}"));
+    (lists, visitors)
+}
+
+/// Whether a night's sleep here is likely to be broken off by somebody hostile (`rest.visitors.warn_from`).
+pub fn unsafe_here(world: &mut World) -> bool {
+    let Some(settings) = world.get_resource::<VisitorSettings>().copied().filter(|s| s.enabled) else { return false };
+    let Some(db) = world.get_resource::<ItemRecords>().map(|r| r.0.clone()) else { return false };
+    let Some(night) = Night::of(world) else { return false };
+    let (_, visitors) = tables(&db);
+    let own = night.own_list(&db).is_some();
+    let plan = RestPlan::new(settings.warn_hours, RestKind::Sleep, settings.warn_hours);
+    let risk = visitors.risk(&plan, settings.often, |v| v.hostile && (v.who.is_some() || own), &mut |key, after| night.value(visitors.facts(), key, after));
+    risk > 0.0 && risk >= settings.warn_from
+}
+
 /// Draws who breaks off `plan` and shortens it to the hour they come (module docs).
 pub fn expect(world: &mut World, plan: &mut RestPlan) -> Option<Expected> {
     let settings = world.get_resource::<VisitorSettings>().copied().filter(|s| s.enabled)?;
     let db = world.get_resource::<ItemRecords>()?.0.clone();
-    let worldspace = world.get_resource::<ActiveWorldspace>()?.0.clone()?;
-    let now = world.get_resource::<GameClock>()?.now;
-    let day_ms = world.get_resource::<SkyConfig>().map_or_else(|| SkyConfig::default().day_ms(), SkyConfig::day_ms);
-    let level = player_level(&WorldSheets(world));
-    let here = world.get_resource::<PlayerCell>().and_then(|c| c.0.clone());
+    let night = Night::of(world)?;
     let (feet, yaw) = {
         let body = world.query_filtered::<&ActionBody, With<PlayerBody>>().iter(world).next()?;
         (body.loco.position, body.loco.motion.yaw)
     };
 
-    let (lists, wrong) = LootTables::build(&db, |id| is_actor(&db, id), &NoResolver);
-    let (visitors, odd) = VisitorTables::build(&db, |id| lists.contains(id), &NoResolver);
-    wrong.iter().map(ToString::to_string).chain(odd).for_each(|e| warn!("visitors: {e}"));
-    let value = |facts: &FactTable, key: FactKey, after: u32| match facts.text(key) {
-        #[expect(clippy::cast_possible_truncation, reason = "an hour of the day")]
-        "world.hour" => FactValue::Float(now.plus(u64::from(after) * MS_PER_HOUR).hour_of_day(day_ms) as f32),
-        "world.inside" => FactValue::Int(here.as_ref().is_some_and(|h| h.interior).into()),
-        "world.region" => here.as_ref().and_then(|h| h.region.as_deref()).map_or(FactValue::Missing, |r| FactValue::Id(RecordId::new(r))),
-        "world.place" => FactValue::Id(here.as_ref().map_or_else(|| RecordId::new(worldspace.as_str()), |h| RecordId::new(&h.name))),
-        "player.level" => FactValue::Int(level.into()),
-        other => {
-            warn!("visitors: nothing answers `{other}`");
-            FactValue::Missing
-        }
-    };
-    let night = seed(&[NIGHT_SALT, now.0]);
-    let visit = visitors.draw(plan, settings.often, night, &mut |key, after| value(visitors.facts(), key, after))?;
+    let (lists, visitors) = tables(&db);
+    let (level, rolls) = (night.level, seed(&[NIGHT_SALT, night.now.0]));
+    let visit = visitors.draw(plan, settings.often, rolls, &mut |key, after| night.value(visitors.facts(), key, after))?;
     let (visitor, after) = (visit.visitor, visit.after);
 
-    let mut roll = LevelledRoll::new(&[night]);
+    let mut roll = LevelledRoll::new(&[rolls]);
     let drawn = match &visitor.who {
-        Some(list) => lists.draw(list, &mut LootAsk { level: level.into(), facts: &mut |key| value(lists.facts(), key, after), seed: night }),
-        None => here.as_ref().and_then(|h| own_list(&db, h.region.as_deref()?)).map(|list| (list, 1)).into_iter().collect(),
+        Some(list) => lists.draw(list, &mut LootAsk { level: level.into(), facts: &mut |key| night.value(lists.facts(), key, after), seed: rolls }),
+        None => night.own_list(&db).map(|list| (list, 1)).into_iter().collect(),
     };
     let physics = world.get_resource::<Physics>()?;
     let mut taken: Vec<WorldPos> = Vec::new();
@@ -179,7 +251,7 @@ pub fn expect(world: &mut World, plan: &mut RestPlan) -> Option<Expected> {
     }
     info!("visitors: `{}` after {after} h: {:?}", visitor.id, who.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>());
     plan.interrupt_at = Some(after);
-    Some(Expected { worldspace, who, hostile: visitor.hostile })
+    Some(Expected { worldspace: night.worldspace, who, hostile: visitor.hostile })
 }
 
 fn is_actor(db: &RecordDb, id: &RecordId) -> bool {
