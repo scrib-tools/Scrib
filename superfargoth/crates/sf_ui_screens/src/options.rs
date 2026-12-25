@@ -8,11 +8,11 @@
 //! A row that acts at once is not applied here: a change updates the row it shows and goes out as an
 //! [`OptionsEvent`] ([`OptionsChange::Set`]); the app writes the store (`UiSettingsStore`),
 //! saves the profile and applies the value. A "Key bindings" row asks the app to open the
-//! keybinds screen ([`OptionsChange::OpenKeybinds`]); Back (or the mouse's way back) sends
+//! keybinds screen ([`OptionsChange::OpenKeybinds`]); Back sends
 //! [`OptionsChange::Back`] and closes the screen.
 //!
-//! A full screen ([`kit::full_screen`], ui-style.md): in the head the title, the pages as tabs and the mouse's way back at the
-//! right end; in the body the rows at the left, their acts below them, the description at the right.
+//! A full screen ([`kit::full_screen`], ui-style.md): in the head the title and the pages as tabs (the line of keys is the mouse's
+//! way back, legend.rs); in the body the rows at the left, their acts below them, the description at the right.
 //!
 //! Acts below the rows, at a fixed height: Reset page asks first (the screen's own yes/no question over the
 //! screen, No focused; No or Back answers no), then puts the current page's enabled rows whose
@@ -1009,7 +1009,6 @@ pub enum OptionsPart {
     ResetPage,
     Apply,
     Revert,
-    Back,
     /// The answers of the question that is up (Keep and Revert are the keep question's yes and
     /// no).
     Yes,
@@ -1107,7 +1106,6 @@ pub struct OptionsParts {
     staged: [Entity; 2],
     /// The key of Apply, on its button.
     apply_key: Entity,
-    back: Entity,
     /// The key of Apply on screen.
     key_shown: String,
     /// Reset page's enabled state on screen.
@@ -1178,11 +1176,6 @@ impl OptionsParts {
         self.reset
     }
 
-    /// The mouse's way back, at the right end of the head; no focus stop, keys and pad have Back itself.
-    pub fn back(&self) -> Entity {
-        self.back
-    }
-
     /// The Reset page question's overlay.
     pub fn overlay(&self) -> Entity {
         self.question.overlay
@@ -1241,10 +1234,8 @@ pub(crate) fn spawn_options(
         let c = &mut commands;
         let screen = kit::full_screen(c, root, "sf-options", labels.options.clone(), &colors);
         let tabs = kit::tabs(c, screen.head, "sf-options-tabs");
-        // They take the head's middle and wrap there, so Back stays at the right end of the first line.
+        // They take the rest of the head and wrap there.
         c.entity(tabs).entry::<Node>().and_modify(|mut n| (n.flex_grow, n.flex_basis) = (1.0, Val::Px(0.0)));
-        let back = kit::tab(c, screen.head, "sf-options-back", labels.back.clone(), false, &colors);
-        c.entity(back).insert(OptionsPart::Back);
 
         let side = Node {
             flex_direction: FlexDirection::Column,
@@ -1270,7 +1261,6 @@ pub(crate) fn spawn_options(
             reset,
             staged: [apply, revert],
             apply_key,
-            back,
             key_shown: String::new(),
             reset_shown: None,
             question,
@@ -1879,7 +1869,6 @@ pub(crate) fn on_options_part(
             focus_row(&mut screen, key);
             screen.change(key, 1)
         }
-        OptionsPart::Back => screen.leave(Leaving::Screen),
     };
     send(change, (entity, root), &mut stack, &mut out);
 }

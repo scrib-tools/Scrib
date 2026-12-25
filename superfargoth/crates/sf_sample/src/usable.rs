@@ -84,6 +84,7 @@ pub(crate) fn add(app: &mut App, content: &Content) {
         warn!("{issue:?}");
     }
     sf_level_bevy::points::add(app, &content.level);
+    sf_level_bevy::view::add(app, &content.level);
     app.insert_resource(Usables::new(&content.level))
         .init_resource::<HudView>()
         .add_systems(FixedUpdate, aim.after(ActionSystems::Move).before(InteractionSystems::Focus))

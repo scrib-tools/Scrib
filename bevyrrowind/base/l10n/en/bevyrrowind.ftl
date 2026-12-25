@@ -485,6 +485,9 @@ death-choose-save = Choose a save
 
 ## Loading screen (mw_exterior_bevy loading_screen.rs): the hint while the first load compiles the
 ## known shaders (pipeline-warmup.md W7; a first launch or a new graphics driver).
+# What it says else; with the place's name when a journey leads there.
+loading = Loading
+loading-place = Loading { $place }
 loading-shaders = Preparing shaders: { $count } left
 
 ## Inventory, Carry view (mw_rpg_bevy inventory_ui.rs; records/inventory.ron): the verbs of the footer, the sort

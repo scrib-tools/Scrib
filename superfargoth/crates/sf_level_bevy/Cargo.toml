@@ -12,6 +12,8 @@ doctest = false
 bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
 log.workspace = true
+sf_camera.workspace = true
+sf_camera_bevy.workspace = true
 sf_interaction_bevy.workspace = true
 sf_level.workspace = true
 sf_records.workspace = true

@@ -32,7 +32,7 @@ then the deal: what you buy with its total, what you sell with its total, the ba
 mouse at rest does not take the focus; the words for Confirm are Learn, Travel, Repair, Buy; the condition is a bar with its percent.
 **Barter: built** (`S/trade.rs`, host unchanged). As designed, and: Reset stands beside Accept (beside the balance there was no room at 1280x720); `+` and right always make the sum shown
 larger, also when the player pays (before, `-` raised it); an empty side does not take the focus, and with both empty one Back leaves; hover focuses a line of the deal too.
-In a small window with large text the whole middle column scrolls. Left: a stack partly in the deal still shows the price of the whole stack (the host quotes no other).
+In a small window with large text the whole middle column scrolls. A stack partly in the deal shows what is left of it and the price of that (`pane_prices` in `sf_rpg` asks the session; `trade_screen.rs` `a_stack_partly_in_the_deal_is_priced_by_what_is_left`).
 `CentredWindow` no longer names `TradeScreen`.
 **Numbers of the focused item: built.** The host describes both panes with the crate's `CarryCatalog` and compares with `compare_with`, as `compare_loot` does; the screen has `data` and
 `compare` in place of `stat_labels` and takes words and rounding from `carry.rs` (`headline`, `facts`, `change_words`). Shown: the one number of its kind (damage, armour) with its name and, for what
@@ -53,7 +53,7 @@ For `menu`: the label of `kit::row` with `set_label` stood letter under letter i
 Start the game with your own save, or at a trader: `bash bevyrrowind/tools/owner_launch.sh view "Seyda Neen, Arrille's Tradehouse"`. Look at the person, press the use key (E), and choose the
 service in the talk; it stands there only for those who offer it.
 - **Barter** (any trader of weapons or armour; have a weapon in the hand): "Barter". Go over the trader's weapons, then over your own: in the middle stand Damage, its number, and a green + or a red -
-  against the one in your hand. A bottle shows weight and value only. A worn down piece says Condition. Confirm puts a thing into the deal, again on its line takes it out. The keys for the other
+  against the one in your hand. Put two of a stack of five into the deal: the row says three and their price. A bottle shows weight and value only. A worn down piece says Condition. Confirm puts a thing into the deal, again on its line takes it out. The keys for the other
   side, Accept and the deal stand at the bottom. Then change the sum with - and +, Reset, Accept. Esc leaves.
 - **Training** (any trainer): "Training". The skills at the left; at the right the level before and after, the time, the price, the gold left. Learn one.
 - **Repair** (any smith; have something worn down): "Repair". The condition as a bar with its percent; Repair fills it.
