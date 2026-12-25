@@ -175,6 +175,13 @@ smallvec = "1"
 spade = "2.15"
 tempfile = "3"
 thiserror = "2"
+# `sf_human` `convert` only (parametric-human.md "The converter"): NumPy arrays in a zip, and the hash of the file they come from. Without `npyz`'s
+# own `npz` (it pulls an old `zip`); `zip` with nothing but deflate, whose Rust decompressor `flate2` brings.
+# `pest` (under `npyz`) is held at 2.9.5 in Cargo.lock: 2.9.7 pulls `ar_archive_writer`, whose licence `deny.toml` does not list.
+flate2 = "1"
+npyz = { version = "0.9", default-features = false }
+sha2 = "0.10"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 toml = "1"
 # Bink 1 video decoding (sf_video; video.md "Reuse"). GPL-3.0-or-later, pure Rust.
 infinitier_bik_decoder = "0.1.0"

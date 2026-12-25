@@ -5,6 +5,8 @@
 //! Nothing here knows where a model comes from. The model's own space is the framework's: metres, Y up, facing +Z, the person's left
 //! at +X, feet on the ground.
 
+#[cfg(feature = "convert")]
+pub mod convert;
 mod deltas;
 mod evaluate;
 pub mod faces;
