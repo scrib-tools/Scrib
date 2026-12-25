@@ -419,15 +419,22 @@ fn gate<R: CombatRules + Resource>(
     }
 }
 
-/// What slows a foe's windup: the assists of a player, whom an AI fights.
-type Helps = (Option<&'static settings::CombatAssists>, Option<&'static npc::NpcBrain>);
+/// One fighter of the step; the last pair slows a foe's windup: the assists of a player, whom an AI fights.
+type FighterRow = (
+    Entity,
+    &'static mut Combatant,
+    &'static mut ActionCharacter,
+    &'static ActionBody,
+    Has<PlayerControls>,
+    (Option<&'static settings::CombatAssists>, Option<&'static npc::NpcBrain>),
+);
 
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines)] // system parameters
 fn step<R: CombatRules + Resource>(
     tick: Res<ActionTick>,
     mut data: ResMut<CombatData>,
     rules: Res<R>,
-    mut fighters: Query<(Entity, &mut Combatant, &mut ActionCharacter, &ActionBody, Has<PlayerControls>, Helps)>,
+    mut fighters: Query<FighterRow>,
     names: Query<&Name>,
     mut hits: MessageWriter<HitLanded>,
     mut deaths: MessageWriter<CombatantDied>,
