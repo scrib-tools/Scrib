@@ -189,8 +189,6 @@
   "crate sf_weather",
   "crate sf_weather_bevy",
   "crate sf_weathermap_bevy",
-  "crate sf_wildlife",
-  "crate sf_wildlife_bevy",
   "crate sf_wind",
   "crate sf_wind_bevy",
   "crate sf_world",
@@ -266,7 +264,6 @@
   "level water-lab",
   "level weather-lab",
   "level weather-lab.climates",
-  "level wildlife",
   "switch ai.flight.enabled",
   "switch ai.nav.link.enabled",
   "switch ai.nav.rebuild.enabled",
@@ -373,7 +370,6 @@
   "switch water.waterline",
   "switch water.waterline.soft",
   "switch weather.map.enabled",
-  "switch weather.precip.enabled",
-  "switch wildlife.enabled"
+  "switch weather.precip.enabled"
  ]
 }
