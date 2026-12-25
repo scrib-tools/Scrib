@@ -30,6 +30,7 @@ use sf_ui_bevy::{FileDragAndDrop, ScreenStackRes, UiAction, UiActionEvent, UiHan
 
 use crate::keyed::KeyedChildren;
 use crate::kit::{self, GAP};
+use crate::scroll_mark::WholeLines;
 use crate::setup_labels::SetupLabels;
 use crate::widgets::{
     ScreenColors, breaks_words, button, column, framed_button, label, line, part, part_as, relabel, role, scroll_box, set_disabled, set_label,
@@ -430,7 +431,7 @@ pub(crate) fn spawn_setup_screen(mut commands: Commands, colors: Res<ScreenColor
         let page = Node { width: text_px(PAGE_WIDTH), max_width: Val::Percent(100.0), min_height: Val::Px(0.0), ..column(GAP[2]) };
         let page = commands.spawn((part("sf-setup-page"), page, ChildOf(frame.body))).id();
         let body = Node { flex_grow: 0.0, flex_basis: Val::Auto, min_height: Val::Px(0.0), row_gap: text_px(GAP[1] * 2.0), padding: UiRect::right(text_px(GAP[1] * 2.0)), ..scroll_box() };
-        let body = commands.spawn((part("sf-setup-body"), body, ScrollArea, ScrollPosition::default(), ChildOf(page))).id();
+        let body = commands.spawn((part("sf-setup-body"), body, ScrollArea, WholeLines::default(), ScrollPosition::default(), ChildOf(page))).id();
         let [note, bad, paths] = ["sf-setup-note", "sf-setup-bad", "sf-setup-paths"].map(|name| spawn_text(&mut commands, body, name, &colors));
         let hint = spawn_small(&mut commands, body, "sf-setup-hint", &colors);
         let field_line = commands.spawn((part("sf-setup-field-line"), line(), ChildOf(body))).id();

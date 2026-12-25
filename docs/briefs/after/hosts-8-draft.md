@@ -2,6 +2,19 @@
 
 Not part of the build. Goes away when the slice is in.
 
+## Read for it on the 25th (nothing of it built)
+
+- **More than the draft follows:** `BlowSounds` (`SoundTuning::from_values(switch, read)`), `EnemyBarsTuning::from_values(switch, read)`, `CombatDifficulty::assist` (`AssistTuning::from_values(read)`): one
+  `store.tune` each. `tune` takes the resource by value, so `CombatDifficulty` (assist, early buffer) needs a reborrow for its second call. `EnemyBarsPlugin` is the fifth plugin that calls `tuning::add`.
+- **Leaves `read_tunables`** (`mw_player_bevy/src/combat.rs:352`): thud, npc, data (lean), flinch, sounds, bars, difficulty, lock. **Stays:** all of `CombatTuning` (`hit_feel` and the five switches too) and
+  `ModernRules`. The game registers every `combat.*` itself (`register_tunables`), so "a resource without a registered tunable stays" changes nothing there.
+- **Tests that add `read_tunables` by hand:** `mw_player_bevy/src/tests_files.rs:136` reads `CombatDifficulty::assist`: it needs `CombatSettingsPlugin` in place of the `init_resource`. `encumbrance.rs:82` and
+  `mw_exterior_bevy/src/level/sparring_lab.rs:226` read `CombatTuning` only, as far as read.
+- **Time:** values arrive in `PreUpdate` (after `Bind`), before the fixed loop; today in `Update`, after it.
+- **The sample** (`sf_sample/src/foes.rs:39`, `tune` `:50`): thuds are obeyed (`feel::thuds`, and `combat.feel.rumble.enabled` also gates the rumble of a hit). The lean works only for a sheet with a `lean` line, and
+  none of the sample's has one: a mod's could. `HudPlugin` adds `EnemyBarsPlugin`, so `combat.hud.*` looks obeyed too: check that a bar shows, then register it. Not obeyed: lock, soft aim, assists, flinch, sounds.
+  Registration must come before `apply_mod_values` in `SamplePlugin::build`. The comment on top of `base/assets/records/tunables.ron` names what can be set.
+
 ## `superfargoth/crates/sf_combat_bevy/src/tuning.rs`
 
 ```rust
