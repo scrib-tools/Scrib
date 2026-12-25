@@ -93,6 +93,9 @@ pub struct SwingState {
     pub mov: RuleKey,
     pub start: Tick,
     pub plan: SwingPlan,
+    /// [`crate::Contact::drawn`].
+    #[serde(default)]
+    pub drawn: Option<f32>,
     /// `(hit row, defender)` pairs that landed: each lands once.
     pub landed: SmallVec<[(u8, CharacterId); 4]>,
     /// Hit rows whose window opened (their stamina is charged), a bit per row.

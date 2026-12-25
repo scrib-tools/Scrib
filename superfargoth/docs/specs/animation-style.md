@@ -341,6 +341,10 @@ per tier (High, 4060 laptop) into `docs/ledger/perf.md`.
 
 ## As built
 
+- **A second gait set (2026-12-25)** is no style class: the shipped humanoid graph plays Morrowind's walk and run since 9 December, so
+  `loco.<gait>.cycle` is in no compiled graph and a remap of it would change nothing. The graph holds `gait.new` beside them, behind a
+  parameter that follows the live switch `anim.gait.new_loops` (`ParamSpec::switch`, `sf_anim_bevy/src/param_switch.rs`).
+
 - **AN14a (2026-11-26), `sf_anim_graph::style`:** as designed above, with these differences. `StyleTable::parse` is
   behind the crate's `bake` feature (`ron` is optional there); every type is postcard-serialisable, so the runtime
   either loads a cooked table or the glue turns the feature on (AN22a decides). `choose` takes
