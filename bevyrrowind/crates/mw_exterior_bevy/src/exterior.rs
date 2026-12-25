@@ -1037,7 +1037,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
             .add_systems(Update, capture)
             .add_systems(OnEnter(WorldAlive), |mut s: ResMut<Streaming>| s.begin_burst());
     }
-    perf.add_plugins(&mut app)?;
+    perf.add_plugins(&mut app, crate::quality_presets::CATALOG)?;
     // The GI's GPU timer (`gi: probe_update ...` log); benchmark runs already have it.
     if gi && !app.is_plugin_added::<bevy::render::diagnostic::RenderDiagnosticsPlugin>() {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
@@ -1984,7 +1984,7 @@ pub(crate) struct LevelSurface;
 /// Surface weather W5a: decodes the cover looks' textures for `sf_surface_bevy`'s layer array
 /// (the original `.dds`/`.tga`, as the terrain layers read them: the de-lit KTX2s would need a
 /// BC7 decoder). A look whose albedo can't be read is dropped (no cover look on its channel).
-fn surface_cover(vfs: &Vfs, layers: &[Option<sf_surface_bevy::cover::SurfaceLayer>; 2]) -> sf_surface_bevy::CoverLayers {
+fn surface_cover(vfs: &Vfs, layers: &[Option<sf_surface_bevy::cover::SurfaceLayer>; sf_surface_bevy::cover::CoverChannel::COUNT]) -> sf_surface_bevy::CoverLayers {
     use sf_surface_bevy::cover::{CoverSource, LayerImage};
     let decode = |path: &str| -> Option<LayerImage> {
         let p = sf_vfs::VfsPath::new(path).ok()?;

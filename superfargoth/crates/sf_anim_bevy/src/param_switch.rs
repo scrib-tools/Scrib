@@ -23,8 +23,17 @@ pub const NEW_LOOPS: Def<bool> = def!(bool "anim.gait.new_loops" = false)
     .net(Net::Presentation)
     .lifetime(Lifetime::Live);
 
+/// `anim.steps.clip_parts`: graphs that hold the first and the last step of a gait as states of their own play them.
+// spec: superfargoth/docs/specs/foot-steps.md
+pub const CLIP_PARTS: Def<bool> = def!(bool "anim.steps.clip_parts" = false)
+    .help("A body that sets off or stops plays the first and the last step of its own walk, where the walk has them and the way fits (off: it goes straight into the loop and out of it)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
 /// The switches the engine declares for graphs to follow, for the game catalog.
-pub const SWITCH_TUNABLES: &[&dyn AnyDef] = &[&NEW_LOOPS];
+pub const SWITCH_TUNABLES: &[&dyn AnyDef] = &[&NEW_LOOPS, &CLIP_PARTS];
 
 fn follow(animator: &mut Animator, tunables: &Tunables) {
     let Animator { asset, instance, .. } = animator;

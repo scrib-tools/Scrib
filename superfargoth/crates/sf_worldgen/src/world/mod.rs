@@ -201,6 +201,8 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
     let cover = cover.map(|text| cover::CoverFile::parse_toml(&text).map(|_| text)).transpose()?;
     let materials = r.materials.as_ref().map(|name| std::fs::read_to_string(req.recipe.with_file_name(name))).transpose()?;
     let materials = materials.map(|text| materials::MaterialsFile::parse_toml(&text).map(|_| text)).transpose()?;
+    let bridges = r.bridges.as_ref().map(|name| std::fs::read_to_string(req.recipe.with_file_name(name))).transpose()?;
+    let bridges = bridges.map(|text| crate::bridges::BridgesFile::parse_toml(&text).map(|_| text)).transpose()?;
     if species.is_none() && r.values.keys().chain(req.sets.iter().map(|(k, _)| k)).any(|k| k.starts_with("scatter.")) {
         return Err(Error::Invalid("world recipe: a scatter value without a species file".into()));
     }
@@ -370,6 +372,17 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
         }
         None => materials::clear(out)?,
     }
+    match &bridges {
+        Some(text) => {
+            std::fs::write(out.join(crate::bridges::FILE), text)?;
+            names.push(crate::bridges::FILE.into());
+        }
+        // An earlier bake's: this world has none now.
+        None => match std::fs::remove_file(out.join(crate::bridges::FILE)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        },
+    }
     if let Some(text) = &species {
         std::fs::write(out.join(scatter::SPECIES_FILE), text)?;
         names.push(scatter::SPECIES_FILE.into());
@@ -440,5 +453,7 @@ fn hash_files(dir: &Path, names: Vec<String>) -> Result<(BTreeMap<String, String
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_damage;
 #[cfg(test)]
 mod tests_sculpt;

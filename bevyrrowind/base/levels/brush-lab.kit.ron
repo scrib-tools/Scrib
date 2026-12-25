@@ -1,0 +1,21 @@
+// The brush lab's switches and questions (scene `level-brush-lab`), on the panel (Insert).
+Kit(
+  title: "Brush lab",
+  sections: [
+    ( name: "People who touch", rows: [
+      Toggle( id: "on", label: "People give way when touched", tunable: "body.brush.enabled" ),
+      Toggle( id: "feet", label: "People catch themselves with steps", tunable: "body.stumble.enabled" ),
+      Slider( id: "give", label: "Strength of a touch", tunable: "body.brush.give", min: 0, max: 1, step: 0.05 ),
+      Slider( id: "trunk", label: "Stiffness of the shoulders", tunable: "body.brush.trunk_full_ns", min: 10, max: 400, step: 10, unit: "N s" ),
+      Slider( id: "least", label: "Slowest touch that is felt", tunable: "body.brush.least_mps", min: 0, max: 3, step: 0.1, unit: "m/s" ),
+      Slider( id: "again", label: "Time before the next touch", tunable: "body.brush.again_s", min: 0, max: 5, step: 0.1, unit: "s" ),
+    ]),
+  ],
+  checks: [
+    ( id: "PH-BRUSH", look_for: "watch the front row from left to right with the switch on, then off; then walk, run and sprint into people yourself", questions: [
+      "Do people give way with the shoulder that was touched?",
+      "Does a walk cost a small step, and a sprint a stumble or a fall?",
+      "Does the crowd behind look alive when somebody walks through it, not twitchy?",
+    ]),
+  ],
+)

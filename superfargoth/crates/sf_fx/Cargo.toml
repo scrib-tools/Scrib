@@ -23,5 +23,8 @@ sf_coords = { workspace = true, optional = true }
 sf_records.workspace = true
 sf_tunables.workspace = true
 
+[dev-dependencies]
+sf_damage.workspace = true
+
 [lints]
 workspace = true

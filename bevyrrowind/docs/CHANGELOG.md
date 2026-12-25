@@ -2,6 +2,8 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Moss in the surface shader, on what stands still (`surface.moss.enabled`, off; no picture is loaded and no scene exists yet).
+- 2026-12-25 A keyboard on the screen for typing a name with a controller (`ui.typing.enabled`, off; on in `level-spellmaking`); its letters are records (`type_keys.ron`: QWERTY, AZERTY, ABC). Unseen.
 - 2026-12-25 Characters press the print of their own foot in snow and ash (`surface.prints.enabled`, off); scene `level-foot-shapes`; a level file can ask for lying snow or ash (`cover`) and for rows of prints (`prints`)
 - 2026-12-25 Made-up worlds: grass is drawn at last (BG-580: it waited for ground layers such a world does not list), and the ground is made of materials by climate, rock, slope, water, roads and fields (`<world>.materials.toml`, `world-ground`). Unseen.
 - 2026-12-25 The ready-made human: 21 sliders by name (height, weight, muscle, age, jaw, nose ...) solved from measured bodies, ten ready people, limits; records in `human.ron`. Tested on the made-up body only.
