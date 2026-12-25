@@ -49,6 +49,9 @@ as in the cloud); pictures since the last two merges and since the hint of the l
 - The target is filled, with a dark edge, as the pins are (BG-441). Without a bake the player reads what to choose in Options, not a command (the command is in the log).
 - A click on "Zoom in" no longer brings the pad's ring for a player with a mouse.
 Try: M in the game; demo page `map`.
+Ran green on the 25th, 07:45 Bangkok: clippy `-D warnings` of `sf_ui_screens` and `mw_rpg_bevy` and the `map_ui` tests of `mw_rpg_bevy` (before the last merge of `claude/ui`);
+`sf_ui_screens` map, legend, sizes, idle, pad, list, craft, dialogue (on the merge). Pictures of `map`: no fault found. **Not seen:** the names over real, dark land (the demo has blank
+paper only) and the target's mark; look at both in the next game build.
 
 **Next.** Spellmaking (`S/compose_screen.rs`) onto the grid of a full screen, off in the game (`spellmaking.enabled`); then `claude/after-weather`.
 
