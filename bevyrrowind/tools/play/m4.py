@@ -2,18 +2,30 @@
 # cave falls and is searched, the first job is done and paid, her things are sold, a shield is bought and worn, then the second smuggler of
 # the same cave. No console, no extra health: who dies loads the last save, as a player would, and the count of deaths is printed.
 # Not in it: ten lessons and the level-up cost more gold than this earns (their steps: m45.py). About fifteen minutes. Exit code 1 on a fail.
-#   python bevyrrowind/tools/play/m4.py
-import time
+#   python bevyrrowind/tools/play/m4.py [console line ...]     a line, e.g. "set combat.lean.enabled true": a setting, run after New Game, said in the log
+import re, sys, time
 from drive import *
 from m1 import new_game, save, to_menu
 from m2 import dead, go_through, gold, goodbye, job, ride, talk
 from m3 import CAVE, FOE, duel, hits_by
 import m1
 
-SECOND, SMITH, TOWN = 'melar baram', 'wayn', 'Seyda Neen'
+SECOND, SMITH, TRAINER, TOWN = 'melar baram', 'wayn', 'hasphat antabolis', 'Seyda Neen'
 WARES = ['Chitin Dagger', 'Netch Leather Boots', 'Common Shirt', 'Common Pants']  # what the first smuggler carries
 GEAR = ['Steel Tower Shield']  # what the guild's smith has and a first job pays for
+STEPS = (.2, .3, -27.8), (-1.6, -2.8, -30.2)  # the wooden steps down to the second one: the navmesh has a gap in them (BG-568)
 deaths = 0
+
+
+def down(who):
+    """Down the steps by hand, until `who` is near or the lower floor is reached."""
+    if feet()[1] < -2.3 or not walk(STEPS[0], .5, 60):
+        return
+    for _ in range(8):
+        look([STEPS[1][0], camera()[0][1], STEPS[1][2]], 2)
+        press('KeyW', ms=350)
+        if feet()[1] < -2.3 or (nearest(who) or (0,))[0] < 5:
+            return
 
 
 def fight(who, tries=5):
@@ -24,7 +36,13 @@ def fight(who, tries=5):
         foe = until(lambda: nearest(who), 20)
         step(f'{who} is there', foe)
         before = len(hits_by(who))
-        walk(foe[1], 6, 90)
+        if who == SECOND:
+            down(who)
+            foe = nearest(who)
+        end = time.time() + 90
+        while time.time() < end and foe and foe[0] > 7:  # they come too: a look every two seconds, else the first blow falls on the way
+            walk(foe[1], 6, 2 if foe[0] < 15 else 20)
+            foe = nearest(who)
         won = duel(150, who)
         took = [(round(d, 1), how) for d, how in hits_by(who)[before:]]
         print(time.strftime('%T'), 'blows of', who, took, flush=True)
@@ -98,6 +116,31 @@ def deal(names, mine, tries=3):
     return staged
 
 
+def lesson():
+    """Buys the dearest lesson the purse can pay. Ten lessons in the class's skills cost about 3,600 gold, so the level itself is not in this run."""
+    talk(TRAINER)
+    step('training opens', click('Training', True) and until(lambda: find('Your gold'), 5))
+    had, rows = gold(), {}
+    all_ = texts()
+    for y, x, name in all_:  # a row is a skill's name with its price on the same line
+        price = [t[2] for t in all_ if abs(t[0] - y) < 12 and t[1] > x and re.fullmatch(r'\d+( gold)?', t[2])]
+        if price and re.match(r'[A-Z][a-z]', name):
+            rows[name] = int(price[0].split()[0])
+    print(time.strftime('%T'), 'lessons', rows, 'gold', had, flush=True)
+    can = [n for n, p in rows.items() if p <= had]
+    if not can:
+        shot('m4-lesson')
+        step('a lesson the purse can pay', False, [t for t in words()][:60])
+    skill = max(can, key=rows.get)
+    click(skill)
+    until(lambda: find('Yes', True), 2, .1)
+    click('Yes', True)
+    step(f'a lesson in {skill} is paid', until(lambda: gold() == had - rows[skill], 5), f'{had} -> {gold()}')
+    click('Close', True)
+    time.sleep(.6)
+    goodbye()
+
+
 def wear(name):
     """Opens the bag and goes right through the clothes and armour until the focused thing is `name`, then puts it on."""
     key('KeyI')
@@ -120,6 +163,8 @@ if __name__ == '__main__':
     m1.DATA = OUT / time.strftime('m4-%m%d-%H%M%S')
     to_menu()
     new_game()
+    for line in sys.argv[1:]:
+        print('CONSOLE', line, console(line), flush=True)
     start_gold = gold()
     go_through('outside', CAVE, 'into the cave')
     step('the first smuggler falls', fight(FOE), f'{deaths} deaths')

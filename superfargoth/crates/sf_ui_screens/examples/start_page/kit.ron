@@ -1,0 +1,16 @@
+(
+    title: "Start page",
+    sections: [(name: "Start page", rows: [
+        Choice(id: "state", label: "State", action: Some("start_page.state"), options_from: Some("start_page.states")),
+    ])],
+    checks: [(
+        id: "UI-START",
+        look_for: "Go through the states and use the buttons.",
+        questions: [
+            "Is it clear in every state what to press next?",
+            "Does Details tell you enough about a part that failed or was left for later?",
+            "Can you add, switch and order mods without being told how?",
+            "Do you want this page at every start of the game?",
+        ],
+    )],
+)

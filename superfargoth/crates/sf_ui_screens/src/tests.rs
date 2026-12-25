@@ -4960,6 +4960,10 @@ mod tests_standing;
 mod tests_map;
 #[path = "tests_setup.rs"]
 mod tests_setup;
+#[path = "tests_start.rs"]
+mod tests_start;
+#[path = "tests_start_run.rs"]
+mod tests_start_run;
 #[path = "tests_stick.rs"]
 mod tests_stick;
 #[path = "tests_pad.rs"]

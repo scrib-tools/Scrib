@@ -18,7 +18,10 @@ bevy_hanabi.workspace = true
 bevy_light.workspace = true
 bevy_math = { workspace = true, features = ["std"] }
 bevy_reflect = { workspace = true, features = ["std"] }
+bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+sf_coords.workspace = true
+sf_fx = { workspace = true, features = ["bevy"] }
 sf_fx_bevy.workspace = true
 sf_render_order_bevy = { path = "../sf_render_order_bevy", version = "0.1.0" }
 sf_tunables.workspace = true
@@ -28,7 +31,7 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts"] }
-sf_coords.workspace = true
+sf_records.workspace = true
 # The origin-shift test runs on real grid cells.
 sf_world_bevy.workspace = true
 wgpu = { workspace = true, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }

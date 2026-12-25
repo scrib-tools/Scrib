@@ -72,10 +72,14 @@ def cast_guarded(who=FOE, seconds=20):
 
 def duel(seconds=90, who=FOE):
     """Wins the fight as a careful player does: guards her blows until her chain of them is over, then answers with two swings."""
-    before, end = dead(who), time.time() + seconds
+    # Lines, not the number in them: after a quickload the game counts from 0 again, and a second win read as a lost fight (BG-575).
+    falls = lambda: log().count(f'{who} dead: ')
+    before, end = falls(), time.time() + seconds
     swings = lambda: log().count(f'combat hit: {who}') + log().count(f'combat whiff: {who}')
-    while time.time() < end and dead(who) == before and not find('You have died'):
+    while time.time() < end and falls() == before and not find('You have died'):
         face_foe(not locked(), who)
+        if not until(lambda: locked() or face_foe(False, who) and locked(), 2, .05):
+            continue  # a guard without the lock stays where the body faces: her blows came from the back (BG-436)
         ex('send_mouse_button', button='Right', duration_ms=4000)
         seen, last, hold = swings(), None, time.time() + 4
         while time.time() < hold and not (last and time.time() - last > .7):
@@ -90,7 +94,7 @@ def duel(seconds=90, who=FOE):
         for _ in range(2):
             ex('click_mouse', button='Left')
             time.sleep(.5)
-    return dead(who) > before
+    return falls() > before
 
 
 if __name__ == '__main__':

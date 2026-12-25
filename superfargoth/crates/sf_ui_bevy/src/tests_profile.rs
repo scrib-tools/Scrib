@@ -198,11 +198,18 @@ fn settings_and_bindings_survive_a_restart() {
     assert!(app.world().resource::<UiProfile>().dirty);
     assert!(!saved.exists(), "not written while the menu is open");
 
-    // Leaving the menu writes the profile once.
+    // Leaving the menu writes the profile once. That fails (something has the name of the new file): it is tried again at the exit.
+    let blocked = saved.with_extension("toml.new");
+    std::fs::create_dir_all(&blocked).unwrap();
     app.world_mut()
         .resource_mut::<ScreenStackRes>()
         .0
         .pop(Layer::Menu);
+    app.update();
+    let ui_profile = app.world().resource::<UiProfile>();
+    assert!(!ui_profile.dirty && ui_profile.last_error.is_some());
+    std::fs::remove_dir(&blocked).unwrap();
+    app.world_mut().write_message(AppExit::Success);
     app.update();
     let ui_profile = app.world().resource::<UiProfile>();
     assert!(

@@ -23,6 +23,7 @@ pub const SETTING_KIND: &str = "ui.setting";
 /// Setting presets (graphics Low..Ultra); `ui.preset` is the layout preset.
 pub const SETTING_PRESET_KIND: &str = "ui.setting_preset";
 pub const OPTION_PAGE_KIND: &str = "ui.option_page";
+pub const MENU_ENTRY_KIND: &str = "ui.menu_entry";
 
 /// Registers only `ui.option_page`: for a game that takes the pages' order from its mods and builds its settings itself
 /// ([`crate::UiRegistry::set_option_pages`]).
@@ -30,10 +31,11 @@ pub fn register_option_page_kind(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<OptionPageDef>(OPTION_PAGE_KIND)
 }
 
-/// Registers only `ui.screen`: for a game that takes its screens from its mods and the rest of its UI itself
+/// Registers only `ui.screen` and `ui.menu_entry`: for a game that takes its screens from its mods and the rest of its UI itself
 /// ([`crate::UiRegistry::extend_screens`]).
 pub fn register_screen_kind(db: &mut RecordDb) -> Result<(), RecordError> {
-    db.register_serde::<ScreenDef>(SCREEN_KIND)
+    db.register_serde::<ScreenDef>(SCREEN_KIND)?;
+    db.register_serde::<MenuEntryDef>(MENU_ENTRY_KIND)
 }
 
 /// Registers every UI kind as a serde kind. Call once before loading mods.
@@ -312,6 +314,24 @@ pub struct OptionGroupDef {
     /// Setting keys, from top to bottom; one that does not exist is passed over.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rows: Vec<String>,
+}
+
+/// `ui.menu_entry`: an entry of a menu, and where it stands. The record's id is free (`pause.save`); what an entry does is the
+/// menu's host's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MenuEntryDef {
+    /// The menu it is in, by its screen's id (`pause`).
+    pub menu: String,
+    /// The word of what it does; the menu's host says which there are.
+    pub entry: String,
+    /// Lower first; ties stand in load order.
+    pub order: i32,
+    /// It stands apart from the others, smaller: a window that is not what the menu is for.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub aside: bool,
+    /// The action (`context.action`) that does the same: while the player's device has a key for it the menu leaves the entry out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
 }
 
 /// `ui.setting`: a setting the framework renders (MCM equivalent).
