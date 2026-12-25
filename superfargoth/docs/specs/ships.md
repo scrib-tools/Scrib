@@ -80,7 +80,8 @@ research of 25 November says of them was not checked again; no claim on the page
 ### Aboard (slice 4)
 
 - **A ladder is a station that works nothing**, its record a `Ladder` slot (`sf_interaction_bevy::ladder`). `berth` moves its frame with the hull,
-  and the climber hangs on that frame, so they ride along. Its foot lies under water, where a swimmer reaches it; its top entrance is on deck.
+  and the climber hangs on that frame, so they ride along (`reanchor`: a claim ends when its
+  object moves too far, and a ship's way is not that). Its foot lies under water, where a swimmer reaches it; its top entrance is on deck.
 - The sample's ship has a gap in the rail above each: one walks or jumps off there.
 - With option B a ship under sail does sail away from who fell off: not solved.
 
