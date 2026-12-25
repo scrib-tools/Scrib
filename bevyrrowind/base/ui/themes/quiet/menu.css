@@ -51,7 +51,9 @@
     background-color: var(--quiet-accent);
 }
 
+/* Where a save was made can be long: it wraps before the picture at the right (42vh wide), also on a 16:10 window. */
 .modern .sf-main-menu-detail {
+    max-width: 57vw;
     color: var(--quiet-muted);
     font-size: var(--text-small);
 }
