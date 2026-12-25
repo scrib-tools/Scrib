@@ -793,7 +793,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
             ..sf_atmos_bevy::sf_atmos::StormShape::default()
         }));
         app.add_plugins(crate::fog_ground::FogGroundPlugin);
-        app.add_plugins(crate::strike_land::StrikeLandPlugin { store: options.store.clone(), manifest: manifest.clone() });
+        app.add_plugins(crate::strike_land::StrikeLandPlugin { store: options.store.clone(), manifest: manifest.clone(), world: options.worldgen.as_ref().map(|w| w.ground.clone()) });
         if !perf.off.has(Part::FarShadows) {
             app.add_systems(
                 PostUpdate,

@@ -42,16 +42,17 @@ towns, whether their names overlap on the panel, and the printed warnings. All n
 for four hours" (a parked patch, `WeatherState::park`), and a called strike takes the storm that drifts over its place. Saves: `sf/weather` is v3
 (parked patches), older saves open through a step; new golden `weather-v3.sfsave`. Green on the 25th: clippy of the five touched crates, the named tests of sf_weather, sf_weather_bevy, sf_weathermap_bevy, the saves and the lab level.
 
-**Which worlds feed the land to the weather** (owner's question, 12:15; read in the code, never run in a window):
-- A level with `climates` and a `relief` in its file: yes (`weather-lab`, tested).
-- Morrowind's island: yes, from its baked terrain (`strike_land.rs` `lay_under`). Needs the bake, so no test here has run it.
-- A generated world (`scene world-walk`): **half.** Its own baked terrain is what `strike_land.rs` reads, but the climate squares under it are still
-  Morrowind's regions (`WeatherSetup::raster`, built from the game's cells, `mw_environment_bevy/src/weather.rs`), and so is the raster's extent.
-- One mechanism, two worlds: test `each_worlds_own_land_steers_the_same_weather` (`sf_weather/src/tests/land.rs`).
+**Which worlds feed the land to the weather** (owner's question, 12:15; tests only, never run in a window):
+- A level with `climates` and a `relief` in its file: yes (`weather-lab`).
+- Morrowind's island: yes, from its baked terrain (`strike_land.rs`). Needs the bake, so no test here has run it.
+- A generated world with a `climate/` folder (`scene world-walk`, `-volcano`, `-dry`): **yes, new.** Its own climates and heights, also for lightning; before, it had
+  Morrowind's regions and heights. Which class of land has which weather: `bevyrrowind/base/weather/world-classes.ron`, chances in `world-climates.ron` (guesses).
+  Try: `scene world-walk --set weather.moving=true --set weather.map.enabled=true`. The scene holds clear weather (`--weather clear`), so only what drifts is seen.
+  The console says `world climates: ...` at the start. This also changes the weather of generated worlds while `weather.moving` is off.
+- Spec: `patches.md` "Every world".
 
 **Next:**
-0. **First: a generated world's own climates.** `WeatherSetup` takes a raster from the world's pack instead of the game's cells, as `draw` does for a level;
-   `sf_worldgen/src/climate.rs` has the climate per place; which of its climates is which weather record belongs in a text file. Test on a small made-up pack.
+0. A world's own wind: `climate.wind_toward_deg` of its recipe should steer the main weather's `drift_deg` (both blow about east today).
 1. The laptop starts `level-weather-lab` once and reads the log (visual-checks WE-27).
 2. **What people say follows the weather**: a fact `world.weather` for rule files. The key is known (`sf_rpg/src/rules/facts.rs`), nobody answers it (looked at on the
    25th, nothing built). It has to be the weather over the player, patches included (`WorldWeatherMap::under_patches`), not the region's own.

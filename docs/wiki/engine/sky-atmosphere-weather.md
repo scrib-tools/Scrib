@@ -114,6 +114,7 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   `bevyrrowind/crates/mw_exterior_bevy/src/strike_land.rs`, or a drawn land's `relief`).
   Live factors on the patches: `weather.patches.amount/size/speed/land`; one put over a place for a time: `WeatherRequest`
   (`sf_weather_bevy/src/request.rs`), from a rule file's effect `Weather(..)`, the console's `weather.park` or the lab's panel.
+  A generated world has its own climates and heights: `sf_weather/src/classes.rs`, `mw_environment_bevy/src/world_climates.rs`, `bevyrrowind/base/weather/world-classes.ron`.
   Where the player stands: `WorldWeatherMap::under_patches`. A patch's own lightning: `sf_weather/src/storm.rs`; the ground its
   rain wets: `sf_surface/src/rained.rs` (128 m nodes, not saved: a loaded game steps the last hours again).
 - **Weather.** `WeatherPlugin` (`superfargoth/crates/sf_weather_bevy/src/lib.rs:184`): `evaluate` into
