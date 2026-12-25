@@ -5,6 +5,12 @@ Weight. They are cut from the stand-in figures, so they are as square as those. 
 
 Researched: yes. Spec `superfargoth/docs/specs/human-dress.md`. Off in the game (`character.human.enabled`). Nobody has seen it drawn. CI never ran; `cargo hakari` is not installed here.
 
+Green here: `level-human` (6 tests), `sf_human` `fit::` and `parts::` (9), `sf_human_bevy` (9), `sf_level`, clippy of these crates and of `mw_fx_bevy`, `mw_exterior_bevy`.
+The merge brings `claude/after-human-core` up to 85a50795b (scene, converter). MERGED: `claude/after-human-dress`, `claude/after-human-core`.
+
+**Red in `claude/after`, not from here (lane `touch` or `fall-leaves`):** `mw_fx_bevy` `tests::every_shipped_file_is_a_playable_effect`: "records/fx/smoke_column.ron: smoke_column starts", 0 emitters
+instead of 1. Cause not looked for; the effect files and `sf_fx*` are the same here as in `claude/after`. The other tests of that crate passed.
+
 **Built:** `sf_human/src/fit/` (`bind`, `wear`), garments as rows in `superfargoth/base/framework/human/wardrobe.ron`. New in this run: `parts.ron` beside it says which joints make torso,
 seat, arms, hands, legs, feet and scalp (`sf_human/src/parts.rs`, `HumanModel::add_parts`, done by `HumanLibrary` for every model): the real body names none of them. A level's `humans` have
 `worn`; a kit row `human.wear.<garment>` is a switch; wardrobe and parts come through the VFS, a mod's wins, live (`mw_fx_bevy/src/human.rs`).

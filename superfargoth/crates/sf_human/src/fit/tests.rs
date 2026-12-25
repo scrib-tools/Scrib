@@ -85,12 +85,12 @@ fn people() -> Vec<(&'static str, HumanShape)> {
 fn dressed(cloth: &HumanModel, model: &HumanModel, names: &[&str]) -> (Vec<Arc<BoundGarment>>, FitSettings) {
     let wardrobe = Wardrobe::framework().unwrap();
     let parts = crate::Parts::framework().unwrap();
-    let named = |m: &HumanModel| {
+    let parted = |m: &HumanModel| {
         let mut m = m.clone();
         m.add_parts(&parts);
         m
     };
-    let (cloth, model) = (&named(cloth), &named(model));
+    let (cloth, model) = (&parted(cloth), &parted(model));
     let bound = names.iter().map(|n| Arc::new(bind(model, &Arc::new(wardrobe.garment(cloth, n).unwrap().unwrap()), &wardrobe.fit).unwrap()));
     (bound.collect(), wardrobe.fit)
 }
