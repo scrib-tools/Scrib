@@ -14,7 +14,7 @@ use crate::created::CreatedRecords;
 use crate::effects::test_records::words_db;
 
 fn app() -> App {
-    let db = words_db(&[]);
+    let db = words_db(&[&mw_base::GAME.text("records/magic_window.ron")]);
     let mut app = App::new();
     app.add_plugins((TimePlugin, TunablesPlugin))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
