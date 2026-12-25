@@ -203,8 +203,8 @@ fn a_spell_is_made_with_the_pad_alone() {
     assert_eq!((screen.focus(), screen.model.entries.len()), (Some(ComposePart::Value(row::RANGE)), 1), "its values");
     let screen = after(&mut app, &[DPadDown, DPadRight, DPadRight]);
     assert_eq!(screen.model.rows.iter().find(|r| r.key == row::LOWEST).unwrap().text, "3");
-    // Back closes the values, not the screen; then down past the name to Buy.
-    let screen = after(&mut app, &[GamepadButton::East, DPadDown, DPadDown]);
+    // Back closes the values, not the screen; then over to the right, to Buy.
+    let screen = after(&mut app, &[GamepadButton::East, DPadRight]);
     assert_eq!((screen.focus(), screen.model.open, screen.model.ready), (Some(ComposePart::Make), None, true), "{:?}", screen.model);
     let price: u64 = total(&screen.model, "Price").parse().unwrap();
     tap(&mut app, South);
