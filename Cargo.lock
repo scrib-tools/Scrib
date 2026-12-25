@@ -14206,6 +14206,7 @@ dependencies = [
  "bstr",
  "bytemuck",
  "byteorder",
+ "cc",
  "cipher",
  "concurrent-queue",
  "constant_time_eq",
