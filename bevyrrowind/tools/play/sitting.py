@@ -1,6 +1,6 @@
 # sitting.py: opens the test levels of the owner's sitting (docs/reviews/sitting-2026-12-24.md) and proves that what a row asks can be done
 # there: the body moves, the row's switch takes both values, no error in the log. No verdict on the look.
-#   python bevyrrowind/tools/play/sitting.py sparring|sun|person|touch|swash|coast|fire      one level each, under a minute
+#   python bevyrrowind/tools/play/sitting.py sparring|sun|person|touch|swash|coast|fire|cloth|porch      one level each, under a minute
 import os, re, sys, threading, time
 from drive import *
 
@@ -155,6 +155,29 @@ def fire():
         switch('weather.precip.landing', on)
         view('rain-landing-' + on, (0, 1.2, 6), (0, 0, 3), 4)
     switch('mw.particles.gpu', 'false', 'true')
+
+
+def cloth():
+    opens('level-cloth-lab')
+    for name in ('cloth.enabled', 'cloth.touch'):
+        switch(name, 'false', 'true')
+    view('cloth-all', (16, 5, -3), (0, 2.2, -3), 3)
+    view('cloth-lamp', (4.5, 1.7, -9.5), (0, 1.2, -10.5))
+    view('cloth-banner', (4.5, 1.8, 5.5), (0, 1.8, 6.5))
+    print('\n'.join(l for l in said(0) if 'cloth' in l)[:900], flush=True)
+    jump(3, 6.5, (0, 1.5, 6.5))
+    press('KeyW', ms=1200)  # through the banner
+    shot('sitting-cloth-through')
+    print('   walked to', feet(), flush=True)
+
+
+def porch():
+    opens('level-lamp-porch')
+    for on in ('false', 'true'):
+        switch('shadow.lamp.day_gate.by_sight', on)
+        view('porch-' + on, (6, 1.7, 5), (6, .6, 0), 3)
+    switch('shadow.lamp.enabled', 'false', 'true')
+    switch('shadow.lamp.mover_redraw.enabled', 'false', 'true')
 
 
 if __name__ == '__main__':
