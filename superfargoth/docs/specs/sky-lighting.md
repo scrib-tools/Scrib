@@ -225,14 +225,8 @@ What is *lit* stays physical; what is *drawn* is artistic where games are.
 
 Moved to [history](archive/sky-lighting-history.md#environment-map-refresh-lights1-2026-10-20).
 
-### Glare over silhouettes (2026-12-25, off: `sky.sun_glare.enabled`)
-The night pass draws the glow round the sun into sky pixels only, so a tree before the sun cuts it off. Ported from the Renzora engine
-(`b16ad202f`, `renzora_atmosphere/src/glare.{rs,wesl}`, MIT OR Apache-2.0): after the upscaler and before bloom, `measure` finds how much of the
-disk is seen (depth says sky, brightness says no cloud) into one pixel that settles over `settle_s`; `sun_glare` adds light by blending. Over the
-sky only a wide part, in proportion to the sky beside the sun; over all else that and the night pass's own glow, times the seen share, so nothing
-is drawn twice. No camera component, no pass while the sun is out of the picture, down, or the weather's glare is 0. None with MSAA, in a
-sub-viewport, orthographic. Known: where no sky is seen above the sun (deep in leaves) the wide part is missing; the edge between sky and
-silhouette has the depth's resolution under an upscaler. Cost not measured. Code: `sf_sky::glare`, `sf_sky_bevy/src/sun_glare.rs`.
+### Glare over silhouettes (off: `sky.sun_glare.enabled`)
+The glow round the sun goes over what stands before it: its own spec, `sun-glare.md`.
 
 ## Data model (`sf_sky`)
 

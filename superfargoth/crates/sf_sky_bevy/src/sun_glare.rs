@@ -1,4 +1,4 @@
-//! The sun's glare over what stands before it (spec: `docs/specs/sky-lighting.md`, "Glare over silhouettes"; the settings are
+//! The sun's glare over what stands before it (spec: `docs/specs/sun-glare.md`; the settings are
 //! `sf_sky::glare`). [`crate::night`] draws the glow around the sun into the sky, so a tree before the sun cuts it off like paper; in a
 //! lens it goes over the tree. After the temporal upscaler and before bloom, two small passes: `measure` finds how much of the disk
 //! is seen, into one pixel that settles over some frames, and `sun_glare` adds the light. GPU-timed together as `sun_glare`.
