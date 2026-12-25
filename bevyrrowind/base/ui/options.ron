@@ -11,6 +11,11 @@
     label: "set-theme", description: "set-theme-desc", page: "interface", group: "menu",
     kind: Choice(default: "golden", options_from: "ui.themes"),
   )),
+  // The sets are the `ui.frames` records of the game and its mods (`records/ui_themes.ron`); "default" is the one they prefer. Quiet and Classic use none of them.
+  define(kind: "ui.setting", id: "ui.frames.active", value: (
+    label: "set-frames", description: "set-frames-desc", page: "interface", group: "menu",
+    kind: Choice(default: "default", options: ["default"], options_from: "ui.frame_sets"),
+  )),
   define(kind: "ui.setting", id: "ui.size.text", value: (
     label: "set-text-size", description: "set-text-size-desc", page: "interface", group: "text",
     kind: Float(default: 1.0, min: 0.75, max: 1.5, step: Some(0.25)), format: percent,
@@ -46,6 +51,15 @@
     label: "set-rumble", description: "set-rumble-desc", page: "interface", group: "edges",
     kind: Bool(default: true),
   )),
+  define(kind: "ui.setting", id: "mw.combat.rules", value: (
+    label: "set-combat-rules", description: "set-combat-rules-desc", page: "gameplay", group: "fight",
+    kind: Choice(default: "morrowind", options: ["morrowind", "modern"]),
+  )),
+  define(kind: "ui.setting", id: "mw.combat.classic.difficulty", value: (
+    label: "set-damage-slider", description: "set-damage-slider-desc", page: "gameplay", group: "fight",
+    kind: Int(default: 0, min: -100, max: 100, step: 5),
+    visible_if: [(setting: "mw.combat.rules", is: "morrowind")],
+  )),
   define(kind: "ui.setting", id: "camera.edges.sprint", value: (
     label: "set-edges-sprint", description: "set-edges-sprint-desc", page: "interface", group: "edges",
     kind: Float(default: 1.5, min: 0.0, max: 2.0, step: Some(0.1)), format: percent,
@@ -73,6 +87,12 @@
   define(kind: "ui.setting", id: "camera.fov_deg", value: (
     label: "set-fov", description: "set-fov-desc", page: "gameplay", group: "view",
     kind: Float(default: 70.0, min: 30.0, max: 110.0, step: Some(1.0)),
+  )),
+  // The styles are `framework/human/look_styles.ron`: one more there is one more option here. Shown while people have such skin (`looks_option.rs`).
+  define(kind: "ui.setting", id: "character.looks.style", value: (
+    label: "set-skin", description: "set-skin-desc", page: "graphics", group: "details",
+    kind: Choice(default: "natural", options: ["natural", "painted"]),
+    visible_if: [(trait: "looks")],
   )),
   define(kind: "ui.setting", id: "save.autosave.interval_min", value: (
     label: "set-autosave-interval", description: "set-autosave-interval-desc", page: "gameplay", group: "saves",

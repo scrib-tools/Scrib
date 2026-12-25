@@ -206,7 +206,7 @@ the curated API (WoW's lesson). Per-mod UI time goes to `sf_diag`.
 Named UI actions (navigate, confirm, back, tab prev/next, context 1-4, open menu, open map)
 with KBM and gamepad defaults; **all rebindable, including menu open** (Elden Ring lesson).
 No virtual cursor: drag-and-drop has a focus equivalent (pick up, place), text entry has an
-on-screen keyboard and default names, held directions repeat. The last-used device switches
+on-screen keyboard ([pad-typing](pad-typing.md)) and default names, held directions repeat. The last-used device switches
 glyphs and focus visuals within the frame; it never swaps layout (BG3 lesson). Classic windows
 on gamepad: shoulder buttons cycle open windows, the d-pad moves inside one.
 
@@ -361,6 +361,19 @@ define(kind: "ui.theme", id: "dusk", value: (name: "Dusk at sea", stylesheet: "u
 - `ui.theme.active` holds the pick, live. The game names its own with an `sf.tunable` record. An unknown id shows the game's own,
   stays stored and is offered as "(not installed)".
 - A mod's `[ui] styles` sheets lie over every theme. Not read yet: `fonts` (it would repaginate books), `icons`, `sounds`, `presets`.
+
+### Frame sets
+
+The pictures around windows, boxes and buttons are the player's choice apart from the theme (2026-12-25; owner's words, comparison and reuse check: the game's spec `ui-golden.md` "Frame sets").
+
+```ron
+define(kind: "ui.frames", id: "driftwood", value: (name: "Driftwood", folder: "ui/frames/driftwood", prefer: 1, strip: true))
+```
+
+- `folder`: the pieces, by the names the game gives them; the game makes one sheet per set from it. `strip`: the set also draws the focused line.
+- A theme takes part by a sheet whose path holds `{frames}`: the id of the set in use stands there. No set: the sheet is left out.
+- `ui.frames.active` holds the pick, live; `default` is the set with the highest `prefer` (the later one of two equals), and so is an id no record has, which stays stored.
+- The list for a choice is `ui.frame_sets`.
 
 ### HUD layout
 

@@ -3,28 +3,28 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use bevy_asset::{AssetServer, Assets, Handle};
+use bevy_asset::{AssetId, AssetServer, Assets, Handle};
 use bevy_camera::Camera;
 use bevy_camera::primitives::Aabb;
 use bevy_camera::visibility::{InheritedVisibility, ViewVisibility, Visibility};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_hanabi::{CompiledParticleEffect, EffectAsset, EffectMaterial, EffectProperties, EffectSpawner, ParticleEffect, SpawnerSettings};
-use bevy_image::Image;
+use bevy_image::{Image, ImageLoaderSettings};
 use bevy_light::{AmbientLight, GlobalAmbientLight, PointLight};
 use bevy_log::{error, warn};
 use bevy_math::{Mat4, Vec3};
 use bevy_time::Time;
 use bevy_transform::components::{GlobalTransform, Transform};
 use sf_coords::WorldPos;
-use sf_fx::{Budget, EffectDef, Emission, EmitterDef, Facing, Light, Load, Spawn};
-use sf_render_order_bevy::{DrawBand, Lamp, Landing, LightItem, SceneDepth, SkyIrradiance, TranslucentFog, lamp_light, light_of, light_pairs, view_ambient};
+use sf_fx::{Budget, EffectDef, Emission, EmitterDef, Facing, Light, Load, Shape, Spawn};
+use sf_render_order_bevy::{DrawBand, EyeMedium, Lamp, Landing, LightItem, SceneDepth, SkyIrradiance, TranslucentFog, lamp_light, light_of, light_pairs, view_ambient};
 use sf_view_bevy::{GameView, Offscreen};
 use sf_wind_bevy::{WindField, WindOrigin};
 use sf_world_bevy::big_space::grid::cell::CellCoord;
 use sf_world_bevy::{WorldPosOf, WorldspaceRoot, to_grid};
 
-use crate::effects::{Lands, Numbers, Variant};
+use crate::effects::{Key, Lands, Numbers, Variant};
 use crate::ready::Compiling;
 use crate::{FxKey, FxLibrary, FxPlace, FxRequest, FxSettings, PlayFx};
 
@@ -110,7 +110,15 @@ impl Run {
     /// How far from its place its particles get, by themselves, metres.
     fn reach_m(&self) -> f32 {
         let def = self.def();
-        (def.shape.reach_m() + def.flies_m() + def.widest_m()) * self.size()
+        self.born_m() + (def.flies_m() + def.widest_m()) * self.size()
+    }
+
+    /// How far from its place its particles are born, metres.
+    fn born_m(&self) -> f32 {
+        match (self.asked.spread, self.def().shape) {
+            (Some(half), Shape::Sphere { .. } | Shape::Box { .. }) => half.length(),
+            (_, shape) => shape.reach_m() * self.size(),
+        }
     }
 
     /// The most it still has alive.
@@ -151,14 +159,14 @@ impl Run {
     fn bounds(&self, wind: Vec3) -> Aabb {
         let here = self.anchor.delta_f32(self.place);
         let (from, to) = (self.spans[0].0.min(self.spans[1].0) - here, self.spans[0].1.max(self.spans[1].1) - here);
-        around(self.def(), self.size(), wind, from, to)
+        around(self.def(), self.size(), self.born_m(), wind, from, to)
     }
 
     fn remember(&mut self, dt: f32) {
         let here = self.anchor.delta_f32(self.place);
         let before = self.anchor.delta_f32(self.last);
         self.span_s += dt;
-        if self.span_s > self.def().life_s.1 {
+        if self.span_s > self.def().longest_s() {
             self.spans = [self.spans[1], (before, here)];
             self.span_s = 0.0;
         }
@@ -167,16 +175,16 @@ impl Run {
     }
 }
 
-/// The box that holds the particles of `def`, `size` times as large, born between `from` and `to`.
+/// The box that holds the particles of `def`, `size` times as large, born up to `born_m` from a place between `from` and `to`.
 /// `wind`: how fast the air there moves.
-pub(crate) fn around(def: &EmitterDef, size: f32, wind: Vec3, from: Vec3, to: Vec3) -> Aabb {
+pub(crate) fn around(def: &EmitterDef, size: f32, born_m: f32, wind: Vec3, from: Vec3, to: Vec3) -> Aabb {
     let streak = if def.facing == Facing::Velocity { def.stretch_s * def.fastest() * size } else { 0.0 };
     // It takes the wind up only as fast as its drag; at most it goes with it all its life.
     let carried = if def.drag > 0.0 { wind * def.wind * def.life_s.1 } else { Vec3::ZERO };
     let falls = Vec3::new(0.0, -def.falls_m(), 0.0);
     // An upright one stands on its place, leaning any way.
-    let card = def.widest_m() * if def.facing == Facing::Upright { def.tall + 0.5 } else { 1.0 };
-    let around = Vec3::splat((def.shape.reach_m() + def.flies_m() + card) * size + streak);
+    let card = def.widest_m() * if matches!(def.facing, Facing::Upright | Facing::Tumble) { def.tall + 0.5 } else { 1.0 };
+    let around = Vec3::splat(born_m + (def.flies_m() + card) * size + streak);
     Aabb::from_min_max(from + carried.min(Vec3::ZERO) + falls.min(Vec3::ZERO) - around, to + carried.max(Vec3::ZERO) + falls.max(Vec3::ZERO) + around)
 }
 
@@ -192,7 +200,8 @@ fn scale(def: &EmitterDef, asked: &PlayFx) -> f32 {
 
 fn numbers(def: &EmitterDef, asked: &PlayFx) -> Numbers {
     let tint = if def.inherit_tint && asked.tint.is_finite() { asked.tint.max(Vec3::ZERO) } else { Vec3::ONE };
-    Numbers::of(def, asked.dir, tint, scale(def, asked))
+    let spread = asked.spread.filter(|half| half.is_finite()).map(Vec3::abs);
+    Numbers::of(def, asked.dir, tint, scale(def, asked)).spread(def, spread)
 }
 
 /// Everything that runs, and the instances that wait.
@@ -202,6 +211,8 @@ pub(crate) struct Pool {
     idle: Vec<(Skin, Entity)>,
     assets: HashMap<Variant, Handle<EffectAsset>>,
     cards: HashMap<String, Handle<Image>>,
+    /// Those of `cards` that are sheets of frames, and how they are divided.
+    pub(crate) sheets: HashMap<AssetId<Image>, crate::levels::Grid>,
     /// Shaders that have drawn.
     warm: HashSet<Variant>,
     /// Where the instances are.
@@ -283,7 +294,14 @@ impl Pool {
     }
 
     pub(crate) fn skin(&mut self, def: &EmitterDef, server: Option<&AssetServer>) -> Skin {
-        let card = def.texture.as_ref().zip(server).map(|(path, server)| self.cards.entry(path.clone()).or_insert_with(|| server.load(path.clone())).clone());
+        let card = def.texture.as_ref().zip(server).map(|(path, server)| self.cards.entry(path.clone()).or_insert_with(|| {
+            // A sheet holds numbers, not colours.
+            let numbers = def.flipbook.is_some();
+            if numbers { server.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.is_srgb = false).load(path.clone()) } else { server.load(path.clone()) }
+        }).clone());
+        if let (Some(card), Some(book)) = (&card, &def.flipbook) {
+            self.sheets.entry(card.id()).or_insert_with(|| crate::levels::Grid::of(book));
+        }
         Skin { variant: Variant { textured: card.is_some(), ..Variant::of(def) }, card }
     }
 
@@ -440,6 +458,7 @@ pub(crate) struct Around<'w, 's> {
     pub(crate) depth: Res<'w, SceneDepth>,
     pub(crate) landing: Res<'w, Landing>,
     pub(crate) server: Option<Res<'w, AssetServer>>,
+    medium: Option<Res<'w, EyeMedium>>,
     pub(crate) eyes: Eyes<'w, 's>,
     pub(crate) at: WorldPosOf<'w, 's>,
     pub(crate) roots: Query<'w, 's, (Entity, &'static WorldspaceRoot)>,
@@ -544,6 +563,9 @@ pub(crate) fn take(
         if let Some(key) = play.key {
             pool.stop(key);
         }
+        if effect.below() && around.medium.is_none() {
+            continue;
+        }
         let Some(place) = there(play.at) else { continue };
         if eye.pos.delta_f32(place).length() > effect.max_distance_m * settings.distance_scale {
             continue;
@@ -566,6 +588,7 @@ pub(crate) struct Weather<'w, 's> {
     wind: Option<Res<'w, WindField>>,
     origin: Option<Res<'w, WindOrigin>>,
     fog: Res<'w, TranslucentFog>,
+    medium: Option<Res<'w, EyeMedium>>,
     landing: Res<'w, Landing>,
     lamps: Query<'w, 's, (&'static PointLight, &'static GlobalTransform, Option<&'static InheritedVisibility>), Without<Offscreen>>,
     placed: Query<'w, 's, &'static GlobalTransform>,
@@ -589,6 +612,27 @@ impl Lights {
         let at = from.delta_f32(place);
         let to_eye = (-at).normalize_or(Vec3::Y);
         light_of(&self.pairs, &[], self.ambient, self.sky_fill, to_eye) + lamp_light(&self.lamps, at, spread_m, to_eye)
+    }
+
+    /// What of `all` ([`Self::on`]) comes from one side: lights that stand together count together, those that face each other cancel.
+    pub(crate) fn key(&self, def: &EmitterDef, all: Vec3, place: WorldPos, spread_m: f32, from: WorldPos) -> Key {
+        if !Variant::of(def).lit_book() {
+            return Key::default();
+        }
+        let at = from.delta_f32(place);
+        let to_eye = (-at).normalize_or(Vec3::Y);
+        let far = self.pairs.iter().map(|pair| (light_of(std::slice::from_ref(pair), &[], Vec3::ZERO, 0.0, to_eye), pair.1));
+        let near = self.lamps.iter().map(|lamp| (lamp_light(std::slice::from_ref(lamp), at, spread_m, to_eye), (lamp.at - at).normalize_or(Vec3::Y)));
+        let (mut light, mut way, mut bright) = (Vec3::ZERO, Vec3::ZERO, 0.0);
+        for (l, w) in far.chain(near) {
+            light += l;
+            way += w * l.element_sum();
+            bright += l.element_sum();
+        }
+        if bright <= 0.0 {
+            return Key::default();
+        }
+        Key { way: way.normalize_or_zero(), share: (light / all.max(Vec3::splat(1e-9)) * (way.length() / bright)).clamp(Vec3::ZERO, Vec3::ONE) }
     }
 }
 
@@ -657,6 +701,8 @@ pub(crate) fn show(
         let Some(entity) = run.entity else { continue };
         let Ok((mut births, mut properties, mut aabb, mut visible, stands, (compiled, seen))) = instances.get_mut(entity) else { continue };
         run.age_s += dt;
+        // Out of the water nobody sees it.
+        run.stopped |= weather.medium.is_none() && run.effect.below();
         let card = picture(&run.skin, server.as_deref());
         if card.is_none() {
             failed.push(run.def().texture.clone().unwrap_or_default());
@@ -693,12 +739,13 @@ pub(crate) fn show(
 
         let def = run.def();
         let lit = lights.on(def, run.place, 0.5 * run.reach_m(), from);
+        let key = lights.key(def, lit, run.place, 0.5 * run.reach_m(), from);
         let wind = weather.wind(def, run.place);
+        let ground = run.asked.ground.and_then(|(at, up)| Some((run.anchor.delta_f32(at), up.try_normalize()?)));
         let told = Numbers {
             last: run.anchor.delta_f32(run.last),
             place: run.anchor.delta_f32(run.place),
-            fog: weather.fog.params,
-            ..run.numbers.lit(lit).in_wind(def, wind)
+            ..run.numbers.lit(lit).keyed(key).in_wind(def, wind).over(def, ground).seen_through(weather.medium.as_deref(), run.anchor.delta_f32(from), weather.fog.params)
         };
         told.write(properties.reborrow());
         if let Some(Some(lands)) = lands {

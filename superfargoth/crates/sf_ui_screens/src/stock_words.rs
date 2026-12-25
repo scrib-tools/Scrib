@@ -161,6 +161,12 @@ stock_words!(LegendLabels {
     move_item: "legend-move",
     turn: "legend-turn",
     auto: "legend-auto",
+    capitals: "legend-capitals",
+    symbols: "legend-symbols",
+    space: "legend-space",
+    delete: "legend-delete",
+    done: "legend-done",
+    type_letter: "legend-type",
 });
 
 // `texts` are the host's, by the label keys its rows carry.
@@ -304,6 +310,7 @@ stock_words!(StartLabels {
     down: "start-down",
     mod_new: "start-mod-new",
     mod_missing: "start-mod-missing",
+    mod_absent: "start-mod-absent",
     mod_needs: "start-mod-needs",
     mod_refuses: "start-mod-refuses",
     mod_version: "start-mod-version",
@@ -312,6 +319,7 @@ stock_words!(StartLabels {
     add_mods_note: "start-add-mods-note",
     no_mod_there: "start-no-mod-there",
     mods_there: "start-mods-there",
+    mods_refused: "start-mods-refused",
     mods_unread: "start-mods-unread",
     mods_not_saved: "start-mods-not-saved",
     folder_shut: "start-folder-shut",

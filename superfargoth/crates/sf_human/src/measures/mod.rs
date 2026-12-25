@@ -5,12 +5,13 @@
 //! What is measured, the sliders and the ready people are records ([`Book`]): one more needs a file.
 
 mod book;
-mod fit;
-mod ruler;
-mod solve;
+pub(crate) mod fit;
+pub(crate) mod ruler;
+mod shaping;
+pub(crate) mod solve;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use book::{
     Axis, Book, HUMAN_RECORDS, Measure, Pick, Point, Population, Preset, Reading, Slider, Unit,
@@ -18,3 +19,4 @@ pub use book::{
 };
 pub use fit::{FittedMeasure, FittedSlider, Proof, Sliders, fit};
 pub use ruler::Ruler;
+pub use shaping::{Shaping, Start};

@@ -386,3 +386,5 @@ agent wait for NV5 ([ledger](../../ledger/nav.md)). Only `AI_W` wander and searc
 ## Specs
 `superfargoth/docs/specs/nav.md`, `ai.md`, `ai-as-built.md`, `orca.md`; `bevyrrowind/docs/specs/ai-adapter.md`,
 `actors-adapter.md`.
+
+Who knows of which deed (AI13, AI43): `sf_ai_bevy/src/memory.rs` over `sf_ai/src/memory.rs`; `AiDeedDone` in, `AiNewsTold` out (its `cue` makes it two people talking aloud, `sf_rpg::exchange`), off by `ai.memory.enabled`, on in the sample (`sf_sample/src/word.rs`). Spec: `superfargoth/docs/specs/ai-memory.md`.

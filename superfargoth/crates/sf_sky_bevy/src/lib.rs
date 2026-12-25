@@ -31,6 +31,7 @@ mod cascades;
 mod caster_table;
 mod env_refresh;
 pub mod exposure;
+pub mod face_light;
 mod gpu_culled_casters;
 pub mod lamp_cache;
 pub mod lamp_shadow_switch;
@@ -483,6 +484,7 @@ impl Plugin for SkyPlugin {
         sun_step::build(app);
         night::build(app);
         sun_glare::build(app);
+        face_light::build(app);
         env_refresh::build(app);
         exposure::build(app);
         background::build(app);

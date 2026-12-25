@@ -56,6 +56,7 @@ const EYE_HEIGHT_M: f64 = 400.0;
 /// The terrain level that lightning and the weather read: samples 4 m apart, as in the baked land.
 const STRIKE_LEVEL: u8 = 3; // tunables: const (co-op peers must read the same heights)
 
+#[allow(clippy::too_many_lines)] // One line over: the view is put together here, step after step.
 pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::ViewFlags) -> crate::Result {
     let started = Instant::now();
     let path = Path::new(dir);
@@ -95,7 +96,7 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
     };
     let flora = flora_load_params(&mut flags.perf.set, eye)?;
     let (vfs, mut content) = mw_boot_bevy::load(install, false)?;
-    let vfs = with_guide_mods(flags.delight(install, vfs)?, path).map_err(|e| format!("world:{dir}: {e}"))?;
+    let vfs = with_guide_mods(flags.delight(install, vfs, &content.db)?, path).map_err(|e| format!("world:{dir}: {e}"))?;
     println!("content loaded in {:.2} s", started.elapsed().as_secs_f32());
     // The exterior worldspace with the given camera (the `Placed` start only carries them: `exterior_options`
     // would read the content's ground for a place).
@@ -280,13 +281,13 @@ fn with_exterior_layers(
     let arrays: sf_worldgen::tiles::LayerArraysFn = Arc::new(move |size, cap| baked.layers_capped(size, cap));
     // A world's own ground (`worldgen-ground.md`) names materials; the game says which of its layers stands for each.
     let world = sf_worldgen::world::scatter::name(Path::new(dir)).ok().flatten().unwrap_or_default();
-    let names = mw_worldgen::ground_materials::parse(named).unwrap_or_else(|e| {
+    let grounds = mw_worldgen::ground_materials::parse(named).unwrap_or_else(|e| {
         eprintln!("warning: world:{dir}: {e}; its ground keeps plain colours");
-        Default::default()
+        mw_worldgen::ground_materials::GroundMaterials::default()
     });
     let tiles = tiles
         .with_params(*tiles.params())
-        .with_layer_names(&|material| names.layer(&world, material, &table))
+        .with_layer_names(&|material| grounds.layer(&world, material, &table))
         .map_err(|e| format!("world:{dir}: {e}"))?;
     let (t, missing) = tiles.with_layer_arrays(&table, arrays).map_err(|e| format!("world:{dir}: {e}"))?;
     match t.layers() {

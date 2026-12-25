@@ -156,6 +156,9 @@ navmesh-rs = { version = "=0.2.6", default-features = false, features = ["libm",
 # Save/wire format (sf_save) and the game's round-trip tests.
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 rayon = "1.12"
+# Playing together (net.md "Crate decision"): messages, and UDP under them. sf_net_bevy only.
+renet = "=2.0.1"
+renet_netcode = "=2.0.1"
 # Same version Bevy 0.20 uses (bevy_asset, bevy_reflect): one copy in the tree. Graph assets (sf_anim_graph).
 ron = "0.12"
 # Groundcover override index (sf_groundcover; the version parry3d already pulls in).
@@ -163,6 +166,8 @@ rstar = { version = "0.13", default-features = false }
 # CPU twin of the longest wave cascade (sf_water; water.md "The water query").
 rustfft = "6.4"
 semver = { version = "1", features = ["serde"] }
+# Downloaded mods in 7z (`sf_mods`): Apache-2.0, the reader only. Zip: `zip`.
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["deflate", "ppmd"] }
 # Saved-type shape goldens (save.md "Drift guard"); tests only (sf_save_bevy).
 serde-reflection = { version = "0.7", default-features = false }
 serde = { version = "1", features = ["derive"] }
@@ -172,6 +177,13 @@ smallvec = "1"
 spade = "2.15"
 tempfile = "3"
 thiserror = "2"
+# `sf_human` `convert` only (parametric-human.md "The converter"): NumPy arrays in a zip, and the hash of the file they come from. Without `npyz`'s
+# own `npz` (it pulls an old `zip`); `zip` with nothing but deflate, whose Rust decompressor `flate2` brings.
+# `pest` (under `npyz`) is held at 2.8.6 in Cargo.lock: from 2.9.3 on it pulls `ar_archive_writer`, whose licence `deny.toml` does not list.
+flate2 = "1"
+npyz = { version = "0.9", default-features = false }
+sha2 = "0.10"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 toml = "1"
 # Bink 1 video decoding (sf_video; video.md "Reuse"). GPL-3.0-or-later, pure Rust.
 infinitier_bik_decoder = "0.1.0"
@@ -224,6 +236,7 @@ sf_anim_bevy = { path = "superfargoth/crates/sf_anim_bevy", version = "0.1.0", f
 sf_app_bevy = { path = "superfargoth/crates/sf_app_bevy", version = "0.1.0" }
 sf_anim_graph = { path = "superfargoth/crates/sf_anim_graph", version = "0.1.0", features = ["bake"] }
 sf_atmos = { path = "superfargoth/crates/sf_atmos", version = "0.1.0" }
+sf_arrivals_bevy = { path = "superfargoth/crates/sf_arrivals_bevy", version = "0.1.0" }
 sf_atmos_bevy = { path = "superfargoth/crates/sf_atmos_bevy", version = "0.1.0" }
 sf_audio = { path = "superfargoth/crates/sf_audio", version = "0.1.0" }
 sf_audio_bevy = { path = "superfargoth/crates/sf_audio_bevy", version = "0.1.0", features = ["physics", "projectiles", "settings", "weather"] }
@@ -251,6 +264,7 @@ sf_controller_bevy = { path = "superfargoth/crates/sf_controller_bevy", version 
 sf_coords = { path = "superfargoth/crates/sf_coords", version = "0.1.0" }
 sf_crime = { path = "superfargoth/crates/sf_crime", version = "0.1.0" }
 sf_crime_bevy = { path = "superfargoth/crates/sf_crime_bevy", version = "0.1.0" }
+sf_damage = { path = "superfargoth/crates/sf_damage", version = "0.1.0" }
 sf_death_bevy = { path = "superfargoth/crates/sf_death_bevy", version = "0.1.0" }
 sf_interaction = { path = "superfargoth/crates/sf_interaction", version = "0.1.0" }
 sf_interaction_bevy = { path = "superfargoth/crates/sf_interaction_bevy", version = "0.1.0", features = ["physics"] }
@@ -265,12 +279,15 @@ sf_fx = { path = "superfargoth/crates/sf_fx", version = "0.1.0" }
 sf_fx_bevy = { path = "superfargoth/crates/sf_fx_bevy", version = "0.1.0" }
 sf_gi = { path = "superfargoth/crates/sf_gi", version = "0.1.0" }
 sf_gi_bevy = { path = "superfargoth/crates/sf_gi_bevy", version = "0.1.0" }
+sf_gltf = { path = "superfargoth/crates/sf_gltf", version = "0.1.0" }
 sf_groundcover = { path = "superfargoth/crates/sf_groundcover", version = "0.1.0" }
 sf_groundcover_bevy = { path = "superfargoth/crates/sf_groundcover_bevy", version = "0.1.0" }
 sf_heat = { path = "superfargoth/crates/sf_heat", version = "0.1.0" }
 sf_heat_bevy = { path = "superfargoth/crates/sf_heat_bevy", version = "0.1.0" }
 sf_held_page_bevy = { path = "superfargoth/crates/sf_held_page_bevy", version = "0.1.0" }
 sf_human = { path = "superfargoth/crates/sf_human", version = "0.1.0" }
+sf_human_bevy = { path = "superfargoth/crates/sf_human_bevy", version = "0.1.0" }
+sf_skin_bevy = { path = "superfargoth/crates/sf_skin_bevy", version = "0.1.0" }
 sf_ids = { path = "superfargoth/crates/sf_ids", version = "0.1.0" }
 sf_item_pictures_bevy = { path = "superfargoth/crates/sf_item_pictures_bevy", version = "0.1.0" }
 sf_lamp_place_bevy = { path = "superfargoth/crates/sf_lamp_place_bevy", version = "0.1.0" }
@@ -290,6 +307,8 @@ sf_nav = { path = "superfargoth/crates/sf_nav", version = "0.1.0" }
 sf_nav_bake = { path = "superfargoth/crates/sf_nav_bake", version = "0.1.0" }
 sf_nav_bevy = { path = "superfargoth/crates/sf_nav_bevy", version = "0.1.0", features = ["debug"] }
 sf_nav_recast = { path = "superfargoth/crates/sf_nav_recast", version = "0.1.0" }
+sf_net_bevy = { path = "superfargoth/crates/sf_net_bevy", version = "0.1.0" }
+sf_net = { path = "superfargoth/crates/sf_net", version = "0.1.0" }
 sf_picture_bevy = { path = "superfargoth/crates/sf_picture_bevy", version = "0.1.0" }
 sf_people_bevy = { path = "superfargoth/crates/sf_people_bevy", version = "0.1.0" }
 sf_physics = { path = "superfargoth/crates/sf_physics", version = "0.1.0", features = ["bake"] }
@@ -299,6 +318,7 @@ sf_player_bevy = { path = "superfargoth/crates/sf_player_bevy", version = "0.1.0
 sf_playtest = { path = "superfargoth/crates/sf_playtest", version = "0.1.0" }
 sf_playtest_bevy = { path = "superfargoth/crates/sf_playtest_bevy", version = "0.1.0" }
 sf_ragdoll = { path = "superfargoth/crates/sf_ragdoll", version = "0.1.0", features = ["bake"] }
+sf_burning_things_bevy = { path = "superfargoth/crates/sf_burning_things_bevy", version = "0.1.0" }
 sf_reactions_bevy = { path = "superfargoth/crates/sf_reactions_bevy", version = "0.1.0" }
 sf_records = { path = "superfargoth/crates/sf_records", version = "0.1.0" }
 sf_render_order_bevy = { path = "superfargoth/crates/sf_render_order_bevy", version = "0.1.0" }
@@ -341,6 +361,8 @@ sf_ui_screens = { path = "superfargoth/crates/sf_ui_screens", version = "0.1.0" 
 sf_vfs = { path = "superfargoth/crates/sf_vfs", version = "0.1.0" }
 sf_stage_bevy = { path = "superfargoth/crates/sf_stage_bevy", version = "0.1.0" }
 sf_shots_bevy = { path = "superfargoth/crates/sf_shots_bevy", version = "0.1.0" }
+sf_ship = { path = "superfargoth/crates/sf_ship", version = "0.1.0" }
+sf_ship_bevy = { path = "superfargoth/crates/sf_ship_bevy", version = "0.1.0" }
 sf_shore = { path = "superfargoth/crates/sf_shore", version = "0.1.0" }
 sf_shore_host_bevy = { path = "superfargoth/crates/sf_shore_host_bevy", version = "0.1.0" }
 sf_shore_bevy = { path = "superfargoth/crates/sf_shore_bevy", version = "0.1.0" }
@@ -361,6 +383,8 @@ sf_wind = { path = "superfargoth/crates/sf_wind", version = "0.1.0" }
 sf_wind_bevy = { path = "superfargoth/crates/sf_wind_bevy", version = "0.1.0" }
 sf_world = { path = "superfargoth/crates/sf_world", version = "0.1.0", features = ["bake"] }
 sf_world_bevy = { path = "superfargoth/crates/sf_world_bevy", version = "0.1.0" }
+sf_mount = { path = "superfargoth/crates/sf_mount", version = "0.1.0" }
+sf_mount_bevy = { path = "superfargoth/crates/sf_mount_bevy", version = "0.1.0" }
 sf_wildlife = { path = "superfargoth/crates/sf_wildlife", version = "0.1.0" }
 sf_wildlife_bevy = { path = "superfargoth/crates/sf_wildlife_bevy", version = "0.1.0" }
 sf_world_host_bevy = { path = "superfargoth/crates/sf_world_host_bevy", version = "0.1.0" }
@@ -457,6 +481,9 @@ dlss_wgpu = { path = "superfargoth/vendor/dlss_wgpu" }
 # navmesh-rs 0.2.6, own patch (superfargoth/vendor/README.md): `DetachedQuery` public, so sf_nav_recast keeps each
 # sliced A* in its own job. Drop when upstream exposes detached (or self-owned) sliced A* state.
 navmesh-rs = { path = "superfargoth/vendor/navmesh-rs" }
+# infinitier_bik_decoder 0.1.0, own patch (superfargoth/vendor/README.md): what a damaged Bink stream asks for outside the
+# picture is an error, not a panic. Drop when upstream checks it.
+infinitier_bik_decoder = { path = "superfargoth/vendor/infinitier_bik_decoder" }
 # wgpu-core 30.0.2, own patch (superfargoth/vendor/README.md, docs/research/wgpu-pass-rewalk-2026-11-17.md): an
 # opt-in, default-off switch so a render pass walks each bind group's textures once (`command::bind_group_walk`),
 # plus walk counters. Drop when upstream stops re-walking bind groups on rebind (gfx-rs/wgpu#9738).

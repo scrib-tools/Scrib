@@ -17,7 +17,7 @@
 //!   `ai.gizmos` on/off (feature `debug`), `ai.perception` on/off (feature `debug`, AI26: every
 //!   nearby observer's cone, band, LKP and goal, targets' light, recent noises).
 //!   `ai.run [on|off]`: everybody's thinking ([`think`]).
-//!   `ai.facts` waits for AI13.
+//! - Memory (`AI13`, `AI43`): [`AiMemoryPlugin`], who knows of which deed and how word gets round, in [`memory`].
 //! - Perception (AI8b2): [`AiSightPlugin`] runs sight on the fixed tick over the app's ground probe
 //!   ([`sight`]); components, tunables and record kinds in [`perception`]; light exposure (`AI8d2`)
 //!   from the host's [`AiLightInputs`] in [`light`]; the target's visibility from crime's
@@ -59,6 +59,7 @@ pub mod alloc;
 pub mod barks;
 pub mod body;
 pub mod actor_concerns;
+pub mod callouts;
 pub mod chase;
 pub mod combat;
 pub mod concerns;
@@ -70,6 +71,7 @@ pub mod discovery;
 pub mod errand;
 pub mod fighter;
 pub mod exec;
+pub mod cover;
 pub mod flight;
 pub mod follow;
 pub mod glance;
@@ -83,6 +85,7 @@ pub mod light;
 pub mod link_cross;
 pub mod logical;
 pub mod loiter;
+pub mod memory;
 pub mod on_sight;
 pub mod perception;
 pub mod personal_space;
@@ -117,8 +120,10 @@ pub use combat::{AttackAnswers, AiCombat, AiCombatConfig, AiCombatDrive, AiComba
 pub use damage::AiDamaged;
 pub use on_sight::{AiFightsOnSight, AiOnSightSystems};
 pub use think::{AiThinkSystems, AiThinking, RunAi};
+pub use callouts::{AiCallouts, CALLOUT_TUNABLES};
+pub use cover::{AiCover, AiCoverConfig, AiCoverStyles, AiUsesCover, COVER_TUNABLES};
 pub use flight::{AiFlight, AiFlightConfig, FLIGHT_TUNABLES};
-pub use fighter::{AiEngaged, AiFighterConfig, AiFighterSystems, AiFoe, AiWalking, AiWalks, AiWary, FIGHTER_TUNABLES, end_fight};
+pub use fighter::{AiChallenged, AiEngaged, AiFighterConfig, AiFighterSystems, AiFoe, AiWalking, AiWalks, AiWary, FIGHTER_TUNABLES, end_fight};
 pub use detection::{AiDetectionRules, AiVisibilityFactors};
 pub use hearing::{
     AiWeatherMask, HearingConfig, NoiseEvent, NoisePath, NoisePaths, NoisePropagation, NoiseWorld, PortalPaths, StraightLine,
@@ -145,6 +150,7 @@ pub use sight::{
     seen_recently,
 };
 pub use actor_concerns::{ACTOR_SNEAKING, ACTOR_WEAPON_DRAWN, AiActorConcerns, AiActorStates};
+pub use memory::{AiDeedDone, AiMemory, AiMemoryPlugin, AiMemorySettings, AiMingles, AiNewsTold, AiStands, MEMORY_TUNABLES};
 pub use loiter::{ACTOR_LOITERING, AiLoiter, AiLoiterConfig, AiOwnedNear, LoiterClock, OwnedPlace};
 pub use personal_space::{
     ACTOR_CROWDING, ACTOR_CROWDING_PRESSED, ACTOR_TAILING, ACTOR_TAILING_PRESSED, AiPersonalSpace, AiPersonalSpaceConfig, AiSpace, SpaceClock,
@@ -173,6 +179,8 @@ mod actor_concerns_tests;
 #[cfg(test)]
 mod loiter_tests;
 #[cfg(test)]
+mod memory_tests;
+#[cfg(test)]
 mod personal_space_tests;
 #[cfg(test)]
 mod concerns_tests;
@@ -190,6 +198,8 @@ mod chase_tests;
 mod combat_tests;
 #[cfg(test)]
 mod fighter_tests;
+#[cfg(test)]
+mod cover_tests;
 #[cfg(test)]
 mod flight_tests;
 #[cfg(test)]

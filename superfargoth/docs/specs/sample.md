@@ -46,7 +46,7 @@ level by `sf_level_bevy::points`; prompt: `sf_ui_screens`' HUD, styled by `sf_ui
 
 - `superfargoth/crates/sf_sample`: a library and a thin `main`, so that tests build the same app.
 - Its content is `base/` in the crate (`base/sample` beside a shipped exe).
-- The character is a grey capsule with a box for a face: the repo has no licensed humanoid.
+- The player, the people and the creatures that fight are a plain figure with a skeleton that stands, walks, runs, falls and swims ([sample-model.md](sample-model.md)); who has no `sample.body` record is a grey capsule with a box for a face.
 - A level does not stream: it is small and stands at the origin (a generated world does, "A generated world"). The level stands under a worldspace's root (`sf_world_bevy::WorldspacePlugin`), built by the engine's
   level host; its floating origin stays at the root's middle, so all places are plain world metres. The characters, the items and the camera are outside
   the root, on the shared render layer; the camera, the sun and a lit lamp have both layers. `big_space` does the transforms, not Bevy's `TransformPlugin`.
@@ -286,6 +286,7 @@ What items do by themselves (`src/meters.rs`; decided by the agents, owner to co
 | `assets/records/loot.ron` | what containers and dead creatures hold: weights, numbers, lists in lists, conditions |
 | `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
 | `assets/records/jobs.ron` | jobs: what each asks for step by step, who gives it, what moves it on, what it pays |
+| `assets/records/yard.ron` | a whole quest in one file: two people, a thief, his key, a door that asks for it, the steps, every line ([sample-quest.md](sample-quest.md)) |
 | `assets/records/swimming.ron`, `assets/levels/pool.ron` | who drowns and who sinks, how long a breath lasts and what drowning takes; the pool and what stands in it |
 | `assets/records/creatures.ron` | creatures: size, colour, health, attack, poise, moveset, senses (with them it attacks), what it throws and how many (`throws`), what it has on it (`search`); the same for how the player fights |
 | `assets/combat/*.ron` | moveset sheets: moves, when each hits, how hard, what follows it, reactions; a draw and what it lets fly (`fling.ron`) |
@@ -297,6 +298,7 @@ What items do by themselves (`src/meters.rs`; decided by the agents, owner to co
 | `assets/controls.toml` | keys and pad buttons, saving and loading too, and the windows' own (`[ui]`); what a reset brings back |
 | `assets/loading/` | pictures for the loading screen (png, tga, bmp, dds), one at random; the sample brings none |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
+| `assets/records/bodies.ron`, `assets/models/`, `assets/animation/person.animgraph.ron` | who shows a model, the model with its clips, which clip plays when ([sample-model.md](sample-model.md)) |
 
 One more benchmark, box, lamp, door, item, meter, container, loot list, person, job, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
 
@@ -313,6 +315,7 @@ One more benchmark, box, lamp, door, item, meter, container, loot list, person, 
 7. **Dying and coming back** (built, awaiting the owner's look).
 8. **Save and load** (built, awaiting the owner's look).
 9. **A small job** with a reward (built, awaiting the owner's look): Ben wants the brute beaten and pays with a medal.
+   **The locked yard** (built, awaiting the owner's look): Finn, his sister, the thief with the key ([sample-quest.md](sample-quest.md)).
 10. **Menu.** 10a (built, awaiting the owner's look): main menu, pause, list of saves. 10b (built,
     awaiting the owner's look): options and keys, from both menus, kept between runs.
 11. **Starter guide** (built, awaiting the owner's look): [starter-guide.md](../starter-guide.md), from an empty folder to a room with
@@ -398,3 +401,6 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
     game's: the bed of streamed terrain, the optics by region (`mw_environment_bevy/src/water.rs` `add`) and the quality tier. The simulated shore of a level is the engine's too (`sf_shore_host_bevy`); each game's: the surf's sound, and when its rivers rest. Each game's: harm to who has no stat sheet, a death move without a blow (here `src/pool.rs` `drown`).
 32. **Who shoots:** each host says, tick by tick, that a fighter has something to shoot (`Launcher`: `mw_rpg_bevy/src/shot.rs:141`; here `src/shots.rs` `ready`), and what its things are through
     `sf_shots_bevy::ShotItems`. The flight, its look, the hit and what stays are the engine's, and both games use them.
+33. **From a model's file to a walking body:** every step is the engine's (import, clips, graph, skin), what strings them together is not: read the two files, make them ready beside the game, hang the
+    figure on whoever wears it, tell the graph how they move (here `src/bodies.rs` `make`, `dress`, `drive`; the other game has baked products and `sf_character_bevy`'s `CharacterContent`).
+    Of moves (`sf_action` slots) the graph hears nothing here, so blows, hits and deaths have no clips; the weapon and what is held do not hang on the hand.

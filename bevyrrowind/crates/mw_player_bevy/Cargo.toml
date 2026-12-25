@@ -45,6 +45,8 @@ mw_combat.workspace = true
 mw_controls_bevy.workspace = true
 mw_doors_bevy.workspace = true
 mw_game_core.workspace = true
+# The encumbrance formula.
+mw_stats.workspace = true
 # The prompt verbs of `activatable`: the activation table's rows (IN32c2; Bevy-free).
 mw_interaction.workspace = true
 mw_anim.workspace = true
@@ -79,6 +81,8 @@ sf_coords.workspace = true
 sf_held_page_bevy.workspace = true
 sf_interaction_bevy.workspace = true
 # A walker at a navmesh link (`link_bodies.rs`).
+# The focus ray meets a mount, which has no body in the physics world.
+sf_mount_bevy.workspace = true
 sf_nav.workspace = true
 sf_nav_bevy.workspace = true
 sf_physics.workspace = true

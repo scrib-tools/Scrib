@@ -21,6 +21,9 @@ pub struct WaterLine;
 
 /// Adds the level's land and starts its water, kept in `store`'s folder once it rests; nothing without a `land`.
 pub fn add(app: &mut App, level: &Arc<Level>, worldspace: &WorldspaceId, store: &Store) {
+    // What lies on the ground, and who has walked through it (a level of plain objects has them too).
+    super::cover::add(app, level);
+    super::prints::add(app, level);
     if level.land.is_none() {
         return;
     }

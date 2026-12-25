@@ -1,12 +1,18 @@
 # Minds: the behaviour roadmap (lane `minds`)
-Branch `claude/after-minds`. **Nothing to see yet**: no game and no scene calls what is new.
+Branch `claude/after-minds`. **To see:** `cargo run -p sf_sample gossip`. Kill the goat while Cora looks on, then talk to her, and about a minute later to
+Dora and Emil behind the wall: "I saw you kill my goat", "Cora says you killed a goat". Killed out of her sight, nobody ever knows. **New:** stand near them and see
+them tell each other: they turn to one another, the speaker gestures, and you read "Cora: That stranger killed my goat. I saw it." Switch:
+`ai.memory.enabled` (console, F1 panel of tunables), on in the sample, off in Morrowind, where nothing calls it yet.
 
-**New:** `superfargoth/crates/sf_ai/src/memory.rs`: deeds, who knows of them, how sure and from whom; two who meet tell each other their most
-telling news; it fades; a pardon reaches all, a bribe silences one; dialogue's `RecallSource` is answered (`Recall`). Kinds of deed are
-records (`sf.ai.fact_kind`). Spec `ai-memory.md`, "As built". Research: one public code base read in this run; the papers and wikis were refused by the
-network, their lines rest on the research of 2026-11-30 (said so in the spec).
-**What ran:** all 333 tests of `sf_ai` and its clippy; after the last small change (no built-in default numbers) its memory tests, clippy and the tunables
-census again. Nothing with Bevy was compiled in this session. CI, hakari, deny never ran.
+**How it is built:** spec `superfargoth/docs/specs/ai-memory.md`, "As built". Engine: `sf_ai_bevy/src/memory.rs`; sample: `src/word.rs`, `talk.rs` `bring_up`;
+one more deed is a file (`records/deeds.ron`, and `deed` of a creature). Researched: the spec says what was read and what the network refused.
+**What ran:** all tests of `sf_ai_bevy` (255), `sf_save_bevy` (99) and `sf_sample` (187) on the merged branch, and clippy of these and `mw_devtools_bevy`.
+CI, hakari and deny never ran. Another lane's: `character.human.enabled` is missing in the game's `CATALOG` (`tools/tunables-catalog.mjs --check`).
+Said aloud: `sf_sample/src/chat.rs` over the engine's `ExchangeRunner`; `exchanges.*` settings are now the engine's (`talk_host::bind_exchanges`);
+the research is in `dialogue-exchanges.md` and `ai-memory.md`, none was done again. Ran for it on 25 December: all tests of `sf_ai_bevy`, `sf_sample` and `mw_rpg_bevy` (the one red
+one, the new gossip test, was repaired and is green), the exchange tests of `sf_rpg`, the three of `talk_host`, clippy of the five crates. CI, hakari and deny did not run.
+Known: news told while one of the two still talks is not said aloud (it is known all the same); at 20 s between swaps that is rare.
+**Nobody has looked at the scene.** To judge by eye: whether the turning looks natural, and whether the gesture starts and ends well.
 
 ## The nine stages
 Built and missing: the roadmap's rows, checked by searching the code for the names; switches: read in the code. Nobody ran the game for this.
@@ -20,15 +26,15 @@ Built and missing: the roadmap's rows, checked by searching the code for the nam
 | 5 climb, fly, swim | crossing links | `ai.nav.link.walkers`, `.fighters` | paths in 3D (no `FlyTo`, `SwimTo`) |
 | 6 tactics | target choice, fighters, turns to attack | | the ring round the player, yielding (lane `combat`) |
 | 7 companions | follow, lead, through doors | | commands, stealth with you, knocked down |
-| 8 memory | this slice | not wired | see Next |
+| 8 memory | who saw it knows, word goes round, people speak of it, saved | `ai.memory.enabled`; no deed in Morrowind yet | see Next |
 | 9 operators, travellers | | | all |
 
 ## Next, in this order
-1. `sf_ai_bevy`: a resource with the store, the tunables of the spec's table (into `CATALOG`), the save section `sf/aimemory`, a switch `ai.memory.enabled` (off).
-   Deeds come from `OffenceAssessed` (`sf_crime_bevy/src/reports.rs`), whose witnesses are known there.
-2. Meetings: `swap` when two people talk (`sf_rpg/src/exchange.rs`), later at a shared table and in tier 0.
-3. The first thing to see: a level of the sample with three people; one sees the player kill the creature, the others hear of it.
-   `sf_sample/src/talk.rs`: `Says` answers `knows` through `recall::knows_fact`, `open` tries `recall::pick` (`refuse` must allow these keys).
-4. Reputation of a place (AI44), then Morrowind's kinds and lines (MA13). Then stage 3's suspicion and search.
+1. Done 25th: they say it aloud (above).
+2. Morrowind (MA13): deeds from `OffenceAssessed` (`sf_crime_bevy/src/reports.rs`; its witnesses are known, so `MemoryStore::witness`, not `AiDeedDone`),
+   `AiMingles` on its people, `told.cue(..)` pushed as a `ChatCue` (its host reads them already) with lines `chat.gossip.<kind>`, the save section in `mw_saves_bevy/src/lib.rs`, recall in its talk host.
+3. A bribe silences one (`MemoryStore::forget_one`), as the owner said on 26 November.
+4. Reputation of a place (AI44). Then stage 3: suspicion of who was near, guards searching where they lost the player.
+Known: "in company" is by distance, through walls too; nobody gossips while one rests or waits.
 
-For `docs/ledger/ai.md`: 2026-12-25 | AI13/AI43 core | fact store, decay, swap without dice, recall for dialogue | 9 exact tests | kept, not wired | `sf_ai/src/memory.rs`
+For `docs/ledger/ai.md`: in it already.

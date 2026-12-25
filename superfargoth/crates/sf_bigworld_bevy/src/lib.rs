@@ -13,18 +13,21 @@
 
 mod blocks;
 mod canopy;
+mod crowns;
 mod far_trees;
 mod impostor;
 mod models;
 mod near;
 mod slots;
 mod tiles;
-mod upload;
+/// Whoever fills instance batches from the processor (the scattered plants of a generated world do too).
+pub mod upload;
 mod view;
 mod wind;
 
 pub use blocks::TreeImpostorBatch;
 pub use canopy::{CanopyForest, CanopyPlugin, CanopySettings, CanopyStats, CanopySystems, ForestDensity};
+pub use crowns::{ForestSheds, GroundHeight};
 pub use far_trees::TreeImpostorsStats;
 pub use impostor::{TreeImpostorKey, TreeImpostorMaterial, TreeImpostorParams, TreeImpostorsPlugin, TreeImpostorsSettings};
 pub use models::{TreeLod, TreeLodScreen, TreeModel, TreeParts, TreeShape, TreeSkin, TreeStand};
@@ -35,6 +38,8 @@ pub use wind::{ATTRIBUTE_TREE_WIND, TreeWind, TreeWindLook, TreeWindParams, Tree
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_crowns;
 #[cfg(test)]
 mod tests_far;
 #[cfg(test)]

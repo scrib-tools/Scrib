@@ -39,6 +39,8 @@
         // The new torch and the new fire beside the old ones.
         (name: "post_new", shape: Box(size: (0.1, 1.5, 0.1)), at: (-6.2, 0.0, -2.0)),
         (name: "hearth_new", shape: Box(size: (1.0, 0.2, 1.0)), at: (2.2, 0.0, -2.5)),
+        (name: "candle_stand", shape: Box(size: (0.3, 1.0, 0.3)), at: (-1.6, 0.0, -1.5)),
+        (name: "brazier", shape: Box(size: (0.7, 0.9, 0.7)), at: (3.6, 0.0, -1.0)),
         (name: "hearth", shape: Box(size: (1.0, 0.2, 1.0)), at: (0.0, 0.0, -2.5)),
     ],
     standing: [
@@ -54,7 +56,16 @@
         // New flames (`records/fx/torch_flame.ron`, `campfire.ron`; they need `fx.enabled`): the torch left of the old one, the fire right of it.
         (effect: "torch_flame", at: (-6.2, 1.5, -2.0), lamp_m: 4.0),
         (effect: "campfire", at: (2.2, 0.2, -2.5), lamp_m: 6.0),
+        (effect: "candle_flame", at: (-1.6, 1.0, -1.5), lamp_m: 2.0),
+        // A brazier: the same fire, higher up.
+        (effect: "campfire", at: (3.6, 0.9, -1.0), lamp_m: 6.0),
         (effect: "old_torch", as_model: true, at: (-9.0, 1.0, -8.0), copies: (10, 10), apart: 2.0),
+    ],
+    // Hot air over the new torch, the new fire and the brazier (needs `heat.enabled`).
+    heat: [
+        (source: "torch", at: (-6.2, 1.8, -2.0)),
+        (source: "campfire", at: (2.2, 0.5, -2.5)),
+        (source: "campfire", at: (3.6, 1.2, -1.0)),
     ],
     water: Some((level: -0.1)),
 )

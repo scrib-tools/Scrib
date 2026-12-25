@@ -71,7 +71,7 @@ impl Run {
     /// Nothing of the old game is left: no window, no pause, one body each, and the player walks.
     fn plays_on(&mut self) {
         assert!(!self.menu_open() && !self.app.world().resource::<Time<Virtual>>().is_paused());
-        assert_eq!(self.bodies(), (1, 2));
+        assert_eq!(self.bodies(), (1, 3));
         let from = self.feet();
         assert!(self.until(&[KeyCode::KeyS], 60, |r| r.feet().distance(from) > 0.5), "they cannot walk");
     }

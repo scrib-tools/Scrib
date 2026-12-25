@@ -35,21 +35,33 @@ use sf_controller::{GroundHit, GroundProbe, HeightSurface, Nearest, ProbeQuery, 
 use sf_physics::{BodyDesc, BodyId, Layer, PhysicsEvent, PhysicsParams, PhysicsWorld, PhysicsWorlds};
 use sf_terrain_bevy::TerrainHeightsMap;
 use sf_terrain_bevy::sf_terrain::TerrainHeights;
+use sf_tunables_bevy::TunablesAppExt;
 use sf_world::WorldspaceId;
 use sf_world_bevy::big_space::prelude::{BigSpaceSystems, CellCoord};
-use sf_world_bevy::{ActiveWorldspace, StreamingAnchor, StreamingSystems, from_grid, transform_to_grid};
+use sf_world_bevy::{ActiveWorldspace, StreamingAnchor, StreamingSystems, WorldspaceRegistry, from_grid, transform_to_grid};
 
 pub mod carry;
 #[cfg(feature = "controller")]
 pub mod body_block;
+#[cfg(feature = "controller")]
+pub mod brush;
 #[cfg(feature = "controller")]
 pub mod character;
 #[cfg(feature = "debug")]
 mod debug;
 #[cfg(feature = "controller")]
 pub mod fallen;
+#[cfg(feature = "controller")]
+pub mod stumble;
+#[cfg(feature = "ragdoll")]
+pub mod knockdown;
 #[cfg(feature = "ragdoll")]
 pub mod ragdoll;
+/// The knockdown's tunables, for a catalog that is written the same with and without `ragdoll`: none without it.
+#[cfg(feature = "ragdoll")]
+pub const KNOCKDOWN_TUNABLES: &[&dyn sf_tunables::AnyDef] = knockdown::TUNABLES;
+#[cfg(not(feature = "ragdoll"))]
+pub const KNOCKDOWN_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[];
 #[cfg(feature = "controller")]
 pub mod proxies;
 #[cfg(all(test, feature = "controller"))]
@@ -64,6 +76,8 @@ pub mod stream;
 mod kinematic_tests;
 #[cfg(test)]
 mod motion_tests;
+#[cfg(test)]
+mod release_tests;
 #[cfg(test)]
 mod rides_tests;
 #[cfg(test)]
@@ -80,7 +94,7 @@ pub use debug::PhysicsDebug;
 pub use carry::{CarryFeedback, CarryInput, CarryOutcome, HeldAttach, HeldPoses, Holder, TickView};
 pub use sf_physics;
 #[cfg(feature = "ragdoll")]
-pub use ragdoll::{LYING_REST_GET_UP, Ragdoll, RagdollConfig, RagdollFailed, RagdollGotUp,RagdollLoader, RagdollAtRest, RagdollMode, RagdollSource, RagdollStats, Ragdolls, clip_root_body, FrameQuery, move_frame, world_frame};
+pub use ragdoll::{LYING_REST_GET_UP, Ragdoll, RagdollConfig, RagdollFailed, RagdollGotUp,RagdollLoader, RagdollAtRest, RagdollMode, RagdollSource, RagdollStats, Ragdolls, WayUp, clip_root_body, ways_up, FrameQuery, move_frame, world_frame};
 #[cfg(any(feature = "ragdoll", feature = "controller"))]
 pub use sf_ragdoll;
 pub use rides::{RIDES_STATE_OWNER, Ride, RideHost};
@@ -144,7 +158,7 @@ pub struct Physics {
 /// Layers the characters' ground and wall casts see (physics.md
 /// "Controller"): statics, terrain and props; debris never blocks, and
 /// characters avoid each other through ORCA, not collision.
-pub const GROUND_LAYERS: Layer = Layer::STATIC.union(Layer::TERRAIN).union(Layer::PROP);
+pub const GROUND_LAYERS: Layer = Layer::WORLD.union(Layer::PROP);
 
 /// The controller's ground on physics ([`GROUND_LAYERS`] of the active
 /// world): the host's `SfControllerPlugin::<Physics>` probes it.
@@ -279,6 +293,7 @@ impl Plugin for PhysicsPlugin {
             .init_resource::<KinematicPlacements>()
             .init_resource::<BodyEntities>()
             .init_resource::<PhysicsEvents>()
+            .register_tunables(stream::TUNABLES)
             .configure_sets(
                 PostUpdate,
                 PhysicsSystems::HeldPoses.before(bevy_transform::TransformSystems::Propagate).before(BigSpaceSystems::RecenterLargeTransforms),
@@ -309,6 +324,10 @@ impl Plugin for PhysicsPlugin {
         #[cfg(feature = "controller")]
         fallen::add(app);
         #[cfg(feature = "controller")]
+        stumble::add(app);
+        #[cfg(feature = "controller")]
+        brush::add(app);
+        #[cfg(feature = "controller")]
         proxies::add(app);
         #[cfg(feature = "ragdoll")]
         ragdoll::add(app);
@@ -327,12 +346,19 @@ fn sync_active(
     active: Res<ActiveWorldspace>,
     anchors: Query<(&CellCoord, &Transform), With<StreamingAnchor>>,
     heights: Option<Res<TerrainHeightsMap>>,
+    loaded: Option<Res<WorldspaceRegistry>>,
     mut physics: ResMut<Physics>,
     mut focus: ResMut<PhysicsFocus>,
 ) {
     let switched = physics.worlds.active() != active.0.as_ref();
     if switched {
         physics.worlds.set_active(active.0.clone());
+    }
+    // The world of a place that streamed out goes with it; one still loaded may get its bodies back.
+    if physics.worlds.len() > 1
+        && let Some(loaded) = &loaded
+    {
+        physics.worlds.release_empty(|ws| loaded.get(ws).is_some());
     }
     if switched || heights.as_ref().is_some_and(Res::is_changed) {
         physics.terrain = heights.as_ref().zip(active.0.as_ref()).and_then(|(h, ws)| h.0.get(ws).cloned());
@@ -468,6 +494,8 @@ fn publish(
     stats.items = streaming.item_count();
     let Some(c) = counters else { return };
     let s = *stats;
+    c.set_named("physics/worlds", unit::COUNT, physics.worlds.len() as f64);
+    c.set_named("physics/shapes", unit::COUNT, streaming.shape_counts().0 as f64);
     c.add_named("physics/step/ms", unit::MS, f64::from(s.step_ms));
     c.add_named("physics/steps", unit::COUNT, f64::from(s.steps));
     c.add_named("physics/steps_dropped", unit::COUNT, f64::from(s.dropped_steps));

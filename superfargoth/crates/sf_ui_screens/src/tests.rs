@@ -2191,7 +2191,7 @@ fn saveload_lists_newest_first_and_shows_the_empty_state() {
         first.contains("Harbour") && first.contains("Quicksave"),
         "{first}"
     );
-    assert!(ui.text_of(rows[2]).contains("Unreadable"));
+    assert!(ui.text_of(rows[2]).contains("Damaged save"));
     assert_eq!(ui.focus(), Some(rows[0]), "focus starts on the newest save");
     assert_eq!(screen.selected(), Some(&order[0]));
     assert!(ui.class_of(rows[0]).contains("selected"));
@@ -2535,7 +2535,7 @@ fn pause_menu_lists_windows_without_a_key_aside() {
     ui.world_mut().get_mut::<PauseMenuScreen>(root).unwrap().model.entries.push(PauseEntry::new(PauseChoice::Rest));
     ui.frames(1);
     let rest = pause_parts(&ui, root).entry(PauseChoice::Rest).unwrap();
-    assert_eq!((ui.text_of(rest).as_str(), ui.class_of(rest).contains("aside")), ("Rest / Wait", false));
+    assert_eq!((ui.text_of(rest).as_str(), ui.class_of(rest).contains("aside")), ("Rest or wait", false));
 }
 
 #[test]
@@ -2615,7 +2615,7 @@ fn death_screen_fades_in_then_offers_its_entries_and_never_closes_itself() {
     let entries = parts.order().iter().map(|c| parts.entry(*c).unwrap()).collect::<Vec<_>>();
     let recent = parts.recent();
     let texts: Vec<String> = entries.iter().map(|e| ui.text_of(*e)).collect();
-    assert_eq!(texts, ["Load the most recent save", "Choose a save", "Main menu"]);
+    assert_eq!(texts, ["Load last save", "Choose a save", "Main menu"]);
     assert_eq!(ui.text_of(recent), "Quicksave, day 3");
     assert_eq!(ui.focus(), Some(entries[0]));
 
@@ -2647,7 +2647,7 @@ fn death_screen_offers_what_the_app_says() {
     let parts = ui.world().get::<DeathScreenParts>(root).unwrap();
     assert_eq!(parts.order(), [DeathChoice::Respawn]);
     let entry = parts.entry(DeathChoice::Respawn).unwrap();
-    assert_eq!((ui.text_of(entry).as_str(), ui.focus()), ("Come back", Some(entry)));
+    assert_eq!((ui.text_of(entry).as_str(), ui.focus()), ("Respawn", Some(entry)));
     ui.tap(GamepadButton::South);
     assert_eq!(take_death(&mut ui), [DeathChoice::Respawn]);
 }
@@ -3570,7 +3570,7 @@ fn the_sneak_eye_is_there_only_while_sneaking_and_names_its_state() {
         ui.frames(60);
     };
     let mut heights = Vec::new();
-    let states = [(EyeState::Shut, "hidden"), (EyeState::Half, "caution"), (EyeState::Open, "detected"), (EyeState::Shut, "hidden")];
+    let states = [(EyeState::Shut, "hidden"), (EyeState::Half, "caution"), (EyeState::Searched, "searched"), (EyeState::Open, "detected"), (EyeState::Shut, "hidden")];
     for (state, class) in states {
         say(&mut ui, Some(StealthEye { state, level: 0.5 }));
         let parts = ui.world().get::<StealthEyeParts>(root).expect("an eye");
@@ -3584,7 +3584,28 @@ fn the_sneak_eye_is_there_only_while_sneaking_and_names_its_state() {
         assert!(middle(lid).y + node.size().y * 0.5 < middle(root).y, "above the crosshair");
         assert!((middle(lid).x - middle(root).x).abs() <= 1.0);
     }
-    assert!(heights[0] < heights[1] && heights[1] < heights[2] && (heights[3] - heights[0]).abs() < 0.5, "{heights:?}");
+    assert!(heights[..4].is_sorted_by(|a, b| a < b) && (heights[4] - heights[0]).abs() < 0.5, "{heights:?}");
+    // The searching pupil moves, and stays inside the outline; reduced motion keeps it where it is.
+    say(&mut ui, Some(StealthEye { state: EyeState::Searched, level: 0.7 }));
+    let parts = ui.world().get::<StealthEyeParts>(root).unwrap();
+    let (lid, pupil) = (parts.lid, parts.pupil);
+    let off = |ui: &Ui| {
+        let at = |e: Entity| ui.world().get::<UiGlobalTransform>(e).unwrap().translation.x;
+        let half = |e: Entity| ui.world().get::<ComputedNode>(e).unwrap().size().x * 0.5;
+        assert!((at(pupil) - at(lid)).abs() + half(pupil) <= half(lid), "inside");
+        at(pupil) - at(lid)
+    };
+    let mut way = Vec::new();
+    for _ in 0..240 {
+        ui.frames(1);
+        way.push(off(&ui));
+    }
+    assert!(way.iter().any(|x| *x > 2.0) && way.iter().any(|x| *x < -2.0), "{way:?}");
+    ui.world_mut().resource_mut::<sf_ui_bevy::motion::UiFeel>().style.reduce = true;
+    ui.frames(3);
+    let still = off(&ui);
+    ui.frames(20);
+    assert!(still > 2.0 && (off(&ui) - still).abs() < 0.01);
     say(&mut ui, None);
     let area = ui.world().get::<StealthEyeParts>(root).unwrap().area;
     assert_eq!(ui.world().get::<Node>(area).unwrap().display, Display::None);
@@ -4138,7 +4159,7 @@ fn the_wear_view_dresses_slots_and_keeps_the_carry_view() {
     ui.tap(GamepadButton::DPadRight);
     ui.frames(2);
     let before = { let s = ui.world().get::<InventoryScreen>(root).unwrap(); (s.view.tab(), s.view.focus()) };
-    assert!(!carry_verbs(&ui, root).iter().any(|v| v.contains("Character")), "the other view is the header's: {:?}", carry_verbs(&ui, root));
+    assert!(!carry_verbs(&ui, root).iter().any(|v| v.contains("Equipment")), "the other view is the header's: {:?}", carry_verbs(&ui, root));
 
     ui.tap(GamepadButton::LeftTrigger2);
     ui.frames(4);
@@ -4148,7 +4169,7 @@ fn the_wear_view_dresses_slots_and_keeps_the_carry_view() {
     let (head, helm, helms) = screen(&ui);
     assert_eq!(head, Some(RecordId::new("head")));
     assert!(helms.len() > 1 && helm.is_some(), "{helms:?}");
-    assert!(!carry_verbs(&ui, root).iter().any(|h| h.contains("Bag")), "the header says it, not the line of keys");
+    assert!(!carry_verbs(&ui, root).iter().any(|h| h.contains("Inventory")), "the header says it, not the line of keys");
 
     ui.tap(GamepadButton::DPadDown);
     ui.frames(2);
@@ -4170,7 +4191,7 @@ fn the_wear_view_dresses_slots_and_keeps_the_carry_view() {
     ui.tap(GamepadButton::DPadDown);
     ui.frames(2);
     assert_eq!(screen(&ui).1, None);
-    assert_eq!(ui.text_of(wear(&ui).0), "Nothing to wear here");
+    assert_eq!(ui.text_of(wear(&ui).0), "Nothing you carry fits here");
 
     ui.tap(GamepadButton::LeftTrigger2);
     ui.frames(4);
@@ -4252,7 +4273,7 @@ mod slide_tests {
         let (mut ui, root) = dressed(0.0);
         let (row, tabs, glyph) = header(&ui, root);
         let words = |ui: &Ui| tabs.map(|t| ui.text_of(with_class(ui, t, "sf-inventory-view-tab-name")[0]));
-        assert_eq!(words(&ui), ["Character", "Bag"]);
+        assert_eq!(words(&ui), ["Equipment", "Inventory"]);
         assert!(shown(&ui, row));
         let edge = |ui: &Ui| tabs.map(|t| ui.class_of(t).contains("selected"));
         let (carry_edge, carry_glyph) = (edge(&ui), ui.text_of(glyph));
@@ -4967,6 +4988,8 @@ mod tests_start;
 mod tests_start_run;
 #[path = "tests_stick.rs"]
 mod tests_stick;
+#[path = "tests_type.rs"]
+mod tests_type;
 #[path = "tests_pad.rs"]
 mod tests_pad;
 #[path = "tests_ways_out.rs"]

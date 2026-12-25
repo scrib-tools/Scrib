@@ -2,6 +2,20 @@
 
 **MERGED: claude/after-particles** (25th, BG-577). To test: `scene level-fire`, Weather to Rain, midday and 19:00. Smoke, splashes and mist should be lit like the ground beside them, not brown. No switch, it is a repair. Colour not judged by anyone: the told sky is rather blue (noon, clear: 5200, 10900, 23000 lx in red, green, blue).
 
+**MERGED: claude/after-particles into claude/after at 223b9c328** (realistic fire and smoke, first version).
+Tested 25th, green: `sf_fx`, `sf_fx_bevy` with all 25 drawn tests (llvmpipe), `mw_assets` particles, `mw_mods`, in `mw_exterior_bevy` the fire level, the effect stands, the weather pick;
+not run: the rest of `mw_exterior_bevy` (all of `level::` at once passed 110 s without an end), CI, `cargo deny`, hakari (no manifest changed). The running game was never started: no look, no milliseconds.
+
+**MERGED: claude/after-particles** (25th, 17:10): the candle's own flame, smaller copies for far flames, hot air on `level-fire`. Green: `sf_fx_bevy` whole on the merge (its 29 drawn
+tests and clippy just before the last merges), the fire level's five tests. Not run: the rest of `mw_exterior_bevy`, CI, `cargo deny`. No look, no milliseconds.
+25th, 18:25 (Bangkok), on `claude/after` 0a89c66e3: green are `mw_fx_bevy`, `sf_fx`, `sf_fx_bevy` with its 31 drawn tests (llvmpipe), and all of `mw_exterior_bevy` `level::` but two: the
+spellmaker's room (its test did not know the switch for typing with the pad: repaired here) and `level::human` `all_walk...` (needs the Git LFS clips, which the cloud has not).
+(The sample's list of tunables, red on `ci/after15` and `ci/b20c`, was repaired by others at the same time.)
+**Wading (`wading.md`) is answered and comes first.**
+
+**To test: realistic fire and smoke** (25th; owner's order of 11:55). `scene level-fire`, Insert, "New flames and smoke in place of the old" (old / new, live). Torch, fire, brazier, candle,
+chimney smoke: do they look like fire and smoke? Panel "Hot air over the new flames": does the air shimmer above them, and is it too much? From far (camera `hundred`): do they stay calm, no crawling? Walk round them: does the picture stay believable from the side? At noon, smoke is brighter on the sun's side; at night a fire lights it from below.
+
 **To test (scene `level-fire`, then Insert):**
 - Rain that lands: section "Rain", Weather to Rain, "Splashes, drips and mist where the rain lands" on. Look for splashes on ground and roof, drips from the roof's edge, none under it.
 - New flames and smoke: "New flames and smoke in place of the old". Look whether torch, fire and chimney look better than the old ones.
@@ -51,13 +65,12 @@ their numbers: spec "Slices and tests", 8. Any object can carry one: `StandingFx
   flames have their own check for it.
 
 ## Next
-1. **Realistic fire and smoke** (`touch.md`, "Second"; owner 25th: today's "looks like shit"): NOT STARTED, only looked into. First version wanted by 16:30, better ones until 19:00. Spec first (`COMMON.md` 12).
-   The relay's flames are in: `candle_flame.ron` and the records `flames`, `fires`, `fire_company`, `chimneys` in `fx_stand_ins.ron`, sizes tried on real models. Change what the effects look like, keep the records.
-   - Proposal, not yet backed by opened sources: pictures from a small offline fluid simulation of ours (no licence question). Heat, density and motion vectors a frame; a word `flipbook` in `EmitterDef` (columns, rows, frames a second,
-     start frame by chance); two frames blended along their vectors; heat to colour in the shader; smoke with light from several sides in its channels.
-   - Where it goes in: `Variant` and `Look` in `effects.rs` (slot "card" is 1, soft depth 2 then), `fragment_rich.wgsl`; `core`, `cover`, `soft_m`, `Upright`, `lean` stay useful. Test like `rich_tests.rs`.
-   - Search found leads, none opened: unity.com, godotshaders.com and loronsodev.github.io do not resolve in this session. Try GitHub sources. CC0 fire sheets exist (OpenGameArt, itch.io); none was seen with motion vectors.
-   - `level-fire` lacks a candle and a brazier beside torch, fire and chimney; its switch old / new is there.
+1. **Realistic fire and smoke**: first version built 2026-12-25, researched (code of Unity, Valve, Mantaflow; makers' talks are blocked in the cloud). Spec "Flames and smoke from a sheet",
+   wiki "A sheet of frames". Nobody has seen it move in the game; agents saw only the sheets themselves. Better next:
+   - One signal for a flame and its lamp's flicker.
+   - Sizes of torch and campfire against the real models: `height_m` in `fx_stand_ins.ron` was tried by the relay with the old cards, 0.55 and 2.2 m.
+   - The haze follows places in the level's file, not the effect: a flame put elsewhere has none until a `heat` row names it.
+   - Cost: `ab` of the switch before many torches; two more texture reads a pixel, four more where `lit`; the smaller copies should make far ones cheaper, not measured.
 2. The owner's look at `level-fire`, then `ab weather.precip.landing false,true` in a storm.
 3. One signal for a flame and its lamp's flicker. Two emitters with one picture at one place get two effects.
 
@@ -65,5 +78,7 @@ their numbers: spec "Slices and tests", 8. Any object can carry one: `StandingFx
 - bugs.md BG-577: fixed 2026-12-25 in code, headless only: lit particles and the water's and shore's spray take the sky's light (`SkyIrradiance`, written by `sf_sky_bevy`) instead of a share of the low sun. It is the CPU estimate the lamps' shadows are weighed by (single scattering, errs low), not the picture surfaces read. The look at `scene level-fire`, Rain, 19:00 is open.
 - ROADMAP: `[~]` Morrowind's emitters on the GPU particles, and rain that lands: built, headless, off; awaiting the owner's look.
 - visual-checks: FX-2 (scene `level-fire`) awaits the owner; rain on it needs an entry of its own.
+- CHANGELOG: The candle has a flame of its own that sways; far flames are read from smaller copies made as the sheet arrives; hot air on `level-fire`.
+- CHANGELOG: Fire and smoke are pictures of a simulated fire that flow from frame to frame, and smoke is lit from where the sun or a lamp stands (`flipbook`; tool `superfargoth/tools/fluid_sheet`).
 - CHANGELOG: One text file says which new flame or smoke replaces a model's old one, by its picture and height (`mw.particles.stand_ins`, off). Effect files can say flames: noise that eats a card, a hot core, tongues that stand and lean. Rain can splash, drip from roofs and raise mist (`weather.precip.landing`, off). Smoke fades before walls and is lit by lamps (off).
 - DECISIONS: Rain's splashes and drips are born on the GPU from the rain's own shelter map, copied into a plain picture.

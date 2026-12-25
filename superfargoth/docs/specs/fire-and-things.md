@@ -1,6 +1,6 @@
 # Fire and things: usable objects in the world that reacts
 
-Status 2026-12-25: research and design done, **no code yet**. Joins two built systems: the world that reacts
+Status 2026-12-25: slices 1 to 3 written (`sf_burning_things_bevy`), off in the game; scene `level-fire-things`. Joins two built systems: the world that reacts
 ([magic.md](magic.md) "The world reacts", `sf_reactions_bevy`) and used objects ([interaction.md](interaction.md),
 `sf_interaction_bevy`). Replaces the fire step of [interaction-world-rules.md](interaction-world-rules.md) (IN17c, IN39):
 its budgets and wind stay the target, its second set of burning states does not.
@@ -49,14 +49,18 @@ A new thin crate, `sf_burning_things_bevy`, depends on both systems, so neither 
    Never write `lit` this way: `Lights` owns it.
 3. **`harms`**, a new field of `sf.effects.state`: `Some((amount: 2.0, every_s: 1.0, kind: "fire"))` becomes `PropDamage`. The
    def's `destructible` decides when it breaks. An object without one only burns out, as today.
-4. **`lamp`**, a new field of `sf.effects.state`: `Some(true)` lights the object's lamp when the state starts and puts it out when it
-   ends. By hand it goes the other way: `LightChanged` starts or ends that state, which needs `give` and `take` on `WorldRules`. A change
-   must not come back as an echo: act only when lamp and state differ. `light::set_lit` is `pub(crate)`: add a message
-   for it. `LightRest` is for loads and tells nobody.
+4. **`lamp`**, a new field of `sf.effects.state`: tags. What is one of them has that state for as long as its lamp is lit. The one that
+   changed leads, the other follows (`SetLight`, `Told`), so there is no echo; after "start over" and when switched on, the lamp leads.
+   Switched off, a lamp is only a lamp. (It was planned as `Some(true)`: then nothing says which state a lamp lit by hand gets.)
 5. **`spills`**, a new field of `sf.effects.state`: `Some((tags: ["element.fire"], reach_m: 1.0))`: when the object is `Destroyed` while
    the state runs, that is a `Stimulus` where it stood. This is the lit lamp thrown at a crate.
 6. **`meets`**, a new field of `sf.interact.outcome`, carried in `HostEffects`: tags that arrive at the used object. A verb "Light" on a
    fire pit, "Douse" on a bucket.
+
+7. **What nobody gave a tag** (slice 3): a record `sf.effects.thing` gives tags to every object of the interaction index whose def has
+   that `material`, or that is a lamp (`lamp: true`). `stand.rs` makes its carrier while the switch is on, on whatever moves the object
+   (`Body::on`, the host's `Bodies`), else where the index has it. An object with tags of its own is left alone. A game's lamps show their own
+   flame, so their state has no `fx`; rain does not put them out, or each shower would darken the towns.
 
 Everything runs only while `magic.world.enabled` is on, which is off in the game.
 
@@ -66,6 +70,6 @@ Everything runs only while `magic.world.enabled` is on, which is off in the game
 |---|---|---|
 | 1 | Points 1 to 3, `meets`, level `fire-things` | headless, made-up names: a crate lit by a verb burns, breaks and lights the next; a verb is refused while it burns |
 | 2 | Lamps: points 4 and 5 | water puts a lamp out and `LightChanged` is told; by hand on and off changes the state once; a lit lamp that breaks lights a crate, an unlit one does not |
-| 3 | Morrowind's own things as carriers, by the material of their break class (`breakables.ron`) and lamps by theirs | a real record in the level burns; a class without a material does not |
+| 3 | Morrowind's own things as carriers, by the material of their def (point 7) and lamps by theirs | made-up objects of the index burn by their material and follow a move; the shipped records burn wood, straw and cloth, not clay |
 | 4 | Culprit on `Reacts`: whoever lit it answers for what burns down | the first culprit is kept along the spread |
 | 5 | Wind and a budget per region; saves; ground that burns and regrows (IN40) | the spec's numbers in `interaction-world-rules.md` |

@@ -194,3 +194,16 @@ fn a_file_that_cannot_work_says_why() {
     assert!(says("kind = \"tuft_ox\"", "kind = \"yeti\"").contains("yeti"));
     assert!(says("hat_slope_deg = [0, 0, 15, 25]", "hat_slope_deg = [0, 30, 15, 25]").contains("hat"));
 }
+
+#[test]
+fn members_set_out_one_after_the_other_but_flee_at_once() {
+    let f = file();
+    let mut herd = oxen(&f);
+    let walking = |h: &Herd| h.members.iter().filter(|m| m.speed > 0.0).count();
+    let mut some = false;
+    live(&mut herd, &f, 30, 12.0, &[], |h| some |= (1..h.members.len()).contains(&walking(h)));
+    assert!(some, "they set out as one");
+    let person = [Body { at: herd.middle() + DVec2::new(8.0, 0.0), tags: vec!["person".into()] }];
+    live(&mut herd, &f, 1, 12.0, &person, |_| {});
+    assert_eq!((herd.act, walking(&herd)), (Act::Flee, herd.members.len()));
+}

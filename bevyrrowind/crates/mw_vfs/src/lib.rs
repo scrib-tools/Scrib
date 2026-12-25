@@ -13,6 +13,16 @@ use mw_install::MorrowindInstall;
 use sf_vfs::{DirSource, Vfs, VfsBuilder, VfsPath, VfsSource};
 use tes3::bsa::Archive;
 
+/// Modern formats and the legacy ones they replace at the same path, by load order (`mw_assets::TEXTURE_ALTERNATES` for
+/// pictures, `mw_bake::model_swaps` for models).
+pub const MODERN_ALTERNATES: &[(&str, &[&str])] =
+    &[("ktx2", &["dds", "tga", "bmp"]), ("png", &["dds", "tga", "bmp"]), ("glb", &["nif"]), ("gltf", &["nif"])];
+
+/// The modern formats that take the place of `legacy`, best first ([`MODERN_ALTERNATES`]).
+pub fn alternates_of(legacy: &str) -> Vec<&'static str> {
+    MODERN_ALTERNATES.iter().filter(|(_, old)| old.contains(&legacy)).map(|(modern, _)| *modern).collect()
+}
+
 /// A memory-mapped BSA archive.
 pub struct BsaSource {
     label: String,

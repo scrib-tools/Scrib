@@ -580,7 +580,7 @@ impl Facts for MwFacts<'_> {
             FactSpec::World(path) => match (path.head, &path.arg) {
                 (head, Some(var)) if head == sym::VAR => self.global(var),
                 (head, Some(base)) if head == sym::DEAD => FactValue::Int(i64::from(self.view.dead_count(base))),
-                _ => FactValue::Missing,
+                _ => self.view.outside().and_then(|o| o.fact(path)).unwrap_or_default(),
             },
             FactSpec::Quest(quest) if quest.field == QuestField::Stage => {
                 FactValue::Int(i64::from(self.view.quest_stage(&quest.quest)))

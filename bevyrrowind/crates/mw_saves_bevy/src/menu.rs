@@ -762,7 +762,7 @@ mod tests {
         let (nine, nine_bak) = (passed("9-manual.sfsave", 9), passed("9-manual.sfsave.bak", 9));
         let (eight, seven) = (passed("8-manual.sfsave", 8), passed("7-manual.sfsave.bak", 7));
         let one = told(std::slice::from_ref(&nine));
-        assert!(one.contains("damaged: Zz Hall 9 (") && one.contains("instead: Zz Cave (") && !one.contains("more"), "{one}");
+        assert!(one.contains("save (Zz Hall 9 (") && one.contains("Loaded Zz Cave (") && !one.contains("more"), "{one}");
         assert_eq!(told(&[nine.clone(), nine_bak.clone()]), one, "a save and its backup are one");
         assert_eq!(told(&[nine.clone(), nine_bak.clone(), eight.clone()]), format!("{one} One more save between them can't be loaded either."));
         assert_eq!(told(&[nine, nine_bak, eight, seven]), format!("{one} 2 more saves between them can't be loaded either."));

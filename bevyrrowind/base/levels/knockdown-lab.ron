@@ -1,0 +1,44 @@
+// spec: superfargoth/docs/specs/knockdown.md
+// Synthetic test level (superfargoth/docs/specs/knockdown.md): everybody is knocked down again 3 s after they stand.
+// Front row: four people under the same blow (250 N s) from the front, the back and both sides, so each lies differently.
+// Middle row: four people pushed the same way, harder from left to right (180 to 540 N s). Back row: two animals, 60 and 400 N s.
+// Meters, y up, x east, z south; yaw 0 faces -z. Open with `bevyrrowind scene level-knockdown-lab`.
+(
+    name: "knockdown-lab",
+    description: "People and animals knocked down again and again: from four sides, and harder from left to right",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "sides", eye: (0.0, 3.0, 8.0), target: (0.0, 0.5, 0.0)),
+        (name: "harder", eye: (0.0, 3.0, -2.5), target: (0.0, 0.5, -10.0)),
+        (name: "animals", eye: (0.0, 3.0, -11.5), target: (0.0, 0.5, -18.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 6.0)),
+        (name: "w1", at: (-4.5, 0.0, 0.0)),
+        (name: "w2", at: (-1.5, 0.0, 0.0)),
+        (name: "w3", at: (1.5, 0.0, 0.0)),
+        (name: "w4", at: (4.5, 0.0, 0.0)),
+        (name: "h1", at: (-4.5, 0.0, -9.0)),
+        (name: "h2", at: (-1.5, 0.0, -9.0)),
+        (name: "h3", at: (1.5, 0.0, -9.0)),
+        (name: "h4", at: (4.5, 0.0, -9.0)),
+        (name: "g1", at: (-4.0, 0.0, -17.0)),
+        (name: "g2", at: (4.0, 0.0, -17.0)),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (60.0, 80.0))),
+    ],
+    actors: [
+        (id: "fargoth", spawn: "w1", action: Some((trigger: "@impact", every: 3.0, params: [("impulse", 250.0), ("dir", 0.0)]))),
+        (id: "elone", spawn: "w2", action: Some((trigger: "@impact", every: 3.0, params: [("impulse", 250.0), ("dir", 180.0)]))),
+        (id: "llathyno hlaalu", spawn: "w3", action: Some((trigger: "@impact", every: 3.0, params: [("impulse", 250.0), ("dir", 90.0)]))),
+        (id: "fargoth", spawn: "w4", action: Some((trigger: "@impact", every: 3.0, params: [("impulse", 250.0), ("dir", 270.0)]))),
+        (id: "elone", spawn: "h1", action: Some((trigger: "@impact", every: 3.0, params: [("impulse", 180.0), ("dir", 0.0)]))),
+        (id: "fargoth", spawn: "h2", action: Some((trigger: "@impact", every: 3.0, params: [("impulse", 300.0), ("dir", 0.0)]))),
+        (id: "elone", spawn: "h3", action: Some((trigger: "@impact", every: 3.0, params: [("impulse", 420.0), ("dir", 0.0)]))),
+        (id: "fargoth", spawn: "h4", action: Some((trigger: "@impact", every: 3.0, params: [("impulse", 540.0), ("dir", 0.0)]))),
+        (id: "guar", spawn: "g1", action: Some((trigger: "@impact", every: 3.0, params: [("impulse", 60.0), ("dir", 90.0)]))),
+        (id: "guar", spawn: "g2", action: Some((trigger: "@impact", every: 3.0, params: [("impulse", 400.0), ("dir", 90.0)]))),
+    ],
+)

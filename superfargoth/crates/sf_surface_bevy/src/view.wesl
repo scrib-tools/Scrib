@@ -1,5 +1,5 @@
 // Surface weather on the view (`sf_surface_bevy::view`; surface-weather.md "Shader
-// integration"): the mesh-view bindings 43-53 and 57 that the vendored bevy_pbr patch "SW" adds to
+// integration"): the mesh-view bindings 43-53, 57 and 58 that the vendored bevy_pbr patch "SW" adds to
 // views with a `bevy_pbr::SurfaceWeatherView` (render/surface_weather.rs; numbers checked by a
 // test), and the entry points every lit material calls under `@if(SURFACE_WEATHER)`:
 // `apply_surface_weather_standard` from bevy_pbr's `render/pbr.wesl`, `apply_surface_weather`
@@ -14,6 +14,7 @@ import bevy_pbr::render::pbr_types::{
     STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK,
     STANDARD_MATERIAL_FLAGS_ALPHA_MODE_ALPHA_TO_COVERAGE,
 };
+import bevy_pbr::render::mesh_types::MESH_FLAGS_SURFACE_GROWTH_BIT;
 import sf_surface_bevy::layer::{
     SurfaceUniform, SurfaceInput, CLASS_STATIC, CLASS_DYNAMIC, FLAG_PUDDLE, FLAG_RAISE, apply_surface_layer,
     surface_porosity, surface_height_of, surface_raise_amounts, surface_raise_tops, surface_raise_of,
@@ -22,7 +23,7 @@ import sf_surface_bevy::layer::{
 };
 
 @group(0) @binding(43) var<uniform> surface_uniform: SurfaceUniform;
-@group(0) @binding(44) var surface_cells: texture_2d<f32>;
+@group(0) @binding(44) var surface_cells: texture_2d_array<f32>;
 @group(0) @binding(45) var surface_shelter: texture_2d<f32>;
 @group(0) @binding(46) var surface_noise: texture_2d<f32>;
 @group(0) @binding(47) var surface_sampler: sampler;
@@ -41,6 +42,8 @@ import sf_surface_bevy::layer::{
 // Sky visibility at reduced resolution (gi.md O1; `sky_visibility.wesl`): R 0..1, G view depth (m) of
 // the prepass's points; B, A the same of the refractive layer (water, BG-279).
 @group(0) @binding(57) var surface_sky: texture_2d<f32>;
+// The fine ring of shaped prints (foot-shapes.md, `prints.rs`; 1x1 until one is near).
+@group(0) @binding(58) var surface_prints: texture_2d<f32>;
 
 /// The share of the sky's light that reaches the fragment at `frag_coord`, for `apply_pbr_lighting`:
 /// the sky it sees (four texels of the reduced map, weighted by how close their view depth is to the
@@ -132,7 +135,7 @@ fn surface_press_then(xz: vec2<f32>) -> vec3<f32> {
 /// The layer on the view's resources. Returns the standing water (0..1): what lies under it has no
 /// occlusion of its own.
 fn apply_surface_weather(pbr: ptr<function, PbrInput>, s: SurfaceInput) -> f32 {
-    return apply_surface_layer(pbr, s, surface_uniform, surface_cells, surface_sampler, surface_shelter, surface_shelter_sampler, surface_noise, surface_far_shelter, surface_cover, surface_cover_sampler, surface_trail);
+    return apply_surface_layer(pbr, s, surface_uniform, surface_cells, surface_sampler, surface_shelter, surface_shelter_sampler, surface_noise, surface_far_shelter, surface_cover, surface_cover_sampler, surface_trail, surface_prints);
 }
 
 /// A layer input for `pbr` of class `surface_class`: porosity from the material (Lagarde's
@@ -150,6 +153,7 @@ fn surface_input_of(pbr: PbrInput, surface_class: u32) -> SurfaceInput {
     s.porosity = surface_porosity(pbr.material.metallic, pbr.material.perceptual_roughness);
     s.surface_class = surface_class;
     s.instance_wet = 0.0;
+    s.grows = false;
     s.footprint = 0.0;
     s.dpdx = vec3(0.0);
     s.dpdy = vec3(0.0);
@@ -183,6 +187,8 @@ fn apply_surface_weather_standard(pbr: ptr<function, PbrInput>) {
     s.dpdx = dx;
     s.dpdy = dy;
     s.level_up = surface_face_up(dx, dy, (*pbr).world_normal);
+    // Moss: only what is marked as standing still, and no cut-out leaves.
+    s.grows = ((*pbr).flags & MESH_FLAGS_SURFACE_GROWTH_BIT) != 0u && alpha == STANDARD_MATERIAL_FLAGS_ALPHA_MODE_OPAQUE;
     apply_surface_weather(pbr, s);
 }
 

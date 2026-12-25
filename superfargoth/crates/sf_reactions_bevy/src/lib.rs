@@ -1,4 +1,4 @@
-//! The world reacts to magic (`superfargoth/docs/specs/magic.md` "The world reacts"): the Bevy side of
+//! The world reacts to magic (`superfargoth/docs/specs/reacting-world.md`): the Bevy side of
 //! [`sf_effects::WorldRules`]. Which state meets which is content; here is only who is reached.
 //!
 //! - **Carriers** ([`Reacts`]): a thing, a character's body, a place on the ground. The host says what each is made of.
@@ -12,7 +12,10 @@
 //! - **Grip** ([`hold`]): a body on the ground within a slippery patch gets its [`MoverParams::grip`], and 1 again after.
 //! - **Pace** ([`hold`]): a body moves as fast as the states it carries let it ([`MoverParams::pace`]).
 //! - **Rain** ([`Rain`]): every `magic.world.rain_every_s`, `weather.rain` meets the carriers it would change, if nothing is over them.
+//! - **Water** ([`Bathed`]): whoever stands or swims in it is met by `place.water`, while that would change something.
 //! - **Seen**: a state's `fx` is a [`StandingFx`] on a child of the carrier.
+//! - **One alone** ([`Told`]): a host's verb or lamp; what changed on whom, and whom a state wears down, is told back
+//!   ([`StatesChanged`], [`Worn`]). `sf_burning_things_bevy` ties both to usable objects.
 //! - **Off** (`magic.world.enabled`), new rules or [`StartOver`]: every carrier is as at the start, patches are gone. States are
 //!   not saved.
 //!
@@ -26,6 +29,7 @@ use std::marker::PhantomData;
 
 use bevy_app::prelude::*;
 use bevy_camera::visibility::Visibility;
+use bevy_ecs::entity::EntityIndexSet;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_math::{Quat, Vec3};
@@ -51,6 +55,8 @@ pub use settings::{ENABLED, PATCHES_MAX, RAIN_EVERY_S, ReactionSettings, SKY_M, 
 
 /// The tag that arrives with rain; like [`GROUND`] a word between the code and the records.
 pub const RAIN: &str = "weather.rain";
+/// The tag that arrives at whoever is in the water.
+pub const WATER: &str = "place.water";
 
 /// How high over the ground a patch still counts, meters.
 // tunables: const (error handling: feet hover a little over the ground they stand on)
@@ -109,6 +115,36 @@ pub struct Stimulus {
     pub radius: f32,
 }
 
+/// One carrier alone is told what it meets, or that a state runs on it or not.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct Told {
+    pub who: Entity,
+    pub what: Tell,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Tell {
+    /// These tags arrive.
+    Meets(Vec<Tag>),
+    /// The state at this place in the rules starts (true) or ends.
+    Set(usize, bool),
+}
+
+/// Another set of states runs on `who` than before.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StatesChanged {
+    pub who: Entity,
+    /// Everything started over, was switched on or off: nothing happened to it.
+    pub anew: bool,
+}
+
+/// The state at `state` in the rules wears `who` down now (`harms` of its record).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Worn {
+    pub who: Entity,
+    pub state: usize,
+}
+
 /// Everything is as at the start.
 #[derive(Message, Clone, Copy, Debug, Default)]
 pub struct StartOver;
@@ -116,6 +152,10 @@ pub struct StartOver;
 /// How hard it rains, 0: not at all. The host's.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rain(pub f32);
+
+/// The carriers that are in the world's water, however deep. The host's: written only when it changes, that wakes the step.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Bathed(pub EntityIndexSet);
 
 /// The states and reactions of the content. The host's.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
@@ -176,8 +216,12 @@ impl<G: GroundProbe + Resource> Plugin for SfReactionsPlugin<G> {
             .init_resource::<ActiveWorldspace>()
             .init_resource::<Awake>()
             .init_resource::<Rain>()
+            .init_resource::<Bathed>()
             .add_message::<Stimulus>()
             .add_message::<StartOver>()
+            .add_message::<Told>()
+            .add_message::<StatesChanged>()
+            .add_message::<Worn>()
             .add_message::<EffectCommand>()
             .add_observer(come)
             .add_observer(leave)
@@ -190,15 +234,19 @@ impl<G: GroundProbe + Resource> Plugin for SfReactionsPlugin<G> {
     }
 }
 
+/// What was written to the reactions.
+type Asked<'w> = (Res<'w, Messages<Stimulus>>, Res<'w, Messages<StartOver>>, Res<'w, Messages<Told>>);
+
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn anything_to_do(
     (settings, rules, active): (Res<ReactionSettings>, Res<WorldRulesRes>, Res<ActiveWorldspace>),
     awake: Res<Awake>,
-    rain: Res<Rain>,
-    (stimuli, over): (Res<Messages<Stimulus>>, Res<Messages<StartOver>>),
+    (rain, bathed): (Res<Rain>, Res<Bathed>),
+    (stimuli, over, told_one): Asked,
 ) -> bool {
     let told = settings.is_changed() || rules.is_changed() || !over.is_empty();
-    told || settings.enabled && (active.is_changed() || !awake.carriers.is_empty() || awake.ground || rain.0 > 0.0 || !stimuli.is_empty())
+    let world = active.is_changed() || !awake.carriers.is_empty() || awake.ground || bathed.is_changed() || rain.0 > 0.0;
+    told || settings.enabled && (world || !stimuli.is_empty() || !told_one.is_empty())
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
@@ -295,10 +343,14 @@ struct Says<'w, 's> {
     settings: Res<'w, ReactionSettings>,
     rules: Res<'w, WorldRulesRes>,
     rain: Res<'w, Rain>,
+    bathed: Res<'w, Bathed>,
     time: Res<'w, Time>,
     tick: Option<Res<'w, StatTick>>,
     stimuli: MessageReader<'w, 's, Stimulus>,
     over: MessageReader<'w, 's, StartOver>,
+    told: MessageReader<'w, 's, Told>,
+    changed: MessageWriter<'w, StatesChanged>,
+    worn: MessageWriter<'w, Worn>,
 }
 
 /// One tick: time, rain, what arrives, then what changed is told and shown.
@@ -338,8 +390,10 @@ fn step<G: GroundProbe + Resource>(
         }
         awake.ground = true;
     }
+    says.changed.write_batch(changed.iter().map(|who| StatesChanged { who: *who, anew: true }));
     if !settings.enabled {
         says.stimuli.clear();
+        says.told.clear();
         awake.carriers.clear();
         awake.slippery.clear();
         awake.ground = false;
@@ -353,6 +407,21 @@ fn step<G: GroundProbe + Resource>(
         return;
     }
 
+    // What was only put back is told already.
+    let anew = std::mem::take(&mut changed);
+    for Told { who, what } in says.told.read() {
+        let Ok((entity, _, mut carrying, _)) = carriers.get_mut(*who) else { continue };
+        let other = match what {
+            Tell::Meets(tags) => rules.meet(&mut carrying.states, tags),
+            Tell::Set(state, on) => rules.set(&mut carrying.states, *state, *on),
+        };
+        if other {
+            changed.insert(entity);
+        }
+        if rules.is_busy(&carrying.states) {
+            awake.carriers.insert(entity);
+        }
+    }
     let dt = says.time.delta_secs();
     let mut arrives: Vec<Arrives> =
         says.stimuli.read().map(|s| Arrives { tags: s.tags.clone(), at: s.at, radius: 0.0, height: 0.0, reach: s.radius.max(settings.touch_m), from: None }).collect();
@@ -365,6 +434,7 @@ fn step<G: GroundProbe + Resource>(
         if rules.is_busy(&carrying.states) {
             awake.carriers.insert(entity);
         }
+        says.worn.write_batch(ticked.harms.iter().map(|state| Worn { who: entity, state: *state }));
         if let Some(owner) = reacts.owner {
             let spells = ticked.pulses.iter().filter_map(|s| rules.state(*s).pulse.as_ref());
             let tick = says.tick.as_ref().map_or(0, |t| t.0);
@@ -437,11 +507,25 @@ fn step<G: GroundProbe + Resource>(
             }
         }
     }
+    // After what arrives, so nobody is alight in the water. One of whom nothing changes is not awake for it.
+    let water = [Tag::new(WATER)];
+    for bather in &says.bathed.0 {
+        let Ok((entity, _, mut carrying, _)) = carriers.get_mut(*bather) else { continue };
+        if places.here(entity) && rules.would_change(&carrying.states, &water) {
+            rules.meet(&mut carrying.states, &water);
+            changed.insert(entity);
+            if rules.is_busy(&carrying.states) {
+                awake.carriers.insert(entity);
+            }
+        }
+    }
     while awake.patches.len() > usize::try_from(settings.patches_max).unwrap_or(0) {
         let Some(oldest) = awake.patches.pop_front() else { break };
         commands.entity(oldest).try_despawn();
     }
 
+    says.changed.write_batch(changed.iter().map(|who| StatesChanged { who: *who, anew: false }));
+    changed.extend(anew);
     for entity in changed {
         let Ok((_, reacts, mut carrying, patch)) = carriers.get_mut(entity) else { continue };
         awake.ground |= reacts.is_ground();

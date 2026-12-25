@@ -22,7 +22,7 @@ use sf_records::RecordId;
 pub use condition::Condition;
 pub use facts::{
     FactKey, FactPath, FactResolver, FactSpec, FactTable, FactValue, Facts, KeyError, MemScope, MemScopeKind,
-    NoResolver, QueryCtx, QuestField, QuestPath, Sym, event, frame, quest_fact, sym,
+    NoResolver, Outside, QueryCtx, QuestField, QuestPath, Sym, event, frame, quest_fact, sym,
 };
 pub use memory::{
     DIALOGUE_SECTION, DIALOGUE_VERSION, DialogueMemory, DialogueMemorySave, HEARD_PREFIX, MAX_ENTRIES, MemScopeKey, MemoryChanged,

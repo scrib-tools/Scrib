@@ -72,6 +72,7 @@ mod rich_text;
 pub mod legend;
 pub mod scroll;
 pub mod turn;
+pub mod typing;
 mod settings;
 pub mod setup;
 pub mod setup_folders;
@@ -167,6 +168,6 @@ pub use settings::{
 };
 pub use stack::{OpenScreen, ScreenStack, StackError};
 pub use sizes::{INTERFACE_MIN_HEIGHT, INTERFACE_MIN_WIDTH, INTERFACE_SIZE, SIZE_TUNABLES, TEXT_SIZE, interface_scale, window_growth};
-pub use theme::{THEME_ACTIVE, THEME_TUNABLES, THEMES};
+pub use theme::{FRAME_SETS, FRAMES_ACTIVE, THEME_ACTIVE, THEME_TUNABLES, THEMES};
 pub use view_model::{UiValue, ViewModel};
 pub use virtual_list::{ListFrame, RowBinding, VirtualList};

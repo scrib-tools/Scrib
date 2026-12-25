@@ -6,7 +6,7 @@ use sf_model::SkinVertex;
 use crate::{Corner, Deltas, HumanModel, Joint, Mix, Shape, ShapeKind, Surface, VertexGroup};
 
 // tunables: const (fixture: the made-up body)
-const JOINTS: [(&str, Option<u16>, [f32; 3]); 21] = [
+const JOINTS: [(&str, Option<u16>, [f32; 3]); 22] = [
     ("hips", None, [0.0, 0.95, 0.0]),
     ("spine_1", Some(0), [0.0, 1.05, 0.0]),
     ("spine_2", Some(1), [0.0, 1.18, 0.0]),
@@ -28,6 +28,7 @@ const JOINTS: [(&str, Option<u16>, [f32; 3]); 21] = [
     ("right_leg", Some(0), [-0.10, 0.90, 0.0]),
     ("right_knee", Some(18), [-0.10, 0.50, 0.0]),
     ("right_foot", Some(19), [-0.10, 0.08, 0.0]),
+    ("right_toe_base", Some(20), [-0.10, 0.03, 0.14]),
 ];
 
 /// A ring of a tube: its middle, half its width and depth, the joint it hangs on.
@@ -42,10 +43,24 @@ const ARM: [Ring; 3] = [([0.18, 1.40, 0.0], [0.05, 0.05], 7), ([0.38, 1.20, 0.0]
 // tunables: const (fixture: the made-up body; the right side mirrors the left)
 const LEG: [Ring; 4] = [([0.10, 0.90, 0.0], [0.08, 0.09], 14), ([0.10, 0.50, 0.0], [0.05, 0.06], 15), ([0.10, 0.08, 0.02], [0.04, 0.06], 16), ([0.10, 0.0, 0.06], [0.05, 0.13], 16)];
 
+/// Under names a real model's sliders have (`framework/records/human.ron`), so that a moved slider is seen without one. Stand-ins: they say
+/// nothing true about people, and a fitted slider takes the place of the one with its name.
+// tunables: const (fixture: the made-up body)
+const STAND_INS: [(&str, &[(&str, f32)]); 8] = [
+    ("legs", &[("skel_left_knee", 1.0), ("skel_right_knee", 1.0)]),
+    ("height", &[("skel_left_knee", 0.12), ("skel_right_knee", 0.12)]),
+    ("weight", &[("body_000", 1.0)]),
+    ("build", &[("body_000", 0.4), ("face_000", 0.3)]),
+    ("age", &[("body_000", 0.3), ("skel_left_knee", -0.04), ("skel_right_knee", -0.04)]),
+    ("jaw_width", &[("face_000", 1.0)]),
+    ("cheeks_width", &[("face_000", 0.6)]),
+    ("mouth_width", &[("face_000", 0.3)]),
+];
+
 /// The made-up human: 1.74 m, arms held away from the body.
 ///
 /// Its shapes: `skel_left_knee` and `skel_right_knee` (thighs longer by the weight, the body rises with them), `body_000` (heavier),
-/// `face_000` (a wider jaw), the expression `mouth_open`; the mix `legs` sets both thighs.
+/// `face_000` (a wider jaw), the expression `mouth_open`; the mix `legs` sets both thighs. The other mixes are stand-ins ([`STAND_INS`]).
 #[must_use]
 pub fn made_up() -> HumanModel {
     let mut b = Builder::default();
@@ -63,7 +78,10 @@ pub fn made_up() -> HumanModel {
         .collect();
     model.mirror = (0..model.positions.len()).map(|i| mirror_of(&model.positions, i)).collect();
     model.shapes = shapes(&model);
-    model.mixes = vec![Mix { name: "legs".to_owned(), parts: vec![("skel_left_knee".to_owned(), 1.0), ("skel_right_knee".to_owned(), 1.0)] }];
+    model.mixes = STAND_INS
+        .iter()
+        .map(|(name, parts)| Mix { name: (*name).to_owned(), parts: parts.iter().map(|&(shape, share)| (shape.to_owned(), share)).collect() })
+        .collect();
     model
 }
 

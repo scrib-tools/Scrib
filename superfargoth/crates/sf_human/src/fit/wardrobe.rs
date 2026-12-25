@@ -1,0 +1,64 @@
+//! The file of garments that are cut from the body, and how all garments are fitted.
+
+use serde::{Deserialize, Serialize};
+
+use super::{FitError, FitSettings, Garment, Shell, shell};
+use crate::{HumanModel, SurfaceLook};
+
+/// The framework's own is [`Wardrobe::PATH`]; a mod's file of that path takes its place.
+/// The default, for when there is no file, has no garment.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wardrobe {
+    pub fit: FitSettings,
+    pub garments: Vec<GarmentRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GarmentRow {
+    pub name: String,
+    /// The one model it is cut for; none: any that has the parts it lies over.
+    #[serde(default)]
+    pub model: Option<String>,
+    pub layer: u8,
+    pub look: SurfaceLook,
+    pub shell: Shell,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum WardrobeError {
+    #[error(transparent)]
+    Missing(#[from] std::io::Error),
+    #[error("framework/human/wardrobe.ron: {0}")]
+    Text(#[from] ron::error::SpannedError),
+    #[error("framework/human/wardrobe.ron: {0}")]
+    Number(&'static str),
+}
+
+impl Wardrobe {
+    /// In the VFS and in [`sf_base::FRAMEWORK`].
+    pub const PATH: &str = "framework/human/wardrobe.ron";
+
+    pub fn parse(text: &str) -> Result<Self, WardrobeError> {
+        let out: Self = ron::from_str(text)?;
+        let f = &out.fit;
+        let lengths = [f.gap, f.keep, f.cover, f.margin, f.reach, f.loose.0, f.loose.1, f.follow];
+        if lengths.iter().any(|l| !l.is_finite() || *l < 0.0) || f.reach == 0.0 {
+            return Err(WardrobeError::Number("the lengths of `fit` are numbers from 0, and `reach` is more than 0"));
+        }
+        Ok(out)
+    }
+
+    /// The framework's own file from disk. A game reads [`Self::PATH`] through its VFS.
+    pub fn framework() -> Result<Self, WardrobeError> {
+        Self::parse(&sf_base::FRAMEWORK.read(Self::PATH)?)
+    }
+
+    /// The garments called `name` for this model, made. None: there is no such row.
+    #[must_use]
+    pub fn garment(&self, model: &HumanModel, name: &str) -> Option<Result<Garment, FitError>> {
+        let row = self.garments.iter().find(|g| g.name == name && g.model.as_ref().is_none_or(|m| *m == model.name))?;
+        Some(shell(model, &row.name, row.layer, row.look.clone(), &row.shell))
+    }
+}

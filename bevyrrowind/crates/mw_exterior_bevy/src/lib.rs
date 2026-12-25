@@ -27,6 +27,7 @@ pub use intro::SEEN_FILE as INTRO_SEEN_FILE;
 mod teardown;
 pub mod level;
 mod loading_screen;
+mod foot_shapes;
 mod item_surfaces;
 pub mod nav_links;
 mod item_lamp_mobility;
@@ -38,6 +39,7 @@ pub mod main_menu;
 pub mod menu_backdrop;
 mod menu_saves;
 pub mod pause_menu;
+mod looks_option;
 pub mod prepare_again;
 pub mod phase;
 #[cfg(test)]

@@ -1,6 +1,6 @@
 # sitting.py: opens the test levels of the owner's sitting (docs/reviews/sitting-2026-12-24.md) and proves that what a row asks can be done
 # there: the body moves, the row's switch takes both values, no error in the log. No verdict on the look.
-#   python bevyrrowind/tools/play/sitting.py sparring|sun|person|touch|swash|coast|fire|cloth|porch|world|wade|haze|upscale|weather|archery|forest|camp|raised|sea|wild      one level each, under a minute
+#   python bevyrrowind/tools/play/sitting.py sparring|sun|person|touch|swash|coast|fire|cloth|porch|world|wade|haze|upscale|weather|archery|forest|camp|raised|sea|wild|breakin|'lab <level>'      one level each, under a minute
 import os, re, sys, threading, time
 from drive import *
 
@@ -340,13 +340,60 @@ def wild():
     print('\n'.join(l for l in said(0) if 'wildlife' in l)[:900], flush=True)
 
 
+def breakin():
+    """A theft from the counter under the trader's eyes, then the guard, then the jail: the log lines of LW-10."""
+    opens('level-break-in')
+    press('F11')
+    time.sleep(1)
+    for name in ('crime.witness.enabled', 'crime.report.walk', 'ai.flight.enabled'):
+        switch(name, 'false', 'true')
+    n = len(log().splitlines())
+    law = lambda: [l for l in said(n) if 'crime' in l or 'jail' in l or 'arrest' in l]
+    to(0, 5)
+    to(-2.4, -.9)
+    look([-2.8, 1.1, -2.0])
+    print('   at the counter', feet(), words()[:12], flush=True)
+    shot('sitting-breakin-counter')
+    press('KeyE')
+    step('the theft is an offence', until(lambda: any('offence' in l for l in law()), 6), law()[:4], stop_on_fail=False)
+    step('somebody saw it', until(lambda: any('assessed' in l for l in law()), 6), law()[-3:], stop_on_fail=False)
+    step('a report is on its way', until(lambda: any('report' in l for l in law()), 10), law()[-3:], stop_on_fail=False)
+    came = until(lambda: find("jail"), 35, .5)
+    step('the guard talks to you', came, words()[:16], stop_on_fail=False)
+    shot('sitting-breakin-guard')
+    if came:
+        click('jail', wait=3)
+        step('jail puts you in the pen', until(lambda: flat_dist(feet(), (17, 0, -6)) < 4, 10, .5), feet(), stop_on_fail=False)
+        shot('sitting-breakin-jail')
+    print('\n'.join(law())[:3000], flush=True)
+
+
+def lab(level):
+    """Any level of its own: opens it, flips every on/off switch of its panel both ways, takes a picture."""
+    base = Path(os.environ.get('SCRIB_DEV_EXE', '')).parent / 'base/game'
+    base = base if (base / 'scenes.ron').exists() else ROOT / 'bevyrrowind/base'
+    scenes = (base / 'scenes.ron').read_text('utf8')
+    at = scenes.find(f'name: "{level}"')
+    if at < 0:
+        return print(f'SKIP {level}: this build has no such scene', flush=True)
+    kit = base / 'levels' / (re.search(r'level: "([^"]+)"', scenes[at:])[1] + '.kit.ron')
+    names = re.findall(r'Toggle\([^\n]*?tunable: "([^"]+)"', kit.read_text('utf8')) if kit.exists() else []
+    opens(level)
+    shot(f'lab-{level}')
+    for name in names:
+        switch(name, 'false', 'true')
+        time.sleep(1)
+    time.sleep(2)
+    print('   still there', alive(), '| switches', len(names), flush=True)
+
+
 if __name__ == '__main__':
-    limit = {'world': 190, 'forest': 130}.get(sys.argv[1], 85)
+    limit = {'world': 190, 'forest': 130, 'sea': 170, 'breakin': 130}.get(sys.argv[1], 85)
     late = threading.Timer(limit, lambda: (print(f'LATE: stopped after {limit} s', flush=True), stop(), os._exit(2)))
     late.daemon = True
     late.start()
     try:
-        globals()[sys.argv[1]]()
+        globals()[sys.argv[1]](*sys.argv[2:])
     except BaseException:
         stop()  # else it answers to the next script
         raise

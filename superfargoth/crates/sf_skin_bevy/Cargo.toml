@@ -1,0 +1,44 @@
+[package]
+name = "sf_skin_bevy"
+description = "Skin, eyes and hair that answer to light, on any character (skin-eyes-hair.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_asset.workspace = true
+bevy_color = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_image.workspace = true
+bevy_log.workspace = true
+# OpaqueRendererMethod: this light exists in forward shading only.
+bevy_material.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_mesh.workspace = true
+bevy_pbr.workspace = true
+bevy_reflect = { workspace = true, features = ["std"] }
+bevy_render.workspace = true
+bevy_shader.workspace = true
+ron.workspace = true
+serde.workspace = true
+sf_base.workspace = true
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
+thiserror.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts"] }
+# Shader checks without a graphics card (as sf_groundcover_bevy's).
+naga = { workspace = true, features = ["wgsl-in"] }
+wesl = { workspace = true, features = ["naga-ext"] }
+# `render_tests.rs`: which adapter there is.
+wgpu = { workspace = true, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }
+
+[lints]
+workspace = true

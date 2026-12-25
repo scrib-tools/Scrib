@@ -575,6 +575,13 @@ impl WeatherState {
         over(&site, |c| book.patch_windows(c)).into_iter().map(|(c, share)| (c, share[PRECIP])).collect()
     }
 
+    /// What one calls the weather at a place: the preset that counts most over all its blend channels ([`Self::blend_at`]).
+    /// Halfway through a change it is the one there is more of. `None` without a climate that has presets.
+    pub fn prevailing(&self, book: &WeatherBook, site: &[(ClimateIx, f32)], t: f64) -> Option<PresetIx> {
+        let blend = self.blend_at(book, site, t);
+        blend.iter().map(|(p, w)| (*p, w.iter().sum::<f32>())).filter(|e| e.1 > 0.0).max_by(|a, b| a.1.total_cmp(&b.1)).map(|e| e.0)
+    }
+
     /// The presets at a place and how much each counts per blend channel: every entry of `site` (climates, patches over
     /// them) blended. Empty without a climate that has presets.
     pub fn blend_at(&self, book: &WeatherBook, site: &[(ClimateIx, f32)], t: f64) -> Blend {

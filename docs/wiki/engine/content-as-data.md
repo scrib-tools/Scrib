@@ -24,6 +24,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | Places to sit, lie, lean; verbs; clip families and fallbacks; bases (what a body is in: parts, sleeps, hips on the seat) and which census furniture shape gets which family (`measured`) | `sf.interact.def`, `.verb`, `.clip_family`, `.clip_fallback` | `interaction.ron` |
 | Who is where at what hour | `sf.ai.schedule`, `mw.ai.schedule_rule` | `schedules.ron` |
 | What there is to do in a kind of place, and which places are of that kind | `sf.ai.place`, `.offer_group`; `mw.ai.place_rule` | `places.ron` |
+| Who takes cover when they shoot, and how gladly | `sf.ai.cover_of`; `sf.ai.cover` | `cover.ron` |
 | How people react, and who has which temper | `sf.ai.concern_kind`, `.concern_rule`; `sf.ai.temperament_of` | `reactions.ron`, `temperaments.ron` |
 | The bodies that walk, a navmesh each (size, step, slope, water, grain); bake after a change | `sf.nav.agent` | `nav_agents.ron` |
 | Who may mantle, vault, drop or jump at a navmesh link, and how far | `sf.ai.moves_of` | `moves.ron` |
@@ -55,6 +56,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | What a quest asks for, by stage (read once the tracked quest has its host) | `sf.quest.steps` | `quest_steps.ron` |
 | A magic effect, a word, a spell made of words (read by the engine, no game registers the kinds yet) | `sf.effects.effect`, `sf.effects.word`, `sf.effects.spell` | `superfargoth/docs/specs/magic.md` M1 |
 | What burns, gets wet, freezes: a state that lasts, and what sets it off or ends it | `sf.effects.state`, `sf.effects.reaction` | `world_reacts.ron` |
+| Which materials and lamps react at all, for objects nobody gave tags | `sf.effects.thing` | `world_reacts.ron` |
 | A group of the magic window (which spells, which items cast by hand, title, column) | `sf.effects.book_section` | `magic_window.ron` |
 | A game screen's layer and whether the world waits (every screen; a mod patches or adds one; read by `mw_boot_bevy/src/ui_screens.rs`, a saved change counts from the next opening) | `ui.screen` | `bevyrrowind/base/records/screens.ron` |
 | An entry of a menu, and where it stands (so far the pause menu; what an entry does is a `PauseChoice`) | `ui.menu_entry` | `bevyrrowind/base/records/screens.ron`; the sample's `records/ui.ron` |
@@ -71,10 +73,15 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | Which music plays when (a mood: its folders and tracks, when, priority) | `sf.audio.music` | `music.ron` |
 | What a surface sounds like when something of it hits something, or slides | `sf.audio.impact` | `impact_sounds.ron` |
 | What an item is made of, by its class or its id | `mw.item.surface` | `item_surfaces.ron` |
+| The shape of a print in snow and ash; who leaves which (worn boots, race, creature, model) | `sf.surface.print`; `mw.foot.print` | `foot_prints/*.ron`; `foot_rules.ron` |
 | What a model is made of, by a word in its textures' names; live for loaded models | `sf.surface.texture` | `texture_surfaces.ron` |
 | Which objects break, into what, how much they hold; one object more (`mw.break.object`) or one kept whole | `mw.break.class`, `.object`, `.whole` | `breakables.ron` |
 | What a thing is for making (traits), where things are thrown together, what comes out, what it can do, a recipe page (`sf_crafting`; the sample's: `sf_sample/base/assets/records/making.ron`, with its tables, `sample.table`) | `sf.craft.traits`, `.way`, `.outcome`, `.power`, `.page` | `superfargoth/docs/specs/crafting.md` "Record formats" |
 | What a human body is measured by, a slider that shapes it (what it changes, what it holds), a ready-made person; fit again after a change of the first two | `sf.human.measure`, `.point`, `.slider`; `.preset` | `superfargoth/base/framework/records/human.ron` ([spec](../../../superfargoth/docs/specs/human-measures.md)) |
+| Which of those sliders and parts the creation screen's step of shaping a person offers, and which parts a second person changes (asked only with `character.human.enabled` on); the words of a person, slider or part | step `kind: shape` of `sf.chargen.flow`; Fluent `chargen-person-<id>`, `chargen-slider-<id>` (dashes for underscores; without one the id is shown) | `bevyrrowind/base/records/chargen.ron`, `bevyrrowind/base/l10n/en/bevyrrowind.ftl` ([spec](../../../superfargoth/docs/specs/human-creator.md)) |
+| Which expressions of the ready-made human can move while it is shown; colour and roughness of each of its surfaces | none (a file; a mod's wins, live) | `superfargoth/base/framework/human/human.ron` ([adjustable human](parametric-human.md)); who stands in a test level: its word `humans`; its sliders: rows of the level's kit |
+| How skin, eyes and hair answer to light, by name; one more look | none (a file; a mod's wins, live) | `superfargoth/base/framework/human/looks.ron` ([skin, eyes and hair](skin-eyes-hair.md)); pieces in a test level: its word `body_parts` |
+| What the ready-made human can put on (a garment cut from the body), and how every garment is fitted to a body | none (a file; a mod's wins, live) | `superfargoth/base/framework/human/wardrobe.ron`; which joints make which part of the body: `parts.ron` beside it |
 | A feel number of a system | `sf.tunable` over a declared tunable | the base game: `tunables.ron`; a mod: a line `name = value  # why` in its `tunables/<anything>.toml` (no manifest entry; spec `tunables.md`); your own values: `<user data>/mods/my-tunables/tunables/my/<system>.toml`, written by a dev run with every tunable commented out (baked values only in a mod, then bake). All live when saved in a dev build |
 
 How an object moves when used (lever, button, bell): `motions` of its `sf.interact.def` (`base/records/touch.ron`).

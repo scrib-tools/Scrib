@@ -86,7 +86,7 @@ pub use mesh::{OutfitMeshError, assembled_mesh_to_mesh, outfit_inverse_bindposes
 pub use world::{CharacterPlacement, CharacterSpawner};
 pub use morph::{CharacterMorphs, MorphCurvePlayer, MorphTrack, MorphTracks, drive_character_morphs};
 pub use pick::{PickHit, PosedBody, StagePick, StagePicks};
-pub use stage::{OnStage, StageCopy, StageCopySystems, StageReadiness};
+pub use stage::{OnStage, StageCopy, StageCopySystems, StageReadiness, sync_stage_copies};
 pub use stage_double::StageDouble;
 pub use roles::{CharacterLayerSystems, PartRole, RoleLayer, RoleLayers, ShadowLayers, ViewCopy};
 pub use sf_character::ViewRole;
@@ -461,7 +461,7 @@ pub struct CharacterStats {
 /// Uploads settle this many frames before a new outfit replaces an old one
 /// (Bevy prepares a new mesh in a later render frame than its spawn when the
 /// per-frame upload budget is spent).
-const SETTLE_FRAMES: u32 = 2;
+pub const SETTLE_FRAMES: u32 = 2; // tunables: const (the frames a mesh needs from its asset to the graphics card)
 
 /// Loaded animation assets by (skeleton, graph); errors are cached too.
 type AnimationCache = HashMap<(String, String), Result<Arc<AnimAsset>, String>>;
@@ -581,7 +581,7 @@ impl Plugin for SfCharacterPlugin {
             )
             .add_systems(
                 PostUpdate,
-                (stage_double::build_doubles, stage::sync_stage_copies, stage_double::follow_sources, pick::prepare_picks)
+                (stage_double::build_doubles, sync_stage_copies, stage_double::follow_sources, pick::prepare_picks)
                     .chain()
                     .in_set(StageCopySystems)
                     .run_if(stage::stage_in_use)

@@ -1,0 +1,117 @@
+// What feet sound like (`sf.audio.step`, superfargoth/docs/specs/step-sounds.md). One more ground, footwear or event is one more record;
+// the ids are free. A dev build takes a saved file at once.
+//
+// `events`: `left`, `right`, `swim_left`, `swim_right` (the clips' keys), `land`. `grounds`: the surfaces' words (`texture_surfaces.ron`, a
+// level's `surface: ".."`), `ground` for the land itself, `default` for whatever has no word, `water` for feet in it. `wears`: `bare`,
+// `light`, `medium`, `heavy` (the boots' armour). `from_mps`: only a body at least this fast (a landing: falling this fast). `layer`: one row
+// of each layer plays, the one that fits best (the ground counts more than the footwear, that more than the speed), and the layers
+// sound together. `sounds`: SOUN ids or `sf.audio.cue` ids; []: this layer is silent.
+//
+// Rows with a ground are heard while `audio.step.enabled` is on (off in the game). The sounds were chosen by measurement on the laptop
+// (25 December 2026, docs/briefs/lanes/sounds-chosen.md on `claude/orders`), nobody has listened yet; their files: `sounds.ron`. A run from
+// 3 m/s is a Guess.
+[
+  // By the boots alone: every ground without a row of its own, and all there is while the switch is off. The ids are those of
+  // OpenMW 6b464b5f, apps/openmw/mwclass/npc.cpp `getSoundIdFromSndGen` and mwmechanics/character.cpp `DefaultLand`.
+  define(kind: "sf.audio.step", id: "left", value: (events: ["left"], sounds: ["FootBareLeft"])),
+  define(kind: "sf.audio.step", id: "right", value: (events: ["right"], sounds: ["FootBareRight"])),
+  define(kind: "sf.audio.step", id: "light_left", value: (events: ["left"], wears: Some("light"), sounds: ["FootLightLeft"])),
+  define(kind: "sf.audio.step", id: "light_right", value: (events: ["right"], wears: Some("light"), sounds: ["FootLightRight"])),
+  define(kind: "sf.audio.step", id: "medium_left", value: (events: ["left"], wears: Some("medium"), sounds: ["FootMedLeft"])),
+  define(kind: "sf.audio.step", id: "medium_right", value: (events: ["right"], wears: Some("medium"), sounds: ["FootMedRight"])),
+  define(kind: "sf.audio.step", id: "heavy_left", value: (events: ["left"], wears: Some("heavy"), sounds: ["FootHeavyLeft"])),
+  define(kind: "sf.audio.step", id: "heavy_right", value: (events: ["right"], wears: Some("heavy"), sounds: ["FootHeavyRight"])),
+  define(kind: "sf.audio.step", id: "land", value: (events: ["land"], sounds: ["DefaultLand"])),
+
+  // Hard ground: the boots knock.
+  define(kind: "sf.audio.cue", id: "step_hard_walk_bare_left", value: (sounds: ["LeftS"], pitch: (0.95, 1.05), volume: (0.667, 0.815))),
+  define(kind: "sf.audio.cue", id: "step_hard_walk_bare_right", value: (sounds: ["RightS"], pitch: (0.95, 1.05), volume: (0.512, 0.626))),
+  define(kind: "sf.audio.cue", id: "step_hard_walk_light_left", value: (sounds: ["LeftL"], pitch: (0.95, 1.05), volume: (0.426, 0.520))),
+  define(kind: "sf.audio.cue", id: "step_hard_walk_light_right", value: (sounds: ["RightL"], pitch: (0.95, 1.05), volume: (0.536, 0.655))),
+  define(kind: "sf.audio.cue", id: "step_hard_walk_medium_left", value: (sounds: ["FootMedLeft"], pitch: (0.95, 1.05), volume: (0.530, 0.648))),
+  define(kind: "sf.audio.cue", id: "step_hard_walk_medium_right", value: (sounds: ["RightM"], pitch: (0.95, 1.05), volume: (0.588, 0.718))),
+  define(kind: "sf.audio.cue", id: "step_hard_walk_heavy_left", value: (sounds: ["FootHeavyLeft"], pitch: (0.95, 1.05), volume: (0.512, 0.626))),
+  define(kind: "sf.audio.cue", id: "step_hard_walk_heavy_right", value: (sounds: ["FootHeavyRight"], pitch: (0.95, 1.05), volume: (0.568, 0.694))),
+  define(kind: "sf.audio.cue", id: "step_hard_run_bare_left", value: (sounds: ["scrib_foot_runl_br"], pitch: (0.95, 1.05), volume: (0.518, 0.633))),
+  define(kind: "sf.audio.cue", id: "step_hard_run_bare_right", value: (sounds: ["scrib_foot_runr_br"], pitch: (0.95, 1.05), volume: (0.660, 0.806))),
+  define(kind: "sf.audio.cue", id: "step_hard_run_light_left", value: (sounds: ["scrib_foot_runl_lt"], pitch: (0.95, 1.05), volume: (0.645, 0.788))),
+  define(kind: "sf.audio.cue", id: "step_hard_run_light_right", value: (sounds: ["scrib_foot_runr_lt"], pitch: (0.95, 1.05), volume: (0.699, 0.854))),
+  define(kind: "sf.audio.cue", id: "step_hard_run_medium_left", value: (sounds: ["scrib_foot_runl_md"], pitch: (0.95, 1.05), volume: (0.732, 0.894))),
+  define(kind: "sf.audio.cue", id: "step_hard_run_medium_right", value: (sounds: ["scrib_foot_runr_md"], pitch: (0.95, 1.05), volume: (0.749, 0.915))),
+  define(kind: "sf.audio.cue", id: "step_hard_run_heavy_left", value: (sounds: ["scrib_foot_runl_hv"], pitch: (0.95, 1.05), volume: (0.518, 0.633))),
+  define(kind: "sf.audio.cue", id: "step_hard_run_heavy_right", value: (sounds: ["scrib_foot_runr_hv"], pitch: (0.95, 1.05), volume: (0.602, 0.735))),
+  define(kind: "sf.audio.step", id: "hard_walk_bare_left", value: (events: ["left"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("bare"), sounds: ["step_hard_walk_bare_left"])),
+  define(kind: "sf.audio.step", id: "hard_walk_bare_right", value: (events: ["right"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("bare"), sounds: ["step_hard_walk_bare_right"])),
+  define(kind: "sf.audio.step", id: "hard_walk_light_left", value: (events: ["left"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("light"), sounds: ["step_hard_walk_light_left"])),
+  define(kind: "sf.audio.step", id: "hard_walk_light_right", value: (events: ["right"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("light"), sounds: ["step_hard_walk_light_right"])),
+  define(kind: "sf.audio.step", id: "hard_walk_medium_left", value: (events: ["left"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("medium"), sounds: ["step_hard_walk_medium_left"])),
+  define(kind: "sf.audio.step", id: "hard_walk_medium_right", value: (events: ["right"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("medium"), sounds: ["step_hard_walk_medium_right"])),
+  define(kind: "sf.audio.step", id: "hard_walk_heavy_left", value: (events: ["left"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("heavy"), sounds: ["step_hard_walk_heavy_left"])),
+  define(kind: "sf.audio.step", id: "hard_walk_heavy_right", value: (events: ["right"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("heavy"), sounds: ["step_hard_walk_heavy_right"])),
+  define(kind: "sf.audio.step", id: "hard_run_bare_left", value: (events: ["left"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("bare"), from_mps: 3.0, sounds: ["step_hard_run_bare_left"])),
+  define(kind: "sf.audio.step", id: "hard_run_bare_right", value: (events: ["right"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("bare"), from_mps: 3.0, sounds: ["step_hard_run_bare_right"])),
+  define(kind: "sf.audio.step", id: "hard_run_light_left", value: (events: ["left"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("light"), from_mps: 3.0, sounds: ["step_hard_run_light_left"])),
+  define(kind: "sf.audio.step", id: "hard_run_light_right", value: (events: ["right"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("light"), from_mps: 3.0, sounds: ["step_hard_run_light_right"])),
+  define(kind: "sf.audio.step", id: "hard_run_medium_left", value: (events: ["left"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("medium"), from_mps: 3.0, sounds: ["step_hard_run_medium_left"])),
+  define(kind: "sf.audio.step", id: "hard_run_medium_right", value: (events: ["right"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("medium"), from_mps: 3.0, sounds: ["step_hard_run_medium_right"])),
+  define(kind: "sf.audio.step", id: "hard_run_heavy_left", value: (events: ["left"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("heavy"), from_mps: 3.0, sounds: ["step_hard_run_heavy_left"])),
+  define(kind: "sf.audio.step", id: "hard_run_heavy_right", value: (events: ["right"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("heavy"), from_mps: 3.0, sounds: ["step_hard_run_heavy_right"])),
+  define(kind: "sf.audio.cue", id: "land_hard_bare", value: (sounds: ["scrib_foot_land_br"], pitch: (0.95, 1.05), volume: (0.757, 0.926))),
+  define(kind: "sf.audio.step", id: "hard_land_bare", value: (events: ["land"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("bare"), sounds: ["land_hard_bare"])),
+  define(kind: "sf.audio.cue", id: "land_hard_light", value: (sounds: ["scrib_foot_land_lt"], pitch: (0.95, 1.05), volume: (0.818, 1.000))),
+  define(kind: "sf.audio.step", id: "hard_land_light", value: (events: ["land"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("light"), sounds: ["land_hard_light"])),
+  define(kind: "sf.audio.cue", id: "land_hard_medium", value: (sounds: ["scrib_foot_land_md"], pitch: (0.95, 1.05), volume: (0.667, 0.815))),
+  define(kind: "sf.audio.step", id: "hard_land_medium", value: (events: ["land"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("medium"), sounds: ["land_hard_medium"])),
+  define(kind: "sf.audio.cue", id: "land_hard_heavy", value: (sounds: ["scrib_foot_land_hv"], pitch: (0.95, 1.05), volume: (0.740, 0.904))),
+  define(kind: "sf.audio.step", id: "hard_land_heavy", value: (events: ["land"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("heavy"), sounds: ["land_hard_heavy"])),
+
+  // Soft ground: the land, and what is laid on it.
+  define(kind: "sf.audio.cue", id: "step_soft_walk_bare_left", value: (sounds: ["scrib_foot_dirtfoot_walkl"], pitch: (0.95, 1.05), volume: (4.067, 4.970))),
+  define(kind: "sf.audio.cue", id: "step_soft_walk_bare_right", value: (sounds: ["scrib_foot_dirtfoot_walkr"], pitch: (0.95, 1.05), volume: (4.258, 5.205))),
+  define(kind: "sf.audio.cue", id: "step_soft_walk_light_left", value: (sounds: ["scrib_foot_dirtfoot_walkl"], pitch: (0.95, 1.05), volume: (5.120, 6.257))),
+  define(kind: "sf.audio.cue", id: "step_soft_walk_light_right", value: (sounds: ["scrib_foot_dirtfoot_walkr_lt1"], pitch: (0.95, 1.05), volume: (4.210, 5.145))),
+  define(kind: "sf.audio.cue", id: "step_soft_walk_medium_left", value: (sounds: ["scrib_foot_dirtfoot_walkl_md1"], pitch: (0.95, 1.05), volume: (2.813, 3.439))),
+  define(kind: "sf.audio.cue", id: "step_soft_walk_medium_right", value: (sounds: ["scrib_foot_dirtfoot_walkr_md1"], pitch: (0.95, 1.05), volume: (5.423, 6.628))),
+  define(kind: "sf.audio.cue", id: "step_soft_walk_heavy_left", value: (sounds: ["scrib_foot_dirtfoot_walkl_hv1"], pitch: (0.95, 1.05), volume: (5.423, 6.628))),
+  define(kind: "sf.audio.cue", id: "step_soft_walk_heavy_right", value: (sounds: ["scrib_foot_dirtfoot_walkr_hv1"], pitch: (0.95, 1.05), volume: (6.155, 7.523))),
+  define(kind: "sf.audio.cue", id: "step_soft_run_bare_left", value: (sounds: ["scrib_foot_dirtfoot_runl", "scrib_foot_dirtfoot_runl2"], pitch: (0.95, 1.05), volume: (3.501, 4.279))),
+  define(kind: "sf.audio.cue", id: "step_soft_run_bare_right", value: (sounds: ["scrib_foot_dirtfoot_runr", "scrib_foot_dirtfoot_runr2_v212"], pitch: (0.95, 1.05), volume: (5.679, 6.941))),
+  define(kind: "sf.audio.cue", id: "step_soft_run_light_left", value: (sounds: ["scrib_foot_dirtfoot_runl_lt1", "scrib_foot_dirtfoot_runl2_lt"], pitch: (0.95, 1.05), volume: (5.878, 7.184))),
+  define(kind: "sf.audio.cue", id: "step_soft_run_light_right", value: (sounds: ["scrib_foot_dirtfoot_runr_lt1", "scrib_foot_dirtfoot_runr2_lt_v135"], pitch: (0.95, 1.05), volume: (7.149, 8.738))),
+  define(kind: "sf.audio.cue", id: "step_soft_run_medium_left", value: (sounds: ["scrib_foot_dirtfoot_runl_md1"], pitch: (0.95, 1.05), volume: (4.833, 5.907))),
+  define(kind: "sf.audio.cue", id: "step_soft_run_medium_right", value: (sounds: ["scrib_foot_dirtfoot_runr_md1"], pitch: (0.95, 1.05), volume: (4.020, 4.914))),
+  define(kind: "sf.audio.cue", id: "step_soft_run_heavy_left", value: (sounds: ["scrib_foot_dirtfoot_runl_hv1"], pitch: (0.95, 1.05), volume: (7.929, 9.692))),
+  define(kind: "sf.audio.cue", id: "step_soft_run_heavy_right", value: (sounds: ["scrib_foot_dirtfoot_runr_hv1"], pitch: (0.95, 1.05), volume: (7.232, 8.839))),
+  define(kind: "sf.audio.step", id: "soft_walk_bare_left", value: (events: ["left"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("bare"), sounds: ["step_soft_walk_bare_left"])),
+  define(kind: "sf.audio.step", id: "soft_walk_bare_right", value: (events: ["right"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("bare"), sounds: ["step_soft_walk_bare_right"])),
+  define(kind: "sf.audio.step", id: "soft_walk_light_left", value: (events: ["left"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("light"), sounds: ["step_soft_walk_light_left"])),
+  define(kind: "sf.audio.step", id: "soft_walk_light_right", value: (events: ["right"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("light"), sounds: ["step_soft_walk_light_right"])),
+  define(kind: "sf.audio.step", id: "soft_walk_medium_left", value: (events: ["left"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("medium"), sounds: ["step_soft_walk_medium_left"])),
+  define(kind: "sf.audio.step", id: "soft_walk_medium_right", value: (events: ["right"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("medium"), sounds: ["step_soft_walk_medium_right"])),
+  define(kind: "sf.audio.step", id: "soft_walk_heavy_left", value: (events: ["left"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("heavy"), sounds: ["step_soft_walk_heavy_left"])),
+  define(kind: "sf.audio.step", id: "soft_walk_heavy_right", value: (events: ["right"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("heavy"), sounds: ["step_soft_walk_heavy_right"])),
+  define(kind: "sf.audio.step", id: "soft_run_bare_left", value: (events: ["left"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("bare"), from_mps: 3.0, sounds: ["step_soft_run_bare_left"])),
+  define(kind: "sf.audio.step", id: "soft_run_bare_right", value: (events: ["right"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("bare"), from_mps: 3.0, sounds: ["step_soft_run_bare_right"])),
+  define(kind: "sf.audio.step", id: "soft_run_light_left", value: (events: ["left"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("light"), from_mps: 3.0, sounds: ["step_soft_run_light_left"])),
+  define(kind: "sf.audio.step", id: "soft_run_light_right", value: (events: ["right"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("light"), from_mps: 3.0, sounds: ["step_soft_run_light_right"])),
+  define(kind: "sf.audio.step", id: "soft_run_medium_left", value: (events: ["left"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("medium"), from_mps: 3.0, sounds: ["step_soft_run_medium_left"])),
+  define(kind: "sf.audio.step", id: "soft_run_medium_right", value: (events: ["right"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("medium"), from_mps: 3.0, sounds: ["step_soft_run_medium_right"])),
+  define(kind: "sf.audio.step", id: "soft_run_heavy_left", value: (events: ["left"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("heavy"), from_mps: 3.0, sounds: ["step_soft_run_heavy_left"])),
+  define(kind: "sf.audio.step", id: "soft_run_heavy_right", value: (events: ["right"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("heavy"), from_mps: 3.0, sounds: ["step_soft_run_heavy_right"])),
+  define(kind: "sf.audio.cue", id: "land_soft", value: (sounds: ["scrib_foot_dirtfoot_land", "scrib_foot_dirtfoot_land_md1"], pitch: (0.95, 1.05), volume: (4.874, 5.957))),
+  define(kind: "sf.audio.step", id: "soft_land", value: (events: ["land"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], sounds: ["land_soft"])),
+
+  // What the ground adds to the boots. Metal is a Guess made of the boots' own sound at another pitch: nothing was chosen for it.
+  define(kind: "sf.audio.cue", id: "step_wood_extra", value: (sounds: ["scrib_leftwod1", "scrib_leftwod2_v222"], pitch: (0.95, 1.05), volume: (0.784, 0.958))),
+  define(kind: "sf.audio.step", id: "ground_wood", value: (events: ["left", "right", "land"], grounds: ["wood"], layer: "ground", sounds: ["step_wood_extra"])),
+  define(kind: "sf.audio.cue", id: "step_ground_metal", value: (sounds: ["FootHeavyLeft", "FootHeavyRight"], pitch: (1.3, 1.45), volume: (0.5, 0.65))),
+  define(kind: "sf.audio.step", id: "ground_metal", value: (events: ["left", "right", "land"], grounds: ["metal"], layer: "ground", sounds: ["step_ground_metal"])),
+
+  // Water: feet in it, a fall into it, a stroke.
+  define(kind: "sf.audio.cue", id: "step_water", value: (sounds: ["FootWaterLeft", "FootWaterRight"], pitch: (0.95, 1.05), volume: (0.574, 0.702))),
+  define(kind: "sf.audio.cue", id: "splash_body", value: (sounds: ["scrib_envrn_splash_lrg"], pitch: (0.95, 1.05), volume: (0.675, 0.825))),
+  define(kind: "sf.audio.cue", id: "swim_stroke", value: (sounds: ["Swim Left", "Swim Right"], pitch: (0.95, 1.05), volume: (0.645, 0.788))),
+  define(kind: "sf.audio.step", id: "water", value: (events: ["left", "right"], grounds: ["water"], sounds: ["step_water"])),
+  define(kind: "sf.audio.step", id: "water_land", value: (events: ["land"], grounds: ["water"], sounds: ["splash_body"])),
+  define(kind: "sf.audio.step", id: "swim", value: (events: ["swim_left", "swim_right"], sounds: ["swim_stroke"])),
+]

@@ -120,3 +120,34 @@ the streamed view: Shift+J mover gizmos, K foot placement on/off. `--off walkers
   characters animate again: no smear or ghost trail under DLSS on their first moving frames; characters walking into
   view or respawning: no one-frame streak.
 - Status: confirmed 2026-11-16 (owner: "everything seems fine as well, no smear, no issues").
+
+## The adjustable human (superfargoth `parametric-human.md`)
+
+### HUM-1: Sliders change a person while it stands there (2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-human` (12:00, clear, camera `all`; the scene turns `character.human.enabled` on, it stays off
+  in the game). Three people side by side: as the model is, long legs, heavy. **The made-up body is a figure of square tubes, only there to test
+  the sliders**; the real model is not converted yet.
+- Do: Insert: drag Height, Leg length, Weight, Build, Age, Jaw width, Open mouth (they change the left figure; "Converted body only" does nothing to square figures); Go to camera `head`; People shown on / off.
+- Questions: (1) Does the left figure follow Height, Leg length and Weight while you drag, its feet on the ground? (2) Does it stay whole while it changes:
+  no blink, no gap, no jump? (3) At camera `head`: do Jaw width and Open mouth change the face?
+  (4) Do all three walk on the spot with their feet on the ground, also while you drag Leg length? (The feet are stiff blocks: the tips dip into the
+  ground where a toe would bend, most on the heavy one.) "What they do" on the panel: walk or stand.
+- Log: `level: the people can stand, walk`; `level: 3 people`, no `human` warning, no shader error. Cost: console, camera still: `ab character.human.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/human_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.
+
+### HUM-2: Clothes follow the adjustable body (2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-human`. The clothes are cut from the square figures themselves, so they are as square; the right figure
+  is heavy and wears a cuirass over its shirt. Spec: superfargoth `human-dress.md`.
+- Do: Insert, "Clothes": each piece on and off on the left figure; then drag Leg length and Weight with the clothes on.
+- Questions: (1) Do the clothes follow the body, with no skin coming through? (2) Does the cuirass lie over the shirt everywhere and grow without bending?
+  (3) Everything off: is the body under it whole?
+- Log: no `human` warning. Reachable (headless): `mw_exterior_bevy` `level/human_tests.rs`. Status: awaiting owner.
+
+### LOOKS-1: Skin, eyes and hair react to light (human-looks, 2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-looks` (a dark room, camera `all`; the scene turns `character.looks.enabled` and
+  `character.looks.full` on, both stay off in the game). Balls of skin as round as a head, a fist and a finger, an ear, eyes large and true to size, hair.
+- Do: Insert: the switch on / off; Fine detail on / off; Skin natural / painted; Go to camera; Lamp goes round (off: it stands).
+- Questions: (1) Does the skin look alive with the switch on, like paint with it off? (2) Do the eyes look wet and deep, also from the side?
+  (3) Does the light on the hair run in bands across the strands? (4) Is anything too strong, also with Skin set to painted: too red, too shiny, like wax?
+- Log: `level: 12 body parts`, no `no look` warning, no shader error. Cost: console, camera still: `ab character.looks.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/body_parts_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.

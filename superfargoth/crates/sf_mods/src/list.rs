@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use sf_vfs::VfsPath;
 
 use crate::repo::is_mod;
-use crate::{ContentAdapter, ModId, ModManifest, ModRepository, Profile, Severity, resolve_load_order};
+use crate::archive::{is_any_archive, unpack};
+use crate::{ContentAdapter, IssueKind, ModId, ModManifest, ModRepository, Profile, Severity, resolve_load_order};
 
 /// One mod of a [`ModList`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,12 +30,16 @@ pub struct ModRow {
     pub files: usize,
     /// Mods it needs that are off or not there.
     pub needs: Vec<ModId>,
+    /// Those of them that are not there at all, by the names a player knows ([`ModManifest::names`]).
+    pub absent: Vec<String>,
     /// Mods that are on and it refuses to run with.
     pub refuses: Vec<ModId>,
     /// Mods that load after it and win a file it has too.
     pub loses_to: Vec<ModId>,
     /// Why it cannot load, in the report's words.
     pub errors: Vec<String>,
+    /// What of it this game does nothing with.
+    pub unused: Vec<String>,
     /// Made by an adapter of the game's own files.
     adapter: Option<String>,
 }
@@ -47,10 +52,12 @@ pub struct ModChanges {
 }
 
 /// Whether a mod nobody has decided about is on; none: it is no folder of the player's. A folder was put there to be used. One that needs
-/// another of the same folder is a choice in it, often an alternative to the next: the player makes it.
+/// another of the same folder is a choice in it, often an alternative to the next: the player makes it, unless it is the only one. So is a part ([`ModManifest::choice`]).
 fn new_is_on(repo: &ModRepository, manifest: &ModManifest) -> Option<bool> {
     let root = manifest.root.as_ref()?;
-    Some(!manifest.dependencies.keys().any(|d| repo.get(d).is_some_and(|m| m.root.as_ref() == Some(root))))
+    let leans = |m: &ModManifest| m.dependencies.keys().any(|d| repo.get(d).is_some_and(|other| other.root.as_ref() == Some(root)));
+    let rivals = || repo.manifests().iter().filter(|m| m.id != manifest.id && m.root.as_ref() == Some(root) && !m.choice && leans(m)).count();
+    Some(!manifest.choice && (!leans(manifest) || rivals() == 0))
 }
 
 /// Module docs.
@@ -120,6 +127,7 @@ impl ModList {
             root.visit_files(&mut |path| _ = files.insert(path));
         }
         let errors = repo.issues.iter().filter(|i| i.mod_id.as_ref() == Some(id) && i.severity() == Severity::Error);
+        let unused = repo.issues.iter().filter(|i| i.mod_id.as_ref() == Some(id) && matches!(i.kind, IssueKind::NotUsed { .. }));
         let row = ModRow {
             id: id.clone(),
             name: manifest.map_or_else(|| id.to_string(), |m| m.name.clone()),
@@ -131,9 +139,11 @@ impl ModList {
             missing: manifest.is_none(),
             files: files.len(),
             needs: Vec::new(),
+            absent: Vec::new(),
             refuses: Vec::new(),
             loses_to: Vec::new(),
             errors: errors.map(|i| i.kind.to_string()).collect(),
+            unused: unused.map(|i| i.kind.to_string()).collect(),
             adapter: manifest.filter(|m| m.root.is_none()).and_then(|m| m.adapter.clone()),
         };
         self.files.insert(id.clone(), files);
@@ -149,6 +159,8 @@ impl ModList {
             let Some(manifest) = repo.get(&row.id) else { continue };
             let fits = |id: &ModId, wants: &semver::VersionReq| on.contains(id) && repo.get(id).is_some_and(|m| wants.matches(&m.version));
             row.needs = manifest.dependencies.iter().filter(|(id, wants)| !fits(id, wants)).map(|(id, _)| id.clone()).collect();
+            let absent = row.needs.iter().filter(|id| repo.get(id).is_none());
+            row.absent = absent.map(|id| manifest.names.get(id).cloned().unwrap_or_else(|| id.to_string())).collect();
             row.refuses = manifest.conflicts.iter().filter(|(id, wants)| fits(id, wants)).map(|(id, _)| id.clone()).collect();
             let later = order.iter().skip_while(|id| **id != row.id).skip(1);
             let own = &self.files[&row.id];
@@ -259,25 +271,27 @@ pub struct AddedMods {
     pub there: Vec<String>,
 }
 
-/// Copies `folder` into `mods`: itself when it is a mod ([`is_mod`]), else each mod directly in it. A mod arrives whole or not at all.
+/// Copies `from` into `mods`: a folder that is a mod ([`is_mod`]), else each mod directly in it; an archive is unpacked into a folder of its name.
+/// A mod arrives whole or not at all.
 ///
 /// # Errors
-/// Something could not be read or written; the mods copied before it stay.
-pub fn add_mods(folder: &Path, mods: &Path, adapters: &[&dyn ContentAdapter]) -> std::io::Result<AddedMods> {
-    let folder = folder.canonicalize()?;
+/// Something could not be read or written, or the archive holds no mod; the mods copied before it stay.
+pub fn add_mods(from: &Path, mods: &Path, adapters: &[&dyn ContentAdapter]) -> std::io::Result<AddedMods> {
+    let from = from.canonicalize()?;
     std::fs::create_dir_all(mods)?;
     let mods = mods.canonicalize()?;
-    let mut sources = if is_mod(&folder, adapters) {
-        vec![folder]
+    let mut sources = if from.is_file() || (is_mod(&from, adapters) && !holds_mods(&from, adapters)) {
+        vec![from]
     } else {
-        std::fs::read_dir(&folder)?.filter_map(Result::ok).map(|e| e.path()).filter(|p| is_mod(p, adapters)).collect()
+        std::fs::read_dir(&from)?.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir() && is_mod(p, adapters)).collect()
     };
     sources.sort();
     // Beside the mods folder, where no scan looks; what a copy that broke off left there goes first.
     let part = mods.with_extension("part");
     let mut done = AddedMods::default();
     for source in sources {
-        let Some(name) = source.file_name() else { continue };
+        let archive = source.is_file();
+        let Some(name) = (if archive { source.file_stem() } else { source.file_name() }) else { continue };
         let target = mods.join(name);
         let shown = name.to_string_lossy().into_owned();
         if target.exists() {
@@ -290,11 +304,52 @@ pub fn add_mods(folder: &Path, mods: &Path, adapters: &[&dyn ContentAdapter]) ->
         if part.exists() {
             std::fs::remove_dir_all(&part)?;
         }
-        copy_tree(&source, &part)?;
+        let copied = if archive { unpack(&source, &part).and_then(|()| check(&part, adapters)) } else { copy_tree(&source, &part) };
+        if let Err(e) = copied {
+            // The first failure is the one to tell; what stays goes before the next copy.
+            let _ = std::fs::remove_dir_all(&part);
+            return Err(e);
+        }
         std::fs::rename(&part, &target)?;
         done.added.push(shown);
     }
     Ok(done)
+}
+
+/// Adds the archives that lie in the mods folder itself, each once: one with a folder of its name beside it is done. Returns what could not be
+/// added, in words.
+pub fn add_archives(mods: &Path, adapters: &[&dyn ContentAdapter]) -> Vec<String> {
+    let files = std::fs::read_dir(mods).into_iter().flatten().filter_map(Result::ok).map(|e| e.path());
+    let mut archives: Vec<PathBuf> = files.filter(|p| p.is_file() && is_any_archive(p) && !p.with_extension("").is_dir()).collect();
+    archives.sort();
+    let told = |p: &PathBuf| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    archives.iter().filter_map(|p| add_mods(p, mods, adapters).err().map(|e| format!("{}: {e}", told(p)))).collect()
+}
+
+/// Whether the unpacked `folder` is a mod; else what is known of the reason.
+fn check(folder: &Path, adapters: &[&dyn ContentAdapter]) -> std::io::Result<()> {
+    if is_mod(folder, adapters) {
+        return Ok(());
+    }
+    let unused = crate::repo::folder_issues(folder, adapters);
+    let words = if unused.is_empty() { "no mod was found in it".to_owned() } else { unused.iter().map(|i| i.kind.to_string()).collect::<Vec<_>>().join("; ") };
+    Err(std::io::Error::new(std::io::ErrorKind::InvalidData, words))
+}
+
+/// Whether `folder` is where downloads lie, and not one download with parts: more than one folder in it is a mod, and none is numbered.
+fn holds_mods(folder: &Path, adapters: &[&dyn ContentAdapter]) -> bool {
+    let folders = || std::fs::read_dir(folder).into_iter().flatten().filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir());
+    !folder.join(crate::MANIFEST_FILE).is_file()
+        && !folders().any(|p| p.file_name().is_some_and(|n| is_numbered(&n.to_string_lossy())))
+        && folders().filter(|p| is_mod(p, adapters)).count() > 1
+        && crate::repo::is_split(folder, adapters)
+}
+
+/// Whether a folder is named as a part of a download is: `00 Core`.
+#[must_use]
+pub fn is_numbered(name: &str) -> bool {
+    let rest = name.trim_start_matches(|c: char| c.is_ascii_digit());
+    name.len() - rest.len() >= 2 && rest.starts_with([' ', '_', '-', '.'])
 }
 
 /// Links are left out: they could lead back into the tree.

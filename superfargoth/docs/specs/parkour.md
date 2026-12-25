@@ -1,6 +1,6 @@
 # Parkour moves: slide, long jump, roll, wall run, ledge hang, wall climb
 
-Status: **design, 2026-12-17; nothing built.** Owner, 2026-12-17: "It would be nice to also have the movements of mirror's edge etc",
+Status: **PK0 to PK3 built 2026-12-25 with clips for slide, roll and wall run, off (`move.freerun.enabled`); nobody has seen them. Design 2026-12-17.** Owner, 2026-12-17: "It would be nice to also have the movements of mirror's edge etc",
 together with the go for [first-person-eye.md](first-person-eye.md). Opens the part of ROADMAP 3.1b named here; beams, swings, haystack
 leaps and climbing on hold grids stay parked. It extends [action.md](action.md) (FreeRun profile, B3 ledge catch and hang, B5 free-run),
 it does not replace it. One simulation: every move works in first and third person, for a remote player, and later for NPCs.
@@ -17,12 +17,38 @@ it does not replace it. One simulation: every move works in first and third pers
   Godot controller (MIT): wall run by side rays, reduced gravity, a timer, exits on floor, lost wall, jump or released input.
 - No public source gives the speeds, angles or times of Mirror's Edge: ours start as `Guess` and the owner tunes them.
 
+## Industry comparison (2026-12-25)
+
+What was opened in this run: code of [`bevy_ahoy`](https://raw.githubusercontent.com/janhohenheim/bevy_ahoy/main/src/lib.rs) (coyote 0.1 s, jump
+buffer 0.15 s, wall jump with its own cooldown of 0.3 s, no slide, no wall run); a UE4
+[wall run character](https://gist.github.com/braustin20/82376c9e908153ed833d0c07d4e0048e) (no licence: read, not copied); the readme of
+[Foothold Core](https://raw.githubusercontent.com/gregorik/Foothold-Core/main/README.md) (MIT; its slide and wall run are only in the paid version).
+The two makers' interviews above were read on 2026-12-17; their host is closed to the cloud, so they were **not** read again. Same for Epic's Mover tutorial on wall running.
+
+| Question | Others | Ours |
+|---|---|---|
+| Gravity on a wall | Titanfall: comes in gradually; the UE4 code: a constant 0.65 | gradually, up to `gravity` of the record at the end of `time` |
+| Falling onto a wall | the UE4 code: a push up when moving down | starts at `rise` at least |
+| How a run ends | the UE4 code: no wall, or the button let go, no time limit | no wall, the stick let go, or the time |
+| The same wall again | the UE4 code: at once | not before the ground or another wall: with a time limit it would be no limit |
+| Slide | Titanfall: crouch at a sprint, a small boost | the same |
+
+## Reuse check
+
+Nothing to take over whole: `bevy_ahoy` is a complete controller of its own, without slide or wall run, and would replace our mover. The probes are ours already
+(`sf_controller` `ContextQuery::WallBeside`, `Ceiling`). New is one field on a move rule, `drive`, with two kinds (`Glide`, `WallRun`), in `sf_action/src/drive.rs`.
+
+## Owner
+
+2026-12-17: "It would be nice to also have the movements of mirror's edge etc", and the two decisions at the end of this file. No page: his words fix which moves, his
+row `parkour` fixes the keys (none new). The numbers are guesses for him to tune (decided by the agents, owner to confirm).
+
 ## Clips we have (names read from the two bundled packs, `bevyrrowind/assets/animation/quaternius/UAL{1,2}_RM.glb`)
 
 | Move | Clips | Missing |
 |---|---|---|
 | Slide | UAL2 `Slide_Start`, `Slide_Loop`, `Slide_Exit` | - |
-| Wall run, jump off it | UAL2 `WallRun_L_Loop`, `WallRun_R_Loop`, `WallRun_Jump_L`, `WallRun_Jump_R` | enter: blend |
+| Wall run, jump off it | UAL2 `WallRun_L_Loop`, `WallRun_R_Loop` (wired: L has the wall on the left, feet about 0.7 m to the side), `WallRun_Jump_L`, `WallRun_Jump_R` (not wired) | enter: blend |
 | Long jump | UAL1 `Jump_Start`, `Jump_Loop`, `Jump_Land` | a running take-off |
 | Roll landing | UAL1 `Roll` (in use) | - |
 | Climb up from a ledge | UAL1 `ClimbLedge`, UAL2 `ClimbUp_1m`, `ClimbUp_2m` | - |
@@ -59,7 +85,7 @@ it does not replace it. One simulation: every move works in first and third pers
 
 | ID | Deliverable | Waits for |
 |---|---|---|
-| PK0 | Test level `parkour`: gaps of 2-6 m, long and short walls, slopes, a low beam, lips at 2-4 m; speed and refused moves on the panel | FE1, FE2 seen |
+| PK0 | **Built 2026-12-25** (`level-parkour`: beam, gaps of 3 to 5.5 m, a 4 m drop, a pit beside a wall). Not in it yet: short walls, slopes, lips at 2-4 m; speed and refused moves as text | - |
 | PK1 | Speed build-up (FE7) and slide | PK0 |
 | PK2 | Long jump, coyote time and buffer, roll on landing by speed and input | PK1 |
 | PK3 | Wall run and jump off it | PK2 |

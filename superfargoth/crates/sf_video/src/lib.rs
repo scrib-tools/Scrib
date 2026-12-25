@@ -78,7 +78,9 @@ impl VideoInfo {
     /// Presentation time of frame `index`, in microseconds from the start.
     #[must_use]
     pub fn frame_time_us(&self, index: u32) -> u64 {
-        u64::from(index) * u64::from(self.fps_den) * 1_000_000 / u64::from(self.fps_num.max(1))
+        // 64 bits do not hold the product of a damaged rate.
+        let time = u128::from(index) * u128::from(self.fps_den) * 1_000_000 / u128::from(self.fps_num.max(1));
+        u64::try_from(time).unwrap_or(u64::MAX)
     }
 
     /// Frames per second as a float (display, diagnostics).

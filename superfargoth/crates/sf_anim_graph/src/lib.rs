@@ -26,6 +26,8 @@ pub mod body;
 mod compile;
 mod compiled;
 mod distance;
+mod exits;
+pub mod foot_steps;
 #[cfg(feature = "bake")]
 pub mod expand;
 mod inertial;
@@ -51,6 +53,7 @@ pub use compiled::{
     Node, NodeKind, Op, OpEntry, ParamDef, ParamId, ParamType, PlayerNode, Provenance, SlotDef, SpringBonesOp, State, Transition, Value, WarpMode, WarpRotation,
     WarpWindow, parse_warp_window,
 };
+pub use exits::WayOut;
 pub use inertial::Inertializer;
 /// Chain warping (B1) lives in `sf_anim` so `sf_action` reaches it without this crate.
 pub use sf_anim::{RootChain, RootMotionMode, RootPath, RootPose, WarpPlan, WarpProfile, WarpRefused};

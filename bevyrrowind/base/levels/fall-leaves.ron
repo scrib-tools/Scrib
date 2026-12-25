@@ -1,0 +1,33 @@
+// spec: superfargoth/docs/specs/fall-leaves.md
+// Falling leaves (scene `level-fall-leaves`, check LEAF-1): a small glade on a wooded slope, broad trees and conifers round it. `sheds` names what
+// comes loose from a kind of tree (`records/falling_leaves.ron`). The trees are the game's own models; where the bake lacks one, a plain
+// stand-in. Meters, y up, x east, z south.
+(
+    name: "fall-leaves",
+    description: "a small glade on a wooded slope; leaves and needles fall from the trees round it",
+    cameras: [
+        (name: "glade", eye: (0, 3.5, 8), target: (-6, 2.5, -14)),
+        (name: "under", eye: (-9, 1.9, 5), target: (-14, 6.5, -6)),
+        (name: "ground", eye: (2, 1.2, -3), target: (-1.5, -1.8, -8)),
+    ],
+    spawns: [(name: "start", at: (0, 1.8, 8))],
+    hour: 10.0,
+    weather: "clear",
+    wind: Some((speed: 4.0, toward: 60.0, gustiness: Some(0.6))),
+    land_draw: Terrain,
+    land: (
+        size: (512, 512), height: 0, cell: 1, material: Green,
+        ground_layer: "ai_grass_02",
+        waves: [(up: 9, length: 260, toward: 90, phase: 0)],
+        scatter: (
+            seed: 7, per_ha: 160, scale: (0.7, 1.1),
+            clearings: [(at: (0, 0), radius: 11)],
+            species: [
+                (name: "broad", height: 14, crown: 8, albedo: (0.035, 0.075, 0.014), side_to_top: 1.2, share: 3, sheds: "broad_leaf",
+                    models: [(model: "flora_tree_ai_01"), (model: "flora_tree_ai_02")]),
+                (name: "tall", height: 20, crown: 6, albedo: (0.018, 0.045, 0.016), side_to_top: 2.8, share: 2, sheds: "conifer",
+                    models: [(model: "flora_tree_ai_04")]),
+            ],
+        ),
+    ),
+)
