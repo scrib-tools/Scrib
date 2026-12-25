@@ -104,10 +104,12 @@ fn a_folder_with_one_content_file_is_a_mod_over_the_loose_data() {
     let print = mods.fingerprint(&loaded);
     let again = || game.load();
     assert_eq!(again().0.fingerprint(&again().1), print);
+    drop((mods, loaded)); // Windows writes no file that is still open
     bsa(&game.at("user/mods/Sail 1.2/data files/Extra.bsa"), &[("textures\\e.dds", "another")]);
     let (mods, loaded) = again();
     let changed = mods.fingerprint(&loaded);
     assert_ne!(changed, print);
+    drop((mods, loaded));
     game.put("user/mods/Sail 1.2/data files/Sail.ESP", &rock(&[], "x.nif"));
     let (mods, loaded) = again();
     assert_ne!(mods.fingerprint(&loaded), changed);

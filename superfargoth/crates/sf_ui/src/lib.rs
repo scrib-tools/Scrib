@@ -78,6 +78,7 @@ pub mod setup_folders;
 pub mod setup_parts;
 mod sizes;
 mod stack;
+pub mod talk_layout;
 mod theme;
 mod view_model;
 mod virtual_list;

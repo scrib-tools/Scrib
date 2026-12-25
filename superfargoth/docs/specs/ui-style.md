@@ -5,6 +5,8 @@ Decided by the owner on 2026-12-15 and again on 2026-12-25, after Red Dead Redem
 colour, size, gap or font of its own**. Something missing: one line for lane `menu` in `docs/briefs/ui/<part>.md`; build it in
 your screen until it comes.
 
+A game may draw the same parts in other colours by a theme based on `quiet`; the shipped game does (`bevyrrowind/docs/specs/ui-golden.md`), so a colour is always a token.
+
 A screen fills the window, or it is an object in the world (a book, a map in the hands). No small window floats over the game. The one exception is a
 question with yes and no.
 

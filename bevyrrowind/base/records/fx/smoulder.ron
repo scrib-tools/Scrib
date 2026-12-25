@@ -1,0 +1,10 @@
+// Something that has burnt out: a thin thread of smoke for good (`world_reacts.ron`, state `burnt`). One metre wide as written.
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[define(kind: "sf.fx.effect", id: "smoulder", value: (max_distance_m: 60.0, emitters: [(
+  spawn: Rate(2), shape: Cone(radius: 0.35, angle_deg: 6.0), speed: (0.3, 0.6), life_s: (1.5, 2.5),
+  gravity: -0.02, drag: 0.4, wind: 0.6,
+  size_m: [(0.0, 0.08), (1.0, 0.5)],
+  color: [(0.0, (0.2, 0.19, 0.18, 0.0)), (0.25, (0.2, 0.19, 0.18, 0.2)), (1.0, (0.3, 0.3, 0.3, 0.0))],
+  start_deg: (0, 360), spin_deg_s: 12,
+  light: Lit, soft_m: 0.3, capacity: 32, inherit_tint: false,
+)]))]
