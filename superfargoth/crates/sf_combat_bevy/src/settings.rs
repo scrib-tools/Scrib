@@ -48,9 +48,9 @@ pub const POISE_KEY: &str = "sf.combat_hud_poise";
 #[derive(Resource, Clone, Debug)]
 pub struct CombatDifficulty {
     pub table: DifficultyTable,
-    /// `combat.assist.*`, copied in by the host.
+    /// `combat.assist.*`, live by `tuning.rs`.
     pub assist: AssistTuning,
-    /// Players have the early buffer whatever their option says (`combat.assist.early_buffer.enabled`, copied in by the host).
+    /// Players have the early buffer whatever their option says (`combat.assist.early_buffer.enabled`, live as well).
     pub early_buffer: bool,
 }
 
@@ -129,6 +129,7 @@ pub struct CombatSettingsPlugin;
 
 impl Plugin for CombatSettingsPlugin {
     fn build(&self, app: &mut App) {
+        crate::tuning::add(app);
         app.init_resource::<CombatDifficulty>()
             .init_resource::<CombatData>()
             .init_resource::<CombatHudSettings>()
