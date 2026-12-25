@@ -16,7 +16,8 @@ State 2026-12-25: **visitors are built.** Named tests (`sf_rpg` visitors, `sf_pl
 Corrected after it: a rest that somebody broke off is not autosaved any more, so the last save is not the attack.
 
 Ran on the merge of 25th, 14:50: `mw_rpg_bevy` (828), `mw_saves_bevy` (105), `mw_player_bevy`, `sf_camera`, `sf_camera_bevy`, `sf_ui_screens` whole green, clippy of the
-whole workspace clean. CI, hakari and deny never ran. Red in `claude/after`, not this lane's: `design-census` (crates `sf_net`, `sf_net_bevy` have no full spec).
+whole workspace clean. CI, hakari and deny never ran. Red in `claude/after`, not this lane's: `design-census` (crates `sf_net`, `sf_net_bevy`, `sf_arrivals_bevy` have no full spec),
+`tunables-catalog` (`sf_human::settings`: `character.human.enabled` is not in the catalog).
 
 Next (after the answer):
 1. The answer to the page: how often, a line on the rest screen where a place is unsafe, visitors in peace.
