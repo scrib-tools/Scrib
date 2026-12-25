@@ -247,6 +247,46 @@ fn a_long_list_scrolls_to_the_pick_inside_the_window() {
 
 /// BG-386: a theme writes a label's colour once; a later pick must not put the unthemed one back over it on the rows
 /// it did not touch.
+/// The list gets shorter after the pick was scrolled to: what stands under it comes or grows. The pick is whole all the same.
+#[test]
+fn the_pick_stays_whole_when_the_list_gets_shorter() {
+    for ways_at_once in [false, true] {
+        let mut ui = typing_ui();
+        let mut first = model();
+        let ways = vec!["Answer some questions".to_owned(), "Make one".to_owned()];
+        if ways_at_once {
+            first.tabs[1].ways.clone_from(&ways);
+        }
+        let root = ui.open("lockpick", ChargenScreen::new(first));
+        ui.world_mut().get_mut::<ChargenScreen>(root).unwrap().open_tab(1);
+        ui.frames(5);
+        let check = |ui: &Ui, when: &str| {
+            let row = ui.world().get::<ChargenScreenParts>(root).unwrap().entry(1, ChargenPart::Option(35)).unwrap();
+            let list = ui.world().get::<ChildOf>(row).unwrap().parent();
+            let edges = |e: Entity| {
+                let (at, half) = (ui.world().get::<UiGlobalTransform>(e).unwrap().translation.y, ui.world().get::<ComputedNode>(e).unwrap().size().y / 2.0);
+                (at - half, at + half)
+            };
+            let (row, list) = (edges(row), edges(list));
+            assert!(row.0 >= list.0 - 0.5 && row.1 <= list.1 + 0.5, "{when}, ways at once {ways_at_once}: the row {row:?}, the list {list:?}");
+        };
+        check(&ui, "open");
+        let mut screen = ui.world_mut().get_mut::<ChargenScreen>(root).unwrap();
+        screen.model.tabs[1].ways = ways;
+        screen.model.note = "Still to be answered: your name, your sign, your people and your face.".into();
+        ui.frames(5);
+        check(&ui, "with more under it");
+        // Back from another way: the screen is made anew, the focus on the way's button.
+        let mut screen = ui.world_mut().get_mut::<ChargenScreen>(root).unwrap();
+        screen.activate(ChargenPart::Way(0), false);
+        let back = screen.clone();
+        ui.world_mut().entity_mut(root).remove::<(ChargenScreen, ChargenScreenParts)>().insert(back);
+        ui.frames(5);
+        assert_eq!(ui.world().get::<ChargenScreen>(root).unwrap().focus(), Some(ChargenPart::Way(0)));
+        check(&ui, "back from another way");
+    }
+}
+
 #[test]
 fn a_pick_leaves_the_theme_colour_of_the_other_rows() {
     let mut ui = typing_ui();
