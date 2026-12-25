@@ -2,9 +2,10 @@
 // square tubes. Nobody in the game is one of them. One more people is one more `define`, here or in a mod; the scene's panel lists it.
 // `shape`: the middle person, weights of sliders. `spread`: one standard deviation between persons. `skin`: the tone (linear red, green, blue), how
 // much lighter or darker persons are, and by region (`human_races.ron`) its share of the tone.
+// A shape may be a feature no human has (`sf.human.pull`): the marsh people's pointed ears.
 [
   define(kind: "sf.human.race", id: "lab.marsh", value: (
-    shape: { "legs": 0.9, "weight": -0.5 },
+    shape: { "legs": 0.9, "weight": -0.5, "ears_pointed": 1.5 },
     spread: { "legs": 0.3, "weight": 0.2 },
     skin: Some((tone: (0.24, 0.33, 0.20), spread: 0.18, regions: {
       "neck": (0.95, 0.97, 0.95), "trunk": (1.25, 1.2, 1.1), "forearm": (0.7, 0.75, 0.7), "hand": (0.4, 0.45, 0.45), "shin": (0.7, 0.75, 0.7), "foot": (0.4, 0.45, 0.45),

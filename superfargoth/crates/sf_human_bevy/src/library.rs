@@ -114,6 +114,11 @@ impl HumanLibrary {
 
     /// The peoples there are, from the host's records.
     pub fn set_races(&mut self, races: Races) {
+        // A pull is a shape of the models.
+        if self.races.pulls != races.pulls {
+            self.read = Arc::default();
+            self.tied = Arc::default();
+        }
         self.races = Arc::new(races);
         self.version += 1;
     }
@@ -202,6 +207,9 @@ impl HumanLibrary {
             model.add_parts(&self.parts);
             // Better a person whose sliders do nothing than none.
             let (sliders, told) = sliders.map_or_else(|why| (None, Some(why)), |s| (s.map(Arc::new), None));
+            // After the sliders, which are fitted to the model as it came.
+            let left_out = model.add_pulls(&self.races.pulls);
+            let told = told.into_iter().chain(left_out.iter().map(ToString::to_string)).reduce(|a, b| format!("{a}; {b}"));
             Ok(ReadyModel { model: Arc::new(model), sliders, told })
         })
         .clone()
