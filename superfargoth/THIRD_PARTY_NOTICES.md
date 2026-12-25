@@ -762,3 +762,11 @@ THE SOFTWARE.
   `features/Skin/Shaders/Skin/Skin.hlsli`, `features/Hair Specular/Shaders/Hair/Hair.hlsli`. None of its textures.
 - Licence: GPL-3.0 with the additional permissions of its `EXCEPTIONS.md`.
 - Adapted into: `crates/sf_skin_bevy/src/shaders/body_light.wesl`, `src/profile.rs`.
+
+## GNM (Google)
+
+- Source: https://github.com/google/GNM, commit `69a73d4e70c0daacdb2af9e71cc8e52260868781`: the meaning of the arrays of `gnm_body.npz`
+  (`gnm/shape/` `gnm_data_schema.py`, `gnm_common.py`, `gnm_deformation_rig.py`, `README_BODY.md`) and the table of texture tiles (`gnm_udim.py`).
+- Licence: Apache-2.0, Copyright 2026 Google LLC; a part (tongue meshes) MIT, Copyright (c) 2022 Salvador Medina. Full text:
+  `crates/sf_human/src/convert/GNM-LICENSE.txt`, which the converter also writes beside every model it cooks.
+- Ported into: `crates/sf_human/src/convert/` (feature `convert`). The model file itself is not in this repository.
