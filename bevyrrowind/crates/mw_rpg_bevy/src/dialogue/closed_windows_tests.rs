@@ -423,3 +423,16 @@ fn a_quiet_world_and_an_open_talk_leave_the_rpg_state_unchanged() {
     app.world_mut().resource_mut::<ScreenStackRes>().0.close("dialogue");
     assert_eq!(marks(&mut app), 0, "the talk is over");
 }
+
+/// What listens to blows, spells and flights, and what draws a talk's events, starts only when there is something
+/// (`sf_tunables_bevy::rest`), and all of it again with the switch off.
+#[test]
+fn the_listeners_of_a_quiet_game_rest() {
+    let mut app = game();
+    let resting = [ran_in(&mut app, FixedUpdate, 1).len(), ran_in(&mut app, Update, 1).len()];
+    app.insert_resource(sf_tunables_bevy::rest::IdleRest(false));
+    let awake = [ran_in(&mut app, FixedUpdate, 1).len(), ran_in(&mut app, Update, 1).len()];
+    println!("systems that ran in an idle frame, FixedUpdate and Update: {resting:?} resting, {awake:?} with the switch off");
+    let fewer = [awake[0] - resting[0], awake[1] - resting[1]];
+    assert_eq!(fewer, [6, 5], "in the fixed step and in the frame");
+}

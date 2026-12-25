@@ -246,9 +246,10 @@ fn turned(bound: &BoundGarment, points: &[Vec3]) -> Vec<[f32; 3]> {
 }
 
 impl WornGarment {
-    /// What is drawn of it, its weights naming the model's joints.
-    pub(crate) fn mesh(&self) -> MeshData {
-        let influences = self.bound.skin.iter().map(|s| s.joints.into_iter().zip(s.weights).filter(|(_, w)| *w > 0.0).collect()).collect();
+    /// What is drawn of it, its weights naming the model's joints, or with `finer` those of its [`TwistRig`](crate::TwistRig).
+    pub(crate) fn mesh(&self, finer: bool) -> MeshData {
+        let skin = if finer { &self.bound.finer_skin } else { &self.bound.skin };
+        let influences = skin.iter().map(|s| s.joints.into_iter().zip(s.weights).filter(|(_, w)| *w > 0.0).collect()).collect();
         MeshData {
             positions: self.positions.clone(),
             normals: Some(self.normals.clone()),

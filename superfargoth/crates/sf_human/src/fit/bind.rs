@@ -18,6 +18,8 @@ pub struct BoundGarment {
     pub garment: Arc<Garment>,
     /// For each vertex of the garment, naming the model's joints.
     pub skin: Vec<SkinVertex>,
+    /// The same, naming the joints of the model's [`TwistRig`](crate::TwistRig); empty for a model without one.
+    pub finer_skin: Vec<SkinVertex>,
     /// For each vertex of the model: skin a triangle of which is hidden when it has only such vertices.
     pub cut: Vec<bool>,
     /// For each vertex of the model: it lay under the garment.
@@ -65,10 +67,10 @@ pub fn bind(model: &HumanModel, garment: &Arc<Garment>, settings: &FitSettings) 
     let heights = offsets.iter().map(|(o, _)| o.length()).collect();
     let under = under(&rest, &triangles, &body, settings.cover).ok_or_else(empty)?;
     let cut = cut(model, &under, &rest, &triangles, &positions, settings);
-    let near = near_skin(model, &anchors, &normals, &rest, &triangles, settings);
-    let skin = skin(model, &template, body_triangles.clone(), &rest, &triangles, &plates, &point, &near);
+    let skin_of = |of: &[SkinVertex]| skin(of, &template, body_triangles.clone(), &rest, &triangles, &plates, &point, &near_skin(of, &anchors, &normals, &rest, &triangles, settings));
+    let (skin, finer_skin) = (skin_of(&model.skin), model.twists.as_ref().map(|t| skin_of(&t.skin)).unwrap_or_default());
     let neighbours = neighbours(rest.len(), &triangles);
-    Ok(BoundGarment { garment: Arc::clone(garment), skin, cut, under, point, triangles, rest, anchors, offsets, heights, neighbours, plates, body: body_triangles })
+    Ok(BoundGarment { garment: Arc::clone(garment), skin, finer_skin, cut, under, point, triangles, rest, anchors, offsets, heights, neighbours, plates, body: body_triangles })
 }
 
 pub(super) fn vectors(person: &EvaluatedHuman) -> (Vec<Vec3>, Vec<Vec3>) {
@@ -169,7 +171,7 @@ fn cut(model: &HumanModel, under: &[bool], rest: &[Vec3], triangles: &[[u32; 3]]
 
 /// For each point close to the skin and facing as it does: the joints of that very place. The transfer judges by flat faces, and on a
 /// blocky limb takes every edge for unsure and fills it from far away, a hip from an ankle.
-fn near_skin(model: &HumanModel, anchors: &[Place], normals: &[Vec3], rest: &[Vec3], triangles: &[[u32; 3]], settings: &FitSettings) -> Vec<Option<SkinVertex>> {
+fn near_skin(of: &[SkinVertex], anchors: &[Place], normals: &[Vec3], rest: &[Vec3], triangles: &[[u32; 3]], settings: &FitSettings) -> Vec<Option<SkinVertex>> {
     let limit = TransferSettings::default().max_angle.to_radians().cos();
     let cloth = smooth_normals(rest, triangles);
     let place = |(at, cloth): (&Place, &Vec3)| {
@@ -178,7 +180,7 @@ fn near_skin(model: &HumanModel, anchors: &[Place], normals: &[Vec3], rest: &[Ve
         }
         let mut sums: Vec<(u16, f32)> = Vec::new();
         for (&v, share) in at.vertices.iter().zip(at.weights) {
-            let on = &model.skin[v as usize];
+            let on = &of[v as usize];
             for (&j, w) in on.joints.iter().zip(on.weights).filter(|(_, w)| *w > 0.0) {
                 match sums.iter_mut().find(|(k, _)| *k == j) {
                     Some(known) => known.1 += w * share,
@@ -195,9 +197,9 @@ fn near_skin(model: &HumanModel, anchors: &[Place], normals: &[Vec3], rest: &[Ve
 }
 
 #[expect(clippy::too_many_arguments, reason = "what `bind` has at hand")]
-fn skin(model: &HumanModel, template: &EvaluatedHuman, body: Vec<[u32; 3]>, rest: &[Vec3], triangles: &[[u32; 3]], plates: &[Vec<u32>], point: &[u32], near: &[Option<SkinVertex>]) -> Vec<SkinVertex> {
+fn skin(of: &[SkinVertex], template: &EvaluatedHuman, body: Vec<[u32; 3]>, rest: &[Vec3], triangles: &[[u32; 3]], plates: &[Vec<u32>], point: &[u32], near: &[Option<SkinVertex>]) -> Vec<SkinVertex> {
     let (positions, normals) = vectors(template);
-    let body = SkinSurface { positions, normals, triangles: body, skin: model.skin.clone() };
+    let body = SkinSurface { positions, normals, triangles: body, skin: of.to_vec() };
     let mut cloth = [SkinSurface {
         positions: rest.to_vec(),
         normals: smooth_normals(rest, triangles),

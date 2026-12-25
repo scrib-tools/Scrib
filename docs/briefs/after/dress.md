@@ -18,6 +18,8 @@ Researched: yes. Spec `superfargoth/docs/specs/human-dress.md`. Off in the game 
 **Checks:** `sf_human` `fit::`, `parts::`, `races::` (24), all of `sf_human_bevy`; the scene's own tests and clippy: see the last commit. On a fresh cloud machine first
 `apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev`, or nothing with Bevy's window compiles.
 
+**Red in `claude/after`, not from here (lane `bodies`):** `tools/design-census.mjs --check`: the level `knockdown-lab` and the switch `body.down.enabled` (`sf_physics_bevy/src/knockdown.rs:10`) name no spec.
+
 **Next**
 1. A garment as a file (`.sfgarment`, as `file.rs` does for a model), read by `HumanLibrary` from the models' folder. `Garment` needs pictures, one for each piece (`OldPart::picture` has them; the look has only
    a colour): a surface for each picture in `figure_model`, and `sf_human_bevy/src/make.rs` finds a garment's look by the material's name.

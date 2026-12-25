@@ -6,6 +6,7 @@ Kit(
   sections: [
     ( name: "Person", rows: [
       Toggle( id: "on", label: "People shown", tunable: "character.human.enabled" ),
+      Choice( id: "does", label: "What they do", action: "human.does", options_from: "human-does" ),
       Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
       Slider( id: "legs", label: "Leg length", action: "human.shape.legs", min: -1, max: 1.5, step: 0.05 ),
       Slider( id: "weight", label: "Weight", action: "human.shape.body_000", min: -1, max: 2, step: 0.05 ),
@@ -30,6 +31,7 @@ Kit(
     ]),
     ( id: "HUM-1", look_for: "three plain figures of square tubes, only there to test the sliders: the left one is yours to change. Camera head is close to its face", questions: [
       "Does the left figure follow Leg length and Weight while you drag, with its feet on the ground?",
+      "Do all three walk on the spot with their feet on the ground, also while you drag Leg length?",
       "Does it stay whole while it changes: no blink, no gap, no jump?",
       "At camera head: do Jaw and Open mouth change the face?",
     ]),
