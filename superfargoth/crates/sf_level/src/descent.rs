@@ -79,6 +79,7 @@ fn dug(deep: f64, x: f64, room: f64) -> f64 {
 
 impl Descent {
     /// The bed at the share `t` of a way `long` metres long, from height `a` down to `b`.
+    #[allow(clippy::many_single_char_names)] // short maths
     pub(crate) fn bed(&self, a: f64, b: f64, long: f64, t: f64) -> f64 {
         match *self {
             Self::Even => a + (b - a) * t,
@@ -125,7 +126,7 @@ impl Descent {
 
 impl Stones {
     fn count(&self, a: &CoursePoint, b: &CoursePoint) -> f64 {
-        let mean = 0.5 * (self.half.0 + self.half.1);
+        let mean = f64::midpoint(self.half.0, self.half.1);
         // A stone is about three quarters as wide as it is long.
         (self.share * a.at.distance(b.at) * (a.half + b.half) / (std::f64::consts::PI * mean * mean * 0.75)).round()
     }

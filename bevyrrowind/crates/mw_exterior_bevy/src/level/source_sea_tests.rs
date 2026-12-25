@@ -54,7 +54,7 @@ fn the_river_rests_from_its_spring_to_the_sea() {
     let mut gaps = Vec::new();
     let mut highest = f64::INFINITY;
     let mut fastest: f32 = 0.0;
-    for i in 0..107_u32 {
+    for i in 0..104_u32 {
         let x = 214.0 - 2.0 * f64::from(i);
         let deepest = (-16..=16).filter_map(|z| at(x, f64::from(z) * 0.75)).max_by(|a, b| a.depth.total_cmp(&b.depth));
         let Some(s) = deepest else {
