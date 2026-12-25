@@ -59,6 +59,7 @@ pub mod recharge;
 #[cfg(test)]
 mod recharge_tests;
 pub mod rest;
+pub mod visitors;
 pub mod self_repair;
 pub mod self_repair_screen;
 #[cfg(test)]
@@ -80,6 +81,8 @@ pub mod worn;
 mod level_up_tests;
 #[cfg(test)]
 mod rest_tests;
+#[cfg(test)]
+mod visitors_tests;
 #[cfg(test)]
 mod place_tests;
 #[cfg(test)]

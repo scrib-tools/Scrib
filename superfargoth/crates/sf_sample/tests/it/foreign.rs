@@ -138,3 +138,27 @@ fn another_game_s_sea_has_its_swell_its_bed_and_its_shore() {
     let world = run.app.world_mut();
     assert_eq!(world.query::<&sf_water_bevy::OceanSurface>().iter(world).count(), 1, "one sea is drawn");
 }
+
+/// Its water stands in shapes: straight on from the start, up the stairs, one is in a pool five metres up; the room on the
+/// basin's floor is dry.
+#[test]
+fn one_climbs_into_a_raised_pool_and_the_room_under_water_is_dry() {
+    use sf_water::WaterQuery;
+    use sf_water_host_bevy::Water;
+    let level = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../bevyrrowind/base/levels/raised-water.ron");
+    let content = Content::load(utf8(&level)).expect("it loads");
+    assert!(!content.left_out.iter().any(|l| l.contains("volumes") || l.contains("dry")), "{:#?}", content.left_out);
+    let mut run = Run::new(content);
+    run.frames(60);
+    assert!(run.until(&[KeyCode::KeyW], 900, |r| r.feet().z < -2.5), "it gets no further than {}", run.feet());
+    run.frames(120);
+    let feet = run.feet();
+    assert!(feet.y > 2.9 && feet.y < 4.5, "it floats in the high pool, not at {feet}");
+    let water = run.app.world().resource::<Water>();
+    let ws = sf_world::WorldspaceId::new("raised-water");
+    let at = |x: f32, y: f32, z: f32| water.world.sample(&ws, WorldPos::new(IVec3::ZERO, Vec3::new(x, y, z)));
+    let chute = at(-3.0, 2.0, -6.0).expect("the chute");
+    assert!((chute.height - 2.5).abs() < 0.01 && chute.velocity.x > 2.0);
+    assert!(at(15.0, -5.0, 0.0).is_none() && at(12.0, -5.0, 0.0).is_none(), "the room and its door");
+    assert!(at(10.0, -5.0, 0.0).is_some(), "before the door");
+}

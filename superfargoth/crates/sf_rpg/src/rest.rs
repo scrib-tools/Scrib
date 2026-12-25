@@ -9,8 +9,7 @@
 //! - otherwise the screen opens; sleeping is offered on a bed, or where the place allows it (Morrowind's
 //!   `RESTING_IS_ILLEGAL` cell flag is the game's rule for "allows"); else only Wait.
 //!
-//! **Interruptions** (`OpenMW`'s sleep list rolls a creature at some hour) are a seam: [`RestPlan::interrupt_at`]
-//! stops the skip early when a host sets it; nothing sets it yet.
+//! **Interruptions**: [`RestPlan::interrupt_at`] stops the skip early; [`crate::visitors`] says when somebody comes by.
 
 use serde::{Deserialize, Serialize};
 use sf_ids::clock::MS_PER_HOUR;
@@ -71,7 +70,7 @@ pub enum RestKind {
 pub struct RestPlan {
     pub hours: u32,
     pub kind: RestKind,
-    /// The seam for an interruption (module docs): the skip stops after this many hours. `None`: the whole plan.
+    /// An interruption (module docs): the skip stops after this many hours. `None`: the whole plan.
     pub interrupt_at: Option<u32>,
 }
 

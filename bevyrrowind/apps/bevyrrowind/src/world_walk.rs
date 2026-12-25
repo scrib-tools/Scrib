@@ -1,11 +1,10 @@
-//! `view world:<folder>` of a world that brings its own nature (`scrib-worldgen world`): where a walk starts, and the
+//! `view world:<folder>` of a world that brings its own nature (`scrib-worldgen world`): the
 //! folder's rocks and plants as the exterior's content (`mw_worldgen::world_scatter`).
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use glam::DVec3;
 use mw_exterior_bevy::worldgen::WorldgenContent;
 use mw_worldgen::scatter_models::{self, GameModel};
 use mw_worldgen::world_scatter::{FIELD_LISTS, HOUSE_LIST, fields, houses, placements};
@@ -14,19 +13,8 @@ use sf_worldgen::buildings::Buildings;
 use sf_worldgen::filter::FilterParams;
 use sf_worldgen::roads::RoadNetwork;
 use sf_worldgen::scatter::Params;
-use sf_worldgen::tiles::GuideTiles;
 use sf_worldgen::world::models::ModelTable;
 use sf_worldgen::world::scatter::{self, WorldScatter};
-
-/// The eye above the ground where a walk starts, m: the player drops to its feet there.
-// tunables: const (a framing default: where a debug view starts; `--camera` overrides it)
-const EYE_M: f64 = 1.7;
-
-/// Eye and target (engine frame) of a walk from `start` (x east, y north) over the shown ground `tiles`: at eye height,
-/// towards the summit.
-pub(crate) fn start_view(tiles: &GuideTiles, [x, y]: [f64; 2]) -> (DVec3, DVec3) {
-    (DVec3::new(x, f64::from(tiles.height(x, -y, 0)) + EYE_M, -y), DVec3::from_array(tiles.summit()))
-}
 
 /// `ws` with the models `listed` ([`mw_worldgen::scatter_models`]) gives its world, as `game` resolves them; a world without
 /// any, or a list that does not hold (said on the console), stays as it is.
@@ -120,8 +108,9 @@ pub(crate) fn own_scatter(
 
 #[cfg(test)]
 mod tests {
-    use mw_exterior_bevy::worldgen::{content_index, content_models, index_line};
+    use mw_exterior_bevy::worldgen::{EYE_M, content_index, content_models, index_line, start_view};
     use sf_rockgen::{Aabb, Library, RockLods, Variant};
+    use sf_worldgen::tiles::GuideTiles;
     use sf_worldgen::world::{WorldRequest, run_world, scatter::start_m};
 
     use super::*;
