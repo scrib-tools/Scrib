@@ -21,7 +21,7 @@ use bevy::window::{PrimaryWindow, WindowEvent, WindowPlugin};
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use sf_rpg::tracked::{PlayerQuests, TrackCommand, can_track};
 use sf_rpg::{EntryDraft, GameTime, RecordId, RpgCommand, StageFlags, WorldRpg};
-use sf_rpg_ui::{Alphabet, BookContent, JournalLabels, JournalScreen, JournalSeen};
+use sf_rpg_ui::{Alphabet, BookContent, JournalLabels, JournalScreen, JournalSeen, QuestFilter};
 use sf_ui_bevy::page::{Page, PageAim, PagePointer, PageSurface, Pages};
 use sf_ui_bevy::{ScreenStackRes, SfUiPlugin, UiRegistryRes, UiScreenRoot, UiSettings, UiTextPlugin, WHEEL_LINE};
 
@@ -337,6 +337,13 @@ fn a_list_takes_the_left_page_and_the_quest_the_right() {
     assert_ne!(held.read()[1], right);
     assert_eq!(held.read()[0], "", "the list lies on the left page");
     assert!(matches!(held.ui().screen.content(), BookContent::Quest(_)), "a quest is open on the right one");
+    for chosen in [QuestFilter::Active, QuestFilter::Finished, QuestFilter::All] {
+        held.ask(JournalIntent::QuestFilter(chosen));
+        for filter in [QuestFilter::Active, QuestFilter::Finished, QuestFilter::All] {
+            let button = held.button(&JournalIntent::QuestFilter(filter));
+            assert_eq!(held.get::<sf_ui_css::UiClass>(button).0.contains("selected"), filter == chosen, "{filter:?} with {chosen:?} chosen");
+        }
+    }
     let row = held.parts().row(&RecordId::new(QUEST)).unwrap();
     let list = held.rect(row);
     assert!(held.is_shown(row) && list.max.x < body.min.x, "{list:?}");

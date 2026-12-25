@@ -35,6 +35,7 @@
     --mw-journal-link-pressed: rgb(28, 26, 24);
     --page-heading: rgb(116, 40, 20);
     --page-focus: rgb(120, 60, 0);
+    --page-dead: rgb(164, 156, 140);
 }
 
 /* ---------------------------------------------------------------- windows, boxes, framed buttons */

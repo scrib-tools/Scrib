@@ -34,5 +34,8 @@ Second try, 25th 05:15: gamerguides.com and en.uesp.net are closed to this sessi
 - BG-569: `level-first-person` opens as the player on the ground, in first person (Tab switches). Its scene names no camera any more; the view is a new word
   of the level file, `player_view` (`sf_level_bevy/src/view.rs`), for any game and any level. `level-screen-edges` and `level-sneak-eye` still open as a flying
   view (F11), and could do the same with the same two lines.
+- Found in the pictures and mended: every page that ended inside a paragraph showed the next page's first line and one word more at its foot (it is drawn there unseen
+  to shape the last line, and the theme's ink made it seen). Now `ReaderTailSystems` takes the ink away again, for any theme. At 150 % it also lay under the number.
+- The arrows of the first and last page are dim, as they do nothing; the quest filter in use (Active, Finished, All) is underlined.
 - Next: (1) Pictures of the old look (`--theme morrowind`): its art needs the install, its paddings were taken from OpenMW's numbers and are unseen.
   (2) Titles as large as the kit's: one size is measured per page today (`SheetProbe`), so a book's own title is drawn as large as its text.
