@@ -43,6 +43,7 @@ const TUNABLES: &[TunableList] = &[
     ("sf_devpanel_bevy::switch_probe", sf_devpanel_bevy::switch_probe::TUNABLES),
     ("sf_interaction_bevy", sf_interaction_bevy::TUNABLES),
     ("sf_physics_bevy::body_block", sf_physics_bevy::body_block::TUNABLES),
+    ("sf_rpg", sf_rpg::TUNABLES),
     ("sf_rpg_ui", sf_rpg_ui::TUNABLES),
     ("sf_save_bevy", sf_save_bevy::TUNABLES),
     ("sf_sky::cascade_hold", sf_sky_bevy::sf_sky::cascade_hold::TUNABLES),
