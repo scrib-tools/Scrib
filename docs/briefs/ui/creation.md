@@ -114,7 +114,7 @@ For CHANGELOG: "Character creation is a full screen: one question at a time, the
 For `docs/bugs.md`: nothing.
 
 **In `claude/ui` since 2026-12-25 05:25 (Bangkok), all three slices.** Green on the merged tree: `sf_ui_screens -- chargen sizes idle legend list` 111, `sf_rpg chargen` 15, `mw_rpg_bevy chargen` 54, clippy
-of the three crates; no finding in the pictures. No CI run (lane `menu` starts it). `made_up_install.rs` and the playtests were not run.
+of the three crates; no finding in the pictures. No CI run (lane `menu` starts it). The playtests over the game's own data were not run.
 
 **2026-12-24, later: keys and pad reach the two class buttons without losing the pick.** They stand where they stood, under the list. Arriving on one puts back the pick the walk set
 off from (spec: "Other ways to a pick"); "Go on" and "Begin" below them keep it, too.
@@ -127,7 +127,11 @@ For `menu`, red on `claude/ui` 9a9dc5058, not from this branch:
 - `node tools/content-census.mjs --check` (CI): `sf_ui_screens/src/feel.rs`:20 to 23, four names; the `// content: code` mark over `OPEN` covers only its next line.
 The four `*_small*` tests the order gave this lane are green: `sf-chargen-option` is off both lists of known faults.
 
-Next for whoever goes on, small first:
-1. Not this lane's file: `bevyrrowind/docs/specs/chargen-classic.md` (row 3 "Ten questions", "a question has a Back ... to the class menu, which forgets the answers") is out of date:
-   Back opens the question before, and only in the first leaves.
-2. `cargo test -p bevyrrowind --test made_up_install` (the scripts that press Begin twice): not run.
+**2026-12-25: the last three points.** The questions say which of how many and go back one (spec: "The windows as full screens"); a held key builds no body for each entry passed
+(spec: "The figure"); `cargo test -p bevyrrowind --test made_up_install` is green over both: the game itself, over made-up data, from New Game through "Begin" twice to a save and Continue,
+and a quest. Nothing in creation had to be repaired for it.
+For CHANGELOG, too: "The questions say which of ten they are, and Back returns to the one before."
+
+Open, for others:
+- Not this lane's file: `bevyrrowind/docs/specs/chargen-classic.md` (row 3 "Ten questions", "a question has a Back ... to the class menu, which forgets the answers") is out of date:
+  Back opens the question before, and only in the first leaves.
