@@ -47,6 +47,8 @@ sf_coords.workspace = true
 sf_render_order_bevy.workspace = true
 # The shelter subview (`sun_view`, as WE-5's precipitation occlusion map).
 sf_sky_bevy.workspace = true
+# RecordId: the shape a print names (foot-shapes.md).
+sf_records.workspace = true
 sf_surface.workspace = true
 # Def: the far shelter level's tunables (SW-5e; already in the closure through sf_sky_bevy).
 sf_tunables.workspace = true
@@ -62,6 +64,9 @@ workspace-hack.workspace = true
 workspace = true
 
 [dev-dependencies]
+# The shaped prints' pass against its CPU twin on a real adapter (ignored: needs one).
+futures-lite.workspace = true
+wgpu = { workspace = true, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }
 # The GPU sanity test of the sky visibility renders a small scene (ignored: needs an adapter).
 bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts"] }
 sf_wind_bevy.workspace = true

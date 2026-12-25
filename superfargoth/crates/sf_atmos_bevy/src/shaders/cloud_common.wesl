@@ -168,6 +168,8 @@ struct Clouds {
     // wind's angle).
     form_own: vec4<f32>,
     form_own_look: vec4<f32>,
+    // The cube face `cloud_env.wesl` marches.
+    env_face: u32,
 };
 
 const PI: f32 = 3.14159265;

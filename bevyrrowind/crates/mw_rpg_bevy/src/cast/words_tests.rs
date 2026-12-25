@@ -357,3 +357,27 @@ fn an_arrival_before_the_press_breaks_nothing() {
     r.ticks(20);
     assert!(!r.casting() && r.magicka() < paid, "it went off");
 }
+
+/// Made-up reactions over the shipped fire bolt: a body it strikes is told, hurt on its own sheet and slowed.
+#[test]
+fn a_bolt_of_fire_sets_a_made_up_state_going_on_the_body_it_strikes() {
+    const MADE_UP: &str = r#"[
+      define(kind: "sf.effects.spell", id: "zz_sting", value: (words: ["self", "flame"], casting: Instant)),
+      define(kind: "sf.effects.state", id: "zz_itching", value: (tag: "state.zz_itching", pace: 0.5, pulse: (spell: "zz_sting", every_s: 0.5))),
+      define(kind: "sf.effects.reaction", id: "zz_itch", value: (on: ["element.fire"], has: ["body.living"], gives: "zz_itching")),
+    ]"#;
+    let after = |on: bool| {
+        let mut r = rig(true, &[MADE_UP], &["ember_dart"]);
+        r.app.world_mut().write_message(SetTunable::new("magic.world.enabled", on.to_string(), SetBy::Console));
+        r.ticks(3);
+        let carries = |r: &Rig, e: Entity| r.app.world().get::<sf_reactions_bevy::Carrying>(e).is_some_and(|c| !c.states().is_bare());
+        assert!(!carries(&r, r.rat));
+        assert!(r.press("ember_dart"));
+        r.ticks(40);
+        assert!(!carries(&r, r.body), "who was not struck");
+        let struck = r.rat_health();
+        r.ticks(60);
+        (carries(&r, r.rat), r.rat_health() < struck, r.app.world().get::<ActionBody>(r.rat).unwrap().params.pace < 1.0)
+    };
+    assert_eq!((after(true), after(false)), ((true, true, true), (false, false, false)));
+}
