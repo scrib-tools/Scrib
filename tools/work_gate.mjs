@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// work_gate.mjs: refuses an agent brief that orders wide test runs or skips its system's wiki page, and stops agents
+// work_gate.mjs: refuses an agent brief that orders wide test runs, skips its system's wiki page or builds without a spec, and stops agents
 // and sessions whose context grows too long (owner 2026-12-09, 2026-12-20). Node >= 18, no dependencies.
 // The rule is CONTRIBUTING "Look first, then one review, then one wide test run"; the same limits hold for the commands
 // themselves in `bevyrrowind/tools/cargo_turn.sh` ("Wide test gate").
@@ -24,6 +24,10 @@
 // Wiki: a new agent (not a scout, researcher or fork) whose brief names crates must name the wiki page of one of their
 // systems (`docs/SYSTEMS.md` rows), since a subagent reads only what its brief names. Crates in a sentence that rules them
 // out ("not ours: ...") do not count. Way through: a line `WIKI: none <reason>`, logged.
+// Design: a new agent (same exceptions, and no reviewer or planner) whose brief builds a feature must name the feature's
+// spec (`docs/specs/<name>.md`): research, options, spec, then code (owner 2026-12-25). `tools/design-census.mjs` checks
+// the spec itself. Way through: a line `DESIGN-GATE: <reason>`, logged. Only seen when the brief says so in plain words
+// ("build a new system", "add the switch"); the census in CI catches the rest.
 // Installed in `.claude/settings.json` (tracked): `brief` on PreToolUse, matcher "Agent|SendMessage"; `length` on
 // PreToolUse and PostToolUse, matcher "*".
 import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
@@ -104,6 +108,23 @@ export function missingWiki(text, map) {
   return [...want];
 }
 
+const BUILDS = /\b(?:build|implement|add|create|introduce|develop|write|make|port)(?:s|ing)?\b(?:[ \t\n]+(?!(?:to|in|into|for|from|with|of|on|that|so)\b)[\w`'"*:/-]+){0,6}?[ \t\n]+[`"]?(?:feature|system|mechanic|crate|plugin|screen|switch|effect|(?:render |shader )?pass|test level|test scene|level|scene)s?\b/gi;
+
+/** The words with which this brief orders a feature without naming a spec, or ''. */
+export function missingSpec(text) {
+  if (/\bspecs\/[\w./-]+\.md\b/.test(text)) return '';
+  if (/\bnew FeatureSwitch\b/.test(text)) return 'new FeatureSwitch';
+  for (const m of text.matchAll(BUILDS)) {
+    const before = text.slice(0, m.index).split(/[.;\n](?=\s|$)/).pop();
+    if (NEGATED.test(before) || /\btests?\b(?! (?:level|scene))/i.test(m[0])) continue;
+    return m[0].replace(/\s+/g, ' ');
+  }
+  return '';
+}
+
+/** Agent types that build nothing. */
+const NO_SPEC = /^(lean-routing:)?reviewer$|^Plan$/;
+
 /** Agent types that start without a brief to build from: lookups, web research, forks of the caller. */
 const NO_WIKI = /^(lean-routing:)?(scout|researcher)$|^(fork|web-fetch|claude-code-guide|statusline-setup|Explore)$/;
 
@@ -130,6 +151,24 @@ function brief() {
           permissionDecisionReason: `Brief refused: it names crates whose wiki page it does not name. Add the one that fits: `
             + `${pages.map((p) => `docs/wiki/engine/${p}.md`).join(', ')} (with the section to read), since a subagent reads only what `
             + 'its brief names. Rule: CONTRIBUTING.md "Find your way". If no page applies, a line "WIKI: none <reason>"; it is logged.',
+        },
+      }));
+      return;
+    }
+  }
+  if (call.tool_name === 'Agent' && !NO_WIKI.test(input.subagent_type ?? '') && !NO_SPEC.test(input.subagent_type ?? '')) {
+    const order = missingSpec(text);
+    const reason = /^[ \t]*DESIGN-GATE:[ \t]*(\S.*)$/m.exec(text)?.[1].trim() ?? '';
+    if (order && reason.length >= MIN_REASON) log(`design-exception\t${what}\t${order}\t${reason}`);
+    else if (order) {
+      log(`refused\t${what}\tno spec (${order})`);
+      console.log(JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse', permissionDecision: 'deny',
+          permissionDecisionReason: `Brief refused: it builds a feature ("${order}") and names no spec. Research, options for the owner, `
+            + 'spec, then code: name `docs/specs/<feature>.md` of the part, with "Industry comparison", "Reuse check" and "Owner" '
+            + '(`node tools/design-census.mjs --spec <path>` says what it lacks). Rule: CONTRIBUTING.md "First: the rules that get broken". '
+            + 'For a repair, moved code, a test or a tool put a line "DESIGN-GATE: <reason>" in it; it is logged for the owner.',
         },
       }));
       return;

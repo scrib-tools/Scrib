@@ -3,6 +3,8 @@
 // `bevyrrowind scene --list` lists them. Fields:
 //   name, cell (view's cell: interior name, exterior name or grid "x,y"),
 //   or level instead of cell (a synthetic test level, levels/<name>.ron; camera may name one of its cameras),
+//   spec (a level's: the spec of what it shows, "superfargoth/docs/specs/<feature>.md", or "none (<reason>)"; a new
+//   level without one fails tools/design-census.mjs),
 //   camera ("ex,ey,ez,tx,ty,tz" meters; "+h" = h above ground, exteriors),
 //   hour (exteriors; the clock starts paused), flags (more view flags),
 //   build (cargo features the exe needs), description, look_for, checks (visual-checks.md ids),
