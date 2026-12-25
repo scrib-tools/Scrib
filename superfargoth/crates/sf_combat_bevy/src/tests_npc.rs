@@ -386,7 +386,7 @@ fn a_fighter_winds_up_slower_against_a_player_who_asked_for_it() {
     let npc = spawn(&mut app, NPC, Vec3::new(0.0, 0.0, 2.0), 0.0);
     app.world_mut().entity_mut(npc).insert((NpcEngage { target: Some(DUMMY) }, DuelistSteer));
     // The slowest its clock ran in 4 s, but in the stop of a hit.
-    let mut slowest = |app: &mut App, row: &str, slow_windups: bool| {
+    let slowest = |app: &mut App, row: &str, slow_windups: bool| {
         app.world_mut().resource_mut::<CombatData>().difficulty = Some(DifficultyTable::builtin().row(row).clone());
         app.world_mut().entity_mut(player).insert(CombatAssists(Assists { slow_windups, ..Assists::default() }));
         app.update();
