@@ -766,6 +766,12 @@ Scene `level-heat-haze` (`levels/heat-haze.ron` + `.kit.ron`): four plumes befor
 seen at a flat angle; `heat.enabled` on. `level/heat.rs`, for any level with the word `heat`: a `HeatSource` at each place. The kinds of hot
 air are `records/heat.ron`, live in a dev build. Panel: on / off, camera, strength, speed. Proof: `level/heat_tests.rs`.
 
+## Human level (2026-12-25; awaiting owner, HUM-1)
+
+Scene `level-human` (`levels/human.ron` + `.kit.ron`): three people of the model `made-up` side by side, `character.human.enabled` on.
+`level/human.rs`, for any level with the word `humans`: a `Human` at each place. The kit's rows act on the first: `human.shape.<name>`,
+`human.face.<name>`; one more slider is one more row. Panel: shown or not, camera, leg length, weight, jaw, open mouth. Proof: `level/human_tests.rs`.
+
 ## Sun glare level (2026-12-25; awaiting owner, GLARE-1)
 
 Scene `level-sun-glare` (`levels/sun-glare.ron` + `.kit.ron`): the sun of 19:00 behind a bare tree, on a roof's ridge, between pillars, behind a

@@ -88,6 +88,7 @@ is warned of once and the made-up human stands there. A change of the library ma
   finished figure is shown before the next is taken, so a dragged slider shows people on the way and ends with the last.
 - **A change** keeps the joints' entities (by name and parent) and sets their translation only. New meshes and a new asset of inverse binds go in
   and the old meshes out in one flush, `SETTLE_FRAMES` after the upload. The first figure is shown at once.
+- **Render layers** of the person's entity go to its meshes, now and when they change: Bevy hands none to children.
 - **Expressions** write `MeshMorphWeights`, only where a weight changed.
 - `HumanBody` on the same entity says what stands there: `root`, `joints`, `meshes`, `model`, `shape`, `live`. `HumanStats`: figures made, last build in ms.
 - With the switch off, or without a `Human`, no system runs. Switched off, all figures go; the component taken off, its figure goes.
@@ -98,7 +99,8 @@ is warned of once and the made-up human stands there. A change of the library ma
 - Two people of the same weights are built twice. A cache by `HumanShape::key` when many of them stand somewhere.
 - `human.ron` is read from disk by `HumanLibrary::default`; a game hands over the text of its VFS (`HumanLook::parse`, `set_look`), so that a mod's file wins.
 
-Left for the level: the game's `CATALOG` line and plugin, the VFS look with its reload, the folder of models. `HumanRig` is not wired to the figure.
+In a level: its word `humans` (test-levels.md). The game's plugin (`GameHumanPlugin`) reads the look through its VFS and names the folder of models.
+`HumanRig` is not wired to the figure.
 
 ## The file (`.sfhuman`)
 `SFHUMAN\0`, version (`u32`, little-endian), postcard. An older version is an error that says "convert the model again".

@@ -1277,6 +1277,16 @@
             checks: ["HAZE-1"],
         ),
         (
+            name: "level-human",
+            level: "human",
+            hour: 12.0,
+            description: "The adjustable human: three figures side by side, the panel changes the left one (cameras: all, head; Insert kit panel: people shown, leg length, weight, jaw, open mouth). The figures are square tubes, only there to test the sliders",
+            look_for: "the left figure follows each slider while it is dragged, its feet stay on the ground, nothing blinks",
+            flags: ["--weather", "clear", "--set", "character.human.enabled=true"],
+            checks: ["HUM-1"],
+            spec: "superfargoth/docs/specs/parametric-human.md",
+        ),
+        (
             name: "level-env-clouds",
             level: "env-clouds",
             hour: 13.0,

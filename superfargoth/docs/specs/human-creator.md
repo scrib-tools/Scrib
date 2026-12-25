@@ -1,12 +1,13 @@
 # Shaping a person in character creation
 
-Status 2026-12-25: researched; the page for the owner waits for an answer; what every option needs is built (below). The human itself is
+Status 2026-12-25: the owner answered the page (way C); design below, being built, off in the game. The human itself is
 `parametric-human.md` (row `human-core`), its named sliders and presets the row `human-measures`. The screen it goes into: [`character-creation.md`](character-creation.md).
 
 ## Owner
 
-Page: `docs/reviews/sheet-human-creator-2026-12-25.html` (three ways: pick and mix, sliders, both; recommended: both, pick and mix first). **Not answered yet.** Owner,
-2026-12-20: a ready-made parametric human, body and face, is "pretty important", belongs with character creation, and Morrowind gets it as a replacer.
+Page: `docs/reviews/sheet-human-creator-2026-12-25.html`. **Answered 2026-12-25, 13:45:** "the sheet human creator seems alright". So: way C (pick a person, mix in a second one, "Shape further"
+opens the sliders of one part at a time), Morrowind's own faces stay beside the new people, and the look can be changed later in the game. Owner, 2026-12-20: a ready-made parametric human,
+body and face, is "pretty important", belongs with character creation, and Morrowind gets it as a replacer.
 
 ## Industry comparison
 
@@ -35,7 +36,38 @@ Opened 2026-12-25, by commit:
 - The creation screen over a running game keeps the shape it does not ask about. A new game starts without one.
 - Console: `chargen shape <name> <value>`, `chargen shape none`.
 
+## Design (way C)
+
+**What the player does.** One step of the creation, "Whose build is yours?", there only while `character.human.enabled` is on. Left, in place of the list, rows one walks through:
+
+| Row | Kind | Does |
+|---|---|---|
+| Start from | choice | the game's own look (no shape: the old head and hair are what is seen), then the ready people, by name |
+| A little like | choice | nobody, then the ready people |
+| How much | slider, 0 to 100 % | moves the face from the first person towards the second |
+| Height, Build, Age | sliders | the body; the step's record names which stand in front |
+| Shape further | button | the same rows give way to the sliders of one part, with a row to choose the part and one to go back |
+
+- With the game's own look chosen only the first row stands. It is the default, so nothing changes for who does not touch it.
+- A new first person starts afresh: no second one, no slider moved (as on the page the owner tried). The mix never takes away a slider the player moved.
+- Taking somebody "a little like" for the first time sets "how much" to 40 %, so that something is seen.
+- Up and down walk the rows; left and right change the row the focus is on (on a button: the step, as everywhere). The other step keys (tab left, tab right) always change the step. A mouse drags, or presses an arrow.
+- The middle shows the person. A slider that is dragged shows each figure that got finished; none blinks (`sf_human_bevy`).
+
+**Data.** A step kind `shape` in `sf.chargen.flow`, with `shape: (front: [...], pages: [(id, title)], mixes: [...])`: the sliders in front, the parts in their order with their Fluent titles, the parts
+a second person moves. Sliders and people are the records `sf.human.slider` and `.preset`; their names are Fluent ids made from the record's id by the host. One more person, slider or part: a line in a file.
+
+**Who holds what.** `sf_human::measures::Shaping` (no Bevy, no words): first person, second, how much, moved sliders, and the `HumanShape` they come to, every slider within its range. `sf_ui_screens`: a step body of rows
+(choice, slider, button) that knows nothing of humans. The host (`mw_rpg_bevy`) joins the two and draws the figure as a `Human`. What is saved is the shape alone (`PlayerIdentity::shape`): opened again,
+"Start from" stands on "As you are".
+
+**Changing the look later.** The same screen with a flow of its own (`change_look`): sex, race, class, sign and name are not asked and stay. How a player comes to it (a mirror, a barber) is a thing in the world that opens a flow by its name.
+
+**Limits.** Without the converted model the figure is the made-up one of square tubes; its sliders are stand-ins. The page's limit "together no farther than people are" needs the fitted sliders of the real model
+(`Sliders::limit`); until they are there each slider only keeps to its range. The world's own body is not a `Human` yet: only the creation screen shows the shape. Peoples the model cannot show (elves, orcs, beasts): `human-peoples`.
+
 ## Next
 
-1. The answer. Then a step kind `shape` in the flow record, its rows from the files of `human-measures`.
-2. The figure shows it as soon as `human-core`'s mesh has shapes of these names: the recipe already carries them.
+1. The step, the screen, the host, the figure (this design).
+2. `change_look` and a way to it in a test level.
+3. The body in the world: `human-core` with `human-rig`.
