@@ -43,3 +43,6 @@ Two more worlds, baked and opened the same way:
   panel's ground plant switch; houses and walls have no switch.
 - Farmyards on slopes are not levelled (14 of 15 pads refused: more than 3 m to cut).
 - CI never ran on this branch. Clippy and the named tests of the touched crates ran here.
+
+**Next in this lane:** 1. the laptop's page for the human's sliders (`human-measures.md`). 2. BG-578: a made-up world is ready only after 83 s, because every plant is an entity: one mesh a model for scattered
+plants, the far ones as `sf_bigworld` draws forests (`mw_exterior_bevy/src/worldgen.rs`, scaffold `WorldgenPlacementStatics`). 3. BG-581 (five `worldgen.*` values missing from `CATALOG`).
