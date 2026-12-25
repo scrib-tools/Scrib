@@ -60,7 +60,7 @@ pub(crate) fn with_a_bag_of(more: impl FnOnce(&mut sf_records::RecordDb)) -> (Ap
 }
 
 /// The host with the real UI and the shipped words over `db`, and what `more` adds: plugins cannot come later.
-fn playing_over(db: Arc<sf_records::RecordDb>, more: impl FnOnce(&mut bevy::prelude::App)) -> App {
+fn playing_over(db: Arc<sf_records::RecordDb>, more: impl FnOnce(&mut App)) -> App {
     use bevy::prelude::*;
     let mut app = App::new();
     app.add_plugins(TimePlugin)
