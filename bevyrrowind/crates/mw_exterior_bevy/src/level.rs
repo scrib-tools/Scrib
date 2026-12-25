@@ -392,14 +392,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     known::add(app, &setup.level);
     law::add(app, &setup.level, &setup.actors, &setup.worldspace);
     sparring_drinks::add(app, &setup.level);
-    effects::add(app, &setup.level, &setup.worldspace);
-    heat::add(app, &setup.level, &setup.worldspace);
-    human::add(app, &setup.level, &setup.worldspace);
-    wildlife::add(app, &setup.level, &setup.worldspace);
-    burning::add(app, &setup.level, &setup.worldspace);
-    cloth::add(app, &setup.level, &setup.worldspace);
-    movers::add(app, &setup.level, &setup.worldspace);
-    wind::add(app, &setup.level, &setup.worldspace);
+    placed(app, &setup);
     if setup.level.name == ai_lab::LEVEL
         && let Some(lab) = ai_lab::LabParts::of(&setup)
     {
@@ -451,6 +444,19 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         .add_systems(Last, report_ready);
     hold(app);
     follow_world(app);
+}
+
+/// What the level's file places by a word of its own; each adds nothing for a level without its word.
+fn placed(app: &mut App, setup: &LevelSetup) {
+    let (level, worldspace) = (&setup.level, &setup.worldspace);
+    effects::add(app, level, worldspace);
+    heat::add(app, level, worldspace);
+    human::add(app, level, worldspace);
+    wildlife::add(app, level, worldspace);
+    burning::add(app, level, worldspace);
+    cloth::add(app, level, worldspace);
+    movers::add(app, level, worldspace);
+    wind::add(app, level, worldspace);
 }
 
 /// The level's hook objects are in the interaction index while the world stands, and come back with what a loaded save
