@@ -21,7 +21,7 @@ use sf_ui_bevy::{ScreenStackRes, SfUiPlugin, UiRegistryRes, UiScreenRoot, UiText
 
 use crate::demo::DemoWorld;
 use crate::hud::HudParts;
-use crate::journal::{JournalIntent, JournalParts};
+use crate::journal::{JournalIntent, JournalPanel, JournalParts};
 use crate::*;
 
 const TARGET: UVec2 = UVec2::new(1600, 1000);
@@ -130,6 +130,7 @@ fn the_track_button_follows_the_open_quest_and_stops() {
     };
     let row = |app: &App, quest: &str| words(app, app.world().get::<JournalParts>(root).unwrap().row(&RecordId::new(quest)).unwrap()).unwrap();
     assert_eq!(words(&app, button), None, "the diary is no quest");
+    ask(&mut app, JournalIntent::Panel(JournalPanel::Quests));
 
     let ledger = RecordId::new("ledger");
     ask(&mut app, JournalIntent::Open(BookContent::Quest(ledger.clone())));
@@ -182,18 +183,15 @@ fn the_track_button_is_reached_and_pressed_without_a_mouse() {
     let focus = |app: &App| app.world().resource::<InputFocus>().get();
     assert!(focus(&app).is_some_and(|f| f != button));
     // The page buttons and the track button are in one row.
-    tap(&mut app, KeyCode::ArrowRight);
-    if focus(&app) != Some(button) {
-        tap(&mut app, KeyCode::ArrowRight);
-    }
+    tap(&mut app, KeyCode::ArrowLeft);
     assert_eq!(focus(&app), Some(button));
     tap(&mut app, KeyCode::Enter);
     assert_eq!(app.world().resource::<Game>().quests.tracked(), Some(&ledger));
 
-    tap(&mut app, KeyCode::ArrowLeft);
+    tap(&mut app, KeyCode::ArrowRight);
     assert!(focus(&app).is_some_and(|f| f != button));
     let pad = app.world_mut().spawn(Gamepad::default()).id();
-    for push in [GamepadButton::DPadRight, GamepadButton::South] {
+    for push in [GamepadButton::DPadLeft, GamepadButton::South] {
         for (down, amount) in [(true, 1.0), (false, 0.0)] {
             let mut pad = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
             if down {

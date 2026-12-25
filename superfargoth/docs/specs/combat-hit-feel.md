@@ -110,7 +110,7 @@ below). Hit-stop never freezes the cues (Smash: effects run through hitlag).
 | `.weight.light` / `.heavy` / `.unarmed` | x | 0.5-2 | 0.8 / 1.3 / 0.7 | Guess (Avowed per-weapon tuning) |
 | `.guarded_scale` | x | 0-1 | 0.8 | Reference: Smash 4 1.1.0 shield x0.8 |
 | `.stop_max_s` | s | 0-0.5 | 0.15 | Smash cap 0.5 s is fighting-game scale; ours Guess |
-| `.trauma.small` / `.medium` / `.large` (attacker) | 0-1 | 0-1 | 0.10 / 0.18 / 0.30 | Bevy example adds 0.4 per event; Guess |
+| `.trauma.small` / `.medium` / `.large` (attacker) | 0-1 | 0-1 | 0.16 / 0.18 / 0.30 | Bevy example adds 0.4 per event; Guess. Peak = trauma² x 2 deg yaw and pitch, 3 deg roll: 0.051 / 0.065 / 0.18 deg (small was 0.10, 0.02 deg, under a pixel, until 2026-12-24). Kick and rumble of a tier scale with it |
 | `.trauma.defender_scale` | x | 0-3 | 1.5 | Guess (being hit reads stronger) |
 | `.kick.deg` / `.kick.s` (1P attacker, Medium; tier scales as trauma) | deg; s | 0-5; 0-0.5 | 1.2 / 0.12 | Guess |
 | `.rumble.strong` / `.weak` / `.s` (Medium) | 0-1; s | 0-1; 0-0.5 | 0.4 / 0.25 / 0.12 | Guess |
@@ -158,3 +158,40 @@ light one; does the camera shake support the hit without blurring the target.
   and `hit_feel_cues_route_to_the_player_camera_and_gamepad`), plus `sf_camera` `view_kick_returns_on_its_curve...`.
 - Not yet: the Morrowind half (weight class from the weapon record, `HitMaterial` from armour, cue -> `PlaySound`) is row
   C29m; the game sheet authors every row's `stop`, so its owner-confirmed beats are unchanged.
+
+## Sounds (2026-12-24)
+
+Owner: a player must know when a blow hit. Layers, as shipped audio middleware does an impact (the surface, the weapon):
+
+- **Struck**: `sound` of a `sf.combat.hit_feel` row is a list of cues, all played on the struck body (`HitFeelTable::sound_names`).
+- **Weapon**: `sf.combat.weapon_sound` (`sf_combat/src/sounds.rs`), a row per word the host has for a weapon: `swing`, and `hit` on top of
+  what was struck. A field left out is the row's without a weapon.
+- **Swing**: `SwingCue` (`sf_combat_bevy/src/sounds.rs`), one per blade, `combat.sound.swing.lead_s` before it can hit, landing or not. A miss
+  is the swing alone. A shot has no `SwingCue` (its clip sounds).
+- **Repeats differ**: `sf.audio.cue` (`sf_audio/src/cue_records.rs`): sounds, a range of pitch and of volume.
+
+`combat.sound.enabled`, `combat.sound.swing.enabled` (both on). The game: `mw_player_bevy/src/blow_sounds.rs`, rows in
+`base/records/{hit_feel,blow_sounds}.ron`; a guarded blow plays the row of the weapon it met, bare hands `guard`, never the wound. Ranges and
+the choice of sounds are Guesses, not heard yet.
+
+- **Wall**: `sf.combat.surface_sound`, a row per surface name, `default` for the rest; once a swing, on whoever swung
+  (`mw_player_bevy/src/surface_fx.rs`). A breakable sounds by its own material instead (`mw_audio_bevy/src/impacts.rs`).
+
+**Seen** (2026-12-24): the bursts of blows are on, `fx.hits.enabled` ([particles](particles.md)).
+
+## Flinch (BG-195, 2026-12-24)
+
+A light hit that poise holds against had no answer on the body. It now has one, behind `combat.flinch.enabled` (on since 2026-12-24,
+owner: a player must know when a blow hit). How it looks was decided by the agents, owner to confirm.
+
+- **When:** `Tier::Additive` and unguarded, on player and NPC alike. A guard has its own answer. A second blow goes on from what shows.
+- **What:** an additive pose over whatever plays, upper body only, by the side the blow came from. It is no move: the swing, its clock and
+  hit window, the feet and the root never know of it. The content's graph names the clip; a graph without the parameters shows none.
+- **How much:** `combat.flinch.in_s` 0.05, `out_s` 0.25, `strength` 1, `swing_share` 0.4 (in an own swing the drawn blade leaves the one
+  that hits, so less of it), `view_deg` 1.5. All `Guess`.
+- **First person:** the arms' graph has the same poses; the view tilts away from the blow for its frame, scaled by the shake setting.
+  Neither the look, the command's view nor `CameraPose::aim` (bows aim along it) has the tilt.
+- **Cost:** nothing runs without a struck body; four additive nodes at weight 0 in the graph otherwise (not measured).
+- **Creatures** move with and without the tint seam: refused there (nobody provides for them), the fallback is the same kick
+  (`a_struck_creature_moves_with_and_without_the_tint_seam`).
+- **Open:** creatures only get the `HitReact` kick, a clip later; where a physics reaction runs too, two layers show.

@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use sf_action::ActionClass;
 use sf_action_bevy::{ActionBody, ActionCharacter};
-use sf_controller::{CollisionMesh, GroundProbe, ProbeQuery, SurfaceId};
+use sf_controller::{CollisionMesh, GroundProbe, SurfaceId};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::sf_interaction::data::{DefData, ObjectFacts};
 use sf_interaction_bevy::sf_interaction::{Frame, InvalidReason, TagId};
@@ -18,6 +18,7 @@ use sf_interaction_bevy::{ActivationSystems, IndexChange, InteractionData, Inter
 use sf_level::{Level, Material, Shape};
 use sf_physics::{BodyDesc, Layer, MeshShape, ShapeRef};
 use sf_physics_bevy::Physics;
+use sf_player_bevy::{DropSettings, drop_place};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{Attrs, CharacterRpg, EquipPlacement, EquipRules, Holder, ItemStack, PlayerId, RpgCommand, SlotId, StackId};
 use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
@@ -36,6 +37,8 @@ const TAKE: &str = "take"; // content: code (the verb this module runs)
 const HAND: SlotId = SlotId(0);
 /// Where an item goes when the way ahead is blocked: ahead first, then further round to either side, in eighths of a turn.
 const ROUND: [f32; 8] = [0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 4.0];
+/// What rounding may take off a way that was free, meters.
+const CLEAR: f32 = 1e-3; // tunables: const (a rounding margin)
 
 /// A kind of item (`sample.item`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -118,6 +121,10 @@ pub struct Lying(pub Placement);
 #[derive(Component)]
 pub struct Held(pub Vec3);
 
+/// What is written on the pieces that lie in the world after somebody had them (`src/meters.rs`), for the next who takes them.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Laid(pub BTreeMap<PlacementId, Attrs>);
+
 /// The items the level's text places, before any change.
 #[derive(Resource)]
 pub(crate) struct Authored(Vec<IndexedPlacement>);
@@ -160,6 +167,7 @@ pub(crate) fn add(app: &mut App, level: &Level, items: Items) {
     app.insert_resource(Authored(authored.collect()))
         .insert_resource(items)
         .init_resource::<Belongings>()
+        .init_resource::<Laid>()
         .init_resource::<WorldOverlay>()
         .add_systems(FixedUpdate, put_down.after(InteractionSystems::Focus).before(InteractionSystems::Activate))
         .add_systems(
@@ -169,14 +177,15 @@ pub(crate) fn add(app: &mut App, level: &Level, items: Items) {
 }
 
 /// A used item leaves the world and goes into the inventory.
-fn take(mut uses: MessageReader<UseApproved>, lying: Query<&Lying>, usables: Res<Usables>, mut overlay: ResMut<WorldOverlay>, mut has: ResMut<Belongings>) {
+fn take(mut uses: MessageReader<UseApproved>, lying: Query<&Lying>, usables: Res<Usables>, mut overlay: ResMut<WorldOverlay>, mut has: ResMut<Belongings>, mut laid: ResMut<Laid>) {
     for used in uses.read().filter(|u| u.verb == Some(TagId::of(TAKE))) {
         let id = PlacementId(used.activation.target.0);
         let there = lying.iter().any(|l| l.0.id == id) && !overlay.0.read().unwrap_or_else(PoisonError::into_inner).is_removed(id);
         let Some(item) = usables.0.iter().find(|u| u.placement == id).and_then(|u| u.item.clone()).filter(|_| there) else { continue };
-        let add = RpgCommand::AddItem { holder: Holder::Player(PlayerId::HOST), item, count: 1, attrs: Attrs::new() };
+        let add = RpgCommand::AddItem { holder: Holder::Player(PlayerId::HOST), item, count: 1, attrs: laid.0.get(&id).cloned().unwrap_or_default() };
         match has.0.apply(add) {
             Ok(_) => {
+                laid.0.remove(&id);
                 overlay.0.write().unwrap_or_else(PoisonError::into_inner).remove(id);
                 overlay.set_changed();
             }
@@ -200,24 +209,29 @@ fn put_down(
     physics: Res<Physics>,
     mut overlay: ResMut<WorldOverlay>,
     mut has: ResMut<Belongings>,
+    mut laid: ResMut<Laid>,
 ) {
     let Some(ws) = &active.0 else { return };
     for (character, body, user) in &players {
         if !character.command.buttons.pressed.contains(ActionClass::Interact) || !puts_down(&focus, user, &has) {
             continue;
         }
-        let Some((stack, id)) = has.held().map(|s| (s.id, s.item.clone())) else { continue };
+        let Some((stack, id, attrs)) = has.held().map(|s| (s.id, s.item.clone(), s.attrs.clone())) else { continue };
         let (Some(item), Some(world)) = (items.0.get(&id), physics.world(ws)) else { continue };
         let (at, yaw) = (body.loco.position, body.loco.motion.yaw);
         // No room anywhere round the character: it stays in the hand.
         let Some(pos) = room(&world.probe(Layer::STATIC), at, yaw, &item.shape, &feel) else { continue };
-        if let Err(e) = has.0.loadout.take(stack, 1) {
-            warn!("put down {id}: {e}");
-            continue;
+        let there = placement(&id, WorldTransform { pos, rotation: Quat::from_rotation_y(yaw), scale: Vec3::ONE });
+        let down = sf_player_bevy::put_down(&mut overlay.0.write().unwrap_or_else(PoisonError::into_inner), &mut has.0.loadout, stack, 1, |overlay| {
+            let id = overlay.spawn(ws.clone(), there.clone());
+            Some(Placement { id, ..there })
+        });
+        if let Some(down) = down {
+            if !attrs.is_empty() {
+                laid.0.insert(down.id, attrs);
+            }
+            overlay.set_changed();
         }
-        let at = WorldTransform { pos, rotation: Quat::from_rotation_y(yaw), scale: Vec3::ONE };
-        overlay.0.write().unwrap_or_else(PoisonError::into_inner).spawn(ws.clone(), placement(&id, at));
-        overlay.set_changed();
     }
 }
 
@@ -225,16 +239,14 @@ fn put_down(
 /// is below. `None`: nowhere.
 fn room(probe: &impl GroundProbe, from: WorldPos, yaw: f32, shape: &Shape, feel: &Feel) -> Option<WorldPos> {
     let round = shape.mesh().positions.iter().map(|p| p[0].hypot(p[2])).fold(0.0, f32::max);
-    let hand = from.offset(Vec3::Y * feel.put_height);
-    let reach = feel.radius + round + feel.put_gap;
+    let ahead = feel.radius + round + feel.put_gap;
+    // It stands on the floor, where the engine's place is that of a ball let go above it.
+    let settings = DropSettings { ahead, hand: feel.put_height, room: round, lift: -round, reach: feel.put_depth, spacing: 0.0 };
     ROUND.into_iter().find_map(|turn| {
-        let way = sf_controller::forward(yaw + turn * FRAC_PI_4);
-        if probe.probe_one(ProbeQuery::sphere(hand, way, reach, round)).is_some() {
-            return None;
-        }
-        let over = hand.offset(way * reach);
-        let floor = probe.probe_one(ProbeQuery::sphere(over, Vec3::NEG_Y, feel.put_height + feel.put_depth, round))?;
-        Some(over.offset(Vec3::NEG_Y * (floor.distance + round)))
+        let at = drop_place(probe, from, yaw + turn * FRAC_PI_4, &settings)?;
+        let way = from.delta(at).as_vec3();
+        // Short of the whole way it stopped at a wall or a pit, and what stands there would stand in the character.
+        (way.x.hypot(way.z) > ahead - CLEAR).then_some(at)
     })
 }
 
@@ -299,7 +311,7 @@ pub(crate) fn solid(physics: &mut Physics, ws: &WorldspaceId, shape: &Shape, pos
 }
 
 /// The held item rides on the character, whichever body they have, at its record's offset.
-fn carry(mut commands: Commands, has: Res<Belongings>, items: Res<Items>, players: Query<Entity, With<Player>>, held: Query<(Entity, &Look), With<Held>>) {
+pub(crate) fn carry(mut commands: Commands, has: Res<Belongings>, items: Res<Items>, players: Query<Entity, With<Player>>, held: Query<(Entity, &Look), With<Held>>) {
     let item = has.held().and_then(|s| items.0.get(&s.item));
     let look = item.map(Look::of);
     if held.iter().next().map(|(_, l)| l) == look.as_ref() {

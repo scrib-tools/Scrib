@@ -27,6 +27,19 @@
 //! and each parent also thinned by its prior clamped to `[0, region_prior_max]` over that max; without one the
 //! factors are 1 (today's stones bit for bit).
 //!
+//! **Size tiers** (`[[rocks.<context>.tier]]`, optional). A context with tiers sheds groups instead of single sizes:
+//! one leading rock of the first tier, and round it Poisson(`count_mean`) stones of each smaller one, their near edge
+//! `ring` x the leading radius from its edge (so the biggest rock does not bury its own debris) and `downslope` of
+//! those above it moved below. Sizes follow the law inside each tier only: the gaps between tiers stay empty. The
+//! parents are the same ones: an outcrop's is the leading rock; a talus source sheds one group, whose leading rock
+//! takes one run-out and direction (`s_min` of `ell` is its tier's) and falls or fails with all of it; field groups
+//! come at `field_stone_per_ha` over the tiers' mean stones, thinned by the slope hat at the leading stone. So
+//! `talus_child_mean`, `outcrop_parent_min_m`, `child_mean`, `child_size_ratio`, `field_child_mean` and the two cluster
+//! sigmas say nothing there.
+//!
+//! **Size scale.** `[rock_units.<unit>] size_scale` multiplies every size of the parent's unit, after the draws: a
+//! group keeps its shape and its gaps.
+//!
 //! **Regime** (RG-9j, `rockgen.md` "(e) Typology"). With a `[rock_regimes]` table each parent reads the climate
 //! class at its point ([`crate::scatter_fields::FieldSample::class`]) and its regime (one clump, one regime, read
 //! where the unit is read): the unit's regime override then sets the field-stone density and the entry lists (an
@@ -43,7 +56,7 @@ use crate::Result;
 use crate::filter::Declared;
 use crate::scatter::{M2_PER_HA, THOMAS_REACH_SIGMAS, draw, hash_k, mix, poisson, stream, unit};
 use crate::scatter_fields::{Fields, hat};
-use crate::scatter_species::{Hat, RockContext, RockEntry, SpeciesFile};
+use crate::scatter_species::{EntryPlace, Hat, RockContext, RockEntry, RockRow, SpeciesFile};
 
 #[cfg(test)]
 #[path = "tests_scatter_rocks.rs"]
@@ -179,6 +192,15 @@ pub trait RockGround: Sync {
     /// The rock unit at the point, by name (the adapter's default unit where no geology product exists); a unit
     /// the species file has no `[rock_units]` table for sheds nothing.
     fn unit(&self, x: f64, y: f64) -> Option<&str>;
+    /// Height above the sea, m ([`Self::height_m`] where the sea lies at 0).
+    fn altitude_m(&self, x: f64, y: f64) -> f64 {
+        self.height_m(x, y)
+    }
+    /// Distance to the nearest sea, lake or river, m (0 on the water). Inland water farther than `cap` may go
+    /// unseen: the answer is then the sea's. The default is a ground without water.
+    fn water_distance_m(&self, _x: f64, _y: f64, _cap: f64) -> f64 {
+        f64::INFINITY
+    }
 }
 
 /// The integer key of a rock candidate; output order.
@@ -293,23 +315,81 @@ impl RockRules<'_> {
         }
     }
 
+    /// The largest `size_scale` of the units (1 without units).
+    fn scale_max(&self) -> f64 {
+        self.file.rock_units.values().map(|u| u.size_scale).reduce(f64::max).unwrap_or(1.0)
+    }
+
+    /// The `size_scale` of the unit at a point.
+    fn scale_at(&self, ground: &dyn RockGround, x: f64, y: f64) -> f64 {
+        ground.unit(x, y).and_then(|u| self.file.rock_units.get(u)).map_or(1.0, |u| u.size_scale)
+    }
+
+    /// How far a stone of a tiered group lies from its leading rock at most, m, whatever its unit; 0 without tiers.
+    fn group_reach_m(&self, context: RockContext) -> f64 {
+        let Some([lead, rest @ ..]) = self.file.rocks.get(&context).map(|r| r.tiers.as_slice()) else { return 0.0 };
+        let far = rest.iter().map(|t| lead.size_m[1] / 2.0 * (1.0 + t.ring[1]) + t.size_m[1] / 2.0).fold(0.0, f64::max);
+        far * self.scale_max()
+    }
+
     /// How far a talus block lands from its source at most, m: the parents a rect needs lie within it.
     #[must_use]
     pub fn talus_reach_m(&self) -> f64 {
-        self.values.reach_max_m
+        self.values.reach_max_m + self.group_reach_m(RockContext::Talus)
     }
 
-    /// How far any block lands from its parent at most (talus run-out, outcrop and field-stone offsets), m.
+    /// How far any block lands from its parent at most (talus run-out, outcrop and field-stone offsets, groups), m.
     #[must_use]
     pub fn parent_reach_m(&self) -> f64 {
         let v = &self.values;
-        v.reach_max_m.max(THOMAS_REACH_SIGMAS * v.cluster_sigma_m.max(v.field_cluster_sigma_m))
+        let groups = self.group_reach_m(RockContext::Outcrop).max(self.group_reach_m(RockContext::Field));
+        self.talus_reach_m().max(THOMAS_REACH_SIGMAS * v.cluster_sigma_m.max(v.field_cluster_sigma_m)).max(groups)
     }
 
-    /// The largest block of any context, m (`size_max_m` over the `[rocks.*]` rows; 0 without one).
+    /// The largest block of any context, m (`size_max_m` over the `[rocks.*]` rows at the largest unit scale; 0
+    /// without one).
     #[must_use]
     pub fn size_max_m(&self) -> f64 {
-        self.file.rocks.values().map(|r| r.size_max_m).fold(0.0, f64::max)
+        self.file.rocks.values().map(|r| r.size_max_m).fold(0.0, f64::max) * self.scale_max()
+    }
+
+    /// Calls `push(offspring, position, size, tiebreak)` for the stones of `row`'s smaller tiers round a leading rock
+    /// of `size_m` at `at` (module docs "Size tiers"), offspring from 1; `keep` says whether one may lie at a point.
+    /// `ob`: the group's stream, of which draw 0 is the leading rock's own.
+    #[allow(clippy::too_many_arguments)] // one group's facts
+    fn followers(
+        &self,
+        ground: &dyn RockGround,
+        row: &RockRow,
+        scale: f64,
+        ob: u64,
+        at: [f64; 2],
+        size_m: f64,
+        keep: &dyn Fn(f64, f64) -> bool,
+        mut push: impl FnMut(u32, [f64; 2], f64, u64),
+    ) {
+        let r = size_m / 2.0;
+        let (slope, aspect) = ground.slope_aspect_deg(at[0], at[1]);
+        let mut offspring = 0;
+        for (t, k) in row.tiers.iter().zip(0u64..).skip(1) {
+            let ot = mix(ob ^ k);
+            for i in 0..u64::from(poisson(t.count_mean, draw(ob, k, 0))) {
+                offspring += 1;
+                let s = pareto_size(t.size_m[0], t.size_m[1], self.values.size_dim, draw(ot, i, 0)) * scale;
+                let gap = t.ring[0] + (t.ring[1] - t.ring[0]) * draw(ot, i, 1);
+                let d = r * (1.0 + gap) + s / 2.0;
+                // Half turns from downslope; past a quarter turn the stone lies above. Level ground has no below.
+                let mut turn = 2.0 * draw(ot, i, 2) - 1.0;
+                if slope > 0.0 && turn.abs() > 0.5 && draw(ot, i, 3) < t.downslope {
+                    turn = turn.signum() * (1.0 - turn.abs());
+                }
+                let dir = (aspect + 180.0 * turn).to_radians();
+                let p = [at[0] + d * dir.sin(), at[1] + d * dir.cos()];
+                if keep(p[0], p[1]) {
+                    push(offspring, p, s, hash_k(ot, i, 4));
+                }
+            }
+        }
     }
 
     /// Every talus block inside `rect = [x0, y0, x1, y1]` (half open), sorted by key; none without a
@@ -334,13 +414,14 @@ impl RockRules<'_> {
         let tan_shadow = v.shadow_angle_deg.to_radians().tan();
         let spread = v.talus_spread_deg;
         let reach = v.reach_max_m;
+        let reach_all = self.talus_reach_m();
         let t = self.tile_m;
         let area = t * t;
         let inside = |x: f64, y: f64| x >= rect[0] && x < rect[2] && y >= rect[1] && y < rect[3];
-        let tx0 = ((rect[0] - reach) / t).floor() as i32;
-        let ty0 = ((rect[1] - reach) / t).floor() as i32;
-        let tx1 = ((rect[2] + reach) / t).floor() as i32;
-        let ty1 = ((rect[3] + reach) / t).floor() as i32;
+        let tx0 = ((rect[0] - reach_all) / t).floor() as i32;
+        let ty0 = ((rect[1] - reach_all) / t).floor() as i32;
+        let tx1 = ((rect[2] + reach_all) / t).floor() as i32;
+        let ty1 = ((rect[3] + reach_all) / t).floor() as i32;
         for ty in ty0..=ty1 {
             for tx in tx0..=tx1 {
                 let (x0, y0) = (f64::from(tx) * t, f64::from(ty) * t);
@@ -351,7 +432,7 @@ impl RockRules<'_> {
                     // Box distance to the rect: past the reach no block lands inside (an exact skip).
                     let dx = (rect[0] - px).max(px - rect[2]).max(0.0);
                     let dy = (rect[1] - py).max(py - rect[3]).max(0.0);
-                    if dx.hypot(dy) > reach {
+                    if dx.hypot(dy) > reach_all {
                         continue;
                     }
                     let (slope, aspect) = ground.slope_aspect_deg(px, py);
@@ -363,8 +444,31 @@ impl RockRules<'_> {
                     }
                     let zp = ground.height_m(px, py);
                     let regime = regime_at(px, py);
-                    let m = poisson(v.talus_child_mean, draw(base, j, 3));
+                    let scale = self.scale_at(ground, px, py);
+                    let lies = |x: f64, qx: f64, qy: f64| {
+                        zp - ground.height_m(qx, qy) >= x * tan_shadow && ground.slope_aspect_deg(qx, qy).0 <= v.loose_slope_max_deg
+                    };
                     let ob = mix(base ^ (j + 1).wrapping_mul(0xa076_1d64_78bd_642f));
+                    if let Some(lead) = row.tiers.first() {
+                        let s = pareto_size(lead.size_m[0], lead.size_m[1], v.size_dim, draw(ob, 0, 0));
+                        let x = -v.fall_ell_m * (s / lead.size_m[0]).powf(v.sort_beta) * (1.0 - draw(ob, 0, 1)).ln();
+                        let dir = (aspect + (2.0 * draw(ob, 0, 2) - 1.0) * spread).to_radians();
+                        let at = [px + x * dir.sin(), py + x * dir.cos()];
+                        if x > reach || !lies(x, at[0], at[1]) {
+                            continue;
+                        }
+                        let mut push = |o: u32, pos: [f64; 2], size_m: f64, tiebreak: u64| {
+                            let key = RockKey { context: RockContext::Talus, tile: (tx, ty), parent: j as u32, offspring: o };
+                            out.push(RockCandidate { key, pos, size_m, tiebreak, source: [px, py], regime });
+                        };
+                        if inside(at[0], at[1]) {
+                            push(0, at, s * scale, hash_k(ob, 0, 3));
+                        }
+                        let keep = |x: f64, y: f64| inside(x, y) && lies((x - px).hypot(y - py), x, y);
+                        self.followers(ground, row, scale, ob, at, s * scale, &keep, push);
+                        continue;
+                    }
+                    let m = poisson(v.talus_child_mean, draw(base, j, 3));
                     for o in 0..u64::from(m) {
                         let s = pareto_size(smin, smax, v.size_dim, draw(ob, o, 0));
                         let ell = v.fall_ell_m * (s / smin).powf(v.sort_beta);
@@ -377,15 +481,13 @@ impl RockRules<'_> {
                         if !inside(qx, qy) {
                             continue;
                         }
-                        if zp - ground.height_m(qx, qy) < x * tan_shadow
-                            || ground.slope_aspect_deg(qx, qy).0 > v.loose_slope_max_deg
-                        {
+                        if !lies(x, qx, qy) {
                             continue;
                         }
                         let key =
                             RockKey { context: RockContext::Talus, tile: (tx, ty), parent: j as u32, offspring: o as u32 };
                         let tiebreak = hash_k(ob, o, 3);
-                        out.push(RockCandidate { key, pos: [qx, qy], size_m: s, tiebreak, source: [px, py], regime });
+                        out.push(RockCandidate { key, pos: [qx, qy], size_m: s * scale, tiebreak, source: [px, py], regime });
                     }
                 }
             }
@@ -406,7 +508,7 @@ impl RockRules<'_> {
             return out;
         }
         let (smin, smax) = (row.size_min_m, row.size_max_m);
-        let s_lo = v.outcrop_parent_min_m.clamp(smin, smax);
+        let [s_lo, s_hi] = row.tiers.first().map_or([v.outcrop_parent_min_m.clamp(smin, smax), smax], |t| t.size_m);
         let sigma = v.cluster_sigma_m;
         let inside = |x: f64, y: f64| x >= rect[0] && x < rect[2] && y >= rect[1] && y < rect[3];
         let regime_at = self.regime_at(fields);
@@ -416,24 +518,35 @@ impl RockRules<'_> {
                 .and_then(|u| self.file.rock_units.get(u))
                 .is_some_and(|u| !u.entries_in(RockContext::Outcrop, self.file.regime_name(regime)).is_empty())
         };
-        let reach = THOMAS_REACH_SIGMAS * sigma;
+        let reach = if row.tiers.is_empty() { THOMAS_REACH_SIGMAS * sigma } else { self.group_reach_m(RockContext::Outcrop) };
         for_parents(self.seed ^ OUTCROP_SALT, self.tile_m, kappa, rect, reach, |tile, j, base, px, py| {
             let regime = regime_at(px, py);
             if !outcrops(px, py, regime) {
                 return;
             }
-            let sp = pareto_size(s_lo, smax, v.size_dim, draw(base, j, 2));
+            if row.hat_slope_deg.is_some_and(|h| draw(base, j, 5) >= hat(&h, ground.slope_aspect_deg(px, py).0)) {
+                return;
+            }
+            let scale = self.scale_at(ground, px, py);
+            let sp = pareto_size(s_lo, s_hi, v.size_dim, draw(base, j, 2));
             let key = |o: u64| RockKey { context: RockContext::Outcrop, tile, parent: j as u32, offspring: o as u32 };
             if inside(px, py) {
                 let tiebreak = hash_k(base, j, 4);
-                out.push(RockCandidate { key: key(0), pos: [px, py], size_m: sp, tiebreak, source: [px, py], regime });
+                out.push(RockCandidate { key: key(0), pos: [px, py], size_m: sp * scale, tiebreak, source: [px, py], regime });
+            }
+            let ob = mix(base ^ (j + 1).wrapping_mul(OFFSPRING_MUL));
+            if !row.tiers.is_empty() {
+                let keep = |x: f64, y: f64| inside(x, y) && ground.slope_aspect_deg(x, y).0 <= v.loose_slope_max_deg;
+                self.followers(ground, row, scale, ob, [px, py], sp * scale, &keep, |o, pos, size_m, tiebreak| {
+                    out.push(RockCandidate { key: key(u64::from(o)), pos, size_m, tiebreak, source: [px, py], regime });
+                });
+                return;
             }
             let cut = (v.child_size_ratio * sp).min(smax);
             if cut < smin {
                 return;
             }
             let m = poisson(v.child_mean, draw(base, j, 3));
-            let ob = mix(base ^ (j + 1).wrapping_mul(OFFSPRING_MUL));
             for o in 0..u64::from(m) {
                 let Some((dx, dy)) = thomas_offset(ob, o, sigma) else { continue };
                 let (x, y) = (px + dx, py + dy);
@@ -442,7 +555,7 @@ impl RockRules<'_> {
                 }
                 let s = pareto_size(smin, cut, v.size_dim, draw(ob, o, 2));
                 let tiebreak = hash_k(ob, o, 3);
-                out.push(RockCandidate { key: key(o + 1), pos: [x, y], size_m: s, tiebreak, source: [px, py], regime });
+                out.push(RockCandidate { key: key(o + 1), pos: [x, y], size_m: s * scale, tiebreak, source: [px, py], regime });
             }
         });
         out.sort_unstable_by_key(|c| c.key);
@@ -461,7 +574,8 @@ impl RockRules<'_> {
         // The prior's bound raises the parents; each is thinned by `prior / pmax` (both exactly 1 without one).
         let pmax = if self.prior.is_some() { self.file.values.region_prior_max } else { 1.0 };
         let prior = |x: f64, y: f64| self.prior.map_or(1.0, |p| p(x, y).max(0.0).min(pmax) / pmax);
-        let kappa = fs_max * pmax / M2_PER_HA / v.field_child_mean;
+        let group = if row.tiers.is_empty() { v.field_child_mean } else { row.group_mean() };
+        let kappa = fs_max * pmax / M2_PER_HA / group;
         if kappa <= 0.0 {
             return out;
         }
@@ -474,14 +588,32 @@ impl RockRules<'_> {
             let unit = ground.unit(x, y).and_then(|u| self.file.rock_units.get(u));
             unit.map_or(0.0, |u| u.field_stone_in(self.file.regime_name(regime)))
         };
-        let reach = THOMAS_REACH_SIGMAS * sigma;
+        let reach = if row.tiers.is_empty() { THOMAS_REACH_SIGMAS * sigma } else { self.group_reach_m(RockContext::Field) };
         for_parents(self.seed ^ FIELD_SALT, self.tile_m, kappa, rect, reach, |tile, j, base, px, py| {
             let regime = regime_at(px, py);
             if draw(base, j, 2) >= density(px, py, regime) / fs_max * prior(px, py) {
                 return;
             }
-            let m = poisson(v.field_child_mean, draw(base, j, 3));
+            let scale = self.scale_at(ground, px, py);
             let ob = mix(base ^ (j + 1).wrapping_mul(OFFSPRING_MUL));
+            if let Some(lead) = row.tiers.first() {
+                // One stand on the slope for the whole group: its leading stone's.
+                if draw(base, j, 3) >= hat(&slope_hat, ground.slope_aspect_deg(px, py).0) {
+                    return;
+                }
+                let s = pareto_size(lead.size_m[0], lead.size_m[1], v.size_dim, draw(ob, 0, 0)) * scale;
+                let mut push = |o: u32, pos: [f64; 2], size_m: f64, tiebreak: u64| {
+                    let key = RockKey { context: RockContext::Field, tile, parent: j as u32, offspring: o };
+                    out.push(RockCandidate { key, pos, size_m, tiebreak, source: [px, py], regime });
+                };
+                if inside(px, py) {
+                    push(0, [px, py], s, hash_k(ob, 0, 3));
+                }
+                let keep = |x: f64, y: f64| inside(x, y) && ground.slope_aspect_deg(x, y).0 <= v.loose_slope_max_deg;
+                self.followers(ground, row, scale, ob, [px, py], s, &keep, push);
+                return;
+            }
+            let m = poisson(v.field_child_mean, draw(base, j, 3));
             for o in 0..u64::from(m) {
                 let Some((dx, dy)) = thomas_offset(ob, o, sigma) else { continue };
                 let (x, y) = (px + dx, py + dy);
@@ -490,12 +622,21 @@ impl RockRules<'_> {
                 }
                 let s = pareto_size(smin, smax, v.size_dim, draw(ob, o, 2));
                 let key = RockKey { context: RockContext::Field, tile, parent: j as u32, offspring: o as u32 };
-                out.push(RockCandidate { key, pos: [x, y], size_m: s, tiebreak: hash_k(ob, o, 4), source: [px, py], regime });
+                out.push(RockCandidate { key, pos: [x, y], size_m: s * scale, tiebreak: hash_k(ob, o, 4), source: [px, py], regime });
             }
         });
         out.sort_unstable_by_key(|c| c.key);
         out
     }
+}
+
+/// The size tier of rock `c` ([`RockRow::tier_of`]), its unit read at its source as [`pick`] does; `None` in a context
+/// without tiers.
+#[must_use]
+pub fn tier_at(file: &SpeciesFile, ground: &dyn RockGround, c: &RockCandidate) -> Option<usize> {
+    let row = file.rocks.get(&c.key.context).filter(|r| !r.tiers.is_empty())?;
+    let unit = ground.unit(c.source[0], c.source[1]).and_then(|u| file.rock_units.get(u));
+    row.tier_of(c.size_m / unit.map_or(1.0, |u| u.size_scale))
 }
 
 /// The mesh and pose of one kept rock (spec "Mesh pick", "Pose"; slice WG-E3e), drawn at load.
@@ -515,7 +656,8 @@ pub struct RockPick<'a> {
     /// uniformly up to `scatter.rock.tilt_jitter_deg`.
     pub up: [f64; 3],
     /// Share of the mesh's short axis sunk below the ground: `lerp(sink_small, sink_large, t)`, `t = ln(s / s_min) /
-    /// ln(s_max / s_min)` over the context's row (small stones sit deep, big blocks high).
+    /// ln(s_max / s_min)` over the context's row, `s` before the unit's `size_scale` (small stones sit deep, big
+    /// blocks high).
     pub sink: f64,
 }
 
@@ -560,15 +702,61 @@ pub fn entry_fits(e: &RockEntry, s: f64) -> bool {
     }
 }
 
-/// The entry of the kind `model` (pack model or class) at the weighted quantile `v` in `[0, 1)` among the fitting
-/// entries of that kind.
-fn weighted(entries: &[RockEntry], s: f64, model: bool, total: f64, v: f64) -> Option<&RockEntry> {
-    let fit = entries.iter().filter(|e| entry_fits(e, s) && matches!(e, RockEntry::Model { .. }) == model);
-    let target = v * total;
+/// The value of a water-distance hat at a point: inland water is looked for no farther than it can matter.
+fn shore_hat(ground: &dyn RockGround, h: &Hat, x: f64, y: f64) -> f64 {
+    let sea = ground.water_distance_m(x, y, 0.0);
+    // Past the near shoulder every distance up to the sea's weighs 1.
+    let cap = if sea <= h.i_max { h.i_min } else { h.e_max };
+    hat(h, ground.water_distance_m(x, y, cap))
+}
+
+/// The product of an entry's hats at a point.
+fn place_weight(ground: &dyn RockGround, p: &EntryPlace, [x, y]: [f64; 2]) -> f64 {
+    let slope = p.hat_slope_deg.map_or(1.0, |h| hat(&h, ground.slope_aspect_deg(x, y).0));
+    let high = p.hat_altitude_m.map_or(1.0, |h| hat(&h, ground.altitude_m(x, y)));
+    slope * high * p.hat_water_distance_m.map_or(1.0, |h| shore_hat(ground, &h, x, y))
+}
+
+/// What each of `entries` weighs for one kept rock at `at`, and the chance of a pack model ([`pick`]): by size and
+/// place; where that leaves none, by size alone; where no entry is for that size either, as if none named a size or
+/// a place. So a rock an entry could carry never vanishes. `size_m` and `own_m`: with and without the unit's scale.
+fn weigh(entries: &[RockEntry], ground: &dyn RockGround, at: [f64; 2], size_m: f64, own_m: f64, share: f64) -> Option<(Vec<f64>, f64)> {
+    let plain = |e: &RockEntry| if entry_fits(e, size_m) { e.weight() } else { 0.0 };
+    let sized = |e: &RockEntry| if e.place().takes(own_m) { plain(e) } else { 0.0 };
+    let placed = |e: &RockEntry| match sized(e) {
+        w if w > 0.0 => w * place_weight(ground, e.place(), at),
+        _ => 0.0,
+    };
+    let steps: [&dyn Fn(&RockEntry) -> f64; 3] = [&placed, &sized, &plain];
+    let open = entries.iter().all(|e| e.place().is_open());
+    steps[if open { 2 } else { 0 }..].iter().find_map(|weight| {
+        let w: Vec<f64> = entries.iter().map(weight).collect();
+        let p_model = match (total(entries, &w, true) > 0.0, total(entries, &w, false) > 0.0) {
+            (true, true) => share,
+            (true, false) if share > 0.0 => 1.0,
+            (false, true) => 0.0,
+            _ => return None,
+        };
+        Some((w, p_model))
+    })
+}
+
+/// The entries of the kind `model` (pack model or class), each with its weight of `weights`.
+fn of_kind<'e>(entries: &'e [RockEntry], weights: &[f64], model: bool) -> impl Iterator<Item = (&'e RockEntry, f64)> {
+    entries.iter().zip(weights.iter().copied()).filter(move |(e, w)| *w > 0.0 && matches!(e, RockEntry::Model { .. }) == model)
+}
+
+fn total(entries: &[RockEntry], weights: &[f64], model: bool) -> f64 {
+    of_kind(entries, weights, model).map(|(_, w)| w).sum()
+}
+
+/// The entry of the kind `model` at the weighted quantile `v` in `[0, 1)`.
+fn weighted<'e>(entries: &'e [RockEntry], weights: &[f64], model: bool, v: f64) -> Option<&'e RockEntry> {
+    let target = v * total(entries, weights, model);
     let mut acc = 0.0;
     let mut last = None;
-    for e in fit {
-        acc += e.weight();
+    for (e, w) in of_kind(entries, weights, model) {
+        acc += w;
         last = Some(e);
         if target < acc {
             return Some(e);
@@ -588,36 +776,27 @@ fn weighted(entries: &[RockEntry], s: f64, model: bool, total: f64, v: f64) -> O
 /// the chance of a pack model wherever one fits and a class exists. **Variant** `hash(instance, 2)`; **yaw**
 /// `hash(instance, 3)`; **tilt** amount `hash(instance, 4) x tilt_jitter_deg` towards `hash(instance, 5)`. The unit
 /// is the parent's (a talus block is its scarp's rock), as the candidates read it; the entries are those of the
-/// rock's regime ([`RockCandidate::regime`], RG-9j) when the unit overrides them there.
+/// rock's regime ([`RockCandidate::regime`], RG-9j) when the unit overrides them there. An entry's `place`
+/// ([`EntryPlace`]) weighs at the rock's own point, before all of that.
 #[must_use]
 pub fn pick<'f>(file: &'f SpeciesFile, prm: &crate::scatter::Params, ground: &dyn RockGround, c: &RockCandidate) -> Option<RockPick<'f>> {
     let row = file.rocks.get(&c.key.context)?;
     let rock_unit = file.rock_units.get(ground.unit(c.source[0], c.source[1])?)?;
     let entries = rock_unit.entries_in(c.key.context, file.regime_name(c.regime));
     let s = c.size_m;
-    let total = |model: bool| -> f64 {
-        entries.iter().filter(|e| entry_fits(e, s) && matches!(e, RockEntry::Model { .. }) == model).map(RockEntry::weight).sum()
-    };
-    let (w_model, w_class) = (total(true), total(false));
-    let share = prm.rock_pack_model_share.clamp(0.0, 1.0);
-    let p_model = match (w_model > 0.0, w_class > 0.0) {
-        (true, true) => share,
-        (true, false) if share > 0.0 => 1.0,
-        (false, true) => 0.0,
-        _ => return None,
-    };
+    let (weights, p_model) = weigh(entries, ground, c.pos, s, s / rock_unit.size_scale, prm.rock_pack_model_share.clamp(0.0, 1.0))?;
     let base = stream(prm.seed ^ PICK_SALT, c.key.tile.0, c.key.tile.1, c.key.context as u32);
     let inst = (u64::from(c.key.parent) << 32) | u64::from(c.key.offspring);
     let h = |k| hash_k(base, inst, k);
     let u = unit(h(1));
     let (model, v) = if u < p_model { (true, u / p_model) } else { (false, (u - p_model) / (1.0 - p_model)) };
-    let entry = weighted(entries, s, model, if model { w_model } else { w_class }, v)?;
+    let entry = weighted(entries, &weights, model, v)?;
     let scale = match entry {
         RockEntry::Model { axis_m, .. } => s / axis_m,
         RockEntry::Class { .. } => s,
     };
     let t = if row.size_max_m > row.size_min_m {
-        ((s / row.size_min_m).ln() / (row.size_max_m / row.size_min_m).ln()).clamp(0.0, 1.0)
+        ((s / rock_unit.size_scale / row.size_min_m).ln() / (row.size_max_m / row.size_min_m).ln()).clamp(0.0, 1.0)
     } else {
         0.0
     };

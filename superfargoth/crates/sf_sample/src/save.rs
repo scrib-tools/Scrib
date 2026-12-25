@@ -3,7 +3,7 @@
 //! player and every creature get a fresh body, as after a death.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
@@ -20,13 +20,13 @@ use sf_save_bevy::{
     Autosave, LoadDone, LoadError, LoadRequest, LoadSource, SaveAppExt, SaveConfig, SaveDone, SaveError, SaveIdentity, SaveRequest, SaveSection, SaveSession, SfSavePlugin, capture_baseline, read, sections,
 };
 use sf_ui::Layer;
-use sf_ui_bevy::{ScreenStackRes, Toasts, UI_CONTEXT_PRIORITY, UiKeymap, UiLocalizer};
+use sf_ui_bevy::{GameKeys, ScreenStackRes, Spare, Toasts, UiLocalizer};
 use sf_ui_screens::{DeathScreenEvent, DialogueRequestEvent, SheetRowChosen};
 use sf_world::PlacementId;
 use sf_world_bevy::WorldOverlay;
 
 use crate::fight::{self, Placed, Returned};
-use crate::items::Belongings;
+use crate::items::{Belongings, Laid};
 use crate::player::{self, Entrance};
 use crate::search::Searched;
 use crate::talk::{Story, StorySave};
@@ -35,7 +35,7 @@ use crate::{Player, controls, jobs};
 /// Whose saved job is the player's.
 const PLAYER: PlayerKey = PlayerKey(1);
 /// The layout of [`State`]: a changed one needs the next number and a step (`SaveSection::typed_step`).
-const VERSION: u32 = 2; // tunables: const (format version)
+const VERSION: u32 = 3; // tunables: const (format version)
 
 /// [`State`] before anything could be searched.
 #[derive(Serialize, Deserialize)]
@@ -43,6 +43,15 @@ struct State1 {
     player: Option<(WorldPos, f32, f32)>,
     has: CharacterRpg,
     dead: BTreeMap<PlacementId, (WorldPos, f32)>,
+}
+
+/// [`State`] before an item could be used up in part.
+#[derive(Serialize, Deserialize)]
+struct State2 {
+    player: Option<(WorldPos, f32, f32)>,
+    has: CharacterRpg,
+    dead: BTreeMap<PlacementId, (WorldPos, f32)>,
+    searched: Searched,
 }
 
 /// What no section of the engine holds.
@@ -54,10 +63,11 @@ struct State {
     /// The dead creatures, where they lie and how they are turned.
     dead: BTreeMap<PlacementId, (WorldPos, f32)>,
     searched: Searched,
+    laid: Laid,
 }
 
 /// The keys that work whether a screen is open or not.
-#[derive(Component)]
+#[derive(Component, Default)]
 struct SaveKeys;
 
 #[derive(InputAction)]
@@ -68,12 +78,15 @@ struct QuickSave;
 #[action_output(bool)]
 struct QuickLoad;
 
-/// Saves of `level` go below `root`; one of another level is not this game's. A mod's `game` has a folder of its own there.
+/// Where a game keeps its files below `root`: a mod's `game` has a folder of its own there.
+pub(crate) fn place(root: &Path, game: Option<&ModId>) -> PathBuf {
+    game.map_or_else(|| root.to_owned(), |id| root.join("mods").join(id.as_str()))
+}
+
+/// Saves of `level` go below `root`; one of another level is not this game's.
 pub(crate) fn add(app: &mut App, root: PathBuf, game: Option<&ModId>, level: &str) {
-    let (root, content_id) = match game {
-        Some(id) => (root.join("mods").join(id.as_str()), format!("sf_sample/{id}/{level}")),
-        None => (root, format!("sf_sample/{level}")),
-    };
+    let root = place(&root, game);
+    let content_id = game.map_or_else(|| format!("sf_sample/{level}"), |id| format!("sf_sample/{id}/{level}"));
     app.add_plugins(SfSavePlugin { config: SaveConfig { root, ..default() } })
         .insert_resource(SaveIdentity { content_id, ..default() })
         // Only what the player asks for.
@@ -95,7 +108,8 @@ pub(crate) fn add(app: &mut App, root: PathBuf, game: Option<&ModId>, level: &st
             |w| Some(w.resource::<Story>().save(now(w)).memory),
             |w, memory| {
                 let tick = now(w);
-                w.resource_mut::<Story>().memory = Story::load(StorySave { memory, ..default() }, tick).memory;
+                let mut story = w.resource_mut::<Story>();
+                story.memory = Story::load_with(StorySave { memory, ..default() }, tick, story.memory.params()).memory;
             },
         ))
         .add_save_section(
@@ -105,12 +119,13 @@ pub(crate) fn add(app: &mut App, root: PathBuf, game: Option<&ModId>, level: &st
                     let player = s.player.as_ref().is_some_and(|(at, yaw, health)| sound(at, *yaw) && health.is_finite() && *health > 0.0);
                     if player && s.dead.values().all(|(at, yaw)| sound(at, *yaw)) { Ok(()) } else { Err("no living player, or nowhere".into()) }
                 })
-                .typed_step(1, |State1 { player, has, dead }| State { player, has, dead, searched: Searched::default() })
+                .typed_step(1, |State1 { player, has, dead }| State2 { player, has, dead, searched: Searched::default() })
+                .typed_step(2, |State2 { player, has, dead, searched }| State { player, has, dead, searched, laid: Laid::default() })
                 .order(sections::order::ADAPTER),
         )
         .on_load_reset(reset)
         .add_input_context::<SaveKeys>()
-        .add_systems(Startup, bind)
+        .add_systems(PostUpdate, bind)
         // What a new game brings back (`menu.rs`).
         .add_systems(PostStartup, capture_baseline)
         .add_systems(Update, (keys, tell).chain());
@@ -125,13 +140,14 @@ fn state(world: &World) -> State {
     let stood = |b: &ActionBody| (b.loco.position, b.loco.motion.yaw);
     let player = bodies().find(|(e, ..)| e.contains::<Player>()).map(|(_, b, health)| (stood(b).0, stood(b).1, health));
     let dead = bodies().filter(|(.., health)| *health <= 0.0).filter_map(|(e, b, _)| Some((e.get::<Placed>()?.0, stood(b)))).collect();
-    State { player, has: world.resource::<Belongings>().0.clone(), dead, searched: world.resource::<Searched>().clone() }
+    State { player, has: world.resource::<Belongings>().0.clone(), dead, searched: world.resource::<Searched>().clone(), laid: world.resource::<Laid>().clone() }
 }
 
 fn set_state(world: &mut World, saved: State) {
     world.resource_mut::<Belongings>().0 = saved.has;
     world.resource_mut::<Returned>().0 = Some(saved.dead);
     *world.resource_mut::<Searched>() = saved.searched;
+    *world.resource_mut::<Laid>() = saved.laid;
     let placed = world.run_system_cached(fight::place);
     let entered = match saved.player {
         Some(player) => world.run_system_cached_with(enter, player).is_ok(),
@@ -164,15 +180,12 @@ fn forget<M: Message>(world: &mut World) {
     }
 }
 
-fn bind(mut commands: Commands, keys: Res<UiKeymap>) {
-    let context = commands.spawn((SaveKeys, ContextPriority::<SaveKeys>::new(UI_CONTEXT_PRIORITY + 1))).id();
-    let save = commands.spawn((ActionOf::<SaveKeys>::new(context), Action::<QuickSave>::new())).id();
-    let load = commands.spawn((ActionOf::<SaveKeys>::new(context), Action::<QuickLoad>::new())).id();
-    for (action, name) in [(save, controls::QUICKSAVE), (load, controls::QUICKLOAD)] {
-        for binding in controls::inputs(&keys, name) {
-            commands.spawn((BindingOf(action), binding));
-        }
-    }
+/// They work over a window too, with the keys it leaves.
+fn bind(mut keys: GameKeys<SaveKeys>) {
+    keys.bind(|_| Some(Spare::OfItsKeys), |commands, context| {
+        let of = ActionOf::<SaveKeys>::new(context);
+        [(commands.spawn((of.clone(), Action::<QuickSave>::new())).id(), controls::action(controls::QUICKSAVE)), (commands.spawn((of, Action::<QuickLoad>::new())).id(), controls::action(controls::QUICKLOAD))]
+    });
 }
 
 fn keys(

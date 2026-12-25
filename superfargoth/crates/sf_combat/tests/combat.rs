@@ -11,6 +11,8 @@
 
 #[path = "combat/draw.rs"]
 mod draw;
+#[path = "combat/lean.rs"]
+mod lean;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -160,6 +162,9 @@ struct Actor {
     variant: Option<TagId>,
     /// A player character (C28 damage scales).
     player: bool,
+    assists: sf_combat::difficulty::Assists,
+    /// Whom it fights, when no player.
+    foe: Option<CharacterId>,
 }
 
 struct World {
@@ -173,8 +178,8 @@ struct World {
     tick: Tick,
     /// The active difficulty row (C28).
     difficulty: Option<sf_combat::difficulty::DifficultyRow>,
-    /// How fast fighters lean toward a lower or higher target, rad/s (0: never).
-    lean_rate: f32,
+    /// Whether and how fast fighters lean into their swings (default: never).
+    lean: sf_combat::LeanRules,
     /// Every combat event with its tick, but whiffs.
     log: Vec<(Tick, CombatEvent)>,
     /// Every whiff (diagnostics) with its tick.
@@ -197,7 +202,7 @@ impl World {
         let rules = rule_set(&sheet);
         let mut movesets = Movesets::default();
         movesets.insert(sheet.clone());
-        Self { sheet, rules, movesets, sockets: Box::new(sockets()), params: CharacterParams::default(), combat, actors: Vec::new(), tick: Tick(0), difficulty: None, lean_rate: 0.0, log: Vec::new(), whiffs: Vec::new(), shots: Vec::new() }
+        Self { sheet, rules, movesets, sockets: Box::new(sockets()), params: CharacterParams::default(), combat, actors: Vec::new(), tick: Tick(0), difficulty: None, lean: sf_combat::LeanRules::default(), log: Vec::new(), whiffs: Vec::new(), shots: Vec::new() }
     }
 
     fn standard() -> Self {
@@ -236,6 +241,8 @@ impl World {
             load: LoadClass::Light,
             variant: None,
             player: false,
+            assists: sf_combat::difficulty::Assists::default(),
+            foe: None,
         });
         i
     }
@@ -304,11 +311,12 @@ impl World {
                 a.body.yaw = c.yaw;
             }
         }
-        let ctx = CombatCtx { tick, movesets: &self.movesets, sockets: &*self.sockets, difficulty: self.difficulty.as_ref(), lean_rate: self.lean_rate, shots: &std::mem::take(&mut self.shots), trace: false };
+        let ctx = CombatCtx { tick, movesets: &self.movesets, sockets: &*self.sockets, difficulty: self.difficulty.as_ref(), assist: sf_combat::difficulty::AssistTuning::default(), lean: self.lean, shots: &std::mem::take(&mut self.shots), trace: false };
         let mut units: Vec<Unit<'_>> = self
             .actors
             .iter_mut()
-            .map(|a| Unit { fighter: &mut a.fighter, fight: &mut a.fight, action: &mut a.state, output: &a.out, body: a.body, player: a.player })
+            .enumerate()
+            .map(|(i, a)| Unit { fighter: &mut a.fighter, fight: &mut a.fight, action: &mut a.state, output: &a.out, body: a.body, swing_pitch: cmds.get(i).and_then(|c| c.swing_pitch), player: a.player, assists: a.assists, foe: a.foe })
             .collect();
         let mut out = CombatOutput::default();
         sf_combat::step(&ctx, &mut units, &*self.combat, &mut out);
@@ -714,6 +722,40 @@ fn difficulty_scales_damage_between_players_and_npcs_only() {
     }
 }
 
+#[test]
+fn a_foes_windup_runs_slower_by_the_difficulty_and_by_its_targets_assist() {
+    use sf_combat::difficulty::{Assists, DifficultyTable};
+    // The tick a light1 lands in, and the tick it is over in.
+    let ticks = |row: &str, player: bool, slow: bool, aimed: bool| {
+        let mut w = World::duel(1.0);
+        w.difficulty = Some(DifficultyTable::builtin().row(row).clone());
+        w.actors[0].player = player;
+        w.actors[1].player = !player;
+        // Its own assist never slows a swing, only its target's does.
+        w.actors[0].assists.slow_windups = true;
+        w.actors[1].assists = Assists { slow_windups: slow, ..Assists::default() };
+        let from = w.tick.0;
+        w.actors[0].foe = aimed.then_some(w.actors[1].fighter.id);
+        w.press(ActionClass::Light);
+        w.until_loco(0, 300);
+        (w.landings()[0].0.0 - from, w.tick.0 - from)
+    };
+    let (hit, end) = ticks("normal", false, false, true);
+    // What the windup takes longer at `rate`; after it the swing goes on as fast as ever.
+    let late = |(h, e): (u32, u32), rate: f64| {
+        let want = f64::from(hit) * (1.0 / rate - 1.0);
+        let more = f64::from(h - hit);
+        assert!((more - want).abs() <= 2.0, "at {rate}: {more} ticks later, not {want}");
+        assert!((e - end).abs_diff(h - hit) <= 1, "only the windup: {e} {end}");
+    };
+    late(ticks("story", false, false, true), 0.85);
+    late(ticks("normal", false, true, true), 0.7);
+    late(ticks("story", false, true, true), 0.7);
+    assert_eq!(ticks("normal", true, true, true), (hit, end), "a player's own swing keeps its speed");
+    assert_eq!(ticks("story", true, true, true), (hit, end), "whatever the difficulty");
+    assert_eq!(ticks("normal", false, true, false), (hit, end), "aimed at nobody: nobody's assist");
+}
+
 // ---------------------------------------------------------------------------------------------
 // Sweeps, contact order, forced moves
 
@@ -893,7 +935,7 @@ fn a_swing_leans_down_to_a_low_target() {
         w.spawn(Vec3::ZERO, 0.0);
         w.spawn(Vec3::new(0.0, 0.0, 1.1), std::f32::consts::PI);
         w.settle();
-        w.lean_rate = rate;
+        w.lean = sf_combat::LeanRules { rate, to_target: true, by_view: false };
         w.actors[0].soft_aim = soft_aim;
         if let Some(h) = hurt {
             w.actors[1].fighter.hurt = h;
@@ -1030,6 +1072,24 @@ fn a_killing_hit_reports_its_credit_and_packet_then_the_death_naming_the_killer(
     assert!(damage.total() >= 5.0, "dealt {}", damage.total());
     assert!(buildup.parts().is_empty(), "StandardRules deals no buildup");
     assert_eq!(died, CombatEvent::Died { who: d, killer: Some(a) });
+}
+
+#[test]
+fn a_killing_hit_on_a_fighter_that_keeps_its_health_is_no_death() {
+    let run = |keeps: bool| {
+        let mut w = World::duel(1.0);
+        w.actors[1].fighter.vitals.health.cur = 5.0;
+        w.actors[1].fight.keeps_health = keeps;
+        w.press(ActionClass::Light);
+        for _ in 0..60 {
+            w.idle();
+        }
+        let died = w.log.iter().filter(|(_, e)| matches!(e, CombatEvent::Died { .. })).count();
+        let CombatEvent::HitLanded { tier, damage, .. } = w.log[0].1 else { panic!("{:?}", w.log) };
+        (w.landings().len(), died, w.actors[1].fighter.vitals.health.cur, tier == Tier::Death, damage.total() >= 5.0)
+    };
+    assert_eq!(run(true), (1, 0, 5.0, false, true), "the hit lands and tells its damage");
+    assert_eq!(run(false), (1, 1, 0.0, true, true));
 }
 
 // ---------------------------------------------------------------------------------------------

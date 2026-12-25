@@ -1,0 +1,72 @@
+/* Theme `quiet`: the main menu. Kept by lane `menu`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
+   what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
+
+/* The column of the modern look on the grid of a full screen: its edge, room for the line of keys, the three text sizes. The base sheet
+   keeps the layout, so the same menu stands under the old theme too. */
+.sf-main-menu.modern {
+    padding: 0px 6vw 56px 6vw;
+    row-gap: 0px;
+}
+
+/* As wide as its longest name, so that long names stay on one line. */
+.modern .sf-main-menu-entries {
+    width: auto;
+    min-width: 400px;
+    max-width: 1000px;
+}
+
+.modern .sf-main-menu-entry {
+    min-height: 48px;
+    padding: 0px 16px 0px 16px;
+    color: var(--quiet-muted);
+    font-size: var(--text-title);
+}
+
+.modern .sf-main-menu-entry:hover,
+.modern .sf-main-menu-entry:focus-visible {
+    color: var(--quiet-muted);
+}
+
+.modern .sf-main-menu-entry.focused,
+.modern .sf-main-menu-entry.focused:hover,
+.modern .sf-main-menu-entry.focused:focus-visible {
+    color: var(--quiet-accent);
+}
+
+/* Off: what cannot be chosen now, also under the pointer. */
+.modern .sf-main-menu-entry.disabled,
+.modern .sf-main-menu-entry.disabled:hover {
+    color: var(--mw-dead);
+}
+
+/* The game's name, large, in line with the entries: with it the menu is whole on the drawn ground, without a picture. */
+.modern .sf-main-menu-title {
+    margin: 0px 0px 40px 16px;
+    max-width: 84vw;
+    color: var(--mw-header);
+    font-size: var(--text-name);
+}
+
+.modern .sf-main-menu-marker {
+    width: 3px;
+    background-color: var(--quiet-accent);
+}
+
+/* Where a save was made can be long: it wraps before the picture at the right (42vh wide), also on a 16:10 window. */
+.modern .sf-main-menu-detail {
+    max-width: 57vw;
+    color: var(--quiet-muted);
+    font-size: var(--text-small);
+}
+
+.modern .sf-main-menu-picture {
+    right: 6vw;
+    bottom: 128px;
+}
+
+.modern .sf-main-menu-version {
+    right: 6vw;
+    bottom: 72px;
+    color: var(--quiet-muted);
+    font-size: var(--text-small);
+}

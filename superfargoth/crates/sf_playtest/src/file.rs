@@ -86,6 +86,8 @@ pub enum Expect {
     AtMost(String, i64),
     /// So many more than when the step began (fewer: below 0).
     Gained(String, i64),
+    /// So much or more: for what goes on by itself, as a clock does.
+    GainedAtLeast(String, i64),
     Not(Box<Self>),
 }
 
@@ -104,7 +106,7 @@ impl Expect {
     #[must_use]
     pub fn counted(&self) -> Option<&str> {
         match self {
-            Self::Is(what, _) | Self::AtMost(what, _) | Self::Gained(what, _) => Some(what),
+            Self::Is(what, _) | Self::AtMost(what, _) | Self::Gained(what, _) | Self::GainedAtLeast(what, _) => Some(what),
             Self::Not(what) => what.counted(),
             _ => None,
         }
@@ -132,6 +134,7 @@ impl Expect {
             Self::Is(what, n) => sight.counts.get(what).is_some_and(|c| c.now == *n),
             Self::AtMost(what, n) => sight.counts.get(what).is_some_and(|c| c.now <= *n),
             Self::Gained(what, n) => sight.counts.get(what).is_some_and(|c| c.now.saturating_sub(c.before) == *n),
+            Self::GainedAtLeast(what, n) => sight.counts.get(what).is_some_and(|c| c.now.saturating_sub(c.before) >= *n),
             Self::Not(what) => !what.met(sight, log, before),
         }
     }

@@ -17,6 +17,7 @@ use bevy_input_focus::InputFocus;
 use sf_rpg::service::{
     Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry,
     ServiceEventKind, ServiceKind, ServiceRequest, SessionId, Side, TradeConfig, TradeLine,
+    TradeRefusal,
 };
 use sf_rpg::{ActorKey, Attrs, RecordId, StackId};
 use sf_rpg_ui::{ServiceListView, TradePane, TradeView};
@@ -182,7 +183,8 @@ impl Ui {
 /// The demo chest as the provider (every stack priced 10), the demo player (every stack 5).
 /// A trader's twelve goods and the player's.
 pub(crate) fn trade_screen() -> TradeScreen {
-    let inventory = DemoInventory::new(8);
+    let mut inventory = DemoInventory::new(8);
+    inventory.loadout.add(RecordId::new("gold"), 100, Attrs::new()).unwrap();
     let chest = DemoContainer::default();
     let config = TradeConfig {
         currency: Currency {
@@ -244,14 +246,13 @@ fn trade_screen_roles() {
         let all = class(name);
         !all.is_empty() && all.iter().all(|c| c.split_whitespace().any(|x| x == role))
     };
-    assert!(has("sf-trade", role::WINDOW));
-    assert!(has("sf-trade-list", role::BOX));
+    assert!(has("sf-trade", role::SCREEN));
+    assert!(has("sf-trade-row", role::ROW));
     // Accept keeps its frame through the disabled-state rewrite.
     assert!(has("sf-trade-accept", role::FRAMED));
-    assert!(has("sf-trade-cancel", role::FRAMED));
     assert!(has("sf-trade-offer-reset", role::FRAMED));
-    assert!(!class("sf-trade-offer-more").is_empty());
-    assert!(!has("sf-trade-offer-more", role::FRAMED));
+    assert!(!class("sf-trade-offer").is_empty());
+    assert!(!has("sf-trade-offer", role::FRAMED), "the balance is no button to press");
 }
 
 #[test]
@@ -291,48 +292,153 @@ fn trade_screen_binds_both_panes_and_stages_by_pad() {
     );
 }
 
-#[test]
-fn trade_screen_shows_the_quoted_bar_and_cancels_on_back() {
-    let (mut ui, root) = open_trade();
-    let provider = shown(&mut ui, root, TradePane::Provider);
-    {
-        let mut screen = ui.world_mut().get_mut::<TradeScreen>(root).unwrap();
-        let item = screen
-            .view
-            .pane(TradePane::Provider)
-            .row(provider[0])
-            .unwrap()
-            .stack
-            .item
-            .clone();
-        let quoted = ServiceEventKind::TradeQuoted {
-            session: SESSION,
-            lines: vec![TradeLine {
-                side: Side::Buy,
-                source: demo::CHEST,
-                stack: provider[0],
-                item,
-                attrs: Attrs::new(),
-                count: 1,
-                price: 10,
-            }],
-            merchant_offer: -10,
-            balance: -10,
-        };
-        assert!(screen.view.apply_event(&quoted));
-    }
+/// The host's answer to what was staged: (side, stack, count, price) of each line, no haggling.
+fn quote(ui: &mut Ui, root: Entity, lines: &[(Side, StackId, u32, i64)]) {
+    let mut screen = ui.world_mut().get_mut::<TradeScreen>(root).unwrap();
+    let line = |&(side, stack, count, price): &(Side, StackId, u32, i64)| {
+        let pane = screen.view.pane(TradePane::of_side(side));
+        let item = pane.row(stack).unwrap().stack.item.clone();
+        TradeLine { side, source: pane.holder(), stack, item, attrs: Attrs::new(), count, price }
+    };
+    let balance = lines.iter().map(|l| if l.0 == Side::Buy { -l.3 } else { l.3 }).sum();
+    let quoted = ServiceEventKind::TradeQuoted { session: SESSION, lines: lines.iter().map(line).collect(), merchant_offer: balance, balance };
+    assert!(screen.view.apply_event(&quoted));
     ui.frames(2);
+}
+
+fn is_shown(ui: &Ui, entity: Entity) -> bool {
+    ui.world().get::<Node>(entity).unwrap().display != Display::None
+}
+
+#[test]
+fn the_deal_shows_both_totals_and_the_gold_left() {
+    let (mut ui, root) = open_trade();
+    let (theirs, mine) = (shown(&mut ui, root, TradePane::Provider)[0], shown(&mut ui, root, TradePane::Player)[0]);
+    let gold = ui.world().get::<TradeScreen>(root).unwrap().view.player_gold();
+    let [nothing, buying] = [trade_parts(&ui, root).nothing(), trade_parts(&ui, root).side(Side::Buy)];
+    assert!(is_shown(&ui, nothing) && !is_shown(&ui, buying));
+    assert!(ui.text_of(trade_parts(&ui, root).purse(TradePane::Player)).contains(&gold.to_string()));
+    assert_eq!(ui.text_of(trade_parts(&ui, root).gold_left()), gold.to_string(), "nothing staged takes nothing");
+    let stepper = trade_parts(&ui, root).stepper();
+    assert!(stepper.iter().all(|b| !is_shown(&ui, *b)));
+
+    quote(&mut ui, root, &[(Side::Buy, theirs, 1, 10), (Side::Sell, mine, 1, 4)]);
     let parts = trade_parts(&ui, root);
-    let line = parts.line_of(0).expect("the staged line is on the bar");
-    assert!(ui.text_of(line).contains("10"), "{}", ui.text_of(line));
-    assert!(ui.text_of(parts.totals()).contains("10"));
-    // B on a pane cancels the trade and the screen closes itself.
+    let line = parts.line_of(0).expect("the staged line is in the deal");
+    assert!(ui.text_of(line).ends_with("10"), "{}", ui.text_of(line));
+    assert_eq!([parts.total(Side::Buy), parts.total(Side::Sell)].map(|t| ui.text_of(t)), ["10", "4"]);
+    assert_eq!(ui.text_of(parts.offer()), "You pay 6");
+    assert_eq!(ui.text_of(parts.gold_left()), (gold - 6).to_string());
+    assert!(!is_shown(&ui, nothing) && is_shown(&ui, buying) && stepper.iter().all(|b| is_shown(&ui, *b)));
+    assert!(ui.class_of(stepper[2]).contains("disabled"), "the offer is theirs: nothing to reset");
+
+    // The step up makes the sum shown larger, also when it is the player who pays.
+    for step in [GamepadButton::RightThumb, GamepadButton::DPadDown, GamepadButton::DPadDown, GamepadButton::DPadRight] {
+        ui.tap(step);
+    }
+    assert_eq!(ui.text_of(trade_parts(&ui, root).offer()), "You pay 7");
+    assert!(!ui.class_of(stepper[2]).contains("disabled"));
+}
+
+/// Dead text where the price stood, and the pad still comes to it.
+#[test]
+fn a_stack_wholly_in_the_deal_says_so_and_can_be_focused() {
+    let (mut ui, root) = open_trade();
+    let theirs = shown(&mut ui, root, TradePane::Provider);
+    let all = ui.world().get::<TradeScreen>(root).unwrap().view.available(TradePane::Provider, theirs[1]);
+    let row = trade_parts(&ui, root).row_of(TradePane::Provider, theirs[1]).unwrap();
+    quote(&mut ui, root, &[(Side::Buy, theirs[1], all, 10)]);
+    let labels = ServiceLabels::default();
+    assert!(ui.text_of(row).ends_with(&labels.all_staged), "{}", ui.text_of(row));
+    assert!(ui.class_of(row).contains("disabled"));
+    assert_eq!(trade_parts(&ui, root).row_of(TradePane::Provider, theirs[1]), Some(row), "the row stays");
+    ui.tap(GamepadButton::DPadDown);
+    assert_eq!(ui.focus(), Some(row));
+    // In the deal the middle still shows what was focused last.
+    let about = ui.text_of(trade_parts(&ui, root).about());
+    assert!(!about.is_empty());
+    ui.tap(GamepadButton::RightThumb);
+    assert_eq!(ui.focus(), trade_parts(&ui, root).line_of(0));
+    assert_eq!(ui.text_of(trade_parts(&ui, root).about()), about);
+}
+
+#[test]
+fn back_from_a_pane_cancels_the_trade() {
+    let (mut ui, root) = open_trade();
+    let theirs = shown(&mut ui, root, TradePane::Provider)[0];
+    quote(&mut ui, root, &[(Side::Buy, theirs, 1, 10)]);
+    ui.tap(GamepadButton::RightThumb);
+    ui.tap(GamepadButton::East);
+    assert_eq!(ui.focus(), trade_parts(&ui, root).row_of(TradePane::Provider, theirs), "from the deal back to the pane");
+    assert!(ui.take_intents().is_empty());
     ui.tap(GamepadButton::East);
     assert_eq!(
         ui.take_intents(),
         vec![ServiceIntent::Request(ServiceRequest::Cancel { session: SESSION })]
     );
     assert!(!ui.is_open("container"));
+}
+
+/// Nothing to buy and nothing to sell: Accept has the focus, and one press of Back leaves.
+#[test]
+fn an_empty_trade_can_be_left_by_pad_and_key() {
+    for pad in [true, false] {
+        let mut ui = Ui::new();
+        let mut inventory = DemoInventory::new(8);
+        inventory.loadout = sf_rpg::Loadout::new();
+        let chest = DemoContainer { loadout: sf_rpg::Loadout::new() };
+        let config = TradeConfig { currency: Currency { item: RecordId::new("gold") }, haggle: true };
+        let view = TradeView::new(SESSION, chest.view(&inventory), inventory.view(), &config, MerchantMoney::Unlimited);
+        let root = ui.open("container", TradeScreen::new(view));
+        assert_eq!(ui.focus(), Some(trade_parts(&ui, root).accept()), "pad: {pad}");
+        for way in [GamepadButton::DPadLeft, GamepadButton::DPadRight, GamepadButton::DPadDown] {
+            ui.tap(way);
+            assert_eq!(ui.focus(), Some(trade_parts(&ui, root).accept()), "pad: {pad}");
+        }
+        if pad {
+            ui.tap(GamepadButton::East);
+        } else {
+            ui.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Escape);
+            ui.frames(2);
+        }
+        assert_eq!(ui.take_intents(), vec![ServiceIntent::Request(ServiceRequest::Cancel { session: SESSION })], "pad: {pad}");
+        assert!(!ui.is_open("container"), "pad: {pad}");
+    }
+}
+
+/// A refusal stands while only prices move, and goes when something else is staged.
+#[test]
+fn a_refusal_outlasts_a_price_but_not_a_line() {
+    let (mut ui, root) = open_trade();
+    let stack = shown(&mut ui, root, TradePane::Provider)[0];
+    let tell = |ui: &mut Ui, event: ServiceEventKind| {
+        assert!(ui.world_mut().get_mut::<TradeScreen>(root).unwrap().view.apply_event(&event));
+        ui.frames(2);
+        ui.text_of(trade_parts(ui, root).note())
+    };
+    let quoted = |count: u32, price: i64| ServiceEventKind::TradeQuoted {
+        session: SESSION,
+        lines: vec![TradeLine {
+            side: Side::Buy,
+            source: demo::CHEST,
+            stack,
+            item: RecordId::new("thing"),
+            attrs: Attrs::new(),
+            count,
+            price,
+        }],
+        merchant_offer: -price,
+        balance: -price,
+    };
+    let refusal = ServiceLabels::default().haggle_refused;
+    tell(&mut ui, quoted(1, 10));
+    let refused = ServiceEventKind::TradeRefused {
+        session: SESSION,
+        reason: TradeRefusal::HaggleFailed { effects: Vec::new() },
+    };
+    assert_eq!(tell(&mut ui, refused), refusal);
+    assert_eq!(tell(&mut ui, quoted(1, 12)), refusal, "only the price moved");
+    assert_ne!(tell(&mut ui, quoted(2, 24)), refusal, "one more is staged");
 }
 
 #[test]
@@ -504,16 +610,16 @@ fn service_list_uses_its_own_words() {
         }
     }
     let view = || ServiceListView::new(ActorKey(7), kind(), LabelRef(RecordId::new("trainer")), 1.0, 10.0);
-    let texts = ListTexts { empty: key("none-left"), bought: key("done") };
+    let texts = ListTexts { empty: key("none-left"), bought: key("done"), ..ListTexts::default() };
     let root = ui.open("inventory", ServiceListScreen::new(view()).with_texts(texts));
     let parts = |ui: &Ui| {
         let p = ui.world().get::<ServiceListParts>(root).unwrap();
-        (p.empty_label(), p.note(), p.close())
+        (p.empty_label(), p.note())
     };
-    let (empty, note, close) = parts(&ui);
+    let (empty, note) = parts(&ui);
     assert_eq!(ui.text_of(empty), "All sold.");
     assert_eq!(ui.world().get::<Node>(empty).unwrap().display, Display::Flex);
-    assert_eq!(ui.focus(), Some(close), "a pad can still leave");
+    assert_eq!(ui.focus(), None, "nothing to press");
     let mut screen = ui.world_mut().get_mut::<ServiceListScreen>(root).unwrap();
     screen.view.apply_event(&ServiceEventKind::EntriesListed { kind: kind(), entries: entries() });
     screen.view.apply_event(&ServiceEventKind::EntryBought { kind: kind(), entry: EntryId(RecordId::new("cheap")), price: 10 });
@@ -521,6 +627,60 @@ fn service_list_uses_its_own_words() {
     assert_eq!(ui.text_of(note), "Cheap Thing done for 10.");
     assert_eq!(ui.world().get::<Node>(empty).unwrap().display, Display::None);
     ui.world_mut().get_mut::<ServiceListScreen>(root).unwrap().texts = ListTexts::default();
+    ui.world_mut().get_mut::<ServiceListScreen>(root).unwrap().view.set_entries(Vec::new());
     ui.frames(1);
     assert_eq!(ui.text_of(empty), general);
+}
+
+/// What is dead text in the list says why at the right, and is not said to leave gold over.
+#[test]
+fn the_detail_says_why_a_row_is_refused() {
+    let mut ui = Ui::new();
+    let root = ui.open("inventory", list_screen());
+    let labels = ServiceLabels::default();
+    let detail = |ui: &Ui| ui.text_of(ui.world().get::<ServiceListParts>(root).unwrap().detail());
+    let first = detail(&ui);
+    assert!(first.contains("cheap") && first.contains(&format!("{}90", labels.gold_left)), "{first}");
+    assert!(!first.contains(&labels.too_expensive), "{first}");
+    ui.tap(GamepadButton::DPadDown);
+    let dear = detail(&ui);
+    assert!(dear.contains(&labels.too_expensive) && !dear.contains(&labels.gold_left), "{dear}");
+    ui.tap(GamepadButton::DPadDown);
+    let trip = detail(&ui);
+    assert!(trip.contains("town") && trip.contains("2 h"), "{trip}");
+}
+
+#[test]
+fn an_empty_list_can_be_left_by_pad_and_key() {
+    for pad in [true, false] {
+        let mut ui = Ui::new();
+        let mut screen = list_screen();
+        screen.view.set_entries(Vec::new());
+        ui.open("inventory", screen);
+        assert_eq!(ui.focus(), None);
+        if pad {
+            ui.tap(GamepadButton::East);
+        } else {
+            ui.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Escape);
+            ui.frames(2);
+        }
+        assert_eq!(ui.take_intents(), vec![ServiceIntent::Close], "pad: {pad}");
+        assert!(!ui.is_open("inventory"), "pad: {pad}");
+    }
+}
+
+/// A guide who is there at once names no travel time; one who takes hours does.
+#[test]
+fn a_journey_without_time_names_none() {
+    let time = ServiceLabels::default().travel_time;
+    for hours in [0, 3] {
+        let mut view = ServiceListView::new(ActorKey(7), kind(), LabelRef(RecordId::new("guide")), 1.0, 10.0);
+        view.set_player_gold(100);
+        view.set_entries(vec![entry("town", 20, EntryDetail::Destination { place: LabelRef(RecordId::new("town")), hours })]);
+        let mut ui = Ui::new();
+        let root = ui.open("inventory", ServiceListScreen::new(view));
+        let said = ui.text_of(root);
+        assert_eq!(said.contains(&time), hours > 0, "{hours}: {said}");
+        assert!(!said.contains("0 h"), "{hours}: {said}");
+    }
 }

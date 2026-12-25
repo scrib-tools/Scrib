@@ -267,12 +267,25 @@ fn centre_of(ui: &Ui, root: Entity) -> (Vec2, Vec2) {
 }
 
 #[test]
-fn dialogue_and_journal_open_centred_on_screen() {
+fn the_talk_fills_the_screen_and_the_journal_opens_centred() {
     let mut ui = Ui::new();
     let root = open_dialogue(&mut ui);
     ui.frames(2);
     let (centre, size) = centre_of(&ui, root);
-    assert_eq!(size, Vec2::new(900.0, 560.0));
+    assert_eq!(size, TARGET.as_vec2());
+    // Nothing stands before the person in the middle.
+    let parts = dialogue(&ui, root).1;
+    let edge = |e: Entity, side: f32| {
+        let (at, size) = centre_of(&ui, e);
+        at.x + side * size.x / 2.0
+    };
+    let row = parts.topics().next().unwrap().1;
+    assert!(edge(parts.log(), 1.0) < TARGET.as_vec2().x * 0.42, "the words end before the middle");
+    assert!(edge(row, -1.0) > TARGET.as_vec2().x * 0.58, "the answers begin after it");
+    // A name stands on one line, not letter under letter.
+    let words = ui.world().get::<Children>(row).unwrap()[0];
+    let (_, size) = centre_of(&ui, words);
+    assert!(size.x > size.y * 3.0, "the words are as wide as the row leaves them: {size}");
     assert!(
         (centre - TARGET.as_vec2() / 2.0).length() < 1.0,
         "dialogue centre {centre}"
@@ -356,6 +369,100 @@ fn dialogue_syncs_entries_topics_and_choices_by_key() {
     let kinds: Vec<String> = parts.entries().map(|(_, e)| ui.class_of(e)).collect();
     assert!(kinds.iter().any(|c| c.contains("chosen")), "{kinds:?}");
     assert!(kinds.iter().any(|c| c.contains("notice")), "{kinds:?}");
+}
+
+/// More topics than fit: a mark at the list's edge says so and follows it; with few there is none.
+#[test]
+fn a_long_list_of_topics_shows_that_there_is_more() {
+    for (case, more) in [("dialogue empty", false), ("dialogue persuade", false), ("dialogue", false), ("dialogue fifty", true)] {
+        let mut ui = Ui::new();
+        let open = [demo::sizes::WINDOWS, demo::sizes::VIEWS, demo::sizes::MENUS, demo::sizes::SMALL, demo::sizes::amounts::AMOUNTS].into_iter().flatten().find(|c| c.name == case).expect("the demo has it").open;
+        open(ui.world_mut(), false);
+        ui.frames(5);
+        let world = ui.world_mut();
+        let topics = |class: &sf_ui_css::UiClass| class.0.contains("sf-dialogue-list");
+        let list = world.query::<(Entity, &sf_ui_css::UiClass)>().iter(world).find(|(_, c)| topics(c)).expect("the topics").0;
+        let mark = world.query_filtered::<(Entity, &ChildOf, &Node), With<scroll_mark::ScrollMark>>().iter(world).find(|(_, l, n)| l.parent() == list && n.display == Display::Flex).map(|m| m.0);
+        assert_eq!(mark.is_some(), more, "{case}");
+        if let Some(mark) = mark {
+            assert_eq!(world.get::<Node>(mark).unwrap().top, Val::Percent(0.0));
+            world.get_mut::<ScrollPosition>(list).unwrap().y = 100.0;
+            ui.frames(3);
+            let Val::Percent(top) = ui.world_mut().get::<Node>(mark).unwrap().top else { panic!("a share of the list") };
+            assert!(top > 1.0 && top < 50.0, "{top}");
+        }
+    }
+}
+
+/// Scrolled as far as they go, the topics end at the list's edge and the words at the log's: no empty room below the last one.
+#[test]
+fn a_talk_does_not_scroll_past_its_last_line() {
+    let mut ui = Ui::new();
+    let open = demo::sizes::amounts::AMOUNTS.iter().find(|c| c.name == "dialogue fifty").expect("the demo has it").open;
+    let root = open(ui.world_mut(), false);
+    for i in 0..40 {
+        let said = format!("{i}: the river rose in the night, and the ferry at the old crossing has not come back since then, so the traders wait on this side.");
+        ui.world_mut().get_mut::<DialogueScreen>(root).unwrap().view.notice(said);
+    }
+    ui.frames(5);
+    let (list, log, topic, entry) = {
+        let parts = dialogue(&ui, root).1;
+        let topic = parts.topics().last().unwrap().1;
+        (ui.world().get::<ChildOf>(ui.world().get::<ChildOf>(topic).unwrap().parent()).unwrap().parent(), parts.log(), topic, parts.entries().last().unwrap().1)
+    };
+    for (area, last) in [(list, topic), (log, entry)] {
+        ui.world_mut().get_mut::<ScrollPosition>(area).unwrap().y = 1.0e6;
+        ui.frames(5);
+        let end = |e: Entity| ui.world().get::<UiGlobalTransform>(e).unwrap().translation.y + ui.world().get::<ComputedNode>(e).unwrap().size().y / 2.0;
+        assert!((end(area) - end(last)).abs() < 2.0, "the list ends at {}, its last line at {}", end(area), end(last));
+    }
+}
+
+/// Every list of a screen has the mark without asking for it, keeps one after its rows were made anew, and does not scroll past its last row.
+#[test]
+fn a_long_list_has_one_mark_and_ends_at_its_last_row() {
+    let mut ui = Ui::new();
+    let root = ui.open("journal", Name::new("a made-up screen"));
+    let list = {
+        let colors = ui.world().resource::<ScreenColors>().clone();
+        let mut commands = ui.world_mut().commands();
+        let frame = kit::full_screen(&mut commands, root, "sf-made-up", "Fifty", &colors);
+        kit::list(&mut commands, frame.body, "sf-made-up-list", 1.0)
+    };
+    ui.world_mut().flush();
+    let fill = |ui: &mut Ui, rows: usize| {
+        let colors = ui.world().resource::<ScreenColors>().clone();
+        let mut commands = ui.world_mut().commands();
+        commands.entity(list).despawn_children();
+        let rows: Vec<Entity> = (0..rows).map(|i| kit::row(&mut commands, list, "sf-made-up-row", format!("Row {i}"), "", &colors).button).collect();
+        ui.world_mut().flush();
+        ui.frames(5);
+        rows
+    };
+    let marks = |ui: &mut Ui| {
+        let world = ui.world_mut();
+        world.query_filtered::<(Option<&ChildOf>, &Node), With<scroll_mark::ScrollMark>>().iter(world).filter(|(_, n)| n.display == Display::Flex).map(|(l, _)| l.map(ChildOf::parent)).collect::<Vec<_>>()
+    };
+    fill(&mut ui, 3);
+    assert!(marks(&mut ui).is_empty(), "all of it is there");
+    for _ in 0..2 {
+        let rows = fill(&mut ui, 50);
+        assert_eq!(marks(&mut ui), [Some(list)]);
+        // Put in another order, as `KeyedChildren` does.
+        let turned: Vec<Entity> = rows.iter().rev().copied().collect();
+        ui.world_mut().entity_mut(list).replace_children(&turned);
+        ui.frames(5);
+        assert_eq!(marks(&mut ui), [Some(list)]);
+        ui.world_mut().entity_mut(list).insert(ScrollPosition(Vec2::new(0.0, 1.0e6)));
+        ui.frames(5);
+        let bottom = |e: Entity| {
+            let e = ui.world().entity(e);
+            e.get::<UiGlobalTransform>().unwrap().translation.y + e.get::<ComputedNode>().unwrap().size().y / 2.0
+        };
+        assert!((bottom(rows[0]) - bottom(list)).abs() < 2.0, "{} {}", bottom(rows[0]), bottom(list));
+    }
+    fill(&mut ui, 3);
+    assert!(marks(&mut ui).is_empty(), "it fits again");
 }
 
 /// What the host tells beside the talk is a line of the log, in its words and the notice look.
@@ -742,14 +849,11 @@ fn shown(ui: &Ui, entity: Entity) -> bool {
     ui.world().get::<Node>(entity).unwrap().display != Display::None
 }
 
-/// The shown footer verbs, in order.
+/// The words of the line of keys in the Carry and the Wear view, in order.
 fn carry_verbs(ui: &Ui, root: Entity) -> Vec<String> {
-    carry(ui, root)
-        .hints
-        .into_iter()
-        .filter(|h| shown(ui, *h))
-        .map(|h| ui.text_of(with_class(ui, h, "sf-carry-verb")[0]))
-        .collect()
+    let (labels, own) = (ui.world().resource::<ScreenLabels>(), ui.world().resource::<LegendLabels>());
+    let list = ui.world().get::<InventoryScreen>(root).unwrap().legend(labels, own, None);
+    list.into_iter().map(|(_, word)| word).collect()
 }
 
 /// A laid-out node's box: its top-left and bottom-right corners.
@@ -823,7 +927,7 @@ fn carry_detail_and_footer_follow_the_focused_item() {
     assert_eq!(ui.text_of(view.delta), "");
     assert!(!shown(&ui, view.arrow) && shown(&ui, view.picture));
     assert_eq!(carry_verbs(&ui, root), ["Take off", "Sort", "Back"]);
-    assert!(ui.text_of(view.money).ends_with("1234"));
+    assert!(ui.text_of(with_class(&ui, root, "sf-carry-money")[0]).ends_with("1234"));
     // bread: eaten, no number.
     ui.tap(GamepadButton::DPadRight);
     ui.tap(GamepadButton::DPadRight);
@@ -1231,13 +1335,14 @@ fn inventory_tooltip_follows_focus_with_comparison() {
         "{tip_min} vs {cell_min}"
     );
     assert!(
-        (tip_min.x - cell_max.x - 4.0).abs() < 1.0 || (cell_min.x - tip_max.x - 4.0).abs() < 1.0,
+        (tip_min.x - cell_max.x - 8.0).abs() < 1.0 || (cell_min.x - tip_max.x - 8.0).abs() < 1.0,
         "{tip_min}..{tip_max} beside {cell_min}..{cell_max}"
     );
     assert!(screen.compare.is_some());
     let text = ui.text_of(tooltip);
     assert!(text.contains("blade 4"), "{text}");
-    assert!(text.contains("\none-handed\n"), "its text on lines of its own: {text}");
+    let lines: Vec<String> = with_class(&ui, tooltip, "sf-tooltip-line").into_iter().map(|e| ui.text_of(e)).collect();
+    assert!(lines.contains(&"one-handed".to_owned()), "its text on a line of its own: {lines:?}");
     assert!(text.contains("damage"), "{text}");
 }
 
@@ -1252,7 +1357,8 @@ fn visible(ui: &mut Ui, root: Entity) -> Vec<sf_rpg::StackId> {
 struct ContainerIntents(Vec<ContainerIntent>);
 
 fn collect_container(mut events: MessageReader<ContainerEvent>, mut out: ResMut<ContainerIntents>) {
-    out.0.extend(events.read().map(|e| e.intent.clone()));
+    // What moves; the focus is told too.
+    out.0.extend(events.read().map(|e| e.intent.clone()).filter(|i| !matches!(i, ContainerIntent::Focused { .. })));
 }
 
 fn open_container() -> (Ui, Entity) {
@@ -1318,7 +1424,7 @@ fn container_lists_both_panes_and_moves_whole_stacks() {
     let (screen, parts) = container(&ui, root);
     assert_eq!(screen.container.focus(), Some(bread));
     assert_eq!(ui.focus(), parts.cell_of(ContainerSide::Container, bread));
-    assert!(ui.text_of(parts.tooltip()).contains("bread"), "the focused stack is named");
+    assert!(ui.text_of(parts.detail()[1]).contains("bread"), "the focused stack is named");
     assert!(
         ui.class_of(parts.pane(ContainerSide::Container))
             .contains("active")
@@ -1560,10 +1666,11 @@ fn a_stack_one_or_two_rows_out_of_view_is_left_alone() {
         assert_eq!(container(&ui, root).0.player.focus(), Some(first), "{rows} rows: the focus stays");
         let cell = container(&ui, root).1.cell_of(ContainerSide::Player, first);
         assert_eq!(ui.focus().is_some() && ui.focus() == cell, seen, "{rows} rows: what Confirm acts on");
-        // A cell cut short is still named, one that is gone is not.
-        let tooltip = container(&ui, root).1.tooltip();
-        let named = ui.world().get::<Node>(tooltip).unwrap().display != Display::None;
-        assert_eq!(named, rows < 1.0, "{rows} rows: the name box");
+        // The panel stands still: it goes on naming the focused item, but no key is offered for one out of view.
+        let (screen, parts) = container(&ui, root);
+        assert_eq!(ui.text_of(parts.detail()[1]), screen.player.row(first).unwrap().info.name, "{rows} rows: the panel");
+        let offered = loot::footer(&ui, root).contains(&"Put".to_owned());
+        assert_eq!(offered, seen, "{rows} rows: the line's Put");
         ui.tap(GamepadButton::West);
         let acted = container(&ui, root).0.count_dialog().is_some() || !take_container(&mut ui).is_empty();
         assert_eq!(acted, seen, "{rows} rows: how many");
@@ -1585,17 +1692,17 @@ fn an_owned_container_says_so_and_offers_to_steal_all() {
     let said = |ui: &Ui| {
         let parts = container(ui, root).1;
         let class = |e: Entity| ui.world().get::<sf_ui_css::UiClass>(e).unwrap().0.split(' ').any(|c| c == "owned");
-        let words = [parts.title(ContainerSide::Container), parts.take_all_text()].map(|e| ui.text_of(e));
-        (words, class(parts.pane(ContainerSide::Container)), class(parts.take_all()))
+        let all = loot::footer(ui, root).into_iter().find(|w| w.ends_with("all")).unwrap();
+        ([ui.text_of(parts.title(ContainerSide::Container)), all], class(parts.pane(ContainerSide::Container)))
     };
-    let (plain, pane, button) = said(&ui);
-    assert!(!pane && !button && plain[1] == "Take all", "{plain:?}");
+    let (plain, pane) = said(&ui);
+    assert!(!pane && plain[1] == "Take all", "{plain:?}");
     ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().owned = true;
     ui.frames(2);
-    assert_eq!(said(&ui), ([format!("{} (owned)", plain[0]), "Steal all".into()], true, true));
+    assert_eq!(said(&ui), ([format!("{} (owned)", plain[0]), "Steal all".into()], true));
     ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().owned = false;
     ui.frames(2);
-    assert_eq!(said(&ui), (plain, false, false));
+    assert_eq!(said(&ui), (plain, false));
 }
 
 #[test]
@@ -1710,8 +1817,7 @@ fn container_asks_how_many_and_takes_all() {
             .all(|c| !shown(row_of(c)) || !shown(c))
     );
     // The take-all button does nothing on an empty chest.
-    let take_all = parts.take_all();
-    ui.world_mut().trigger(Activate { entity: take_all });
+    ui.tap(GamepadButton::North);
     ui.frames(1);
     assert!(take_container(&mut ui).is_empty());
 }
@@ -1754,7 +1860,7 @@ fn journal_paginates_on_real_layout_and_turns_pages() {
     let (ui_state, _) = journal(&ui, root);
     let pages = ui_state.screen.page_count();
     assert!(
-        pages >= 4,
+        pages >= 3,
         "14 long entries make several pages, got {pages}"
     );
     // The journal opens at its last spread (newest entries).
@@ -1792,12 +1898,10 @@ fn journal_paginates_on_real_layout_and_turns_pages() {
 
     // A smaller page re-paginates and keeps the place (same first block).
     let before = journal(&ui, root).0.screen.visible_pages()[0].slices[0].block;
-    let page = ui
-        .world()
-        .get::<ChildOf>(journal(&ui, root).1.bodies()[0])
-        .unwrap()
-        .parent();
-    ui.world_mut().get_mut::<Node>(page).unwrap().height = Val::Px(380.0);
+    for body in journal(&ui, root).1.bodies() {
+        let leaf = ui.world().get::<ChildOf>(body).unwrap().parent();
+        ui.world_mut().get_mut::<Node>(leaf).unwrap().height = Val::Px(300.0);
+    }
     ui.frames(3);
     let (state, _) = journal(&ui, root);
     assert!(state.screen.page_count() > pages, "more, shorter pages");
@@ -1834,7 +1938,8 @@ fn journal_indexes_open_quests_and_topics() {
     assert!(ui.class_of(parts.row(&quest).unwrap()).contains("selected"));
     assert_eq!(parts.row(&quest), Some(row), "row kept");
 
-    // Context1 (X): the topic index; letter tabs, empty ones disabled.
+    // Context1 (X): the quests, then the topic index; letter tabs, empty ones disabled.
+    ui.tap(GamepadButton::West);
     ui.tap(GamepadButton::West);
     let (state, parts) = journal(&ui, root);
     assert_eq!(state.panel(), JournalPanel::Topics);
@@ -1935,17 +2040,12 @@ fn keybinds_capture_conflict_and_grid_focus() {
     assert!(ui.world().resource::<UiRebinder>().0.pending().is_some());
     let parts = ui.world().get::<KeybindsParts>(root).unwrap();
     let choices = parts.choice_buttons().to_vec();
-    assert_eq!(ui.focus(), Some(choices[0]), "swap focused");
+    assert_eq!(ui.focus(), Some(choices[3]), "the harmless answer has the focus");
     assert!(
         ui.text_of(parts.overlay())
-            .contains("is also bound to Back")
+            .contains("is already used for Back")
     );
-    // Right x3: cancel; confirm (on RT now) answers. The binding stays RT, focus returns to
-    // the cell.
-    for _ in 0..3 {
-        ui.tap(GamepadButton::DPadRight);
-    }
-    assert_eq!(ui.focus(), Some(choices[3]));
+    // Confirm (on RT now) cancels. The binding stays RT, focus returns to the cell.
     ui.tap(GamepadButton::RightTrigger2);
     assert!(ui.world().resource::<UiRebinder>().0.pending().is_none());
     assert_eq!(ui.focus(), Some(cell));
@@ -2020,41 +2120,53 @@ fn tap_key(ui: &mut Ui, key: KeyCode) {
     ui.frames(2);
 }
 
-/// A picture that comes after its row goes into that row's frame alone; without one the empty frame stays.
+/// The right column is about the chosen save: its title, its facts, its picture once that is there. Without a picture, or with
+/// pictures switched off, no empty frame stands there.
 #[test]
-fn saveload_shows_a_picture_when_it_comes() {
+fn saveload_shows_the_facts_and_the_picture_of_the_chosen_save() {
     let mut ui = saves_ui();
-    let root = open_saveload(&mut ui, saves(SaveLoadMode::Load));
-    let pictures = |ui: &Ui, id: &str| {
-        let row = saveload(ui, root).1.row(&entry(id)).unwrap();
-        let children = ui.world().get::<Children>(row).unwrap();
+    let mut model = saves(SaveLoadMode::Load);
+    model.entries[0].facts = vec![("Level".into(), "4".into())];
+    let root = open_saveload(&mut ui, model);
+    let detail = saveload(&ui, root).1.detail();
+    let pictures = |ui: &Ui| {
+        let children = ui.world().get::<Children>(detail).unwrap();
         children.iter().filter_map(|c| ui.world().get::<ImageNode>(c)).map(|n| n.image.clone()).collect::<Vec<_>>()
     };
-    let ids: Vec<String> = saves(SaveLoadMode::Load).entries.into_iter().map(|e| e.id).collect();
-    assert!(ids.iter().all(|id| pictures(&ui, id).is_empty()));
     let image = ui.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
-    let focus = saveload(&ui, root).0.focus();
-    let mut screen = ui.world_mut().get_mut::<SaveLoadScreen>(root).unwrap();
-    screen.model.entries[0].thumbnail = Some(image.clone());
-    ui.frames(2);
-    assert_eq!(pictures(&ui, &ids[0]), [image]);
-    assert!(ids[1..].iter().all(|id| pictures(&ui, id).is_empty()));
-    assert_eq!(saveload(&ui, root).0.focus(), focus);
+    let screen = |ui: &mut Ui, change: &dyn Fn(&mut SaveLoadModel)| {
+        change(&mut ui.world_mut().get_mut::<SaveLoadScreen>(root).unwrap().model);
+        ui.frames(2);
+    };
+    let focus = ui.focus();
+    screen(&mut ui, &|m| m.entries[0].thumbnail = Some(image.clone()));
+    assert!(ui.text_of(detail).contains("Harbour") && pictures(&ui).is_empty(), "the newest is chosen, the picture is another's");
+    assert_eq!(ui.focus(), focus);
+    ui.tap(GamepadButton::DPadDown);
+    let text = ui.text_of(detail);
+    assert!(text.contains("Tower") && text.contains("Level") && text.contains('4'), "{text}");
+    assert_eq!(pictures(&ui), [image]);
+    screen(&mut ui, &|m| m.pictures = false);
+    assert!(pictures(&ui).is_empty());
 }
 
-/// Without pictures a row starts with its text; the switch redraws an open list.
+/// Right goes from a row to the buttons that are on, left from them back to the same row, never to another save.
 #[test]
-fn saveload_keeps_no_room_for_pictures_it_does_not_show() {
+fn saveload_goes_to_the_buttons_and_back_to_the_same_save() {
     let mut ui = saves_ui();
-    let root = open_saveload(&mut ui, SaveLoadModel { pictures: false, ..saves(SaveLoadMode::Save) });
-    let ids: Vec<String> = saves(SaveLoadMode::Save).entries.into_iter().map(|e| e.id).collect();
-    let parts_of = |ui: &Ui| ids.iter().map(|id| ui.world().get::<Children>(saveload(ui, root).1.row(&entry(id)).unwrap()).unwrap().len()).collect::<Vec<_>>();
-    assert_eq!(parts_of(&ui), [2; 3], "the text and the kind");
-    for (on, parts) in [(true, 3), (false, 2)] {
-        ui.world_mut().get_mut::<SaveLoadScreen>(root).unwrap().model.pictures = on;
-        ui.frames(2);
-        assert_eq!(parts_of(&ui), [parts; 3]);
+    let root = open_saveload(&mut ui, SaveLoadModel { can_delete: false, ..saves(SaveLoadMode::Load) });
+    ui.tap(GamepadButton::DPadDown);
+    let row = ui.focus();
+    let [load, _] = saveload(&ui, root).1.buttons();
+    for (key, at) in [(GamepadButton::DPadRight, Some(load)), (GamepadButton::DPadRight, Some(load)), (GamepadButton::DPadLeft, row)] {
+        ui.tap(key);
+        assert_eq!(ui.focus(), at);
+        assert_eq!(saveload(&ui, root).0.selected(), Some(&entry("000004-manual")));
     }
+    for _ in 0..5 {
+        ui.tap(GamepadButton::DPadDown);
+    }
+    assert_eq!(ui.focus(), saveload(&ui, root).1.row(&entry("000001-manual")), "down ends on the last save");
 }
 
 #[test]
@@ -2138,7 +2250,15 @@ fn saveload_lists_newest_first_and_shows_the_empty_state() {
         Display::Flex
     );
     assert_eq!(ui.text_of(empty), "No saves yet.");
-    assert_eq!(ui.focus(), Some(parts.buttons()[2]), "focus on back");
+    let footer = ui.world().get::<ChildOf>(parts.buttons()[0]).unwrap().parent();
+    assert_eq!(ui.world().get::<Node>(footer).unwrap().display, Display::None, "nothing to load or delete");
+    assert_eq!(ui.focus(), None, "nothing to stand on");
+    for key in [GamepadButton::DPadDown, GamepadButton::DPadRight, GamepadButton::South, GamepadButton::West] {
+        ui.tap(key);
+    }
+    assert!(take_choices(&mut ui).is_empty());
+    ui.tap(GamepadButton::East);
+    assert_eq!(take_choices(&mut ui), [SaveLoadChoice::Back], "a pad finds the way out of the empty list");
 
     // Save mode: "New save" with its generated name heads the list.
     let mut ui = saves_ui();
@@ -2147,7 +2267,8 @@ fn saveload_lists_newest_first_and_shows_the_empty_state() {
     assert_eq!(parts.order()[0], SaveLoadRow::New);
     assert_eq!(parts.order()[1], order[0]);
     let new = parts.row(&SaveLoadRow::New).unwrap();
-    assert_eq!(ui.text_of(new), "New save (Save 8)");
+    let text = ui.text_of(new);
+    assert!(text.contains("New save") && text.contains("Save 8") && !text.contains('('), "{text}");
     assert_eq!(ui.text_of(parts.buttons()[0]), "Save");
 }
 
@@ -2258,7 +2379,7 @@ fn saveload_delete_needs_confirmation_and_esc_backs_out() {
     );
 
     // The delete button asks too; "yes" deletes.
-    let [_, delete, _] = saveload(&ui, root).1.buttons();
+    let [_, delete] = saveload(&ui, root).1.buttons();
     ui.world_mut().trigger(Activate { entity: delete });
     ui.frames(1);
     assert!(
@@ -2339,7 +2460,6 @@ fn pause_menu_opens_on_resume_and_skips_disabled_entries() {
         texts,
         [
             "Resume",
-            "Rest / Wait",
             "Save game",
             "Load game",
             "Options",
@@ -2348,11 +2468,10 @@ fn pause_menu_opens_on_resume_and_skips_disabled_entries() {
         ]
     );
     assert_eq!(ui.focus(), Some(entries[0]), "focus starts on Resume");
-    assert!(ui.class_of(entries[1]).contains("rest"));
-    assert!(ui.class_of(entries[2]).contains("disabled"));
-    assert!(!ui.class_of(entries[3]).contains("disabled"));
-    assert!(ui.class_of(entries[5]).contains("main-menu"));
-    assert!(ui.class_of(entries[6]).contains("quit"));
+    assert!(ui.class_of(entries[1]).contains("disabled"));
+    assert!(!ui.class_of(entries[2]).contains("disabled"));
+    assert!(ui.class_of(entries[4]).contains("main-menu"));
+    assert!(ui.class_of(entries[5]).contains("quit"));
     assert!(
         ui.world().resource::<ScreenStackRes>().0.pauses_game(),
         "the record pauses the game while open"
@@ -2360,15 +2479,11 @@ fn pause_menu_opens_on_resume_and_skips_disabled_entries() {
 
     // Down skips the disabled Save; up skips it back.
     ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(entries[1]));
-    ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(entries[3]));
-    ui.tap(GamepadButton::DPadUp);
-    assert_eq!(ui.focus(), Some(entries[1]));
+    assert_eq!(ui.focus(), Some(entries[2]));
     ui.tap(GamepadButton::DPadUp);
     assert_eq!(ui.focus(), Some(entries[0]));
     // A click on the disabled entry does nothing.
-    ui.world_mut().trigger(Activate { entity: entries[2] });
+    ui.world_mut().trigger(Activate { entity: entries[1] });
     ui.frames(1);
     assert!(take_pause(&mut ui).is_empty());
 
@@ -2381,18 +2496,53 @@ fn pause_menu_opens_on_resume_and_skips_disabled_entries() {
     ui.frames(1);
     assert_eq!(
         pause_parts(&ui, root).entry(PauseChoice::Save),
-        Some(entries[2])
+        Some(entries[1])
     );
-    assert!(!ui.class_of(entries[2]).contains("disabled"));
+    assert!(!ui.class_of(entries[1]).contains("disabled"));
     ui.tap(GamepadButton::DPadDown);
-    ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(entries[2]));
+    assert_eq!(ui.focus(), Some(entries[1]));
+}
+
+/// The windows without a key stand apart under the entries: down goes on to them, they leave and come back with the model,
+/// and one that changes its group is drawn in the other.
+#[test]
+fn pause_menu_lists_windows_without_a_key_aside() {
+    let aside = |choices: &[PauseChoice]| choices.iter().copied().map(PauseEntry::new).collect::<Vec<_>>();
+    let shown = |ui: &mut Ui| {
+        let mut lists = ui.world_mut().query::<(&Name, &Node)>();
+        lists.iter(ui.world()).find(|(n, _)| n.as_str() == "sf-pause-aside").expect("the list").1.display != Display::None
+    };
+    let (mut ui, root) = open_pause(PauseMenuModel::default());
+    assert!(!shown(&mut ui), "nothing aside, no gap for it");
+    let set = |ui: &mut Ui, choices: &[PauseChoice]| {
+        ui.world_mut().get_mut::<PauseMenuScreen>(root).unwrap().model.aside = aside(choices);
+        ui.frames(1);
+    };
+    set(&mut ui, &[PauseChoice::Journal, PauseChoice::Rest]);
+    assert!(shown(&mut ui));
+    let rest = pause_parts(&ui, root).entry(PauseChoice::Rest).unwrap();
+    assert!(ui.class_of(rest).contains("aside"));
+    for _ in 0..=PauseChoice::ALL.len() {
+        ui.tap(GamepadButton::DPadDown);
+    }
+    assert_eq!(ui.focus(), Some(rest));
+    ui.tap(GamepadButton::South);
+    assert_eq!(take_pause(&mut ui), vec![PauseChoice::Rest]);
+
+    // The one with the focus goes: the focus is back on Resume.
+    set(&mut ui, &[]);
+    assert!(!shown(&mut ui) && pause_parts(&ui, root).entry(PauseChoice::Rest).is_none());
+    assert_eq!(ui.focus(), pause_parts(&ui, root).entry(PauseChoice::Resume));
+    ui.world_mut().get_mut::<PauseMenuScreen>(root).unwrap().model.entries.push(PauseEntry::new(PauseChoice::Rest));
+    ui.frames(1);
+    let rest = pause_parts(&ui, root).entry(PauseChoice::Rest).unwrap();
+    assert_eq!((ui.text_of(rest).as_str(), ui.class_of(rest).contains("aside")), ("Rest / Wait", false));
 }
 
 #[test]
 fn pause_menu_sends_choices_and_back_resumes() {
     let (mut ui, _) = open_pause(PauseMenuModel::default());
-    for expected in [PauseChoice::Rest, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options] {
+    for expected in [PauseChoice::Save, PauseChoice::Load, PauseChoice::Options] {
         ui.tap(GamepadButton::DPadDown);
         ui.tap(GamepadButton::South);
         assert_eq!(take_pause(&mut ui), vec![expected]);
@@ -2642,7 +2792,7 @@ fn pause_menu_main_menu_asks_first() {
     let main_menu = parts.entry(PauseChoice::MainMenu).unwrap();
     let [yes, no] = parts.confirm_buttons();
     let overlay = parts.overlay();
-    for _ in 0..5 {
+    for _ in 0..4 {
         ui.tap(GamepadButton::DPadDown);
     }
     assert_eq!(ui.focus(), Some(main_menu));
@@ -2893,6 +3043,10 @@ fn collect_options(mut events: MessageReader<OptionsEvent>, mut out: ResMut<Opti
     out.0.extend(events.read().map(|e| e.change.clone()));
 }
 
+/// The container screen: its panel, its footer, nothing moving.
+#[path = "tests_loot.rs"]
+mod loot;
+
 /// What closed screens cost.
 #[path = "tests_idle.rs"]
 mod idle;
@@ -3004,6 +3158,7 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
         [
             ("audio", "Audio"),
             ("interface", "Interface"),
+            ("controls", "Controls"),
             ("gameplay", "Gameplay"),
             ("display", "Display")
         ],
@@ -3011,16 +3166,16 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
     );
     let parts = options_parts(&ui, root);
     let keys = parts.row_keys();
-    assert_eq!(keys.len(), 2 * sf_ui::AUDIO_BUSES.len());
+    assert_eq!(keys.len(), sf_ui::AUDIO_BUSES.len(), "a volume each, no mute");
     assert_eq!(keys[0], sf_ui::audio_volume_key("master"));
     let first = parts.row(&keys[0]).unwrap();
-    let tabs = [0, 1, 2, 3].map(|i| parts.tab(i).unwrap());
+    let tabs = [0, 1, 3, 4].map(|i| parts.tab(i).unwrap());
     assert_eq!(ui.focus(), Some(first), "focus starts on the first row");
     assert!(ui.text_of(first).starts_with("Audio master volume"));
     assert_eq!(option_value(&ui, root, &keys[0]), "100%");
     assert!(ui.class_of(first).contains("slider"));
     assert_eq!(ui.text_of(tabs[2]), "Gameplay");
-    assert!(ui.class_of(tabs[0]).contains("active"));
+    assert!(ui.class_of(tabs[0]).contains("selected"));
 
     // Tab next (right trigger): the built-in interface page (the intro videos choice).
     ui.tap(GamepadButton::RightTrigger);
@@ -3028,21 +3183,25 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
         options_parts(&ui, root).row_keys(),
         [sf_ui::INTRO_VIDEOS_KEY]
     );
+    // Again: the built-in controls page, whose row opens the key bindings.
+    ui.tap(GamepadButton::RightTrigger);
+    assert_eq!(options_parts(&ui, root).row_keys(), [sf_ui::KEYBINDS_KEY]);
+    ui.tap(GamepadButton::South);
+    assert_eq!(take_options(&mut ui), [OptionsChange::OpenKeybinds]);
     // Again: the gameplay page, focus on its first row.
     ui.tap(GamepadButton::RightTrigger);
     let parts = options_parts(&ui, root);
     assert_eq!(parts.row_keys(), ["demo.difficulty", "demo.subtitles"]);
     let difficulty = parts.row("demo.difficulty").unwrap();
     let subtitles = parts.row("demo.subtitles").unwrap();
-    let keybinds = parts.keybinds();
     assert_eq!(ui.focus(), Some(difficulty));
-    assert!(ui.class_of(tabs[2]).contains("active"));
-    assert!(!ui.class_of(tabs[0]).contains("active"));
+    assert!(ui.class_of(tabs[2]).contains("selected"));
+    assert!(!ui.class_of(tabs[0]).contains("selected"));
     assert_eq!(option_value(&ui, root, "demo.difficulty"), "50");
     assert_eq!(option_value(&ui, root, "demo.subtitles"), "On");
     assert!(ui.class_of(subtitles).contains("toggle"));
 
-    // A disabled row is skipped; down ends on Key bindings.
+    // A disabled row is skipped; down stays on the last one.
     ui.world_mut()
         .get_mut::<OptionsScreen>(root)
         .unwrap()
@@ -3051,15 +3210,13 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
     ui.frames(1);
     assert!(ui.class_of(subtitles).contains("disabled"));
     ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(keybinds));
-    ui.tap(GamepadButton::DPadUp);
     assert_eq!(ui.focus(), Some(difficulty));
 
-    // Tab prev three times wraps to the last page; a click on a tab switches too.
-    for _ in 0..3 {
+    // Tab prev four times wraps to the last page; a click on a tab switches too.
+    for _ in 0..4 {
         ui.tap(GamepadButton::LeftTrigger);
     }
-    assert_eq!(ui.world().get::<OptionsScreen>(root).unwrap().page(), 3);
+    assert_eq!(ui.world().get::<OptionsScreen>(root).unwrap().page(), 4);
     assert_eq!(
         options_parts(&ui, root).row_keys(),
         ["demo.quality", "demo.brightness"]
@@ -3074,7 +3231,8 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
 fn options_left_right_step_values_within_bounds() {
     use sf_ui::SettingValue::{Bool, Float, Int, Text};
     let (mut ui, root) = open_options();
-    // Past the built-in interface page to the gameplay page.
+    // Past the built-in interface and controls pages to the gameplay page.
+    ui.tap(GamepadButton::RightTrigger);
     ui.tap(GamepadButton::RightTrigger);
     ui.tap(GamepadButton::RightTrigger);
 
@@ -3302,32 +3460,17 @@ fn options_disabled_rows_ignore_their_widgets() {
 #[test]
 fn options_open_keybinds_and_back_closes() {
     let (mut ui, root) = open_options();
-    // Past the built-in interface page to the gameplay page.
+    // Past the built-in interface page to the controls page: the key bindings are a row there.
     ui.tap(GamepadButton::RightTrigger);
     ui.tap(GamepadButton::RightTrigger);
-    for _ in 0..2 {
-        ui.tap(GamepadButton::DPadDown);
-    }
-    let parts = options_parts(&ui, root);
-    let (keybinds, back) = (parts.keybinds(), parts.back());
+    let keybinds = options_parts(&ui, root).row(sf_ui::KEYBINDS_KEY).unwrap();
     assert_eq!(ui.focus(), Some(keybinds));
-    assert_eq!(ui.text_of(keybinds), "Key bindings");
     ui.tap(GamepadButton::South);
     assert_eq!(take_options(&mut ui), [OptionsChange::OpenKeybinds]);
     assert!(options_open(&ui), "the app opens the keybinds on top");
-    ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(back));
 
     // Back (pad East): sent, and the screen closes.
     ui.tap(GamepadButton::East);
-    assert_eq!(take_options(&mut ui), [OptionsChange::Back]);
-    assert!(!options_open(&ui));
-
-    // The back button: the same.
-    let (mut ui, root) = open_options();
-    let back = options_parts(&ui, root).back();
-    ui.world_mut().trigger(Activate { entity: back });
-    ui.frames(1);
     assert_eq!(take_options(&mut ui), [OptionsChange::Back]);
     assert!(!options_open(&ui));
 }
@@ -3378,8 +3521,8 @@ fn hud_bars_keyed_and_prompt_glyph_follows_the_device() {
     ui.frames(1);
     let prompt = ui.world().get::<HudParts>(root).unwrap().prompt();
     assert!(ui.class_of(prompt).contains("blocked"));
-    assert_eq!(hud::heading_label(48.0), "NE 048");
-    assert_eq!(hud::heading_label(-90.0), "W 270");
+    assert_eq!(hud::heading_label(48.0), "NE");
+    assert_eq!(hud::heading_label(-90.0), "W");
 }
 
 /// The reticle: hidden, then a ring round the exact middle that closes in with the draw and says full; gone again.
@@ -3651,35 +3794,38 @@ fn dialogue_action_buttons_and_submenu() {
     ui.world_mut().trigger(Activate { entity: persuade });
     ui.frames(2);
     let parts = dialogue(&ui, root).1;
-    let backdrop = parts.submenu().expect("submenu drawn");
+    let page = parts.submenu().expect("submenu drawn");
     let admire = parts.submenu_option(&id("admire")).unwrap();
     let bribe = parts.submenu_option(&id("bribe")).unwrap();
     assert_eq!(ui.focus(), Some(admire));
     assert!(ui.class_of(bribe).contains("disabled"));
     assert_eq!(parts.action(&id("persuade")), Some(persuade), "buttons kept");
 
-    // Modal: a topic row behind it does nothing.
+    // It stands where the topics were: they are not there, and a press on one does nothing.
     let before = parts.entries().count();
     let row = parts.topics().next().unwrap().1;
     ui.world_mut().trigger(Activate { entity: row });
     ui.frames(2);
     assert_eq!(dialogue(&ui, root).1.entries().count(), before);
-    assert_eq!(dialogue(&ui, root).1.submenu(), Some(backdrop));
+    assert_eq!(dialogue(&ui, root).1.submenu(), Some(page));
 
     // Back closes it: the panel goes, focus back on its button.
     ui.tap(GamepadButton::East);
     assert!(dialogue(&ui, root).1.submenu().is_none());
-    assert!(ui.world().get_entity(backdrop).is_err());
+    assert!(ui.world().get_entity(page).is_err());
     assert_eq!(ui.focus(), Some(persuade));
 
-    // Reopen and confirm the option with the gamepad: one request, the submenu closes.
+    // Reopen and confirm the option with the gamepad: one request, the page stays for another try.
     ui.world_mut().trigger(Activate { entity: persuade });
     ui.frames(2);
     ui.tap(GamepadButton::South);
-    assert!(dialogue(&ui, root).1.submenu().is_none());
-    // A button without a submenu sends its request at once.
+    assert!(dialogue(&ui, root).1.submenu().is_some());
+    assert!(ui.class_of(persuade).contains("selected"));
+    // A button without a submenu sends its request at once, and leaves the page.
     ui.world_mut().trigger(Activate { entity: barter });
     ui.frames(2);
+    assert!(dialogue(&ui, root).1.submenu().is_none());
+    assert!(!ui.class_of(persuade).contains("selected"));
     let requests = &ui.world().resource::<DialogueRequests>().0;
     assert!(requests.contains(&DialogueRequest::Action {
         action: id("persuade"),
@@ -3997,13 +4143,13 @@ fn the_wear_view_dresses_slots_and_keeps_the_carry_view() {
 
     ui.tap(GamepadButton::LeftTrigger2);
     ui.frames(4);
-    let wear = |ui: &Ui| ui.world().get::<WearParts>(root).map(|p| (p.name(), p.hints(), p.slot(1))).expect("the Wear view");
+    let wear = |ui: &Ui| ui.world().get::<WearParts>(root).map(|p| (p.name(), p.slot(1))).expect("the Wear view");
     assert!(ui.world().get::<InventoryParts>(root).is_none(), "one view at a time");
     let screen = |ui: &Ui| { let s = ui.world().get::<InventoryScreen>(root).unwrap(); (s.wear_slot().cloned(), s.focused(), s.fitting().to_vec()) };
     let (head, helm, helms) = screen(&ui);
     assert_eq!(head, Some(RecordId::new("head")));
     assert!(helms.len() > 1 && helm.is_some(), "{helms:?}");
-    assert!(!wear(&ui).1.iter().any(|h| shown(&ui, *h) && ui.text_of(*h).contains("Bag")), "the header says it, not the footer");
+    assert!(!carry_verbs(&ui, root).iter().any(|h| h.contains("Bag")), "the header says it, not the line of keys");
 
     ui.tap(GamepadButton::DPadDown);
     ui.frames(2);
@@ -4109,10 +4255,10 @@ mod slide_tests {
         let words = |ui: &Ui| tabs.map(|t| ui.text_of(with_class(ui, t, "sf-inventory-view-tab-name")[0]));
         assert_eq!(words(&ui), ["Character", "Bag"]);
         assert!(shown(&ui, row));
-        let edge = |ui: &Ui| tabs.map(|t| ui.world().get::<BorderColor>(t).unwrap().top);
+        let edge = |ui: &Ui| tabs.map(|t| ui.class_of(t).contains("selected"));
         let (carry_edge, carry_glyph) = (edge(&ui), ui.text_of(glyph));
-        assert_ne!(carry_edge[1], Color::NONE, "the open tab is marked");
-        assert_eq!(carry_edge[0], Color::NONE);
+        assert!(carry_edge[1], "the open tab is marked");
+        assert!(!carry_edge[0]);
 
         ui.world_mut().trigger(Activate { entity: tabs[0] });
         ui.frames(4);
@@ -4195,6 +4341,27 @@ mod slide_tests {
         for old in slide.leaving() {
             let gap = (x_of(ui, old) - x_of(ui, current)).abs();
             assert!((gap - f32::from(u16::try_from(TARGET.x).unwrap_or(0))).abs() < 0.01, "the pages are {gap} apart");
+        }
+    }
+
+    /// No slide (its time at 0, or no row at all): the new page stands in its place at once, with reduced motion too.
+    #[test]
+    fn without_a_slide_the_new_page_is_there_at_once() {
+        for (row, reduce) in [(true, false), (true, true), (false, false), (false, true)] {
+            let (mut ui, root) = dressed(0.0);
+            let mut feel = ui.world_mut().resource_mut::<UiFeel>();
+            feel.style.reduce = reduce;
+            if !row {
+                feel.table = FeelTable::default();
+            }
+            for to in [InventoryLayout::Wear, InventoryLayout::Carry] {
+                ui.tap(GamepadButton::LeftTrigger2);
+                ui.frames(3);
+                assert_eq!(layout(&ui, root), to);
+                let slide = ui.world().get::<ViewSlide>(root).unwrap();
+                assert!(slide.leaving().is_empty(), "the old page went at once");
+                assert!(x_of(&ui, slide.current().unwrap()).abs() < 0.01, "{to:?} is off the screen (a row: {row}, reduced: {reduce})");
+            }
         }
     }
 
@@ -4284,14 +4451,7 @@ mod slide_tests {
 
     /// The shown footer verbs of the Wear view.
     fn carry_or_wear_hints(ui: &Ui, root: Entity) -> Vec<String> {
-        ui.world()
-            .get::<WearParts>(root)
-            .expect("the Wear view")
-            .hints()
-            .into_iter()
-            .filter(|h| shown(ui, *h))
-            .map(|h| ui.text_of(with_class(ui, h, "sf-carry-verb")[0]))
-            .collect()
+        carry_verbs(ui, root)
     }
 
     /// "See all" (R, pad Y) on a slot of the Character view opens the bag cut to what fits that slot, with a chip and a verb
@@ -4393,8 +4553,7 @@ mod slot_tests {
     }
 
     fn hints(ui: &Ui, root: Entity) -> Vec<String> {
-        let parts = ui.world().get::<WearParts>(root).unwrap();
-        parts.hints().iter().filter(|h| shown(ui, **h)).map(|h| ui.text_of(*h)).collect()
+        carry_verbs(ui, root)
     }
 
     #[test]
@@ -4434,6 +4593,7 @@ mod slot_tests {
         let take_off = |ui: &Ui| hints(ui, root).iter().any(|h| h.contains("Take off"));
         on(&mut ui, worn_at);
         assert!(take_off(&ui), "{:?}", hints(&ui, root));
+        assert_eq!(hints(&ui, root).iter().filter(|h| h.contains("Take off")).count(), 1, "named once");
         press(&mut ui, GamepadButton::LeftThumb);
         assert!(sent(&mut ui).contains(&intent), "X takes it off");
         on(&mut ui, empty_at);
@@ -4590,8 +4750,7 @@ mod all_tests {
     }
 
     fn carry_or_wear_hints_of(ui: &Ui, root: Entity) -> Vec<String> {
-        let parts = ui.world().get::<WearParts>(root).unwrap();
-        parts.hints().iter().filter(|h| shown(ui, **h)).map(|h| ui.text_of(*h)).collect()
+        carry_verbs(ui, root)
     }
 
     #[test]
@@ -4710,10 +4869,12 @@ mod all_tests {
             ("detail name", "sf-carry-name"),
             ("detail numbers", "sf-carry-numbers"),
             ("detail line", "sf-carry-line"),
-            ("footer", "sf-carry-footer"),
         ]
         .map(|(what, class)| (what, rect_of(&ui, one(&ui, class))));
-        (screen(&ui, root).all_rows(), rects.to_vec())
+        let mut rects = rects.to_vec();
+        // The room of the line of keys.
+        rects.push(("footer", (Vec2::new(0.0, size.as_vec2().y - kit::KEYS_ROOM), size.as_vec2())));
+        (screen(&ui, root).all_rows(), rects)
     }
 
     /// The All grid takes the height the detail below does not need: nothing overlaps, nothing is cut by the screen or the
@@ -4783,6 +4944,14 @@ mod tests_craft;
 mod tests_compose;
 #[path = "tests_sweet_spot.rs"]
 mod sweet_spot;
+#[path = "tests_feel.rs"]
+mod tests_feel;
+#[path = "tests_list.rs"]
+mod tests_list;
+#[path = "tests_rest.rs"]
+mod tests_rest;
+#[path = "tests_level_up.rs"]
+mod tests_level_up;
 #[path = "tests_sheet.rs"]
 mod tests_sheet;
 #[path = "tests_standing.rs"]
@@ -4795,3 +4964,7 @@ mod tests_setup;
 mod tests_stick;
 #[path = "tests_pad.rs"]
 mod tests_pad;
+#[path = "tests_ways_out.rs"]
+mod tests_ways_out;
+#[path = "tests_keybinds.rs"]
+mod tests_keybinds;

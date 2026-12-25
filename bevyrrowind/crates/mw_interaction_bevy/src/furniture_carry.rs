@@ -6,8 +6,8 @@
 //! - **Taken up**: the piece is loosened (`LoosenFurniture`), then the player's carrier grabs its body: carried when
 //!   light, dragged when heavy (`sf_physics::HolderLimits::mode_for`). Turning, throwing and letting go are the
 //!   carrier's (`crate::carry`).
-//! - **Its slots** are off from then until it rests (`FurnitureRested`), so nobody walks to a seat that is in someone's
-//!   hands. The framework writes where it rests to the overlay.
+//! - **Its slots** are off from the loosening until it rests (`FurnitureRested`), whoever carries it (an NPC loosens a
+//!   piece the same way), so nobody walks to a seat that is in someone's hands. The framework writes where it rests to the overlay.
 
 use std::collections::BTreeSet;
 
@@ -69,6 +69,7 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(Update, allow.after(crate::input::player_user))
         .add_systems(Update, gate.in_set(ActivationSystems::Gates).run_if(crate::uses_wait))
         .add_systems(Update, (ask, grab).chain().after(ActivationSystems::Default).before(PhysicsSystems::Carry))
+        .add_systems(FixedUpdate, taken_up.after(FurnitureSystems::Drive).before(FurnitureSystems::Rest).run_if(on_message::<LoosenFurniture>))
         .add_systems(FixedUpdate, settle.after(follow_rested).after(FurnitureSystems::Rest).run_if(on_message::<FurnitureRested>));
 }
 
@@ -152,13 +153,11 @@ fn ask(
 fn grab(
     time: Option<Res<Time<Virtual>>>,
     furniture: Option<Res<Furniture>>,
-    resident: Res<ResidentFurniture>,
     holders: Query<Entity, (With<Holder>, With<PlayerBody>)>,
     mut moved: ResMut<Moved>,
     mut stuck: MessageReader<FurnitureRefused>,
     mut answers: MessageReader<CarryFeedback>,
     mut carry: MessageWriter<CarryInput>,
-    mut index: MessageWriter<IndexChange>,
     mut refused: MessageWriter<UseRefused>,
 ) {
     let stuck: Vec<PlacementId> = stuck.read().map(|r| r.placement).collect();
@@ -181,14 +180,30 @@ fn grab(
     if let (false, Some(PieceState::Loose { body, .. })) = (wish.grabbing, state) {
         carry.write(CarryInput::GrabBody { holder, body });
         wish.grabbing = true;
-        offer_slots(&resident, wish.placement, false, &mut index);
-        moved.out.insert(wish.placement);
     }
     wish.left_s -= time.map_or(0.0, |t| t.delta_secs());
     if wish.left_s > 0.0 {
         moved.wish = Some(wish);
     } else if !wish.grabbing {
         refuse(STUCK);
+    }
+}
+
+/// A piece came loose, whoever takes it up: its slots are off.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn taken_up(
+    mut asks: MessageReader<LoosenFurniture>,
+    furniture: Option<Res<Furniture>>,
+    resident: Res<ResidentFurniture>,
+    mut moved: ResMut<Moved>,
+    mut index: MessageWriter<IndexChange>,
+) {
+    let Some(furniture) = furniture else { return };
+    for &LoosenFurniture { placement } in asks.read() {
+        let loose = furniture.get(placement).is_some_and(|p| matches!(p.state, PieceState::Loose { .. }));
+        if loose && moved.out.insert(placement) {
+            offer_slots(&resident, placement, false, &mut index);
+        }
     }
 }
 

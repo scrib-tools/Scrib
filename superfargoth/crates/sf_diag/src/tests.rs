@@ -529,6 +529,8 @@ fn scenario(measure: Measure) -> Scenario {
         spike_factor: 1.5,
         tolerance: Tolerance::default(),
         ab: None,
+        budgets: BTreeMap::new(),
+        level_gates: BTreeMap::new(),
     }
 }
 

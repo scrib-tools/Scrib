@@ -376,7 +376,10 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // then switch live (options menu > Graphics, console `preset`).
     render.insert(&mut app);
     crate::quality_presets::register(&mut app);
-    crate::quality_presets::reapply_mod_records(&mut app, options.actors.clone());
+    if options.actors.is_some() {
+        crate::quality_presets::follow_mod_records(&mut app);
+    }
+    crate::console_names::add(&mut app, options.actors.clone());
     let (presets, start_values) = {
         let mut tunables = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
         let saved = crate::graphics_page::machine_file().filter(|_| options.menu_graphics && !bench);
@@ -880,7 +883,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         None => options.water,
     };
     mw_environment_bevy::water::add(&mut app, water_inputs, water_parts, &water_worldspaces);
-    // Particle effects from files (particles.md), `fx.enabled` off until the owner passed them.
+    // Particle effects from files (particles.md): the blows' are on, spells and water off until the owner passed them (`fx.*.enabled`).
     app.add_plugins((mw_fx_bevy::GameFxPlugin(options.actors.clone()), mw_environment_bevy::water_fx::WaterFxPlugin(options.actors.clone())));
     // W-SEASTATE: `--off seastate` copies the weather's wind verbatim on the classic 20 km fetch.
     mw_environment_bevy::water::add_sea_state(&mut app, !perf.off.has(Part::SeaState));
@@ -951,7 +954,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     app.insert_resource(options.questions);
     // Its intro videos in Boot, before the menu (`intro.rs`; release start only).
     crate::intro::add(&mut app, options.start_in_main_menu, &options.movies);
-    // Its loading screen while the world builds (`loading_screen.rs`; release start only).
+    // Its loading screen while the world builds (`loading_screen.rs`; at the start a release start only, on a journey always).
     crate::loading_screen::add(&mut app, options.start_in_main_menu);
     // ROADMAP 2.5: quicksave / quickload (`saves.rs`; after the RPG host, the overlay and the keymap).
     mw_saves_bevy::add(&mut app);

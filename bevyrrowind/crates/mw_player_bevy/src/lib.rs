@@ -49,6 +49,7 @@ pub mod aiming;
 mod camera_tune;
 pub mod combat;
 pub mod combat_noise;
+pub mod console_pick;
 pub mod defense;
 pub mod skill_use;
 pub mod sneak_use;
@@ -64,6 +65,8 @@ pub mod fp_feel;
 pub mod grip;
 pub mod held;
 pub mod held_page;
+mod flinch;
+mod blow_sounds;
 pub mod hit_feel;
 pub mod hit_tint;
 pub mod hud;
@@ -79,6 +82,7 @@ mod screen_edges;
 pub mod shot_aim;
 mod surface_fx;
 pub mod swim_keys;
+pub mod unstuck;
 pub mod takeover;
 pub mod vitals;
 pub mod encumbrance;
@@ -93,6 +97,7 @@ use bevy_camera::prelude::*;
 use bevy_camera_controller::free_camera::FreeCameraState;
 use bevy_color::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bevy_input::prelude::*;
 use bevy_log::prelude::*;
 use bevy_math::prelude::*;
@@ -101,7 +106,6 @@ use bevy_pbr::prelude::*;
 use bevy_shape::{Capsule3d, Cuboid};
 use bevy_time::prelude::*;
 use bevy_transform::prelude::*;
-use bevy_window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
 use bevy_enhanced_input::prelude::*;
 use sf_action::{
     ActionClass, ActionState, CharacterId, CharacterParams, Origin, RootPath, RuleKey, RuleSetBuilder, SlotInfo,
@@ -109,11 +113,11 @@ use sf_action::{
 };
 use sf_action_bevy::{
     ActionBody, ActionCharacter, ActionInputPlugin, ActionRules, ActionSystems, AwaitingGround, PhysicsHandBack, PlayerAction, PlayerControls,
-    PlayerId, PlayerInput, SfActionPlugin, spawn_player_actions,
+    PlayerId, SfActionPlugin,
 };
 use sf_anim::{Clip, Skeleton};
 use sf_camera::Look;
-use sf_camera_bevy::{CameraAction, LookDevice, PlayerCamera, SfCameraPlugin, spawn_camera_actions};
+use sf_camera_bevy::{CameraAction, PlayerCamera, SfCameraPlugin};
 use sf_character_bevy::CharacterPlacement;
 use sf_combat::CompiledSheet;
 use sf_console_bevy::ConsoleOpen;
@@ -124,6 +128,7 @@ use sf_controller_bevy::{AvoidObstacle, Mover};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_physics::{BodyId, Layer, PhysicsWorld};
 use sf_physics_bevy::{Physics, PhysicsStreaming};
+use sf_player_bevy::{CursorHold, Hearing, MoveInputs, PlayerSpawn, Rebind, spawn_camera_controls, spawn_player_controls, view_of};
 use sf_records::{RecordDb, RecordId};
 use sf_script::Handle as ScriptHandle;
 use sf_script_bevy::{ScriptPlacements, ScriptSlot};
@@ -273,6 +278,8 @@ pub struct PlayerFiles {
     /// The creature tactics files by lowercase skeleton name (`combat/creatures/<skeleton>.ron`,
     /// [`mw_combat::creature::tactics_path`]); a rig with one fights by it, else by the generated default.
     pub creature_tactics: std::collections::BTreeMap<String, String>,
+    /// [`sf_combat::difficulty::BUILTIN_PATH`]: the difficulty steps of the options screen (story, normal, hard) and what each changes.
+    pub difficulty: String,
 }
 
 impl PlayerFiles {
@@ -366,6 +373,9 @@ impl PlayerFiles {
                     Some((p.file_name().trim_end_matches(".ron").to_ascii_lowercase(), t))
                 })
                 .collect(),
+            difficulty: sound(sf_combat::difficulty::BUILTIN_PATH, &shipped.difficulty, &|t| {
+                sf_combat::difficulty::DifficultyTable::from_ron(t).map(drop)
+            }),
         }
     }
 
@@ -399,6 +409,7 @@ impl PlayerFiles {
             first_person: mw_graphs::first_person::builtin_first_person(),
             creature_sheet: mw_combat::CREATURE_SHEET.clone(),
             creature_tactics: mw_combat::creature::shipped_tactics(),
+            difficulty: mw_base::GAME.text(sf_combat::difficulty::BUILTIN_PATH),
         }
     }
 }
@@ -449,6 +460,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     surface_fx::add::<Physics>(app, db.clone());
     combat_noise::add(app);
     hit_tint::add(app);
+    flinch::add(app);
     poise::add(app, db.clone());
     defense::add(app, db.clone());
     skill_use::add(app);
@@ -493,6 +505,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         .add_systems(RunFixedMainLoop, regrid.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop).after(ActionSystems::Interpolate))
         .add_systems(PostUpdate, (avatar::link, avatar::feed::<Physics>, grip::feed).chain().in_set(sf_anim_bevy::AnimSystems::Probe));
     add_ground_guards::<Physics>(app);
+    unstuck::add(app);
     held::add(app);
     held_page::add(app);
     add_focus(app, db);
@@ -507,6 +520,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     fp_feel::add(app);
     fp_arms::add(app);
     screen_edges::add(app);
+    console_pick::add(app);
     hud::add(app);
     combat::add(app, sheet, &clips);
     encumbrance::add(app);
@@ -515,7 +529,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
 
 /// The guards that keep ground under the player. Before the fade: its cut makes the new worldspace the active one a
 /// frame before [`arrive`] moves the body there, and a guard in between would remember the old spot in the new place.
-fn add_ground_guards<P: GroundProbe + Resource>(app: &mut App) {
+/// Public for the "long life" tests (`mw_exterior_bevy`), as [`arrive`] is.
+pub fn add_ground_guards<P: GroundProbe + Resource>(app: &mut App) {
     app.add_systems(
         Update,
         (fall_guard(), await_ground::<P>).chain().after(arrive).after(follow_worldspace).before(obstacle).before(StreamingSystems::Transition),
@@ -629,104 +644,55 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
 
 // --- bindings ---------------------------------------------------------------------------------
 
-/// A stick axis binding: a dead zone, and the vertical axis feeds Y.
-fn stick_axis(binding: &Binding, entity: &mut EntityCommands<'_>) {
-    entity.insert(DeadZone::default());
-    if sf_ui_bevy::is_vertical_axis(binding) {
-        entity.insert(SwizzleAxis::YXZ);
-    }
-}
-
-/// No modifiers.
-fn plain(_: &Binding, _: &mut EntityCommands<'_>) {}
-
 /// The player's actions on `body` (its `PlayerControls` context), bound from `keymap`
 /// (`controls.rs`).
 pub fn spawn_controls(commands: &mut Commands, keymap: &sf_ui::Keymap, body: Entity) {
     use mw_controls_bevy::{Control, bind};
-    for (tag, action) in spawn_player_actions(commands, body) {
-        match tag {
-            PlayerAction::Stick => {
-                // `Cardinal` keys: x right, y forward; the pad stick with a dead zone.
-                bind(commands, keymap, Control::MoveRight, action, plain);
-                bind(commands, keymap, Control::MoveLeft, action, |_, e| {
-                    e.insert(Negate::all());
-                });
-                bind(commands, keymap, Control::MoveForward, action, |_, e| {
-                    e.insert(SwizzleAxis::YXZ);
-                });
-                bind(commands, keymap, Control::MoveBack, action, |_, e| {
-                    e.insert((Negate::all(), SwizzleAxis::YXZ));
-                });
-                bind(commands, keymap, Control::Move, action, stick_axis);
-            }
-            PlayerAction::Button(ActionClass::Jump) => bind(commands, keymap, Control::Jump, action, plain),
-            PlayerAction::Button(ActionClass::Sneak) => bind(commands, keymap, Control::Sneak, action, plain),
-            PlayerAction::Button(ActionClass::Light) => bind(commands, keymap, Control::Attack, action, plain),
-            PlayerAction::Button(ActionClass::Heavy) => bind(commands, keymap, Control::HeavyAttack, action, plain),
-            PlayerAction::Button(ActionClass::Guard) => bind(commands, keymap, Control::Guard, action, plain),
+    let moves = MoveInputs {
+        right: Control::MoveRight.id(),
+        left: Control::MoveLeft.id(),
+        forward: Control::MoveForward.id(),
+        back: Control::MoveBack.id(),
+        stick: Control::Move.id(),
+    };
+    spawn_player_controls(commands, keymap, body, &moves, |tag| {
+        let control = match tag {
+            PlayerAction::Button(ActionClass::Jump) => Control::Jump,
+            PlayerAction::Button(ActionClass::Sneak) => Control::Sneak,
+            PlayerAction::Button(ActionClass::Light) => Control::Attack,
+            PlayerAction::Button(ActionClass::Heavy) => Control::HeavyAttack,
+            PlayerAction::Button(ActionClass::Guard) => Control::Guard,
             // One button: tap rolls on release, hold sprints; mid-move, while the move buffers
             // Dodge, the press rolls (the separate Sprint and Dodge buttons stay unbound).
-            PlayerAction::DodgeSprint => bind(commands, keymap, Control::Sprint, action, plain),
-            PlayerAction::Button(ActionClass::Cast) => bind(commands, keymap, Control::Cast, action, plain),
-            PlayerAction::Walk => bind(commands, keymap, Control::Walk, action, plain),
-            PlayerAction::Button(_) => {}
-        }
-    }
+            PlayerAction::DodgeSprint => Control::Sprint,
+            PlayerAction::Button(ActionClass::Cast) => Control::Cast,
+            PlayerAction::Walk => Control::Walk,
+            PlayerAction::Button(_) | PlayerAction::Stick => return None,
+        };
+        Some(control.id())
+    });
     let ready = commands.spawn((ActionOf::<PlayerControls>::new(body), Action::<combat::ReadyWeaponAction>::new())).id();
-    bind(commands, keymap, Control::ReadyWeapon, ready, plain);
+    bind(commands, keymap, Control::ReadyWeapon, ready, |_, _| {});
     let next = commands.spawn((ActionOf::<PlayerControls>::new(body), Action::<combat::NextSpellAction>::new())).id();
-    bind(commands, keymap, Control::NextSpell, next, plain);
+    bind(commands, keymap, Control::NextSpell, next, |_, _| {});
     combat::spawn_lock(commands, keymap, body);
-    for (tag, action) in spawn_camera_actions(commands, body) {
-        match tag {
-            // Mouse counts are a per-frame delta already; a stick is a rate (times delta time).
-            CameraAction::Look => bind(commands, keymap, Control::Look, action, |b, e| {
-                if matches!(b, Binding::MouseMotion { .. }) {
-                    LookDevice::Mouse.insert_on(e);
-                } else {
-                    stick_axis(b, e);
-                    LookDevice::Stick.insert_on(e);
-                }
-            }),
-            CameraAction::Zoom => bind(commands, keymap, Control::Zoom, action, |_, e| {
-                e.insert(SwizzleAxis::YXZ);
-            }),
-            CameraAction::ZoomHold => bind(commands, keymap, Control::ZoomHold, action, plain),
-            // The look stick's vertical axis; the sideways one goes to Y, which a single number drops.
-            CameraAction::ZoomStick => bind(commands, keymap, Control::Look, action, |b, e| {
-                e.insert(DeadZone::default());
-                if matches!(b, Binding::MouseMotion { .. }) {
-                    e.insert(Scale::splat(0.0));
-                } else if !sf_ui_bevy::is_vertical_axis(b) {
-                    e.insert(SwizzleAxis::YXZ);
-                }
-            }),
-            CameraAction::ToggleView => bind(commands, keymap, Control::ToggleView, action, plain),
-            CameraAction::SwapShoulder => {}
-        }
-    }
+    spawn_camera_controls(commands, keymap, body, |tag| {
+        let control = match tag {
+            // The look stick zooms too, while the zoom button is held.
+            CameraAction::Look | CameraAction::ZoomStick => Control::Look,
+            CameraAction::Zoom => Control::Zoom,
+            CameraAction::ZoomHold => Control::ZoomHold,
+            CameraAction::ToggleView => Control::ToggleView,
+            CameraAction::SwapShoulder => return None,
+        };
+        Some(control.id())
+    });
 }
 
 /// A keymap change (rebind, hold / toggle) respawns the body's actions with the new bindings.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn rebind(
-    mut commands: Commands,
-    keymap: Res<sf_ui_bevy::UiKeymap>,
-    mode: Res<PlayerMode>,
-    mut seen: Local<Option<u64>>,
-    actions: Query<&Actions<PlayerControls>>,
-) {
-    let version = keymap.0.version();
-    if seen.replace(version).is_none_or(|v| v == version) {
-        return;
-    }
-    let Some(body) = mode.body else { return };
-    let Ok(existing) = actions.get(body) else { return };
-    for action in existing {
-        commands.entity(action).despawn();
-    }
-    spawn_controls(&mut commands, &keymap.0, body);
+fn rebind(mut controls: Rebind, mode: Res<PlayerMode>) {
+    controls.on_change(mode.body, spawn_controls);
 }
 
 // --- mode ---------------------------------------------------------------------------------------
@@ -746,17 +712,20 @@ fn spawn_body(
     let half = params.height / 2.0;
     let measures =
         CharacterParams { gravity: params.gravity, height: params.height, radius: params.radius, ..CharacterParams::default() };
-    let character = ActionCharacter::new(PLAYER_CHARACTER, ActionState::new(RuleKey::of("loco")), measures);
-    let body = ActionBody::new(Locomotion::new(feet, yaw), params, from_grid(&cell, &Transform::IDENTITY));
-    let player = PlayerId::new(0).expect("player 0 is valid");
+    let spawn = PlayerSpawn {
+        character: PLAYER_CHARACTER,
+        player: PlayerId::new(0).expect("player 0 is valid"),
+        state: ActionState::new(RuleKey::of("loco")),
+        measures,
+        mover: params,
+        at: (feet, yaw),
+        frame: from_grid(&cell, &Transform::IDENTITY),
+    };
     let id = commands
         .spawn((
             Name::new("player"),
             PlayerBody,
-            character,
-            body,
-            PlayerControls,
-            PlayerInput::new(player),
+            spawn.bundle(),
             AvoidObstacle { position: feet, velocity: Vec3::ZERO, radius: params.radius },
             // With the feed: one entry, a bundle has at most 15.
             (
@@ -878,9 +847,7 @@ fn apply_mode(
                 feet = drop_in(physics.world(&here.worldspace), here.pos);
             }
             let body = spawn_body(&mut commands, &visual, &keymap.0, (feet, look.yaw), parent.parent(), characters.is_some());
-            let mut camera = PlayerCamera::new(body);
-            camera.set_look(look);
-            commands.entity(cam).insert(camera);
+            commands.entity(cam).insert(view_of(body, look));
             mode.body = Some(body);
             mode.last_ground = None;
             spot.0 = Some((feet, look.yaw));
@@ -919,6 +886,13 @@ pub struct RestoreBody(pub Option<(ActionState, Locomotion)>);
 /// worldspace: an arrival with no ground around it goes back there ([`await_ground`]).
 #[derive(Resource, Default, Clone, Debug)]
 pub struct ArrivalSpot(pub Option<(WorldPos, f32)>, pub(crate) Option<(Location, f32)>);
+
+impl ArrivalSpot {
+    /// Whether an arrival with no ground around it still has a place to go back to: a door or a trip has one, a load has not.
+    pub fn has_way_back(&self) -> bool {
+        self.1.is_some()
+    }
+}
 
 /// A load's arrival replaces the player's body (save.md "Loading": a load is a full replace, never
 /// a merge; player-death.md "Revive"): the old body goes and a fresh one takes its place, as
@@ -1148,7 +1122,8 @@ fn near_ground(probe: &impl GroundProbe, feet: WorldPos, params: &MoverParams, i
 }
 
 /// The body lives on the camera's worldspace grid (doors move the camera between grids).
-fn follow_worldspace(
+/// Public for the "long life" tests (`mw_exterior_bevy`), as [`arrive`] is.
+pub fn follow_worldspace(
     mut commands: Commands,
     cams: Query<(&PlayerCamera, &ChildOf)>,
     bodies: Query<&ChildOf, With<PlayerBody>>,
@@ -1181,17 +1156,17 @@ fn regrid(mut bodies: Query<(&mut ActionBody, &mut CellCoord, &mut Transform), W
 /// to the [`ArrivalSpot`]; `OpenMW` `Scene::playerMoved`, `scene.cpp:575`, commit 4e718b50); in
 /// the exterior, under the world's kill height (back to the last ground, else the arrival spot).
 /// A grounded frame costs one check; a falling one a world lookup and a comparison.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn guard_fall(
     mut commands: Commands,
     mut mode: ResMut<PlayerMode>,
     mut spot: ResMut<ArrivalSpot>,
     physics: Res<Physics>,
     active: Res<ActiveWorldspace>,
-    mut bodies: Query<(&mut ActionBody, Has<AwaitingGround>), With<PlayerBody>>,
+    mut bodies: Query<(&mut ActionBody, Option<&mut ActionCharacter>, Has<AwaitingGround>), With<PlayerBody>>,
 ) {
     let Some(entity) = mode.body else { return };
-    let Ok((mut body, waiting)) = bodies.get_mut(entity) else { return };
+    let Ok((mut body, mut character, waiting)) = bodies.get_mut(entity) else { return };
     let here = body.loco.render_position();
     if body.loco.grounded.is_some() {
         // Standing still leaves both unchanged.
@@ -1237,8 +1212,16 @@ fn guard_fall(
             spot.0.or(last)
         }
     };
-    let Some((feet, yaw)) = back else { return };
+    let Some(back) = back else { return };
+    put_back(&mut commands, entity, &mut body, character.as_deref_mut(), back);
+}
+
+/// The body to these feet and this yaw, held until the ground there is in ([`AwaitingGround`]). The fall it was in costs nothing.
+fn put_back(commands: &mut Commands, entity: Entity, body: &mut ActionBody, character: Option<&mut ActionCharacter>, (feet, yaw): (WorldPos, f32)) {
     body.teleport(feet, yaw);
+    if let Some(character) = character {
+        character.state.body.forget_fall();
+    }
     body.frame_origin = from_grid(&to_grid(feet).0, &Transform::IDENTITY);
     commands.entity(entity).insert(AwaitingGround);
 }
@@ -1258,47 +1241,18 @@ fn obstacle(mut bodies: Query<(&ActionBody, &mut AvoidObstacle), With<PlayerBody
 }
 
 /// [`PlayerMode::paused`] switches the player's input context off. A dead body's stays off
-/// (`sf_death_bevy` owns it until the player is back). A comparison every frame, never a test for a
-/// changed mode: others write the activity too (a revive while paused switches it on). Inserted only
-/// when it differs, since every insert is a command, a sync point and an input observer's run.
-#[allow(clippy::type_complexity)] // system parameters
-fn controls_active(
-    mode: Res<PlayerMode>,
-    mut commands: Commands,
-    bodies: Query<(Entity, &ContextActivity<PlayerControls>), (With<PlayerBody>, Without<sf_death_bevy::Dead>)>,
-) {
-    for (body, activity) in &bodies {
-        if **activity == mode.paused {
-            commands.entity(body).insert(ContextActivity::<PlayerControls>::new(!mode.paused));
-        }
-    }
+/// (`sf_death_bevy` owns it until the player is back).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn controls_active(mode: Res<PlayerMode>, mut bodies: Hearing<(With<PlayerBody>, Without<sf_death_bevy::Dead>)>) {
+    bodies.set(!mode.paused);
 }
 
 /// The cursor is grabbed and hidden while gameplay owns the mouse ([`wants_grab`]): the player's
-/// views and the free camera (F11) alike. While wanted the grab is held every frame, not only set
-/// on the edge: other writers drop it, notably Bevy's free camera controller, whose right button
-/// grab ends with the cursor freed and shown on the release (`run_freecamera_controller`, before
-/// `Update`). Freeing happens once, on the edge, so whoever freed it (a menu, the console's
+/// views and the free camera (F11) alike. Freed once, so whoever freed it (a menu, the console's
 /// click-select) keeps it.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn grab_cursor(
-    mode: Res<PlayerMode>,
-    console: Option<Res<ConsoleOpen>>,
-    mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
-    mut grabbed: Local<bool>,
-) {
-    let Ok((window, mut cursor)) = windows.single_mut() else { return };
-    let want = wants_grab(&mode, window.focused, console.is_some_and(|c| c.0));
-    if want {
-        if cursor.grab_mode != GAMEPLAY_GRAB || cursor.visible {
-            cursor.grab_mode = GAMEPLAY_GRAB;
-            cursor.visible = false;
-        }
-    } else if *grabbed {
-        cursor.grab_mode = CursorGrabMode::None;
-        cursor.visible = true;
-    }
-    *grabbed = want;
+fn grab_cursor(mode: Res<PlayerMode>, console: Option<Res<ConsoleOpen>>, mut cursor: CursorHold) {
+    cursor.set(wants_grab(&mode, true, console.is_some_and(|c| c.0)));
 }
 
 /// Gameplay owns the mouse: a body is driven or the free camera flies (F11: the player is off),
@@ -1307,14 +1261,6 @@ fn grab_cursor(
 fn wants_grab(mode: &PlayerMode, focused: bool, console: bool) -> bool {
     (mode.body.is_some() || !mode.on) && !mode.paused && !console && focused
 }
-
-/// How gameplay grabs the cursor. On Windows, winit's `Locked` clips the cursor to one pixel at
-/// wherever it is when the grab lands, which is outside the window when focus came from elsewhere
-/// (taskbar, terminal): the cursor stays there, visible, and clicks go to the window behind.
-/// `Confined` with the cursor hidden clips it to the window's centre instead (winit
-/// `refresh_os_cursor`). Elsewhere `Locked` is right (macOS has no `Confined`; X11 falls back to it).
-/// Mouse look reads raw motion, so neither mode affects it.
-const GAMEPLAY_GRAB: CursorGrabMode = if cfg!(target_os = "windows") { CursorGrabMode::Confined } else { CursorGrabMode::Locked };
 
 // --- activation ---------------------------------------------------------------------------------
 
@@ -1493,12 +1439,61 @@ pub struct CorpseShape {
     pub height: f32,
 }
 
+/// An actor with a mover, as a ray reads it.
+type Movers = (&'static Mover, &'static CharacterPlacement, &'static mw_walkers_bevy::walkers::ActorSpace, Has<mw_walkers_bevy::physics::Dead>);
+
+/// What a ray through the world can meet, and which placement that is: the player's focus and the console's click
+/// ([`console_pick`]) read the same. Never the player.
+#[derive(SystemParam)]
+pub(crate) struct Aimable<'w, 's> {
+    physics: Res<'w, Physics>,
+    streaming: Option<Res<'w, PhysicsStreaming>>,
+    placements: Res<'w, ScriptPlacements>,
+    listed: Res<'w, FocusBodies>,
+    actors: Query<'w, 's, Movers, Without<PlayerBody>>,
+    corpses: Query<'w, 's, Corpses, (With<mw_walkers_bevy::physics::Dead>, Without<Mover>)>,
+}
+
+impl Aimable<'_, '_> {
+    /// The actors within `near` metres of `here`, and which of them are dead.
+    fn actor_shapes(&self, here: &Location, near: f32) -> (Vec<AimBody<ScriptHandle>>, Vec<ScriptHandle>) {
+        let mut dead = Vec::new();
+        let mut shapes: Vec<AimBody<ScriptHandle>> = self
+            .actors
+            .iter()
+            .filter(|(m, _, space, _)| space.0 == here.worldspace && here.pos.delta_f32(m.loco.render_position()).length() < near)
+            .map(|(m, p, _, is_dead)| {
+                if is_dead {
+                    dead.push(ScriptHandle(p.0.0));
+                }
+                AimBody { handle: ScriptHandle(p.0.0), feet: m.loco.render_position(), radius: m.params.radius, height: m.params.height }
+            })
+            .collect();
+        for (c, p, space) in &self.corpses {
+            if space.0 == here.worldspace && here.pos.delta_f32(c.feet).length() < near {
+                dead.push(ScriptHandle(p.0.0));
+                shapes.push(AimBody { handle: ScriptHandle(p.0.0), feet: c.feet, radius: c.radius, height: c.height });
+            }
+        }
+        (shapes, dead)
+    }
+
+    /// The hit body's placement: a level's own object, else a streamed one (statics, doors, items: `PhysicsStreaming`
+    /// keeps placement -> body, `last` the way back; `scanned` is told when that took the walk over all of them).
+    fn owner(&self, worldspace: &WorldspaceId, body: BodyId, last: &mut LastOwner, scanned: impl FnOnce()) -> Option<ScriptHandle> {
+        if let Some(b) = self.listed.get(worldspace, body) {
+            return Some(ScriptHandle(b.placement.0));
+        }
+        last.of(body, worldspace, &self.placements, self.streaming.as_ref()?, scanned)
+    }
+}
+
 /// Whose body the focus ray hit last, so that [`update_focus`] walks the loaded placements once per thing looked at and not
 /// once per frame (`PhysicsStreaming` answers placement -> body only).
 #[derive(Default)]
-struct LastOwner(Option<(BodyId, Owner)>);
+pub(crate) struct LastOwner(Option<(BodyId, Owner)>);
 
-enum Owner {
+pub(crate) enum Owner {
     /// Asked again on every use whether it is loaded here and still has this body: a body's id says nothing by itself (each
     /// worldspace counts its own, a rebuilt one starts over), the two maps do.
     Placement(ScriptHandle),
@@ -1551,18 +1546,14 @@ impl LastOwner {
 fn update_focus(
     mut focus: ResMut<Focus>,
     activation: Res<Activation>,
-    placements: Res<ScriptPlacements>,
+    aimable: Aimable,
     fade: Res<FadeTransition>,
     mode: Res<PlayerMode>,
-    physics: Res<Physics>,
-    streaming: Option<Res<PhysicsStreaming>>,
     cams: Query<(Entity, &GlobalTransform, Option<&PlayerCamera>), With<mw_doors_bevy::DoorUser>>,
-    actors: Query<(&Mover, &CharacterPlacement, &mw_walkers_bevy::walkers::ActorSpace, Has<mw_walkers_bevy::physics::Dead>), Without<PlayerBody>>,
-    corpses: Query<Corpses, (With<mw_walkers_bevy::physics::Dead>, Without<Mover>)>,
     positions: WorldPosOf,
     mut names: Local<HashMap<String, Option<Activatable>>>,
     (bodies, rules): (Query<&ActionCharacter, With<PlayerBody>>, Option<Res<ActionRules>>),
-    (listed, localizer): (Res<FocusBodies>, Option<Res<sf_ui_bevy::UiLocalizer>>),
+    localizer: Option<Res<sf_ui_bevy::UiLocalizer>>,
     (mut last, mut called): (Local<LastOwner>, Local<LastName>),
     #[cfg(test)] (mut scans, mut words): (Option<ResMut<OwnerScans>>, Option<ResMut<WordsBuilt>>),
 ) {
@@ -1583,44 +1574,22 @@ fn update_focus(
     let Some(here) = positions.location(cam) else { return };
     let arm = camera.and_then(PlayerCamera::pose).map_or(0.0, |p| p.arm_length);
     let reach = activation.reach_m;
-    let near = reach + arm + 2.0;
-    let mut dead = Vec::new();
-    let mut shapes: Vec<AimBody<ScriptHandle>> = actors
-        .iter()
-        .filter(|(m, _, space, _)| space.0 == here.worldspace && here.pos.delta_f32(m.loco.render_position()).length() < near)
-        .map(|(m, p, _, is_dead)| {
-            if is_dead {
-                dead.push(ScriptHandle(p.0.0));
-            }
-            AimBody { handle: ScriptHandle(p.0.0), feet: m.loco.render_position(), radius: m.params.radius, height: m.params.height }
-        })
-        .collect();
-    for (c, p, space) in &corpses {
-        if space.0 == here.worldspace && here.pos.delta_f32(c.feet).length() < near {
-            dead.push(ScriptHandle(p.0.0));
-            shapes.push(AimBody { handle: ScriptHandle(p.0.0), feet: c.feet, radius: c.radius, height: c.height });
-        }
-    }
-    // The hit body's placement: a level's own object, else a streamed one (statics, doors, items: `PhysicsStreaming`
-    // keeps placement -> body, [`LastOwner`] the way back).
+    let (shapes, dead) = aimable.actor_shapes(&here, reach + arm + 2.0);
     let owner = |body: BodyId| {
-        if let Some(b) = listed.get(&here.worldspace, body) {
-            return Some(ScriptHandle(b.placement.0));
-        }
-        last.of(body, &here.worldspace, &placements, streaming.as_ref()?, || {
+        aimable.owner(&here.worldspace, body, &mut last, || {
             #[cfg(test)]
             if let Some(n) = scans.as_mut() {
                 n.0 += 1;
             }
         })
     };
-    let world = physics.world(&here.worldspace);
+    let world = aimable.physics.world(&here.worldspace);
     let picked = aim::by_eye(world, here.pos, global.forward().as_vec3(), arm, reach, owner, &shapes);
     let Some((handle, distance)) = picked else { return };
     focus.hit = Some(FocusHit { handle, distance });
     focus.at = Some(here.pos.offset(global.forward().as_vec3() * (arm + distance)));
     // Its verbs are its def's alone: the interaction adapter's prompt fills them in.
-    if let Some(b) = listed.of(&here.worldspace, PlacementId(handle.0)) {
+    if let Some(b) = aimable.listed.of(&here.worldspace, PlacementId(handle.0)) {
         let name = called.of(b, localizer.as_ref(), || {
             #[cfg(test)]
             if let Some(n) = words.as_mut() {
@@ -1631,7 +1600,7 @@ fn update_focus(
         focus.target = Some(FocusTarget { handle, record, name, verb: None, distance, extras: PromptExtras::default() });
         return;
     }
-    let Some(placed) = placements.loaded.get(&handle) else { return };
+    let Some(placed) = aimable.placements.loaded.get(&handle) else { return };
     if !names.contains_key(&placed.record) {
         names.insert(placed.record.clone(), activatable(db, &placed.record));
     }
@@ -1724,9 +1693,13 @@ mod tests_idle;
 #[cfg(test)]
 mod tests_avatar;
 #[cfg(test)]
+mod tests_console_pick;
+#[cfg(test)]
 mod tests_held;
 #[cfg(test)]
 mod tests_zoom;
+#[cfg(test)]
+mod tests_unstuck;
 #[cfg(test)]
 mod tests_menu_cursor;
 #[cfg(test)]
@@ -1740,9 +1713,13 @@ mod tests_creature_strikes;
 #[cfg(test)]
 mod tests_files;
 #[cfg(test)]
+mod tests_first_fights;
+#[cfg(test)]
 mod tests_combat;
 #[cfg(test)]
 mod tests_hit_fx;
+#[cfg(test)]
+mod tests_guarded;
 #[cfg(test)]
 mod tests_surface_fx;
 #[cfg(test)]

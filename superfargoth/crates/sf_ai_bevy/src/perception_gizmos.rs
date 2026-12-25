@@ -103,6 +103,7 @@ const NOISE_HIDDEN: Color = Color::srgb(0.9, 0.3, 0.9);
 
 pub(crate) fn add(app: &mut App) {
     let var = app.add_console_var(
+        // tunables: not in the catalog (console switch of a debug overlay, for one session)
         VarSpec::bool("ai.perception", false)
             .help("Draw nearby NPCs' perception: sight cones, awareness, last known positions, light, noises"),
     );

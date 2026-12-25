@@ -582,7 +582,7 @@ mod tests {
         store.write(id, 801, sf_tunables::SetBy::User).expect("in range");
         let tuned = crate::TerrainSettings { sand_ripple_steps: store.read(id), ..s };
         assert_eq!(tuned.sand_ripple_steps, 801);
-        assert_eq!(crate::TERRAIN_SAND_RIPPLE_STEPS.meta().lifetime, sf_tunables::Lifetime::Bake);
+        assert_eq!(crate::TERRAIN_SAND_RIPPLE_STEPS.meta().lifetime, sf_tunables::Lifetime::Restart);
     }
 
     /// The images are made once per process with Swash's formats, mip chains, usage and sampler (`SandMaps.ts`).

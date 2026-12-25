@@ -17,7 +17,7 @@ use sf_physics_bevy::sf_physics::BodyId;
 use sf_physics_bevy::{CarryInput, Holder, Physics, PhysicsStreaming};
 use sf_world::PlacementId;
 
-use crate::input::InteractLatch;
+use sf_player_bevy::InteractLatch;
 
 /// The second class verb of a def-less target whose class verb is `class`: `carry` for a loose
 /// item (`take`, a book's `read`), else none.
@@ -58,7 +58,7 @@ pub(crate) fn put_down(
     let Some(body) = carrying_body(mode.as_deref(), &holders) else { return };
     let keys = &mut latch.0;
     if keys.use_btn.pressed {
-        out.write(CarryInput::Drop(body));
+        out.write(CarryInput::PutDown(body));
     }
     keys.use_btn.pressed = false;
     keys.use_btn.released = false;
