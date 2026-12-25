@@ -829,6 +829,9 @@ fn despawn_runtime(commands: &mut Commands, old: &ShoreRuntime) {
     commands.remove_resource::<ShoreRuntime>();
 }
 
+/// The open sea [`drive_shore`] reads: the water's clock and origin, the spectrum, how the square's swell joins it.
+type SeaParams<'w> = (Option<Res<'w, sf_water_bevy::WaterFrame>>, Option<Res<'w, OceanSpectrum>>, Option<Res<'w, sf_water_bevy::sea_join::SeaJoinSettings>>);
+
 /// `drive_shore`'s foam look images and the solver's progress (one tuple: Bevy's system parameter limit).
 type LookParams<'w> = (Option<ResMut<'w, sf_water_bevy::WaterImages>>, Option<ResMut<'w, Assets<Image>>>, Option<Res<'w, ShoreProgress>>);
 
@@ -852,8 +855,9 @@ pub(crate) fn drive_shore(
     mut out: ResMut<ShoreFrameOut>,
     ground_window: Option<ResMut<GroundWindow>>,
     (mut water_images, mut image_assets, progress): LookParams<'_>,
-    (water_frame, ocean): (Option<Res<sf_water_bevy::WaterFrame>>, Option<Res<OceanSpectrum>>),
+    (water_frame, ocean, join): SeaParams<'_>,
 ) {
+    let even = join.is_some_and(|j| j.even);
     let water_time = water_frame.as_deref().map_or(0.0, |f| f.time);
     // S5: the camera's render-space position plus the floating origin is the world position every frame uses.
     let origin_w = origin_offset(water_frame.as_deref());
@@ -1014,6 +1018,7 @@ pub(crate) fn drive_shore(
                     wave: pack.wave,
                     amp: pack.amp,
                     heading: pack.heading,
+                    even,
                 },
                 dt,
             });
@@ -1251,6 +1256,7 @@ pub(crate) fn drive_shore(
                 wave: pack.wave,
                 amp: pack.amp,
                 heading: pack.heading,
+                even,
             },
             dt,
         });

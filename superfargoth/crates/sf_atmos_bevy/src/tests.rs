@@ -31,7 +31,7 @@ fn app(fog_scale: f32) -> App {
         .init_resource::<FogBankEdges>()
         .init_resource::<FogCloudSplit>()
         .init_resource::<CloudEdgeStable>()
-        .init_resource::<CloudNearEdges>()
+        .init_resource::<CloudNearEdges>().init_resource::<EnvClouds>()
         .init_resource::<CumulonimbusShape>()
         .init_resource::<FarStormShape>()
         .init_resource::<FogShadowHeights>()

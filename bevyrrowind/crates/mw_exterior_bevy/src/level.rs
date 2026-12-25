@@ -53,6 +53,7 @@ pub mod day;
 pub mod cloth;
 pub mod effects;
 pub mod heat;
+pub mod wildlife;
 pub mod movers;
 pub mod nav;
 mod pack;
@@ -60,6 +61,8 @@ pub mod rock_lab;
 pub mod kit;
 mod link_names;
 pub mod screen_edges_lab;
+#[cfg(test)]
+mod sun_glare_tests;
 pub mod shadow_lab;
 pub mod talk_lab;
 pub mod grip_lab;
@@ -379,6 +382,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     sparring_drinks::add(app, &setup.level);
     effects::add(app, &setup.level, &setup.worldspace);
     heat::add(app, &setup.level, &setup.worldspace);
+    wildlife::add(app, &setup.level, &setup.worldspace);
     burning::add(app, &setup.level, &setup.worldspace);
     cloth::add(app, &setup.level, &setup.worldspace);
     movers::add(app, &setup.level, &setup.worldspace);

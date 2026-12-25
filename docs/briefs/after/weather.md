@@ -4,6 +4,12 @@
 waits for one that drifts by. Look for: it is seen coming, passes, goes, and the ground is wet where it went. Switches: `weather.moving` (the weather travels),
 `weather.map.enabled` (the map, lower left). Both off in the game.
 
+**New in the afternoon: the weather follows the land** (owner's question; decided by the agents, owner to confirm). Same scene: rain falls on the west side of the
+new ridge in the east and little behind it; fog keeps low. Slider "What the ridge does to them" (`weather.patches.land`, 0 = nothing). In the game the heights come
+from the baked terrain; off with `weather.moving`. Numbers: `ground:` and `land:` in `bevyrrowind/base/weather/moving.ron`. How: `patches.md` "The land".
+Nobody has seen it. On the laptop, with `weather.moving` on: does the west of Red Mountain get more rain than its east (the wind blows east)? The page tool
+`weather map` still draws Morrowind flat (it reads no baked terrain).
+
 Branch `claude/after-weather`, in `claude/after` since the 25th, 11:40. Order: `climb.md` on `claude/orders`. CI never ran here. `main` 238dcb31e (batch 18) and `claude/ui` are in it.
 On that merge: workspace check clean, the lab's and the weather's tests green; one merge earlier (e2d9732f4) workspace clippy and 76 named tests.
 
@@ -13,12 +19,6 @@ As built: `superfargoth/docs/specs/weather/patches.md`.
 
 **The switch** `weather.moving` (console, live): patches over the camera and the map alike, people seek shelter, storms have their own lightning,
 rain wets the ground it passes over. Only tests have seen it.
-
-**New this run: the panel**, crate `sf_weathermap_bevy`, switch `weather.map.enabled` (Features panel under Debug, weather lab's panel, console).
-Lower left: the world from above with towns and the player's mark, now or `weather.map.ahead_h` hours ahead; under it the main weather, what drifts over
-you, what comes next within `weather.map.next_h`. Closed: no system runs. Open: one picture a second while the clock goes on. Added beside the weather
-in `mw_exterior_bevy/src/exterior.rs`; the towns come from `WeatherSetup::towns`. Tests: 6 in the crate (it opens, closes, costs nothing closed;
-hours ahead equal what comes; the next weather it names arrives).
 
 **New at noon: a talk brings a storm.** A line in a rule file: `effects: [Weather(kind: "mw_weather/patch_thunderstorm", radius_m: 1500, minutes: 240, grow_minutes: 30)]`, over the
 player; `WeatherEnds("mw_weather/patch_thunderstorm")` lets it go. Console: `weather.park mw_weather/patch_rain 4`, `weather.let_go mw_weather/patch_rain`. Seen only while
@@ -42,7 +42,16 @@ towns, whether their names overlap on the panel, and the printed warnings. All n
 for four hours" (a parked patch, `WeatherState::park`), and a called strike takes the storm that drifts over its place. Saves: `sf/weather` is v3
 (parked patches), older saves open through a step; new golden `weather-v3.sfsave`. Green on the 25th: clippy of the five touched crates, the named tests of sf_weather, sf_weather_bevy, sf_weathermap_bevy, the saves and the lab level.
 
+**Which worlds feed the land to the weather** (owner's question, 12:15; read in the code, never run in a window):
+- A level with `climates` and a `relief` in its file: yes (`weather-lab`, tested).
+- Morrowind's island: yes, from its baked terrain (`strike_land.rs` `lay_under`). Needs the bake, so no test here has run it.
+- A generated world (`scene world-walk`): **half.** Its own baked terrain is what `strike_land.rs` reads, but the climate squares under it are still
+  Morrowind's regions (`WeatherSetup::raster`, built from the game's cells, `mw_environment_bevy/src/weather.rs`), and so is the raster's extent.
+- One mechanism, two worlds: test `each_worlds_own_land_steers_the_same_weather` (`sf_weather/src/tests/land.rs`).
+
 **Next:**
+0. **First: a generated world's own climates.** `WeatherSetup` takes a raster from the world's pack instead of the game's cells, as `draw` does for a level;
+   `sf_worldgen/src/climate.rs` has the climate per place; which of its climates is which weather record belongs in a text file. Test on a small made-up pack.
 1. The laptop starts `level-weather-lab` once and reads the log (visual-checks WE-27).
 2. **What people say follows the weather**: a fact `world.weather` for rule files. The key is known (`sf_rpg/src/rules/facts.rs`), nobody answers it (looked at on the
    25th, nothing built). It has to be the weather over the player, patches included (`WorldWeatherMap::under_patches`), not the region's own.

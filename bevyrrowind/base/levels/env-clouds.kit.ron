@@ -1,0 +1,20 @@
+// The controls of the level with clouds in reflections (scene `level-env-clouds`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Clouds in reflections",
+  sections: [
+    ( name: "Clouds", rows: [
+      Toggle( id: "on", label: "Clouds in light and reflections", tunable: "sky.clouds.env.enabled" ),
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+      Slider( id: "size", label: "Sharpness of reflected clouds", tunable: "sky.clouds.env.size", min: 16, max: 256, step: 16 ),
+      Slider( id: "steps", label: "Samples through the clouds", tunable: "sky.clouds.env.steps", min: 8, max: 64, step: 8 ),
+      Slider( id: "deck", label: "Extra flat light under clouds", tunable: "sky.cloud.ambient_nits", min: 0, max: 10000, step: 500 ),
+    ]),
+  ],
+  checks: [
+    ( id: "ENV-CLOUDS-1", look_for: "camera metal: the block and the pillar mirror the grey clouds overhead, with the switch off a clear blue sky; camera water: the same in the water; camera white: the white block's top takes the colour of the clouds", questions: [
+      "With the switch on, do metal and water show the clouds that are overhead?",
+      "Do the reflected clouds stay calm, with no flicker and no visible edges?",
+      "Is the ground about as bright as such a sky should make it, neither too bright nor too dark?",
+    ]),
+  ],
+)
