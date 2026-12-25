@@ -193,8 +193,7 @@ pub(crate) fn follow(
         }
         if water.moved.get(&body.key).is_some_and(|t| now - t <= f64::from(settings.settle_s)) {
             water.pushing.push(Pushing { body, level: c.level });
-            let full = settings.foam_full_mps.max(settings.foam_start_mps + 1e-3);
-            let rate = settings.foam * ((against.max(-body.velocity.y) - settings.foam_start_mps) / (full - settings.foam_start_mps)).clamp(0.0, 1.0);
+            let rate = settings.foam_rate(body.velocity, c.current);
             if rate > 0.0 {
                 let at = DVec3::new(body.at.x, c.level, body.at.z);
                 foam.0.push(FoamSource { from: at, to: at, radius_m: body.half.max_element(), rate, reach_m: 1.0, freshness: 1.0 });

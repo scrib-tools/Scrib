@@ -1,9 +1,12 @@
 # The adjustable human
 
 One human model, shaped by weights of named shapes, with a few expressions that move live. **Off** in the game (`character.human.enabled`);
-on in the scene `level-human`. Nobody has seen it. The real model is not converted: until then the built-in `made-up`, a figure of square tubes, stands in.
+on in the scenes `level-human` and `level-human-races`. Nobody has seen it. The real model is not converted: until then the built-in `made-up`, a figure of square tubes, stands in.
 
 - **Who stands there:** `Human { model, shape, expressions, worn }` on an entity (`superfargoth/crates/sf_human_bevy/src/lib.rs:58`); what is shown: `HumanBody` (`:86`).
+- **Someone of a people:** `Human::member` (`RaceMember { race, person }`) names a record `sf.human.race` and a number: build, spread and skin come from it (`make` in
+  `superfargoth/crates/sf_human_bevy/src/make.rs`), `shape` on top. The tone is the material's colour (one per tone, dropped with its last wearer), the regions are vertex colours (`tint`,
+  `superfargoth/crates/sf_human/src/races/tones.rs`) on surfaces that `human.ron` calls `toned`. The peoples: `HumanLibrary::set_races`, by the game from its records, live. Scene `level-human-races`.
 - **A change of shape** is built on a task (`build`, `:238`) and swapped in on the same joints (`show`, `:302`). An expression only writes morph weights (`:418`).
 - **On a stage** (`OnStage` on the person's entity, `sf_stage_bevy`): the copies come from `sf_character_bevy`'s `sync_stage_copies`, which asks for no character. It
   runs before the poses, so `HumanPlugin` runs it once more behind a new figure: the copies are there in the frame it is shown.
