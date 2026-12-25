@@ -494,6 +494,7 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Do: in third person talk to the trader; again with a wall behind you, and standing very close; then in first person. Switch the row while talking.
 - Questions (yes/no): 1. Does the person stand in the clear middle, with nothing of your own back before them? 2. Is the way in and out
   calm? 3. In first person, does the look settle on them without a jerk?
+  4. In the game: talk from behind to someone who sits (Arrille). Do you see their face?
 - Proof: `sf_camera` `tests_talk`, `sf_camera_bevy` `tests_talk` (both views, walls, back again), `mw_rpg_bevy` `talk_camera` (the open talk screen).
 - Status: awaiting owner. Source: dialogue-presentation.md "As built: the first shot".
 
