@@ -123,6 +123,8 @@ pub struct WorldgenSetup {
     pub content: Option<WorldgenContent>,
     /// The guide's road ribbons (GR-1b, [`crate::worldgen_roads`]); `None`: no roads (`--off roads`).
     pub roads: Option<crate::worldgen_roads::WorldgenRoads>,
+    /// The folder's own grass (`cover.toml`); `None`: what the content's land textures grow.
+    pub cover: Option<Arc<sf_worldgen::world::cover::WorldCover>>,
 }
 
 /// The exterior's placements in a generated world, already at their final places (engine frame).

@@ -22,6 +22,7 @@ Two more worlds, baked and opened the same way:
   lake, river or at the map's edge, none buried; about 1 % of the length lacks a bank. Same files on a second run.
 - **Places and roads.** `scrib-worldgen/recipes/worlds/skerry_sound/sites.toml` says which and where; one more hamlet is
   five lines there. 31 km of tracks reach all of them.
+- **Grass** (the other lane's) grows between the houses, not in fields, on tracks or in water.
 - **Houses**, solid, off the water, with foundations on slopes. **Fields**, pastures, gardens, orchards with crops in rows.
 - Code: Scrib `sf_worldgen` (`water_beds`, `water_check`, `buildings`, `landuse`), `mw_worldgen/src/world_scatter.rs`,
   `world_walk.rs`; tools: `crates/{water,sites,roads,houses,landuse,recipe}`. Why and what differs from the plans: the "As built"

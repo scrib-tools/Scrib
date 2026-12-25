@@ -2,8 +2,8 @@
 // `ClimateRaster::site_at` + `WeatherMap::blend` (map.rs). One thread per
 // map texel: its climate weights from the raster (own square + the nearest
 // other climate within the reach, `border_blend`), then the blend of the
-// two table rows, written to layers A, B, C, D, E at the texel's toroidal storage
-// index (world texel mod size). Rects select what to write: the full window
+// two table rows under the patches that drift over them (patch.rs), written
+// to layers A, B, C, D, E at the texel's toroidal storage index (world texel mod size). Rects select what to write: the full window
 // or the strips that entered it on a recenter.
 
 struct MapParams {
@@ -21,6 +21,9 @@ struct MapParams {
     cell_m: f32,
     band_m: f32,
     rect_count: u32,
+    // Rows of the table: the climates', then one per patch kind.
+    climates: u32,
+    kinds: u32,
     // (min x, min z, width, height) in world texels; dispatch z picks one.
     rects: array<vec4<i32>, 2>,
 }
@@ -33,6 +36,11 @@ struct MapParams {
 // D precipitation extinction and tint; E valley fog (density, falloff, lift).
 @group(0) @binding(2) var<storage, read> rows: array<vec4<f32>>;
 @group(0) @binding(3) var map_out: texture_storage_2d_array<rgba16float, write>;
+// `WeatherMap::gpu_patches`: the climates' forced shares, the patch kinds, the patches.
+@group(0) @binding(4) var<storage, read> patches: array<vec4<u32>>;
+
+// Size of the lumps in a ragged edge, as a share of the radius (patch.rs `LUMP`).
+const LUMP: f32 = 0.7;
 
 fn own_at(x: i32, z: i32) -> u32 {
     return raster[u32(x + z * params.raster_size.x)];
@@ -55,6 +63,76 @@ fn border_weight(distance_m: f32, band_m: f32) -> f32 {
     let half = max(0.5 * band_m, 1e-3);
     let t = clamp(distance_m / half, 0.0, 1.0);
     return 0.5 + 0.5 * t * t * (3.0 - 2.0 * t);
+}
+
+fn smooth3(t: vec3<f32>) -> vec3<f32> {
+    return t * t * (3.0 - 2.0 * t);
+}
+
+// Jarzynski and Olano, "Hash Functions for GPU Rendering", JCGT 2020 (patch.rs `pcg3d`: its first word).
+fn pcg3d(p: vec3<u32>) -> u32 {
+    var v = p * 1664525u + 1013904223u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> vec3(16u);
+    return v.x + v.y * v.z;
+}
+
+fn lattice(i: vec3<i32>, seed: u32) -> f32 {
+    let u = bitcast<vec3<u32>>(i);
+    return f32(pcg3d(vec3(u.x ^ seed, u.y, u.z)) >> 8u) / 16777216.0;
+}
+
+fn noise(p: vec3<f32>, seed: u32) -> f32 {
+    let whole = floor(p);
+    let s = smooth3(p - whole);
+    let i = vec3<i32>(whole);
+    var planes = vec2(0.0);
+    for (var z = 0; z < 2; z += 1) {
+        let a = mix(lattice(i + vec3(0, 0, z), seed), lattice(i + vec3(1, 0, z), seed), s.x);
+        let b = mix(lattice(i + vec3(0, 1, z), seed), lattice(i + vec3(1, 1, z), seed), s.x);
+        planes[z] = mix(a, b, s.y);
+    }
+    return mix(planes.x, planes.y, s.z);
+}
+
+// `LivePatch::weight_at`: the patch at entry `i`, at the centre of texel `t`.
+fn patch_weight(i: u32, t: vec2<i32>) -> f32 {
+    let at = patches[i];
+    let shape = bitcast<vec4<f32>>(patches[i + 1u]);
+    let time = patches[i + 2u];
+    let d = (vec2<f32>(t - bitcast<vec2<i32>>(at.xy)) + 0.5 - bitcast<vec2<f32>>(at.zw)) * params.cells_per_texel * params.cell_m;
+    let away = length(d);
+    let radius = shape.x;
+    let edge = shape.y;
+    let ragged = shape.z;
+    if away >= radius + 0.5 * edge + ragged {
+        return 0.0;
+    }
+    let n = noise(vec3(d / (radius * LUMP), bitcast<f32>(time.x)), time.y);
+    let u = clamp((radius + 0.5 * edge - away - ragged * (2.0 * n - 1.0)) / edge, 0.0, 1.0);
+    return shape.w * u * u * (3.0 - 2.0 * u);
+}
+
+// `Window::ramp` per blend channel.
+fn ramp(start: vec4<f32>, end: vec4<f32>, w: f32) -> vec4<f32> {
+    let t = clamp((w - start) / max(end - start, vec4(1e-6)), vec4(0.0), vec4(1.0));
+    return select(select(t * t * (3.0 - 2.0 * t), vec4(0.0), vec4(w) <= start), vec4(1.0), vec4(w) >= end);
+}
+
+fn forced(climate: u32) -> f32 {
+    return bitcast<f32>(patches[climate / 4u][climate % 4u]);
+}
+
+// A share per blend channel (clouds, precipitation, fog, sky) as the weights of layer `k`'s four values.
+fn of_layer(s: vec4<f32>, k: u32) -> vec4<f32> {
+    switch k {
+        case 0u, 1u: { return s.xxxx; }
+        case 2u: { return s; }
+        case 3u: { return s.yyyy; }
+        default: { return vec4(s.zzz, s.x); }
+    }
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -104,11 +182,40 @@ fn resolve(@builtin(global_invocation_id) id: vec3<u32>) {
     if found {
         w = border_weight(best_d, params.band_m);
     }
+    // The patches lie over the climates, share the room when they are more than one whole, and leave
+    // the climates the rest (`patch::over`); a climate a script holds has no room for them.
+    var over: array<vec4<f32>, 5>;
+    var covered = vec4(0.0);
+    if params.kinds > 0u {
+        let free = 1.0 - (forced(own) * w + forced(best_c) * (1.0 - w));
+        let first_kind = (params.climates + 3u) / 4u;
+        for (var i = 0u; i < params.kinds && free > 0.0; i += 1u) {
+            let kind = first_kind + 3u * i;
+            let list = patches[kind].xy;
+            var weight = 0.0;
+            for (var p = 0u; p < list.y; p += 1u) {
+                weight += patch_weight(list.x + 3u * p, t) * free;
+            }
+            if weight <= 0.0 {
+                continue;
+            }
+            let share = ramp(bitcast<vec4<f32>>(patches[kind + 1u]), bitcast<vec4<f32>>(patches[kind + 2u]), min(weight, 1.0));
+            covered += share;
+            for (var k = 0u; k < 5u; k += 1u) {
+                over[k] += rows[(params.climates + i) * 5u + k] * of_layer(share, k);
+            }
+        }
+    }
+    let left = 1.0 - min(covered, vec4(1.0));
+    let whole = 1.0 / max(covered, vec4(1.0));
     let s = ((t % params.size) + params.size) % params.size;
     for (var k = 0u; k < 5u; k += 1u) {
         var v = rows[own * 5u + k] * w;
         if found && w < 1.0 {
             v += rows[best_c * 5u + k] * (1.0 - w);
+        }
+        if params.kinds > 0u {
+            v = v * of_layer(left, k) + over[k] * of_layer(whole, k);
         }
         textureStore(map_out, s, k, v);
     }

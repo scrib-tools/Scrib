@@ -12,6 +12,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use crate::sites::Site;
 use crate::standin::StandinLook;
 use crate::{Error, Result};
 
@@ -25,6 +26,10 @@ pub const FORMAT: u32 = 1;
 /// the high side, on its foundation on the low one.
 // tunables: const (geometry of a stand-in, gone with the first real house)
 const FLOOR: f64 = 0.65;
+
+/// Trodden ground round a house, m.
+// tunables: const (a stand-in's surroundings, gone with the first real yard)
+const GRASS_GAP_M: f64 = 1.0;
 
 /// One house.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -97,6 +102,24 @@ impl Buildings {
             }
         }
         Ok(Self { looks: f.looks, all: f.buildings })
+    }
+
+    /// `sites` with every place that has houses here taken apart into them, each house its own footprint: what grows low
+    /// (grass) may stand between them, where a place's whole extent would lie bare.
+    #[must_use]
+    pub fn apart(&self, sites: Vec<Site>) -> Vec<Site> {
+        let mut by_site: BTreeMap<&str, Vec<&Building>> = BTreeMap::new();
+        for b in &self.all {
+            by_site.entry(&b.site).or_default().push(b);
+        }
+        let split = |s: Site| match by_site.get(s.key.as_str()) {
+            None => vec![s],
+            Some(houses) => houses
+                .iter()
+                .map(|b| Site { key: b.id.clone(), centre_m: b.at, footprint: b.corners().to_vec(), clearing_m: s.clearing_m.min(GRASS_GAP_M), ..s.clone() })
+                .collect(),
+        };
+        sites.into_iter().flat_map(split).collect()
     }
 
     /// Each house with the height of its floor on `ground(x, y)`.

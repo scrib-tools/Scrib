@@ -8,6 +8,7 @@ spacing_m = 8
 sea_level_m = 0
 geology = "ashmother_isle.geology.toml"
 species = "ashmother_isle.species.toml"
+cover = "ashmother_isle.cover.toml"
 # On the track beside Low Harbour (scrib-worldgen recipes/worlds/ashmother_isle/sites.toml).
 start_m = [-140, -2330]
 

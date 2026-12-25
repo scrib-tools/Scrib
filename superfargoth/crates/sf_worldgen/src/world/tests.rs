@@ -138,5 +138,5 @@ fn shipped_recipes_hold() {
             n += 1;
         }
     }
-    assert_eq!(n, 2);
+    assert!(n >= 3, "{n} worlds");
 }
