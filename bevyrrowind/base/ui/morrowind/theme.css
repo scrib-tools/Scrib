@@ -742,6 +742,7 @@
     --map-cover: rgb(226, 208, 168);
     --map-ink: rgb(20, 20, 26);
     --map-pin: rgb(176, 44, 34);
+    --map-plate: rgba(226, 208, 168, 0.8);
 }
 
 .sf-map-cover {
@@ -757,8 +758,14 @@
     border-color: var(--map-ink);
 }
 
+.sf-map-target {
+    border-color: var(--map-ink);
+}
+
+/* A strip of the paper under each name: the painted land may be as dark as the ink. */
 .sf-map-name {
     color: var(--map-ink);
+    background-color: var(--map-plate);
 }
 
 /* ---------------------------------------------------------------- rows that cannot be picked

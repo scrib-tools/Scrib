@@ -10,7 +10,7 @@ use super::{tests_chargen, tests_compose, tests_craft, tests_map};
 use crate::tests_services::{list_screen, trade_screen};
 use crate::{Legend, LegendKey, LegendShown, RestScreen, RestScreenModel, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView};
 
-fn legend_ui(device: Device) -> Ui {
+pub(super) fn legend_ui(device: Device) -> Ui {
     let mut ui = Ui::with(|app| {
         app.insert_resource(UiRegistryRes(registry_with_modal())).insert_resource(LegendShown(true));
     });
@@ -19,7 +19,7 @@ fn legend_ui(device: Device) -> Ui {
 }
 
 /// The words on screen, a button and what it does each; empty: no bar.
-fn line(ui: &mut Ui) -> Vec<String> {
+pub(super) fn line(ui: &mut Ui) -> Vec<String> {
     ui.frames(3);
     let Some(bar) = ui.world_mut().query_filtered::<Entity, With<Legend>>().iter(ui.world()).next() else { return Vec::new() };
     if !shown(ui, bar) {
