@@ -29,3 +29,5 @@ Your general rules are those of your first order: one builder at a time, narrow 
 
 Not yours: new generated trees (failed the owner's look, after version 1), ground layers, water, other scenes. The engine names no game. Everything here is seen in the two scenes only; nothing changes in Morrowind's own world.
 In the pull request: how to try each row, what the laptop must check with the install, and counts instead of words about the look.
+
+**Laptop, 25th 16:26, for `human-faces`:** Google's own fitter runs on six real Morrowind heads (final page for the owner about 17:00). 335 s a head at 500 steps, 833 s at 2,000, on 4 threads beside a build: so a head is fitted once, in a tool, never at bake time on a player's machine. The painted landmarks land on all six faces; the chin of head 1 sits about 12 px too high, the others' chins are unchecked. A quick fit of our own made every mouth too narrow: do not use one. Not covered: hair, beards, wrinkles, brows (one shape for all); fitted from the front only.
