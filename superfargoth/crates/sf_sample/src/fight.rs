@@ -101,6 +101,9 @@ pub struct Creature {
     /// What it has on it, found once it lies dead; without it, there is nothing to search.
     #[serde(default)]
     pub search: Option<Search>,
+    /// What killing it is to those who see it: an `sf.ai.fact_kind`; without it, nobody minds.
+    #[serde(default)]
+    pub deed: Option<RecordId>,
 }
 
 impl Creature {

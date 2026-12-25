@@ -213,3 +213,12 @@ item-bomb = Fizz bomb
 
 # Behind the loading screen.
 loading = Loading
+
+# What people remember of you (records/deeds.ron). { $teller }: who told them.
+person-cora = Cora
+person-dora = Dora
+person-emil = Emil
+hen-cora = That is my hen. It lays every day.
+hen-stranger = Good day.
+hen-saw = I saw you kill my hen.
+hen-heard = { $teller } says you killed a hen.

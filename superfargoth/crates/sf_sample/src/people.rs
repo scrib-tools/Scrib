@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::sf_interaction::Frame;
 use sf_interaction_bevy::{IndexChange, InteractionData};
+use sf_ids::ActorKey;
 use sf_level::{Material, Shape};
 use sf_physics::{BodyDesc, Layer, ShapeRef};
 use sf_physics_bevy::Physics;
@@ -15,7 +16,7 @@ use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 
 use crate::usable::{Usable, Usables};
-use crate::{ActiveLevel, items};
+use crate::{ActiveLevel, items, word};
 
 /// The record kind of a person.
 pub const PERSON_KIND: &str = "sample.person";
@@ -89,7 +90,8 @@ pub(crate) fn stand(
         usable.name = Some(person.name.clone());
         usables.0.push(usable);
         let interact = person.interact.clone();
-        let owner = commands.spawn((Name::new(id.to_string()), Standing { id, placement, person }, place, Visibility::default())).id();
+        let wits = word::wits(ActorKey(placement.0), height, at.pos, frame.rotation);
+        let owner = commands.spawn((Name::new(id.to_string()), wits, Standing { id, placement, person }, place, Visibility::default())).id();
         items::offer(&mut data, &mut index, (PERSON_KIND, &interact), placement, frame, owner);
     }
 }

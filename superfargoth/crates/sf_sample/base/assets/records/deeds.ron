@@ -1,0 +1,31 @@
+// What people remember of the player, and what they say of it (superfargoth/docs/specs/ai-memory.md, dialogue-recall.md). Try it: `cargo run -p
+// sf_sample gossip`. One more deed is one more `sf.ai.fact_kind`, its name as `deed` of a creature, and its lines.
+//   shareable       whether people pass it on; `max_hops`: through how many mouths at most (`ai.gossip.*` tunables: how fast).
+//   salience        how much it is worth telling, 0 to 1; `half_life_days`: until it is worth half as much, then it is forgotten.
+// A line's concept is Named("talk.recall.<deed>"), said instead of a greeting. `voice: Some(Saw)`: only who saw it says it;
+// Some(Heard): only who was told, and its words may use { $teller }. `once_per: Fact`: once for each deed.
+[
+  define(kind: "sf.ai.fact_kind", id: "sample/hen_killed", value: (shareable: true, max_hops: 3, salience: 0.8, half_life_days: 10.0)),
+
+  define(kind: "sample.person", id: "sample/cora", value: (name: "person-cora", interact: "sample/person", height: 1.7, radius: 0.3, material: Red)),
+  define(kind: "sample.person", id: "sample/dora", value: (name: "person-dora", interact: "sample/person", height: 1.6, radius: 0.3, material: Green)),
+  define(kind: "sample.person", id: "sample/emil", value: (name: "person-emil", interact: "sample/person", height: 1.8, radius: 0.3, material: Purple)),
+
+  // Said while they know nothing.
+  define(kind: "sf.dialogue.rule", id: "hen/cora", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/cora"], line: Some((topic: "greeting", response: "hen-cora")),
+  )),
+  define(kind: "sf.dialogue.rule", id: "hen/dora", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/dora"], line: Some((topic: "greeting", response: "hen-stranger")),
+  )),
+  define(kind: "sf.dialogue.rule", id: "hen/emil", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/emil"], line: Some((topic: "greeting", response: "hen-stranger")),
+  )),
+  // Anybody who knows of it.
+  define(kind: "sf.dialogue.rule", id: "hen/saw", value: (
+    concept: Named("talk.recall.sample/hen_killed"), voice: Some(Saw), line: Some((topic: "greeting", response: "hen-saw")),
+  )),
+  define(kind: "sf.dialogue.rule", id: "hen/heard", value: (
+    concept: Named("talk.recall.sample/hen_killed"), voice: Some(Heard), line: Some((topic: "greeting", response: "hen-heard")),
+  )),
+]

@@ -10,6 +10,7 @@ mod dev;
 mod door;
 mod fight;
 mod foreign;
+mod gossip;
 mod guide;
 mod host;
 mod items;

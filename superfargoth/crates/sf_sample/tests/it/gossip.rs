@@ -1,0 +1,94 @@
+//! Word gets round: the hen is killed before its owner's eyes, and who only heard of it says from whom; unseen, nobody knows.
+
+use sf_ai_bevy::memory::{AiMemory, AiMemorySettings};
+use sf_combat_bevy::Combatant;
+use sf_sample::Standing;
+
+use super::*;
+
+const WALK: KeyCode = KeyCode::CapsLock;
+
+/// `None`: the level's hen; else it stands there, and the player starts 4 m south of it.
+fn yard(hen: Option<&str>) -> Run {
+    let mut content = Content::load("gossip").expect("the level loads");
+    if let Some(at) = hen {
+        let text = BASE.text("assets/levels/gossip.ron").replacen("at: (0.0, 0.0, 1.0)", at, 1);
+        content.level = Level::parse(&text).expect("the level parses");
+    }
+    let mut run = Run::new(content);
+    run.app.world_mut().resource_mut::<AiMemorySettings>().swap_period_s = 1.0;
+    run.frames(60);
+    run
+}
+
+impl Run {
+    fn kill_the_hen(&mut self) {
+        let hen = self.creature(Vec3::new(0.0, 0.0, 1.0));
+        let z = self.at(hen).z;
+        assert!(self.until(&[KeyCode::KeyW, WALK], 400, |r| r.feet().z < z + 1.3), "stopped at {}", self.feet());
+        self.swing();
+        assert!(self.app.world().get::<Combatant>(hen).expect("a hen").fighter.dead(), "it lives, hit from {}", self.feet());
+    }
+
+    /// Through how many mouths each came to know of a deed.
+    fn knows(&mut self) -> Vec<(String, u8)> {
+        let world = self.app.world_mut();
+        let people: Vec<_> = world.query::<&Standing>().iter(world).map(|p| (p.id.to_string(), sf_ids::ActorKey(p.placement.0))).collect();
+        let (memory, settings) = (world.resource::<AiMemory>(), world.resource::<AiMemorySettings>());
+        let recall = memory.recall(settings, sf_rpg::GameTime::default()).expect("people remember here");
+        let mut all: Vec<_> = people.into_iter().filter_map(|(id, key)| Some((id, recall.store.known(key, &recall.rules).first()?.hops))).collect();
+        all.sort();
+        all
+    }
+}
+
+#[test]
+fn who_saw_it_says_so_and_who_heard_it_says_from_whom() {
+    let mut run = yard(None);
+    run.kill_the_hen();
+    run.frames(400);
+    assert_eq!(run.knows(), [("sample/cora".to_owned(), 0), ("sample/dora".to_owned(), 1), ("sample/emil".to_owned(), 2)]);
+    run.walk_to(KeyCode::KeyW, "Talk to Cora");
+    run.tap(KeyCode::KeyE);
+    assert_eq!(run.line(), "I saw you kill my hen.");
+    run.tap(KeyCode::Escape);
+    assert!(run.until(&[KeyCode::KeyA, WALK], 200, |r| r.feet().x < -1.0));
+    assert!(run.until(&[KeyCode::KeyW, WALK], 400, |r| r.feet().z < -5.2), "stopped at {}", run.feet());
+    run.walk_to(KeyCode::KeyD, "Talk to Dora");
+    run.tap(KeyCode::KeyE);
+    assert_eq!(run.line(), "Cora says you killed a hen.");
+}
+
+#[test]
+fn unseen_nobody_ever_knows() {
+    // Behind Cora's back.
+    let mut run = yard(Some("at: (-12.0, 0.0, -20.0)"));
+    let hen = run.creature(Vec3::new(-12.0, 0.0, -20.0));
+    let player = run.player;
+    run.app.world_mut().write_message(sf_combat_bevy::CombatantDied { who: hen, killer: Some(player) });
+    run.app.world_mut().get_mut::<ActionBody>(player).expect("a body").loco.position = WorldPos::from_f64(bevy::math::DVec3::new(-12.0, 0.1, -18.5));
+    run.frames(400);
+    assert!(run.knows().is_empty(), "{:?}", run.knows());
+    run.app.world_mut().get_mut::<ActionBody>(player).expect("a body").loco.position = WorldPos::from_f64(bevy::math::DVec3::new(0.0, 0.1, -1.5));
+    run.frames(30);
+    run.walk_to(KeyCode::KeyW, "Talk to Cora");
+    run.tap(KeyCode::KeyE);
+    assert_eq!(run.line(), "That is my hen. It lays every day.");
+}
+
+#[test]
+fn a_save_remembers_what_people_know() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let mut run = Run::saving(Content::load("gossip").expect("the level loads"), Some(folder.path()));
+    run.frames(60);
+    run.kill_the_hen();
+    let knew = run.knows();
+    assert_eq!(knew, [("sample/cora".to_owned(), 0)]);
+    run.tap(KeyCode::F5);
+    run.frames(60);
+    run.app.world_mut().resource_mut::<AiMemory>().store = sf_ai::memory::MemoryStore::default();
+    assert!(run.knows().is_empty());
+    run.tap(KeyCode::F9);
+    run.frames(120);
+    assert_eq!(run.knows(), knew);
+}

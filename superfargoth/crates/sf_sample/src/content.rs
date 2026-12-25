@@ -94,6 +94,7 @@ impl ContentAdapter for Kinds {
     fn register_kinds(&self, db: &mut RecordDb) {
         sf_tunables_bevy::presets::register_kinds(db).expect("no other adapter registers the tunable kinds");
         sf_interaction_bevy::sf_interaction::data::register_kinds(db).expect("no other adapter registers the interaction kinds");
+        sf_ai::memory::FactKinds::register(db).expect("no other adapter registers the kinds of deed");
         db.register_serde::<Item>(ITEM_KIND).expect("no other adapter registers the item kind");
         db.register_serde::<Person>(PERSON_KIND).expect("no other adapter registers the person kind");
         db.register_serde::<Creature>(CREATURE_KIND).expect("no other adapter registers the creature kind");
