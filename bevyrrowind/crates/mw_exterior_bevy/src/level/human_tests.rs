@@ -163,7 +163,10 @@ fn every_slider_reaches_the_person_who_is_shown() {
     assert_eq!(moved, (9, 1), "six for every body, three for a converted one; the mouth");
     // The others stay as the file has them.
     let world = app.world_mut();
-    let others: Vec<_> = world.query_filtered::<&Human, Without<Adjusted>>().iter(world).map(|h| h.shape.0.clone()).collect();
+    let mut others: Vec<_> = world.query_filtered::<(&Human, &Transform), Without<Adjusted>>().iter(world).map(|(h, at)| (at.translation.x, h.shape.0.clone())).collect();
+    // A query has an order of its own; the level's is from left to right.
+    others.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let others: Vec<_> = others.into_iter().map(|(_, shape)| shape).collect();
     assert_eq!(others, level().humans[1..].iter().map(|h| h.shape.clone()).collect::<Vec<_>>());
 }
 
