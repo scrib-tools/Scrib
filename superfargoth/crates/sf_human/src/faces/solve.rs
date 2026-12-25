@@ -6,6 +6,7 @@ use glam::{Mat3, Quat, Vec3};
 
 use super::colours::colours;
 use super::likeness::{Likeness, source};
+use super::marks::marks;
 use super::old::{Hit, Solid, bounds, nearest_shares};
 use super::picture::Eye;
 use super::{FaceRule, FittedHead, Marks, OldHead, OldHeadError, Place};
@@ -265,10 +266,13 @@ impl<'a> Fitter<'a> {
         }
         #[expect(clippy::cast_possible_truncation, reason = "a weight")]
         let numbers = self.names.iter().cloned().zip(best.z.iter().map(|z| *z as f32)).collect();
+        let colours = colours(self, old, solid, best.seat, &place, &best.z, &mut notes);
+        let marks = colours.get("skin").and_then(|tone| marks(self, old, solid, best.seat, &place, &best.z, *tone, &mut notes));
         Ok(Likeness {
             source,
             numbers,
-            colours: colours(self, old, solid, best.seat, &place, &best.z, &mut notes),
+            colours,
+            marks,
             size: best.seat.size,
             sure: self.sure(best.matrix).ok_or(FitError::NoAnswer)?,
             error,
@@ -300,6 +304,13 @@ impl<'a> Fitter<'a> {
     /// The person's skin with these numbers, by places of [`Self::triangles`].
     pub(super) fn skin_of(&self, z: &[f64]) -> Vec<Vec3> {
         self.skin_all.iter().map(|m| m.at(z)).collect()
+    }
+
+    /// The model's vertices, by places of [`Self::skin_of`].
+    pub(super) fn vertices(&self) -> Vec<usize> {
+        let mut out = vec![0; self.skin_all.len()];
+        self.place.iter().for_each(|(&v, &i)| out[i] = v);
+        out
     }
 
     pub(super) fn names(&self) -> &[String] {

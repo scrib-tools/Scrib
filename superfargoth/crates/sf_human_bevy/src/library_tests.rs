@@ -43,7 +43,7 @@ fn has(model: &HumanModel) -> bool {
 
 fn made(library: &HumanLibrary, tall: f32) -> Made {
     let shape = HumanShape(vec![("quux_tall".to_owned(), tall)]);
-    make(library, Wish { model: "quux".to_owned(), shape, worn: Vec::new(), member: None, on: None, version: 0 }).unwrap()
+    make(library, Wish { model: "quux".to_owned(), shape, worn: Vec::new(), member: None, head: None, on: None, version: 0 }).unwrap()
 }
 
 #[test]
@@ -119,6 +119,34 @@ fn a_found_face_is_read_by_the_name_of_its_head() {
     let text = r#"(source: "x", numbers: [("face_000", 1.5), ("face_001", -9.0)], colours: {}, size: 1.0, sure: 0.5, error: (0.0, 0.0), fits: true, farthest: 2.0, notes: [])"#;
     std::fs::write(tmp.path().join("faces/zz old head.face.ron"), text).unwrap();
     let library = folder(tmp.path(), &model(), None);
-    assert_eq!(library.face("zz old head").unwrap().0, [("face_000".to_owned(), 1.5), ("face_001".to_owned(), -2.0)]);
+    assert_eq!(library.face("zz old head").unwrap().shown().0, [("face_000".to_owned(), 1.5), ("face_001".to_owned(), -2.0)]);
     assert!(library.face("nobody").is_err() && library.face("../quux").is_err() && HumanLibrary::default().face("zz old head").is_err());
+}
+
+/// Its colour and marks are on the person, its numbers in the shape; one that is not there is told, and the person is shown.
+#[test]
+fn a_person_wears_the_skin_and_the_marks_of_its_head() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join("faces")).unwrap();
+    let model = model();
+    let marked = model.surfaces.iter().find(|s| s.name == "skin").map(|s| model.corners[s.triangles[0][0] as usize].vertex).unwrap();
+    let text = format!(
+        r#"(source: "x", numbers: [("legs", 1.0)], colours: {{"skin": (0.4, 0.3, 0.2)}}, marks: Some((vertices: {}, at: [({marked}, (64, 64, 64))])), size: 1.0, sure: 0.5, error: (0.0, 0.0), fits: true, notes: [])"#,
+        model.positions.len()
+    );
+    std::fs::write(tmp.path().join("faces/zz.face.ron"), text).unwrap();
+    let library = folder(tmp.path(), &model, None);
+    let with = |head: Option<&str>, own: &[(&str, f32)]| {
+        let shape = HumanShape(own.iter().map(|(n, w)| ((*n).to_owned(), *w)).collect());
+        make(&library, Wish { model: "quux".to_owned(), shape, worn: Vec::new(), member: None, head: head.map(str::to_owned), on: None, version: 0 }).unwrap()
+    };
+    let (plain, worn, own, lost) = (with(None, &[]), with(Some("zz"), &[]), with(Some("zz"), &[("legs", 0.0)]), with(Some("nobody"), &[]));
+    let skin = |m: &Made| m.parts.iter().find(|p| p.surface == "skin").map(|p| (p.look.color, p.own, p.mesh.contains_attribute(bevy_mesh::Mesh::ATTRIBUTE_COLOR))).unwrap();
+    assert!(worn.told.is_empty(), "{:?}", worn.told);
+    let (color, is_own, marks) = skin(&worn);
+    assert!(is_own && marks && color.iter().zip([0.4, 0.3, 0.2]).all(|(a, b)| (a - b).abs() < 1e-5), "{color:?}");
+    assert!(!skin(&plain).1 && !skin(&plain).2);
+    assert!((worn.joints[0].y - plain.joints[0].y).abs() > 1e-3, "the numbers of the face");
+    assert_eq!(own.joints[0], plain.joints[0], "the person's own weight wins");
+    assert!(lost.told.iter().any(|t| t.contains("nobody")) && skin(&lost) == skin(&plain));
 }

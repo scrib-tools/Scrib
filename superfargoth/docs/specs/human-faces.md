@@ -52,6 +52,17 @@ what it does not say stays the average person's.
 **Colours.** A colour is a record line: a name, the points it is read around, a radius, which share of the light to dark texels counts. Each point goes from the new face to the old mesh, its picture is read there. Skin takes the middle,
 brows the dark, so painted shadows do not count as skin. Read in linear light.
 
+## Painted marks
+Way B, the owner's choice: brows, lips, scars and tattoos lie faintly on the new skin (`faces/marks.rs`, `marks` in the record). At each vertex of the face the old picture is read as a share of the
+skin's colour. Paint is told from painted light as in a retinex: the logarithm of the picture less the logarithm of its surroundings
+([GIMP `contrast-retinex.c`](https://github.com/GNOME/gimp/blob/master/plug-ins/common/contrast-retinex.c), opened 2026-12-25; the idea, no code of it).
+- Its known fault is a light rim beside dark places. So the surroundings are averaged twice, the second time over their lighter part.
+- Only lightness is taken out, never hue: green paint stays green, however wide it is.
+- What is weaker than `quiet` is noise, the rest is kept by `strength` and ends at `most`. Around the eyes nothing is taken: the painted eye would lie on real lids.
+- One colour for each vertex, no picture: the head has 17,821 of them ([`README_BODY.md`](https://github.com/google/GNM/blob/main/gnm/shape/README_BODY.md)).
+
+A person with `Human::head` has the head's skin colour on all toned skin, with the differences between face, hands and body of its people, and the marks over it. A person's own `shape` wins over the found numbers.
+
 ## A head fitted elsewhere
 On six real heads Google's own fitter (its points and its losses, from one picture of the front) gave faces the owner knew again; our own quick fit made every mouth too narrow (laptop, 2026-12-25).
 Its result is a head of Google's **head** model, whose numbers mean nothing for the **body** model: `README_BODY.md` "Compatibility", read at 69a73d4, says so, and that the body's
@@ -68,14 +79,15 @@ A text file beside the head, optional. Names: a `sf.human.point`, or `head#1234`
 The last form is for detectors and for clicking by hand.
 
 ## The file (`<head>.face.ron`)
-`source` (hash of head, points, model and records: `is_for` says when it is old), `numbers`, `colours` (linear), `size`, `sure`, `error`, `fits`, `notes`. A person's file names its head; hair and beard stay parts.
+`source` (hash of head, points, model and records: `is_for` says when it is old), `numbers`, `colours` (linear), `marks`, `size`, `sure`, `error`, `fits`, `notes`. A person's file names its head; hair and beard stay parts.
 
 ## Open
 - **No real head and no real model has been opened by this.** Proven on a made-up head with six numbers, 4.6 mm from the average face: found again to 0.14 mm from 2,300 triangles
   without points, the same from a head turned away with five points; from 196 triangles nearer than the average, but its nose is lost (the polygons jump over it). So points matter most for few polygons.
 - `sure` counts what the corners could tell when they are right; it does not know that a detail was between two corners. It is too good for coarse heads (0.92 for the 196 triangles).
-- Painted features (wrinkles, tattoos, a painted eye line) are not in the shape. Whether they come over is the page's question.
+- Painted features (wrinkles, tattoos, a painted eye line) are not in the shape. They come over as colour only ("Painted marks").
 - An old head with an open mouth or a painted smile: expression is not solved, it goes into the shape.
 - `gap` on the real body is not known: its face numbers are what is left beside its bones and build, so a very wide or long skull may not be reached.
-- Way B, the painted marks laid over new skin, is not built.
+- A sharp painted shadow is not told from paint and comes along as dirt. Wide dark paint loses its darkness in the middle, not its hue.
+- The iris' colour is read and not used: the eye's look is named by surface (`human.ron`), one for all people. Fine wrinkles are thinner than the vertices are apart.
 - Size: the old head may be larger than life. `size` is written, not used: whether a game keeps large heads is `human-races`' choice.

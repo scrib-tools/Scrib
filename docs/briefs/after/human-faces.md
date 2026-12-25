@@ -10,13 +10,17 @@
    own script for the six already works, let it write the same file: lines `v x y z`, the head model's vertices for the found identity with no expression, no turn.
 4. Step 2 again: heads with a `.fitted.obj` print `fitted head, gap N mm`, the others `OWN FIT`. A gap over about 2 mm (a guess) = our body cannot make that face: say which heads.
 5. Show the owner `target/human/faces/page.html`. In the game: `head: "<name of the file without .face.ron>"` beside `model: "gnm_body"` in `bevyrrowind/base/levels/human.ron`, then `scene level-human` (camera `head`).
-   Colours are in the file but not yet on the person.
+   The person has the head's skin colour, and its brows, lips and scars faintly on the skin. Files made before 25 December, 20:00 have no marks: step 2 writes them anew.
 
 Built: `sf_human/src/faces/fitted.rs` (spec "A head fitted elsewhere"), `HumanLibrary::face`, the word `head` of a level's `humans`. On the made-up head of 196 triangles whose nose our own fit loses, the
 right face is found again to under 0.5 mm. Nothing of it has seen a real head. No person of the game wears such a face yet.
 
 **In `claude/after` since 87c4a500f** (25th, 19:35 Bangkok). Green there or one merge before: 28 named tests of the four crates, clippy of the five with all targets. CI has not run on it yet.
 huggingface.co was still refused for the cloud session that wrote this (403, about 18:40 Bangkok), although the owner said yes: with it open, a cloud session can run the converter and the script itself.
+
+**Skin colour and painted marks (25th, about 20:00):** `Human::head` names a head; `faces/marks.rs` tells paint from painted light (spec, "Painted marks"). All numbers of `marks` in `human_faces.ron` are guesses.
+Look at the page first: too dirty = `quiet` up or `strength` down; brows too weak = `strength` up. The page shows the marks too. Tested on the made-up head only, no real one; nobody has seen it.
+TESTSTATE
 
 **The text below is from the afternoon; the choice on its page is made (B).**
 
@@ -46,7 +50,7 @@ CI never ran; `cargo hakari` and `cargo deny` are not installed in the cloud (ne
 
 **Waits (15:00) for** the converter: it does not exist yet, so the command above cannot run. Asked for in `human-core.md`.
 
-**Next:** the five steps above; the found colours on the person's skin, brows, lips and eyes (`human-looks` has the materials); the painted marks (way B, chosen); then a named person's record names its `.face.ron`, and Morrowind's set-up runs the fit as a bake step (today it is a tool); a `.glb` front end for heads of other games.
+**Next:** the five steps above; the found iris colour on the eye (a look of `looks.ron` by nearest colour; Dark Elves need a red one); then a named person's record names its `.face.ron`, and Morrowind's set-up runs the fit as a bake step (today it is a tool); a `.glb` front end for heads of other games.
 
 Lines to add. CHANGELOG: "Old heads to faces of the ready-made human: the fit, its file and a comparison page (`sf_human::faces`, tool `old_faces`); not in the game." Ledger: none (nothing measured on real data).
 
