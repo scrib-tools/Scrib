@@ -1,0 +1,60 @@
+--- a/superfargoth/crates/sf_ui_screens/src/craft_screen.rs	2026-12-25 05:39:35.966151476 +0000
++++ b/superfargoth/crates/sf_ui_screens/src/craft_screen.rs	2026-12-25 05:39:35.968319520 +0000
+@@ -424,17 +424,10 @@
+         let c = &mut commands;
+         let screen = kit::full_screen(c, root, "sf-craft", "", &colors);
+         let list = kit::list(c, screen.body, "sf-craft-items", SHARES[0]);
+-<<<<<<< HEAD
+         let middle = kit::list(c, screen.body, "sf-craft-detail", SHARES[1]);
+-        let right = kit::list(c, screen.body, "sf-craft-right", SHARES[2]);
+-        let holder = |c: &mut Commands, name, parent| {
+-            c.spawn((part(name), Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..Node::default() }, ChildOf(parent))).id()
+-=======
+-        let detail = kit::list(c, screen.body, "sf-craft-detail", SHARES[1]);
+         let (right, end) = column_with_end(c, screen.body, ["sf-craft-right", "sf-craft-made"], SHARES[2]);
+-        let holder = |c: &mut Commands, name| {
+-            c.spawn((part(name), Section, Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..Node::default() }, ChildOf(right))).id()
+->>>>>>> origin/claude/ui
++        let holder = |c: &mut Commands, name, parent| {
++            c.spawn((part(name), Section, Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..Node::default() }, ChildOf(parent))).id()
+         };
+         let detail = holder(c, "sf-craft-about", middle);
+         let taste = c.spawn((framed_button("sf-craft-taste", "", &colors), ChildOf(middle))).id();
+diff --git a/bevyrrowind/crates/mw_rpg_bevy/Cargo.toml b/bevyrrowind/crates/mw_rpg_bevy/Cargo.toml
+index 6afc7f676..709557749 100644
+--- a/bevyrrowind/crates/mw_rpg_bevy/Cargo.toml
++++ b/bevyrrowind/crates/mw_rpg_bevy/Cargo.toml
+@@ -66,6 +66,7 @@ mw_world.workspace = true
+ # Script AI pushes onto the actors' directive stacks and the AI reads (`script_ai`, MA2c2); already
+ # in the graph through `mw_scripts_bevy` -> `mw_player_bevy`.
+ mw_walkers_bevy.workspace = true
++sf_people_bevy.workspace = true
+ # Overlay `stats` blobs (`stats`).
+ postcard.workspace = true
+ # Where what the player drops lands, and the step out of the bag (`item_drop`); already in the graph through `mw_player_bevy`.
+diff --git a/bevyrrowind/crates/mw_rpg_bevy/src/dialogue/talk_camera.rs b/bevyrrowind/crates/mw_rpg_bevy/src/dialogue/talk_camera.rs
+index 35b64033b..d27407980 100644
+--- a/bevyrrowind/crates/mw_rpg_bevy/src/dialogue/talk_camera.rs
++++ b/bevyrrowind/crates/mw_rpg_bevy/src/dialogue/talk_camera.rs
+@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
+ use bevy_math::Vec3;
+ use bevy_transform::components::{GlobalTransform, Transform};
+ use mw_game_core::player::PlayerBody;
+-use mw_walkers_bevy::performer::WalkerBody;
++use sf_people_bevy::performer::WalkerBody;
+ use sf_action_bevy::ActionBody;
+ use sf_ai_bevy::Perceivable;
+ use sf_camera_bevy::{CameraSystems, CameraTalk, PlayerCamera};
+diff --git a/bevyrrowind/crates/mw_rpg_bevy/src/dialogue/talk_camera_tests.rs b/bevyrrowind/crates/mw_rpg_bevy/src/dialogue/talk_camera_tests.rs
+index bd07769bd..9703f4af5 100644
+--- a/bevyrrowind/crates/mw_rpg_bevy/src/dialogue/talk_camera_tests.rs
++++ b/bevyrrowind/crates/mw_rpg_bevy/src/dialogue/talk_camera_tests.rs
+@@ -4,7 +4,7 @@ use std::sync::Arc;
+ 
+ use bevy_app::Update;
+ use mw_rpg::NoSheets;
+-use mw_walkers_bevy::performer::Part;
++use sf_people_bevy::performer::Part;
+ use sf_controller::{Locomotion, MoverParams};
+ use sf_ai::PerceptTarget;
+ use sf_coords::WorldPos;
