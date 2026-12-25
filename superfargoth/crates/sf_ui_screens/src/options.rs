@@ -1275,7 +1275,8 @@ pub(crate) fn spawn_options(
 /// The acts under the rows: Reset page, Apply, Revert, and the text of Apply's key. Apply and Revert are hidden until something is
 /// staged; they stand after the one that is always there, so nothing moves when they come and go.
 fn spawn_acts(commands: &mut Commands, side: Entity, labels: &ScreenLabels, colors: &ScreenColors) -> ([Entity; 3], Entity) {
-    let foot = Node { flex_shrink: 0.0, column_gap: text_px(GAP[1]), ..Node::default() };
+    // With the column's own gap, that of a group: a row cut by the list's end does not touch a button.
+    let foot = Node { flex_shrink: 0.0, margin: UiRect::top(text_px(GAP[2] - GAP[1])), column_gap: text_px(GAP[1]), ..Node::default() };
     let foot = commands.spawn((part("sf-options-acts"), foot, ChildOf(side))).id();
     let acts = [
         ("sf-options-reset", &labels.reset_page, OptionsPart::ResetPage, Display::Flex),

@@ -329,7 +329,8 @@ pub(crate) fn spawn_keybinds(
         c.spawn((part("sf-keybinds-header-reset"), share(SHARES[3]), ChildOf(header)));
         let rows = kit::list(c, table, "sf-keybinds-rows", 1.0);
 
-        let foot = Node { flex_shrink: 0.0, align_items: AlignItems::Center, column_gap: text_px(GAP[2]), ..Node::default() };
+        // With the column's own gap, that of a group: a row cut by the list's end does not touch the button.
+        let foot = Node { flex_shrink: 0.0, margin: UiRect::top(text_px(GAP[2] - GAP[1])), align_items: AlignItems::Center, column_gap: text_px(GAP[2]), ..Node::default() };
         let foot = c.spawn((part("sf-keybinds-foot"), foot, ChildOf(table))).id();
         let (reset_all, _) = spawn_framed_button(c, Some(foot), "sf-keybinds-reset-all", labels.reset_all.clone(), &colors);
         c.entity(reset_all).insert(KeybindCell(KeybindCellKind::ResetAll));
