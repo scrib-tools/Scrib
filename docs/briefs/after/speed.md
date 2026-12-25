@@ -11,6 +11,9 @@ Source for the technique: Bevy's `RenderAssetBytesPerFrame` (`bevy_render/src/re
 step earlier. Unity's and Epic's manuals could not be opened from here.
 
 Proof: counts in headless tests (`sf_arrivals_bevy`, `sf_world_bevy` `tests_arrivals.rs`). No frame time claimed. CI never ran on it.
+Also green: clippy of the five crates, the loaders' named tests, `check` of `mw_exterior_bevy`, `sf_sample`, `sf_lod_bevy`, `sf_scene_bevy`.
+
+MERGED: claude/after-speed-reveal
 
 Not covered: `.dds` and `.tga` (Bevy's loader), the far field's and precombines' files, the static scene's upload of a cell (one item).
 
@@ -20,6 +23,10 @@ Not covered: `.dds` and `.tga` (Bevy's loader), the far field's and precombines'
 
 ## Next
 `speed-idle` (BG-565), `speed-memory` (BG-574), `speed-warm` (W4b3, W5), `speed-buffers` (F4b, F5): not begun.
+
+Cloud machine: `apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev` first; the tests of `sf_texture_bevy` link on
+Linux only with `cargo_turn.sh rustc -p sf_texture_bevy --lib --profile test -- -C link-arg=-lstdc++`.
+Seen, not ours: `tools/tunables-catalog.mjs --check` fails on `claude/after`, `character.human.enabled` (`sf_human`) is not in `CATALOG`.
 
 ## Lines for the ledger (streaming)
 2026-12-25 | Arrival gate for loads and spread reveal of near cells, both opt-in | headless counts only | built, off; waits for `ab` on the laptop | `docs/wiki/engine/streaming.md`
