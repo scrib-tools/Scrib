@@ -21,6 +21,8 @@ mod standing;
 
 #[cfg(test)]
 mod app_tests;
+#[cfg(test)]
+mod idle_tests;
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_camera::visibility::VisibilitySystems;
@@ -102,8 +104,8 @@ fn add(app: &mut App) {
                 .before(EffectSystems::CompileEffects),
         )
         .add_systems(PostUpdate, (
-                (pool::take, pool::show, standing::stand.run_if(standing::any), pool::soft, pool::lands).chain().in_set(FxSystems::Run),
+                // The first two rest while nothing is asked for and nothing runs, the third while nothing stands.
+                (pool::take.run_if(pool::asked), pool::show.run_if(pool::runs), standing::stand.run_if(standing::any), pool::soft, pool::lands).chain().in_set(FxSystems::Run),
                 (pool::births, standing::warm).after(EffectSystems::TickSpawners),
-            ),
-        );
+            ));
 }

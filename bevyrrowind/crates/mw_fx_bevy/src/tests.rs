@@ -145,10 +145,11 @@ fn a_bad_file_leaves_the_last_good_one() {
 }
 
 #[test]
-fn off_until_the_tunable_says_so() {
+fn on_in_the_game_and_the_tunable_stops_it() {
     let mut app = game(Some(Arc::new(with(&effect("1.0, 2.0")))));
     app.update();
-    assert!(!app.world().resource::<FxSettings>().enabled);
+    assert!(app.world().resource::<FxSettings>().enabled);
+    tune(&mut app, "fx.enabled", "false");
     assert_eq!(play(&mut app, "made_up_puff"), 0);
     tune(&mut app, "fx.enabled", "true");
     assert_eq!(app.world().resource::<FxStats>().running, 0, "what was asked for while it was off does not start later");

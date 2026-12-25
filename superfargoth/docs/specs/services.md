@@ -235,26 +235,22 @@ Item, stat and clock changes produce their own events (`ItemsChanged`, `SkillRai
 
 ### Screens
 
-**Trade screen** (`sf_ui_screens::TradeScreen`, logic `sf_rpg_ui::TradeView`): the container screen's layout
-and parts (two `InventoryView` grids, tooltip, quantity dialog, drag ghost, LB/RB pane switch), plus:
+Both fill the window (`kit::full_screen`, ui-style.md) and have no Close or Cancel button: Back is a key.
 
-- Each pane filters by `sells`/`buys`; stacks the provider will not buy show greyed with the reason in the tooltip
-  (Skyrim hides them; greying teaches what a merchant takes).
-- A `price` column/badge on every row, from the host's quotes (`ItemRow` gains `price: Option<i64>`; the inventory
-  view's "barter prices" gap, ui.md U5).
-- A **deal bar** between the panes: staged lines per side (moving a stack "stages" it: the grid shows it in the
-  bar, the source count drops), totals, player and merchant gold, the resulting balance, Accept, Cancel. A or click
-  stages a whole stack, X asks how many, drag works as in the container screen.
-- Haggle (only when `TradeConfig::haggle`): an offer stepper on the balance (d-pad left/right by 1, LB/RB-held by
-  10%), reset button. Off: the balance is fixed, Accept always settles if money allows.
-- Refusals show as a toast on the bar ("not enough gold", "merchant can't afford", the haggle refusal line).
+**Trade screen** (`sf_ui_screens::TradeScreen`, logic `sf_rpg_ui::TradeView`), three equal columns:
 
-**Service list screen** (`sf_ui_screens::ServiceListScreen`, logic `sf_rpg_ui::ServiceListView`; `ListTexts`: a list's own
-words for "nothing here" and "bought"): a title,
-player gold, a `sf_ui::VirtualList` of entries (label, detail line, price; disabled rows keep their tooltip and
-reason, as OpenMW keeps the tooltip on greyed buttons), A buys. Entries with lasting or costly effects
-(`Teleport`, `PassTime` over 1 hour) ask for confirmation first (modern flow; Morrowind buys on click). A purchase
-with `PassTime` shows the clock-advance progress (training's 2-hour bar) the host drives.
+- Left the provider's stock, right the player's items, each with its gold in the heading. A row: picture, name (and how many), the host's quote. A stack that is
+  not traded or wholly in the deal is dead text that says so in the place of its price, and can still be focused (Skyrim hides them; this teaches what a merchant takes).
+- Middle, top: the last focused item (picture, line, weight, value, numbers) in a fixed share of the height, so nothing under it moves.
+- Middle, below: what is bought and sold, each side with its total (scrolls); then always in sight the balance, gold left, one line for what stops the deal, Reset, Accept.
+- A or click stages a whole stack or takes a line back, X asks how many, a drag onto the deal or the other side does the same as A.
+- Haggle (only when `TradeConfig::haggle`): `-` and `+` beside the balance (left/right by 1, LB/RB by 10%); `+` makes the sum shown larger. Off: the balance is fixed.
+- Refusals ("not enough gold", "merchant can't afford", the haggle line) stay until something else is staged.
+
+**Service list screen** (`sf_ui_screens::ServiceListScreen`, logic `sf_rpg_ui::ServiceListView`): rows (picture, name, price) at the left, the focused one at the right
+(why not, what one gets, price, gold left), one line under both for the last purchase. `ListTexts`: a list's own words for "nothing here", "bought", Confirm (`act`) and
+a `note` said of every row; `ServiceListScreen::pictures` is the host's. Entries with lasting or costly effects (`Teleport`, `PassTime` over 1 hour) ask first
+(modern flow; Morrowind buys on click). A purchase with `PassTime` shows the progress (training's 2-hour bar) the host drives.
 
 Both screens send intents only; the host applies and re-quotes. Themes style them through `sf-trade-*` and
 `sf-service-*` parts next to the existing `sf-inventory-*` ones.

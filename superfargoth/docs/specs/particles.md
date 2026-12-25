@@ -77,7 +77,7 @@ frame's order. `Rate` or `PerMetre` at `World` without a key: refused, logged. `
   New on a seat: `steady()` births with an age, the life weighted by its length. Gone: its mask bit, the particles die.
   Gets what plays leave of the budget.
 
-Tunables (`Group::Effects`, Live, `Guess`): `fx.enabled` false (master; the level sets it), `fx.amount` 1, `fx.distance_scale` 1,
+Tunables (`Group::Effects`, Live, `Guess`): `fx.enabled` true (master; owner 2026-12-24), `fx.hits.enabled` true, `fx.spells` / `fx.water` / `fx.uses` `.enabled` false, `fx.amount` 1, `fx.distance_scale` 1,
 `fx.max_instances` 64, `fx.max_particles` 20000, `fx.anchor_reach_m` 500, `fx.sky_fill` 0.25, `fx.share_m` 12.
 
 ## Who asks

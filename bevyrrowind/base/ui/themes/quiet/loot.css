@@ -1,0 +1,106 @@
+/* Theme `quiet`: crate and body, amount box, tooltip, bag and worn view. Kept by lane `items`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
+   what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
+
+/* ---------------------------------------------------------------- crate and body, bag, worn view */
+
+.sf-carry-name,
+.sf-carry-delta,
+.sf-inventory-view-tab-name {
+    font-size: var(--text-title);
+}
+
+/* The one headline number of an item. */
+.sf-carry-number {
+    font-size: var(--text-number);
+}
+
+.sf-container-empty,
+.sf-carry-line,
+.sf-carry-facts,
+.sf-carry-tab-name,
+.sf-carry-tab-word,
+.sf-carry-sort-name,
+.sf-carry-fit-name {
+    font-size: var(--text-body);
+}
+
+.sf-carry-count {
+    font-size: var(--text-small);
+}
+
+.sf-carry-weight,
+.sf-carry-money {
+    color: var(--quiet-muted);
+    font-size: var(--text-small);
+}
+
+/* A key beside what it turns (the views, the categories) looks as in the line of keys. */
+.sf-carry-key {
+    background-color: transparent;
+    outline-width: 1px;
+    outline-offset: -1px;
+    outline-color: var(--quiet-line);
+}
+
+.sf-carry-glyph {
+    color: var(--mw-normal);
+    font-size: var(--text-small);
+}
+
+/* ---------------------------------------------------------------- amount box, tooltip */
+
+/* Its edge is in the box itself (`amount.rs`). Solid: words lie behind it. */
+.sf-inventory-split {
+    padding: 0px;
+    background-color: var(--quiet-cell);
+}
+
+.sf-inventory-split-body {
+    background-color: transparent;
+}
+
+/* The number asked for: the size of an item's headline number above. */
+.sf-inventory-split-count {
+    color: var(--mw-header);
+    font-size: var(--text-number);
+}
+
+.sf-inventory-split-total {
+    color: var(--quiet-muted);
+    font-size: var(--text-body);
+}
+
+.sf-inventory-split-less,
+.sf-inventory-split-more {
+    font-size: var(--text-body);
+}
+
+.sf-inventory-split-less:hover,
+.sf-inventory-split-more:hover {
+    background-color: var(--quiet-hover);
+}
+
+.sf-inventory-split-bar {
+    background-color: var(--quiet-line);
+}
+
+.sf-inventory-split-bar .sf-bar-fill {
+    background-color: var(--quiet-muted);
+}
+
+.sf-inventory-split-thumb {
+    background-color: var(--mw-normal);
+}
+
+.sf-tooltip-name {
+    color: var(--mw-header);
+    font-size: var(--text-body);
+}
+
+.sf-tooltip-line.better {
+    color: var(--quiet-better);
+}
+
+.sf-tooltip-line.worse {
+    color: var(--quiet-worse);
+}

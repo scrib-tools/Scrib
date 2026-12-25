@@ -1,15 +1,20 @@
 # After particles: rain, smoke and fire on the GPU system
 
+**To test (scene `level-fire`, then Insert):**
+- Rain that lands: section "Rain", Weather to Rain, "Splashes, drips and mist where the rain lands" on. Look for splashes on ground and roof, drips from the roof's edge, none under it.
+- New flames and smoke: "New flames and smoke in place of the old". Look whether torch, fire and chimney look better than the old ones.
+- The old flames on the graphics card: the `mw.particles.gpu` switch. Look for no difference.
+
 State (2026-12-25): **row 1 built, off** (`mw.particles.gpu`). **Row 2 half**: soft edges and lamp light in the engine, smoke, **a torch and a campfire as files**,
 and **a record that puts them in place of the models' own** (`mw.particles.stand_ins`, off).
-**Row 3 built, off** (`weather.precip.landing` and `fx.enabled`): splashes, drops on water, drips, a storm's mist. **Row 4**: rain on `level-fire`.
+**Row 3 built, off** (`weather.precip.landing`): splashes, drops on water, drips, a storm's mist. **Row 4**: rain on `level-fire`.
 **Nobody has seen any of it, CI never ran on this branch, no milliseconds.** Headless tests alone (llvmpipe); that a real roof
 reaches the rain's births is not proven.
 
 ## Try
 `bevyrrowind scene level-fire`, Insert, section "Rain": Weather (Clear, Drizzle, Rain, Thunderstorm), "Splashes, drips and mist where the rain lands"
 (off at the start), "New effects at all" (on). Camera `roof`: a roof to walk under, a pool behind it.
-In the game, while it rains: console `fx.enabled true`, then `weather.precip.landing true`. Fire and smoke: `mw.particles.gpu true|false`; the new
+In the game, while it rains: console `weather.precip.landing true` (`fx.enabled` is on by itself since the blows' bursts). Fire and smoke: `mw.particles.gpu true|false`; the new
 torch and fire stand beside the old ones there (`fx.enabled`). Panel "New flames and smoke in place of the old": every old torch, the fire and the chimney at once.
 Values, all Guesses: `base/records/fx/rain_*.ron`; from which intensity on: `effects` in `base/weather/extra-presets.ron`.
 
@@ -38,7 +43,8 @@ their numbers: spec "Slices and tests", 8. Any object can carry one: `StandingFx
 - Rain cut by the budget stays away until asked again; drip splashes do not wait for their drop.
 - 25th, 09:30, on the merge of `main` 238dcb31e, green: `sf_fx`, `mw_fx_bevy` in full; `standing_tests` (also `--ignored`, llvmpipe), `gpu_particles`, `level::burning`;
   clippy of the five crates touched. Not run: `rich_tests`, the rest. `cargo deny` never. The cloud needs `apt-get install mesa-vulkan-drivers libwayland-dev libasound2-dev libudev-dev`.
-- Merges clean with `main`; against `claude/ui` six files: `sf_fx/src/settings.rs`, `sf_fx_bevy/src/{lib,app_tests}.rs`, wiki, ledger and spec of the particles.
+- 25th: `claude/after-hosts` (with the interface pass) is merged in; six conflicts cleared. The two halves of the effect system rest while nothing is asked for, standing
+  flames have their own check for it.
 
 ## Next
 1. On a machine with the install: `cargo test -p mw_assets --test emitters_install every_emitter_of_the_models -- --ignored --nocapture` lists every

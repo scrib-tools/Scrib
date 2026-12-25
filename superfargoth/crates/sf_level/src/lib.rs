@@ -30,6 +30,9 @@ mod land;
 mod land_tests;
 mod lights;
 mod mesh;
+mod repeat;
+#[cfg(test)]
+mod repeat_tests;
 mod scatter;
 #[cfg(test)]
 mod scatter_tests;
@@ -40,6 +43,7 @@ pub use effects::{EffectStands, StandingEffect};
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
+pub use repeat::Repeat;
 pub use scatter::{Clearing, Scatter, ScatterModel, ScatterSpecies};
 
 /// A level file.
@@ -64,6 +68,9 @@ pub struct Level {
     /// Content records the host places as it places them in its own world (see [`Placed`]).
     #[serde(default)]
     pub placed: Vec<Placed>,
+    /// Pieces of the level many times over (see [`Repeat`]). Empty once parsed: the copies are in `objects` and `placed`.
+    #[serde(default)]
+    pub repeat: Vec<Repeat>,
     /// Items the player holds equipped in this level (host item ids: a
     /// weapon, a shield), shown when the host draws them. Empty: the
     /// player's own equipment.
@@ -84,6 +91,9 @@ pub struct Level {
     /// first is the one readied. Empty: the player's own, as they have them.
     #[serde(default)]
     pub player_known: Vec<String>,
+    /// The view the player's camera starts in (they can still switch it). Left out: the host's own.
+    #[serde(default)]
+    pub player_view: Option<PlayerView>,
     /// Parametric point lights (the light-cost lab, see [`LightRig`]).
     #[serde(default)]
     pub lights: Option<LightRig>,
@@ -123,6 +133,13 @@ pub struct Level {
     /// (`sf_terrain`); the host decides how a terrain level collides.
     #[serde(default)]
     pub land_draw: LandDraw,
+}
+
+/// The view a level's player starts in ([`Level::player_view`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PlayerView {
+    FirstPerson,
+    ThirdPerson,
 }
 
 /// How a level's [`Land`] is drawn by the host.
@@ -610,13 +627,13 @@ pub enum LevelError {
 }
 
 impl Level {
-    /// Parses and validates a level file.
+    /// Parses and validates a level file, and writes out what it repeats.
     pub fn parse(text: &str) -> Result<Self, LevelError> {
-        let level: Self = ron::Options::default()
+        let file: Self = ron::Options::default()
             .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
             .from_str(text)?;
-        let problems = level.problems();
-        if problems.is_empty() { Ok(level) } else { Err(LevelError::Invalid { level: level.name, problems }) }
+        let name = file.name.clone();
+        file.built().map_err(|problems| LevelError::Invalid { level: name, problems })
     }
 
     /// Everything wrong with the level (empty when valid).

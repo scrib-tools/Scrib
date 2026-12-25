@@ -1628,7 +1628,7 @@
             hour: 12.0,
             description: "Touch lab (IN49b, IN34): a bell, a supply crate, a basin, a cookpot and a shrine in a row, a button that rings the bell, a lever that opens and closes a gate and one that is stuck; the player uses each through its prompt, and each does what its record says; south-east a crate, a barrel, a pot and a cup to break (C14); noon, clear",
             look_for: "each object shows its name and its action when aimed at; after a use a message, a sound or the thing it works says what happened; a refused use says why; the gate swings away from the row and stays as the lever left it; what the club breaks is gone and leaves its loot on the ground",
-            flags: ["--weather", "clear", "--set", "fx.enabled=true"],
+            flags: ["--weather", "clear", "--set", "fx.uses.enabled=true"],
             checks: ["IN-TOUCH", "IN-GESTURE", "IN-SCREEN", "IN-HELD", "IN-BREAK"],
         ),
         // ---- Furniture lab (levels/furniture-lab.ron, IN6; what moves: records/object_use.ron) ----
@@ -1735,9 +1735,8 @@
         (
             name: "level-first-person",
             level: "first-person",
-            camera: "start",
             hour: 12.0,
-            description: "First-person look: open floor, a hill, stairs, a corridor with a corner, a vault wall and a mantle block, drops of 1, 2 and 4 m; noon, clear. The scene opens on the free camera at the start: press F11 to drop the player under it, then Tab for first person. Insert opens the panel, whose first row switches the old and the new view",
+            description: "First-person look: open floor, a hill, stairs, a corridor with a corner, a vault wall and a mantle block, drops of 1, 2 and 4 m; noon, clear. You start on the ground in first person (Tab switches the view). Insert opens the panel, whose first row switches the old and the new view",
             look_for: "no body part or cut-open surface in view while walking, looking down, strafing and in the corridor; the body turns with the view; landings, steps and turns have weight; the new view beats the old",
             flags: ["--weather", "clear"],
             checks: ["FP-5"],

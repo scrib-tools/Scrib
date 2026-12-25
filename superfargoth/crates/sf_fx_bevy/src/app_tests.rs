@@ -565,3 +565,54 @@ mod landing_tests;
 
 #[path = "rich_tests.rs"]
 mod rich_tests;
+
+/// How much of an effect one sees against a wall of a plain colour in the same light: `FX_FILE` names a file of `sf.fx.effect` records (its whole path).
+/// A line per wall and moment: the area that differs by more than 10 of 255 levels, how much of it lies more than 0.35 m aside (where the
+/// back of who struck, seen from behind, no longer hides it), and the most any pixel differs.
+#[test]
+#[ignore = "measurement: needs a GPU adapter and FX_FILE"]
+fn how_much_a_burst_shows() {
+    let Ok(file) = std::env::var("FX_FILE") else { return };
+    let mut db = RecordDb::new();
+    sf_fx::register_kinds(&mut db).unwrap();
+    let source = db.add_source("file", &[]);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(sf_records::apply_record_file(&mut db, source, &text, sf_records::RecordFormat::Ron).unwrap().errors.is_empty());
+    let mut stage = Stage::new(vec![]);
+    // Two metres before the eye a pixel is a centimetre wide.
+    let near = WorldPos::from_f64(EYE + DVec3::new(0.0, 0.0, -2.0));
+    let effects: Vec<(String, EffectDef)> = db.iter::<EffectDef>().map(|(id, def)| (id.as_str().to_owned(), def.clone())).collect();
+    for (id, mut def) in effects {
+        for emitter in &mut def.emitters {
+            // Its own colour on screen, as the wall's: both in the same light.
+            emitter.light = Light::Glow { nits: 0.0, on_screen: 1.0 };
+        }
+        stage.set(&id, def);
+        for (wall, grey) in [("dark", 0.08), ("middle", 0.25), ("light", 0.5)] {
+            stage.app.insert_resource(ClearColor(Color::linear_rgb(grey, grey, grey)));
+            stage.run(120);
+            let empty = stage.shoot();
+            // The first one waits for its shaders.
+            let play = |stage: &mut Stage| {
+                let asked = PlayFx { dir: Vec3::Z, ..PlayFx::new(RecordId::new(&id), FxPlace::World(near)) };
+                stage.app.world_mut().write_message(FxRequest::Play(asked));
+            };
+            play(&mut stage);
+            stage.wait(1);
+            stage.run(120);
+            play(&mut stage);
+            let mut now = 0;
+            for frame in [3, 6, 12, 24, 36, 48] {
+                stage.run(frame - now);
+                now = frame;
+                let shot = stage.shoot();
+                let off = |(a, b): (&[u8; 4], &[u8; 4])| (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap_or(0);
+                let apart: Vec<u8> = shot.0.iter().zip(&empty.0).map(off).collect();
+                let shows: Vec<usize> = apart.iter().enumerate().filter(|(_, d)| **d > 10).map(|(i, _)| i % 240).collect();
+                let aside = shows.iter().filter(|x| x.abs_diff(120) > 35).count();
+                let most = apart.iter().max().unwrap();
+                eprintln!("{id} | {wall} wall | frame {frame} of 60 | {} cm2, {aside} aside | most {most}", shows.len());
+            }
+        }
+    }
+}
