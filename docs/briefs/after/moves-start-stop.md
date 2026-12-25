@@ -8,7 +8,6 @@ somebody sets off, the other steps. Both off: the feet slide, as today.
 Designs 1 and 2 of `superfargoth/docs/specs/foot-steps.md`, every animated body. Off in the game, on in the scene.
 - Stops: `sf_anim_graph/src/foot_steps.rs`, `anim.steps.on`, `min_m`, `time_s`, `height`, `height_max_m`.
 - Starts: `sf_anim_graph/src/instance/starts.rs`, `anim.steps.start_phase`, `start_swing`.
-Time, height and `start_swing` are guesses.
 
 Nobody has seen any of it; proven on a made-up body only.
 
@@ -22,7 +21,7 @@ fa7fb3317 (merge with `claude/after`): `sf_anim_graph` with `bake` 178 pass (3 i
 2. Design 3, first and last step out of the walk's own clip: **engine half built** (`sf_anim_graph/src/instance/parts.rs`, spec "Design of 3"), **the game's half not
    begun**, nothing to see. In this order:
    - Curves: `distance: Some(DistanceRules::new(Start | Stop))` for `@head` / `@tail` in `ClipPart::rules` (`mw_graphs/src/source.rs:76`) and `GroupInfo::rules`
-     (`mw_bake/src/anim.rs:306`), not for jump and knockout; raise the bake versions so old parts are cooked anew.
+     (`mw_bake/src/anim.rs:306`), not for jump and knockout, and raise the bake versions.
    - Metres: `AnimParamNames` (`sf_controller_bevy/src/lib.rs`, `feed_animators`) gets `way_left` (minus `sf_controller::stop_offset`'s length with
      `MoverParams::footing()` while the intent asks for no motion, else -1000) and `way_gone` (since it stood), times the inverse body scale; names in `mw_walkers_bevy` `walkers.rs:1227`.
    - Switch: a bool in `sf_anim_bevy/src/param_switch.rs` `SWITCH_TUNABLES` (`anim.steps.clip_parts`, false), named by a parameter's `switch` in the graph.
@@ -33,11 +32,11 @@ fa7fb3317 (merge with `claude/after`): `sf_anim_graph` with `bake` 178 pass (3 i
 3. `moves-slope`, `moves-first-person`, `moves-slide`: **not begun and free**. Slope: stairs have no test yet. `moves-slide` touches `people`'s parkour.
 
 ## Lines for the shared files
-- CHANGELOG: `2026-12-25 (animation): a body that stops or turns on its spot can step into its stance instead of sliding (anim.steps.on), and one that sets off starts on the foot that stands (anim.steps.start_phase); both off; scene level-steps, ANIM-24. Not seen in the game.`
+- CHANGELOG: `2026-12-25 (animation): a body that stops or turns on its spot can step into its stance instead of sliding (anim.steps.on), and one that sets off starts on the foot that stands (anim.steps.start_phase); both off; scene level-steps, ANIM-24.`
 - ROADMAP: settle steps and start on the right foot built, off, awaiting owner (ANIM-24); start / stop parts: engine half built, game rows open.
 - DECISIONS: `2026-12-25: a standing foot that must go elsewhere steps by a rule (Overgrowth's, ALS's threshold), so every rig has it (agents, owner to confirm).`
 
 ## For the laptop
 1. `bevyrrowind bake`, then `bash bevyrrowind/tools/owner_launch.sh scene level-steps` (questions: `visual-checks/anim.md`, ANIM-24).
 2. `bash bevyrrowind/tools/cargo_turn.sh test -p mw_exterior_bevy --lib foot_steps_tests -- --nocapture`: every NPC must begin steps; the test skips without the files.
-3. Do starts and stops in first person look calm with both on? The hips may dip while a foot waits.
+3. Do starts and stops in first person look calm with both on?
