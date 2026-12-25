@@ -55,6 +55,7 @@ their numbers: spec "Slices and tests", 8. Any object can carry one: `StandingFx
 3. One signal for a flame and its lamp's flicker. Two emitters with one picture at one place get two effects: see in 1 whether that happens.
 
 ## Lines to add
+- bugs.md BG-577: fixed 2026-12-25 in code, headless only: lit particles and the water's and shore's spray take the sky's light (`SkyIrradiance`, written by `sf_sky_bevy`) instead of a share of the low sun. It is the CPU estimate the lamps' shadows are weighed by (single scattering, errs low), not the picture surfaces read. The look at `scene level-fire`, Rain, 19:00 is open.
 - ROADMAP: `[~]` Morrowind's emitters on the GPU particles, and rain that lands: built, headless, off; awaiting the owner's look.
 - visual-checks: FX-2 (scene `level-fire`) awaits the owner; rain on it needs an entry of its own.
 - CHANGELOG: One text file says which new flame or smoke replaces a model's old one, by its picture and height (`mw.particles.stand_ins`, off). Effect files can say flames: noise that eats a card, a hot core, tongues that stand and lean. Rain can splash, drip from roofs and raise mist (`weather.precip.landing`, off). Smoke fades before walls and is lit by lamps (off).
