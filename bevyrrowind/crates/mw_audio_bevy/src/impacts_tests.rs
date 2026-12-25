@@ -102,10 +102,10 @@ fn a_blow_on_a_breakable_sounds_like_what_it_is_made_of() {
     assert_eq!(blow(&mut app, Some("wood")), [""; 0], "off by itself");
     app.world_mut().resource_mut::<ImpactsOn>().0 = true;
     for (material, sound) in [
-        (Some("wood"), "item weapon blunt down"),
-        (Some("clay"), "item misc down"),
-        (Some("glass"), "item potion down"),
-        (Some("cloth"), "item clothes down"),
+        (Some("wood"), "hit_wood"),
+        (Some("clay"), "hit_clay"),
+        (Some("glass"), "hit_glass"),
+        (Some("cloth"), "hit_cloth"),
         (Some("straw"), "item ingredient down"),
         (Some("no_record"), "item misc down"),
         (None, "item misc down"),

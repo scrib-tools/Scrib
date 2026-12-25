@@ -18,8 +18,9 @@ A bake took 75 to 140 s on 4 cloud cores; the first run also builds the tools. B
   `worldgen-landuse.md`, `worldgen-ground.md`. One more hamlet is five lines in `recipes/worlds/<name>/sites.toml`.
 - **Bridges** (WG-BR1, `worldgen-bridges.md`), as the owner chose on the 25th: planks for a path (road up to 2 m), stone arches for a big road (3.5 m or more) over 8 m of water or more,
   timber for the rest; a railing only where the fall is 3 m or more. All of it rows and numbers in `bridges.toml`; one more kind needs a row. Skerry Sound: 6, all clear of the water: five of planks (7 to 11 m) and one of stone, 32 m with
-  its ramps over a river of about 9 m, near Fellgate at (-7, -2666); steepest slope 0.34. The other two worlds were not baked again with the new kinds.
-- BG-581 fixed. Where two streets cross on one brook (Ashmother's village) one deck is built, not two in each other (`share_m` in `bridges.toml`); needs a new bake.
+  its ramps over a river of about 9 m, near Fellgate at (-7, -2666); steepest slope 0.34. Ashmother Isle: 8, none stone
+  (its rivers under cart roads are too narrow); Redstep Tableland: 4, all planks. All clear, none steeper than its kind allows (at most 0.34).
+- BG-581 fixed. Where two streets cross on one brook (Ashmother's village) one deck is built, not two in each other (`share_m` in `bridges.toml`).
 
 ## Known, not done
 

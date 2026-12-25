@@ -1,19 +1,21 @@
 // What locks, traps, chests and a raised skill sound like (superfargoth docs/specs/event-sounds.md). `sf.audio.event`, the id is the event:
-// `cue` on anything, `on: { "<thing>": "<cue>" }` on one of them: `door`, `container`, or the id of its record; "none" is silent. Events:
+// `cue` on anything, `on: { "<thing>": "<cue>" }` on one of them: `door`, `container`, the id of its record, or for a door its opening sound (so doors of one make sound alike); "none" is silent. Events:
 // locked, opened, lock.opened, lock.failed, lock.tool_broken, lock.impossible, lock.jammed, lock.forced, lock.struck, trap.disarmed,
-// trap.sprung, skill.raised. One more sound is one more line here. Heard while `audio.event.enabled` is on (off in the game).
-// Morrowind's own sounds for these; volumes measured on the laptop (all at one loudness), heard by nobody yet.
+// trap.sprung, skill.raised. One more sound is one more line here. Heard while `audio.event.enabled` is on.
+// Morrowind's own sounds for these; volumes measured on the laptop (all at one loudness), the owner's choice (25 December 2026).
 [
-  define(kind: "sf.audio.cue", id: "door_locked", value: (sounds: ["LockedDoor"], pitch: (0.95, 1.05), volume: (0.616, 0.752))),
-  define(kind: "sf.audio.cue", id: "chest_locked", value: (sounds: ["LockedChest"], pitch: (0.95, 1.05), volume: (1.228, 1.501))),
-  define(kind: "sf.audio.cue", id: "chest_opens", value: (sounds: ["chest open"], pitch: (0.95, 1.05), volume: (1.030, 1.259))),
+  define(kind: "sf.audio.cue", id: "door_locked", value: (sounds: ["scrib_trans_drhvy_lokd", "LockedDoor"], levels: [1.0, 0.59], pitch: (0.95, 1.05), volume: (1.045, 1.278))),
+  define(kind: "sf.audio.cue", id: "door_locked_metal", value: (sounds: ["scrib_trans_drhvy_lokd", "scrib_trans_drmtl_lokd_v159", "Gate Large Locked"], levels: [1.0, 1.0, 0.50], pitch: (0.95, 1.05), volume: (1.173, 1.433))),
+  define(kind: "sf.audio.cue", id: "door_locked_stone", value: (sounds: ["scrib_trans_drstn_lokd"], pitch: (0.95, 1.05), volume: (1.173, 1.433))),
+  define(kind: "sf.audio.cue", id: "chest_locked", value: (sounds: ["LockedChest", "scrib_lever1"], levels: [1.0, 0.36], pitch: (0.95, 1.05), volume: (1.228, 1.501))),
+  define(kind: "sf.audio.cue", id: "chest_opens", value: (sounds: ["chest open", "Door Creaky Open"], levels: [1.0, 0.63], pitch: (0.95, 1.05), volume: (1.030, 1.259))),
   define(kind: "sf.audio.cue", id: "lock_opened", value: (sounds: ["Open Lock"], pitch: (0.95, 1.05), volume: (0.660, 0.806))),
   define(kind: "sf.audio.cue", id: "lock_failed", value: (sounds: ["Open Lock Fail"], pitch: (0.95, 1.05), volume: (0.616, 0.752))),
-  define(kind: "sf.audio.cue", id: "trap_disarmed", value: (sounds: ["Disarm Trap"], pitch: (0.95, 1.05), volume: (0.462, 0.564))),
+  define(kind: "sf.audio.cue", id: "trap_disarmed", value: (sounds: ["Open Lock"], pitch: (1.1, 1.2), volume: (0.660, 0.806))),
   define(kind: "sf.audio.cue", id: "trap_sprung", value: (sounds: ["Disarm Trap Fail"], pitch: (0.95, 1.05))),
   define(kind: "sf.audio.cue", id: "skill_raised", value: (sounds: ["skillraise"], volume: (0.574, 0.702))),
 
-  define(kind: "sf.audio.event", id: "locked", value: (cue: "door_locked", on: { "container": "chest_locked" })),
+  define(kind: "sf.audio.event", id: "locked", value: (cue: "door_locked", on: { "container": "chest_locked", "Door Metal Open": "door_locked_metal", "Gate Large Open": "door_locked_metal", "Door Stone Open": "door_locked_stone", "Stone Door Open 1": "door_locked_stone" })),
   define(kind: "sf.audio.event", id: "opened", value: (on: { "container": "chest_opens" })),
   define(kind: "sf.audio.event", id: "lock.opened", value: (cue: "lock_opened")),
   define(kind: "sf.audio.event", id: "lock.failed", value: (cue: "lock_failed")),

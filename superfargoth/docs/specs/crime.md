@@ -581,8 +581,9 @@ merchant), `HeldChanged` (reconcile), daily `cool` (`crime.stolen.cool_*`; Class
 
 ## Saves
 
-- `sf/crime` (owner `sf_crime`, v1, optional): `players: Map<PlayerKey, PlayerLaw { stolen: Vec<(RecordId, OwnerKey,
-  Vec<Lot>)>, crime: Vec<(JurisdictionId, CrimeLedger)>, reports: Vec<Report>, sentence: Option<Sentence> }>`;
+- `sf/crime` (owner `sf_crime`, v2, optional): `players: Map<PlayerKey, PlayerLaw { stolen: Vec<(RecordId, OwnerKey,
+  Vec<Lot>)>, crime: Vec<(JurisdictionId, CrimeLedger)>, reports: Vec<Report>, sentence: Option<Sentence>, fights: Vec<ActorKey> }>`
+  (`fights`, v2: who fights the player for the law's sake, so that a pardon after a load ends it);
   `objects: Vec<ObjectLaw { object: ObjectKey, lock: Option<LockState>, trap: Option<Option<RecordId>>, ownership:
   Option<Ownership> }>`, a sparse overlay of changed objects (lock, trap: crime-locks.md "Saves"). Empty parts omitted.
 - Elsewhere: bounty is a stat per jurisdiction (`sf.character`), witness crime ids are AI facts, heat is AI29's
@@ -590,11 +591,11 @@ merchant), `HeldChanged` (reconcile), daily `cool` (`crime.stolen.cool_*`; Class
   load); a `Report` saves its jurisdiction. Adapter-side migrations of old single-bounty saves: the adapter's spec.
 - Arrest sessions are not saved (the guard re-offers on sight). Nor is a chase: a load drops the directives of origin
   `crime.pursuit` (`CrimePursuits::loaded`), and a guard who still sees a wanted player starts a new one. A `Sentence` resumes with its `JailClock` (LW15a: held
-  again and marked resumed; its scene restarts on the game's next `Begin`, the days not yet passed). Unknown object keys are dropped and reported (save.md). Shape golden for v1; no migration yet.
+  again and marked resumed; its scene restarts on the game's next `Begin`, the days not yet passed). Unknown object keys are dropped and reported (save.md). Shape goldens for v1 and v2; a v1 section loads with no `fights`.
 
 **As built (LW7, 2026-11-29):** shape `sf_crime::save` (`CrimeSave`, `PlayerLaw`, `ObjectLawSave::{diff, apply}`,
 `check`: overlay strictly ordered, one ledger per jurisdiction), section `sf_save_bevy::sections::crime` (order 340,
-after RPG/overlay, before AI), golden `tests/shapes/sf.crime.v1.json`; host `sf_crime_bevy::{crime_save, crime_load}`.
+after RPG/overlay, before AI), golden `tests/shapes/sf.crime.v2.json`; host `sf_crime_bevy::{crime_save, crime_load}`.
 Entries whose object has no base yet wait in `ObjectLaws` (applied on `insert_base`, saved again as they are), so
 "unknown keys dropped" is not done: crime cannot tell an unloaded cell from a removed object. `HeldLaw` keeps an absent
 player's law and the parts no host resource holds yet (ledgers, reports, sentence until LW9a/LW15); a joining player

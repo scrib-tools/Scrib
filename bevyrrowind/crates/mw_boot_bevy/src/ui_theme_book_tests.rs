@@ -10,7 +10,7 @@ use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use sf_tunables::SetBy;
 use sf_tunables_bevy::{Tunables, TunablesPlugin, Value};
 use sf_ui::{Align, Block, Paragraph, RichDoc, RunStyle};
-use sf_ui_bevy::{ReaderFragment, ReaderState, RichReader, SfUiPlugin, UiScreenRoot, UiTextPlugin};
+use sf_ui_bevy::{ReaderBody, ReaderFragment, ReaderState, RichReader, SfUiPlugin, UiScreenRoot, UiTextPlugin};
 use sf_ui_css::UiClass;
 use sf_ui_screens::SfScreensPlugin;
 
@@ -82,7 +82,8 @@ fn a_book_is_cut_for_the_letters_the_sheet_draws() {
     assert!(views[1] > views[0] && views[0] > views[2] && views[0] == views[3], "bigger text, more pages: {views:?}");
 }
 
-/// Waits for the book in the sheet's font at `px`, every text in the space kept for it, the first page full and no more.
+/// Waits for the book in the sheet's font at `px`, cut for the size its page has now (the cut is a frame behind the layout, so
+/// letters that fit are not enough), every text in the space kept for it, the first page full and no more.
 fn views_when_drawn(app: &mut App, reader: Entity, px: f32) -> usize {
     // The space kept is that of whole drawn lines; what hangs below is the unseen start of the next page.
     let fits = |(kept, lines): &(f32, Vec<f32>)| (1..=lines.len()).any(|n| (lines[..n].iter().sum::<f32>() - kept).abs() < 0.1);
@@ -92,8 +93,11 @@ fn views_when_drawn(app: &mut App, reader: Entity, px: f32) -> usize {
         let mut runs = app.world_mut().query_filtered::<&TextFont, (With<TextSpan>, Without<ReaderFragment>)>();
         let themed = runs.iter(app.world()).all(|f| (f.font_size.eval(TARGET.as_vec2(), RemSize::default()) - px).abs() < 0.01 && f.font != FontSource::default());
         seen = texts(app);
-        if themed && !seen.is_empty() && seen.iter().all(fits) {
-            let state = app.world().get::<ReaderState>(reader).unwrap();
+        let mut bodies = app.world_mut().query::<(&ReaderBody, &ComputedNode)>();
+        let page_now = bodies.iter(app.world()).find(|(b, _)| b.reader == reader && b.index == 0).map(|(_, node)| node.content_box().size());
+        let state = app.world().get::<ReaderState>(reader).unwrap();
+        let cut_for = state.pagination().map(|p| Vec2::new(p.format().width, p.format().height.unwrap()));
+        if themed && !seen.is_empty() && seen.iter().all(fits) && page_now == cut_for {
             let pagination = state.pagination().unwrap();
             let (filled, page): (f32, f32) = (pagination.pages()[0].items.iter().map(|i| i.height).sum(), pagination.format().height.unwrap());
             assert!(filled <= page && filled > page * 0.75, "{px}: {filled} of {page} px");

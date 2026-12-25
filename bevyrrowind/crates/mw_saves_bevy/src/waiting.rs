@@ -1,7 +1,7 @@
 //! `mw/waiting`: what was asked of a player's sheet and effects and no fixed tick carried out before the save. The tick stands
 //! while a screen is open, so a potion drunk in the bag and saved there is out of the bag and not in the effects yet; its
-//! command is in the save and runs on the first tick after the load. Actors' commands are not kept: a loaded actor may not be
-//! there yet to take them.
+//! command is in the save and runs on the first tick after the load. A loaded actor may not be there yet to take a command, so
+//! what waits for its sheet is saved as done (`mw_rpg_bevy::stats::persist_actor_stats`); for its effects it is not kept.
 
 use bevy_ecs::prelude::*;
 use bevy_log::warn;

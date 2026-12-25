@@ -14,7 +14,7 @@ fn the_scene_turns_the_steps_on_and_every_strip_has_its_sound() {
     let scene = &scenes[scenes.find("name: \"level-step-sounds\"").expect("the scene")..];
     let scene = &scene[..scene.find("\n        ),").expect("its end")];
     assert!(scene.contains("level: \"step-sounds\"") && scene.contains("\"audio.step.enabled=true\"") && scene.contains("\"AU-10\""));
-    assert!(!STEP_ENABLED.default_value(), "off in the game");
+    assert!(!STEP_ENABLED.default_value(), "off without the game's own override");
     let kit: Kit = kit::find(LEVEL).expect("the kit parses").expect("the level has a kit");
     let catalog = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
     kit.check_bindings(|t| catalog.id(t).is_some(), |_| false).expect("every row is a tunable of the catalog");
