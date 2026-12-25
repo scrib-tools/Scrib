@@ -465,6 +465,11 @@
     color: var(--mw-journal-topic);
 }
 
+/* The mark of a long list is light, for dark grounds; on paper it is ink. */
+.sf-journal-open .sf-scroll-mark {
+    background-color: var(--mw-journal-link);
+}
+
 .sf-journal-open .sf-button {
     color: var(--mw-journal-link);
 }
