@@ -116,7 +116,7 @@ pub const FROXELS: FeatureSwitch = FeatureSwitch::new(&FROXELS_ENABLED)      // 
   off/on `diag.switch.ab_rounds` (3) times and reports the median delta: an interleaved mini A/B in ~15 s, not a
   bench. A move of the camera during the window marks the result "moved".
 
-### Dev Features panel (game devtools, `mw_devtools_bevy`)
+### Dev Features panel (`sf_devpanel_bevy`)
 
 - An overlay, not a menu screen: the game keeps running, so the frame and F3 graph react while you click. Opened
   by a key (not F10: it opens key bindings; F1-F4, F6-F8, F12 are taken by dev tools; pick a free one in FS-UI1) or `features` with no argument; frees the cursor while
@@ -190,13 +190,24 @@ beside them in other crates.
 - **Live skips**: groundcover (`groundcover.enabled`: batches despawned, jobs/residency/uploads dropped, drive and ground
   refresh gated), froxels (`sky.froxels.enabled`: inject + integrate skipped, textures freed, volume stand-in), terrain far
   map (`shadow.terrain_far.enabled` now in `sf_terrain_bevy`: no bake or upload, params zero = consumers unshadowed).
-- **Panel** `mw_devtools_bevy/src/features_panel*.rs`: Ctrl+F3 / `flip featurespanel`; overlay, opens with
+- **Panel** `sf_devpanel_bevy/src/features_panel*.rs`: Ctrl+F3 / `flip featurespanel`; overlay, opens with
   `PlayerMode::paused` (controls stop, cursor free, clock runs); category tabs, badges, Console layer only, Reset all;
   delta column + live ms header (FS-UI2); A/B button (FS-C1b). **Probe** `switch_probe*.rs`: `SwitchProbe`/`SwitchDelta`,
   samples via `perf_panel` `PerfFrameFeed` (gauges kept alive by `PerfGaugeDemand` only while the panel is open or a flip
   waits: ~0 cost closed); `QuickAb` runner (`AbRun`), tunables `diag.switch.{window_s,settle_s,noise_ms,still_m,still_deg,ab_rounds}`.
 - **Player view** (MF-6): Graphics > Advanced, rows generated from player-scope switches (`advanced_page.rs`).
-- Open: Hides switches to make skip (surface, night sky, terrain RO-16 set), FS-L4..L8, FS-C2 cost tags to GPU timers,
+- **FS-L6** (2026-12-25): `weather.precip.enabled` (`sf_precip_bevy::PRECIP`): neither system runs, the boxes are hidden, the occlusion map is
+  not redrawn; back on, a new map at once. The weather goes on (wetness, sound, lightning). `--off precipocc` stays for the map alone.
+- **FS-L7** (2026-12-25): `mw.particles.enabled` (`mw_assets::particles::SWITCH`): the emitter instances go, none of the module's systems runs,
+  nothing is uploaded; back on, every emitter starts prewarmed. `--off particles` still takes the emitters off their nodes (not built).
+- **FS-L8** (2026-12-25): `light.local.enabled` (`sf_sky_bevy::local_lights::SWITCH`): every point and spot light reads hidden, so clustering, shadow
+  budget, lamp cache, GI list and flicker skip it; back on, each is as its host wants it now. Flames, glowing meshes and far light sprites stay.
+- **FS-L4** (2026-12-25): `shadow.lamp.enabled` (`sf_sky_bevy::lamp_shadow_switch::SWITCH`): every lamp's shadow fades out as one that loses its slot,
+  then budget, bias, lamp cache and atlas policy sleep; `shadow.lamp.count` 0 (Low) sleeps too. Back on, all is drawn anew. The atlas textures stay
+  allocated.
+  `shadow.lamp.mover_redraw.enabled` (`local_shadows::MOVER_REDRAW_SWITCH`): off, what moves near a still lamp is drawn into its shadow once and stays
+  there; only for measuring. `--off movershadows` writes it off too (and sets the old cube maps' rule as before).
+- Open: Hides switches to make skip (surface, night sky, terrain RO-16 set), L5, FS-C2 cost tags to GPU timers,
   FS-P presets, `set part.x` bypasses the refusal, `--off sky` leaves cloud/fog/night switches "available", groundcover
   and other pre-existing tunables missing from the perf CATALOG (needs a devtools dependency).
 

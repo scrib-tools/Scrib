@@ -285,9 +285,9 @@ pub fn as_model(emitter: &EmitterDef) -> Result<ParticleSystem, &'static str> {
 /// A child of a particle node that burns one of its systems on the GPU, beside the CPU path's [`ParticleInstance`].
 #[derive(Component)]
 pub(crate) struct GpuEmitter {
-    animation: Handle<NifAnimation>,
-    system: u32,
-    range: Option<f32>,
+    pub(crate) animation: Handle<NifAnimation>,
+    pub(crate) system: u32,
+    pub(crate) range: Option<f32>,
 }
 
 /// A model's animation, one of its systems, its range (bits).
@@ -361,7 +361,7 @@ fn make(
 }
 
 /// What a particle node has as children, on either path.
-type EitherPath = Or<(With<ParticleInstance>, With<GpuEmitter>)>;
+pub(crate) type EitherPath = Or<(With<ParticleInstance>, With<GpuEmitter>)>;
 
 /// A switch was flipped, or other effects stand in now: every emitter starts anew.
 pub(crate) fn switch(

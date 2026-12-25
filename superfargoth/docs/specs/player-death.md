@@ -1,7 +1,7 @@
 # Player death (the save-reload family)
 
 Owner default 2026-12-18: no penalty, back to a save. Crates `sf_death_bevy` (the cycle), `sf_ui_screens::death_screen` (the
-screen), game wiring in `mw_player_bevy`, `mw_saves_bevy::death`, `mw_exterior_bevy::pause_menu`. Wiki: `docs/wiki/engine/saves.md`.
+screen; `sf_death_bevy/src/screen.rs` opens and closes it), game wiring in `mw_player_bevy`, `mw_saves_bevy::death`, `mw_exterior_bevy::pause_menu`. Wiki: `docs/wiki/engine/saves.md`.
 
 ## Goal
 When the local player's health reaches 0 the death plays out, the screen offers a save to go back to, and nothing can save a dead
@@ -36,9 +36,9 @@ player. Before this, `CombatantDied` was written and nothing followed.
 3. **Beat, fade, screen.** `PlayerDeath { phase Alive|Beat|Fade|Screen }`: `death.beat_s` then `death.fade_s`; the backdrop's cover is
    `PlayerDeath::fade()`; no timeout on the screen.
 4. **Screen.** Entries Load most recent save (only with a save; a muted line names it: place and the usual save subtitle), Choose a
-   save (`OpenSaveLoad(Load)` on top), Main menu. The host is `mw_saves_bevy::death` (opens when fading starts, reopens after a
+   save (`OpenSaveLoad(Load)` on top), Main menu. `sf_death_bevy/src/screen.rs` `DeathWindow` keeps it (opens when fading starts, reopens after a
    failed load cleared the Menu layer, stays shut while any load asked while dead, "Choose a save" too, is on its way:
-   `PlayerDeath::loading`, closes on Alive); Main menu is `mw_exterior_bevy` (it owns the app phases).
+   `PlayerDeath::loading`, closes on Alive); `mw_saves_bevy::death` hands it the entries and the save's line; Main menu is `mw_exterior_bevy` (it owns the app phases).
 5. **Load and revive.** `LoadMostRecent` -> `LoadRequest::latest(None)` (the newest save of any reason). The load's arrival on a
    `Dead` body (`TravelArrived::reload`; a door travel that arrives after a death in its fade-out carries the corpse and changes
    nothing) replaces it with a fresh body (`mw_player_bevy` `respawn_dead`, ordered before `DeathSystems`); the cycle ends when the
@@ -53,7 +53,7 @@ player. Before this, `CombatantDied` was written and nothing followed.
 override test `sf_death_bevy` tests, and `mw_exterior_bevy` reach test sets them through `SetTunable`.
 
 ## As built (2026-12-18)
-`sf_death_bevy/src/lib.rs`; `sf_ui_screens/src/death_screen.rs`; `mw_saves_bevy/src/death.rs`; `mw_exterior_bevy/src/pause_menu.rs`
+`sf_death_bevy/src/lib.rs`, `src/screen.rs` (2026-12-25, both games); `sf_ui_screens/src/death_screen.rs`; `mw_saves_bevy/src/death.rs`; `mw_exterior_bevy/src/pause_menu.rs`
 (`host_death_main_menu`, labels from `death-*` in `bevyrrowind.ftl`); `mw_player_bevy/src/dummy.rs` (`LethalNextHit`).
 Tests: `sf_death_bevy` (6), `mw_player_bevy` `the_armed_lethal_blow_kills_the_player_and_is_not_refilled`,
 `a_load_arriving_on_a_dead_body_respawns_a_fresh_one`; `mw_exterior_bevy` `a_dead_player_reaches_the_death_screen_and_loads_the_most_recent_save`,

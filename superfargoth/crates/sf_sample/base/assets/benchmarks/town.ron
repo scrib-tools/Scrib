@@ -8,7 +8,7 @@
     // Not measured: at least this long and this many frames. Shaders compile and caches fill.
     warmup: (seconds: 5.0, frames: 120),
     // The camera passes these points in a smooth curve, `speed` metres a second, and looks where it goes. Instead of a way:
-    // `(kind: "duration", seconds: 30.0)` or `(kind: "frames", count: 1000)`, behind the player as in the game.
+    // `(kind: "duration", seconds: 30.0)` or `(kind: "frames", count: 1000)`, behind the player as in the game (street.ron).
     measure: (kind: "path", speed: 10.0, keyframes: [
         // Down a street and round two corners.
         (position: (3.0, 2.5, 150.0)),
