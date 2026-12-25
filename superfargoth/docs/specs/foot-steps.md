@@ -33,7 +33,8 @@ the feet, `FootPlacement` (`sf_anim_graph/src/procedural.rs`), beside its locks.
 distance-matched players, `stop.rs`; the clips of 3 are the owner's kept takes (ANIM-21).
 
 ## Owner
-Page with the options: `docs/reviews/sheet-foot-steps-2026-12-25.html`. Not answered yet: only what every option needs is built (1 and 2). Earlier words: 2026-11-12, starts,
+Page with the options: `docs/reviews/sheet-foot-steps-2026-12-25.html`. **Answered 2026-12-25: C** ("clips where they fit, small computed steps for the rest"); the player's own
+character does NOT stop more slowly. So 1, 2 and 3 are all wanted; still off in the game until the look and the cost. Earlier words: 2026-11-12, starts,
 stops and pivots wanted; 2026-12-08, the turn clips: "it's good but they have this little 'jolt' at the end".
 
 ## Design of 1
@@ -80,7 +81,16 @@ Decided by the agents, owner to confirm. The game's half is below.
 - The player stops within 12 cm, shorter than the clip's last step: the settle steps do it. A first step plays.
 - A last step that travels backwards (the women's) is refused by the direction.
 
+### Strides fitted to the stop, as built (2026-12-25, `parts.rs` `fit_strides`)
+A last step needs one pair of feet, and a stop comes at any point of a stride: only one stop in four had it. Who walks to a place knows where it ends.
+- `LocomotionIntent::stop` (`StopAhead`: metres to the stop, and the last of them it coasts), from `PathFollower`; the feed gives it to `UpdateInputs::stop`. The mover never reads it: where and when a body stops is unchanged.
+- The cycle runs up to `anim.steps.fit_pace` (0.12) faster or slower, so that `PhaseNear`'s point falls where the way left is the part's own; worked out anew each update. The feet slip under it
+  by that share of a stride at most, which the foot locks hold. Out of reach (a short way): nothing changes and the settle steps do it.
+- A state machine without such a last step, or with it switched off, plays as before, bit for bit. The player has no known stop, so nothing changes for them.
+- Not done: the kept takes for walk start, stops and the half-turn on the move (ANIM-21); their files are on the laptop only, and a half-turn needs a mover that brakes and reverses (locomotion.md).
+
 ## Tests
+Fitted strides: `tests/parts.rs`: of 60 moments to brake the last step plays at 16 with the stop unknown, 30 after a 1.5 m walk, 60 after 5 m. The stop said: `path_follower_knows_the_stop_ahead`.
 Parts in the shipped graph: `mw_graphs/src/step_tests.rs` (made-up walk, a stop over half a metre: 17 of 60 moments to brake find the right foot).
 Parts: `tests/parts.rs`, a made-up clip `trot`. Slide of the standing foot: start 7.6 cm with the part, 21.8 without; stop 5.1 and 14.2, where the part plays (16 of 60 moments to brake).
 Starts: `tests/starts.rs` (the standing foot stays, the other clears the ground; off the same bit for bit; a sync join keeps its phase).

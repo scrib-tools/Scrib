@@ -11,12 +11,13 @@ use bevy_ecs::prelude::*;
 use bevy_math::{DVec3, Quat, Vec3};
 use bevy_transform::components::Transform;
 use mw_ai::placed::PlacedActors;
-use mw_game_core::player::PlayerBody;
+use mw_game_core::player::{HOST_KEY, PlayerBody};
 use mw_graphs::names::params as gp;
 use sf_action_bevy::ActionBody;
 use sf_ai::ActorKey;
 use sf_ai::alloc::Pin;
-use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiPerceptClock, AiPerceptionSettings, AiPin, AiSchedules, AiTimeSkips};
+use sf_ai::PerceptTarget;
+use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiPerceptClock, AiPerceptionSettings, AiPin, AiSchedules, AiTimeSkips, Perceivable};
 use sf_anim_bevy::{AnimAsset, AnimLod, AnimTier, Animator, SfAnimPlugin};
 use sf_character::{CharacterState, OutfitKey};
 use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, OutfitCacheKey, SmoothBodies};
@@ -42,6 +43,7 @@ use super::slot_use_tests::{asset, asset_of, chair, chairs_app};
 use super::{Walker, WalkerContent, attach};
 use crate::directive_drive::DirectiveDrive;
 use crate::greeting::Greeting;
+use crate::head_track::{HeadTrackSettings, track_heads};
 use crate::mannerism::{Falling, Mannerisms};
 use sf_people_bevy::performer::{Part, WalkerBody, displace};
 use crate::post::Placed;
@@ -321,6 +323,42 @@ fn an_npc_on_post_turns_back_after_a_greeting_and_a_talk() {
     assert!((0..30 * HZ).any(|_| { meet(&mut app, player, e, side); !greets(&app) }), "never over");
     assert!(off_post(&app, e).1 > 0.5, "it turned to the player: {:?}", off_post(&app, e));
     assert!((0..5 * HZ).any(|_| { meet(&mut app, player, e, side); off_post(&app, e).1 <= 0.05 }), "kept from its post by who stands at it");
+}
+
+/// Who lies dead before it holds nobody's look: it turns back to its post and its head lets go (BG-587).
+#[test]
+fn nobody_on_post_keeps_looking_at_a_dead_player() {
+    let mut app = app_with(|app| {
+        hello_table_and_voice(app, true);
+        app.init_resource::<AiPerceptClock>().init_resource::<AiPerceptionSettings>();
+        app.init_resource::<HeadTrackSettings>().add_systems(Update, track_heads);
+        spawns(app, records());
+    });
+    set(&mut app, "mw.rules.ai.mannerisms", "false");
+    let e = place(&mut app, KEEPER, keeper_key(), asset("other"));
+    let sheet = hello_sheet(&app, keeper_key(), 30.0);
+    app.world_mut().entity_mut(e).insert(sheet);
+    let far = ActionBody::new(Locomotion::new(home().offset(Vec3::X * 15.0), 0.0), MoverParams::default(), WorldPos::ORIGIN);
+    let seen = Perceivable { target: PerceptTarget::Player(HOST_KEY), chest_m: 1.2, head_m: 1.6 };
+    let player = app.world_mut().spawn((PlayerBody, far, seen, Transform::IDENTITY)).id();
+    let behind = ahead(YAW + 2.8) * 1.5;
+    let look = |app: &mut App, secs: usize| {
+        for _ in 0..secs * HZ {
+            // The drawn body, which the heads follow, stands where the tick has it.
+            let at = home().offset(behind);
+            let drawn = app.world().get::<ActionBody>(player).unwrap().frame_origin.delta_f32(at);
+            app.world_mut().get_mut::<Transform>(player).unwrap().translation = drawn;
+            meet(app, player, e, behind);
+        }
+        let animator = app.world().get::<Mover>(e).unwrap().animator.expect("a drawn body");
+        (off_post(app, e).1, app.world().get::<Animator>(animator).unwrap().drive.look_target.is_some())
+    };
+    let (off, head) = look(&mut app, 15);
+    assert!(off > 1.5 && head, "it turned to the living and looks at them: {off} rad, {head}");
+    app.world_mut().entity_mut(player).insert(super::script_fights_tests::corpse());
+    let (off, head) = look(&mut app, 10);
+    assert!(!head, "its head follows a dead body");
+    assert!(off <= 0.05, "it stays turned to a dead body, {off} rad");
 }
 
 /// The same over the real clips: it turns to the player by a turn clip, greets once the drawn body faces them, and turns back to

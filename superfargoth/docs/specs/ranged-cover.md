@@ -5,9 +5,8 @@ comes out, looses, goes back, and leaves when the place is no good any more. Pla
 nobody marks them. Who does it and how gladly is a record. Off (`ai.cover.enabled`). The scene `level-cover-yard` is planned, not built.
 
 ## Owner
-Page with the options: `docs/reviews/sheet-ranged-cover-2026-12-25.html` (no answer yet). Built until then: only what the row in `NEXT.md` asks for
-and what options B and C both need (find, claim, go, come out, go back, leave). Not built: anything of C (a group that covers itself). The page's
-questions 2 and 3 (how easily one is flushed out, what comes after the third time) are values in the style record, so either answer is a file.
+Page with the options: `docs/reviews/sheet-ranged-cover-2026-12-25.html`. Answered 2026-12-25, evening: **B**, each alone behind something near, steps out
+to shoot; easy to flush out; driven out three times: it stands and fights (`moves: 3` in every style of the game). C (a group that covers itself) is not taken.
 
 ## Industry comparison
 Opened 2026-12-25. Papers on Killzone and The Last of Us, and Unreal's and CryEngine's pages, could not be reached from here; nothing below rests on them.
@@ -69,6 +68,8 @@ Slice 1: `sf_ai::cover` (`search`, `book`, `run`, `style`). Slice 2, the engine 
 `Engage` fight, `AiUsesCover` = its style from the host, `AiCoverStyles` read by `load_concern_feeds`), the seam in combat (`HoldsFire`, `NpcBrain::shot_left`),
 the yard headless with a stand-in brain. Styles in the game: `bevyrrowind/base/records/cover.ron` (`glad`, `seldom`;
 people by class, no creature), put on by `mw_walkers_bevy::relations::name_covers`; a level actor's `cover:` (`sf_level::Actor`) wins. **Open in slice 2:** the scene.
+**The last steps** to a place, and between hide and out, are a walk that brakes with the mover's own plan (`step_to`, `ArrivalParams::speed`). Before, it ran
+until 0.45 m short of it, coasted past and swayed.
 **It loses its foe** (6 s without a sight, `ai.awareness.alert_hold_s`: `Engage` becomes `Search`): it keeps its cover, with the foe where it was last seen. It
 goes on to its hide, comes out at once, looks there for `out_min_s`; sees it: the fight goes on in the same place; does not: it lets the place go,
 unclosed, and searches like anybody. While it searches it looks for no place.

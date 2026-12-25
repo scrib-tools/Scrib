@@ -5,6 +5,8 @@ Kit(
     ( name: "Glare", rows: [
       Toggle( id: "on", label: "Glare over silhouettes", tunable: "sky.sun_glare.enabled" ),
       Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+      Toggle( id: "glow", label: "Glow round the sun (Options: Sun glare)", tunable: "sky.sun_glow.enabled" ),
+      Slider( id: "glow-strength", label: "Glow strength", tunable: "sky.sun_glow.strength", min: 0, max: 2, step: 0.1, unit: "x" ),
       Slider( id: "strength", label: "Strength", tunable: "sky.sun_glare.strength", min: 0, max: 4, step: 0.1, unit: "x" ),
       Slider( id: "spread", label: "Reach", tunable: "sky.sun_glare.spread_deg", min: 0.5, max: 30, step: 0.5, unit: "deg" ),
       Slider( id: "settle", label: "Time to follow the sun", tunable: "sky.sun_glare.settle_s", min: 0, max: 2, step: 0.05, unit: "s" ),

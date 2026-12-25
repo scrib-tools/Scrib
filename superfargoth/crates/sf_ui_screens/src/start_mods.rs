@@ -30,6 +30,10 @@ pub struct StartMod {
     pub errors: Vec<String>,
     /// What of it the game does nothing with.
     pub unused: Vec<String>,
+    /// The page asks before it switches this one on: much of it is unused.
+    pub asks: bool,
+    /// The mods of a download with several, as they load: this row stands for all of them and opens. Its id is no mod's.
+    pub parts: Vec<StartMod>,
 }
 
 /// The mods page.
@@ -47,16 +51,18 @@ pub struct StartMods {
 
 impl StartMods {
     pub(crate) fn acts(row: &StartMod) -> Vec<StartAct> {
-        [StartAct::Switch, StartAct::Up, StartAct::Down, StartAct::About].map(|act| act(row.id.clone())).into()
+        let last = if row.parts.is_empty() { StartAct::About } else { StartAct::Parts };
+        [StartAct::Switch, StartAct::Up, StartAct::Down, last].map(|act| act(row.id.clone())).into()
     }
 
     pub(crate) fn get(&self, id: &str) -> Option<&StartMod> {
-        self.rows.iter().find(|r| r.id == id)
+        self.rows.iter().flat_map(|r| std::iter::once(r).chain(&r.parts)).find(|r| r.id == id)
     }
 
-    /// Nothing is over or under it.
+    /// Nothing is over or under it, in its download or in the list.
     pub(crate) fn at_end(&self, id: &str, down: bool) -> bool {
-        (if down { self.rows.last() } else { self.rows.first() }).is_none_or(|r| r.id == id)
+        let rows = self.rows.iter().map(|r| &r.parts).find(|parts| parts.iter().any(|p| p.id == id)).unwrap_or(&self.rows);
+        (if down { rows.last() } else { rows.first() }).is_none_or(|r| r.id == id)
     }
 }
 
@@ -76,21 +82,37 @@ impl StartLabels {
         }
     }
 
-    /// What keeps `row` or some of it from running, a line each. One that is off harms nothing.
-    pub(crate) fn mod_problems(&self, row: &StartMod) -> String {
+    /// What keeps `row` or some of it from running, a line each. One that is off harms nothing, but one that asks says why it is off.
+    /// `asking`: it waits for the second press. `open`: its parts are shown and tell theirs themselves.
+    pub(crate) fn mod_problems(&self, row: &StartMod, asking: bool, open: bool) -> String {
+        let ask = asking.then(|| self.mod_ask.clone());
+        if !row.parts.is_empty() {
+            let mut lines: Vec<String> = Vec::new();
+            for part in row.parts.iter().filter(|p| !open && (p.on || !row.on && p.asks) || asking && p.asks) {
+                let told = self.mod_problems(part, false, false);
+                lines.extend(told.lines().filter(|l| !lines.iter().any(|have| have == l)).map(str::to_owned).collect::<Vec<_>>());
+            }
+            return lines.into_iter().chain(ask).collect::<Vec<_>>().join("\n");
+        }
         if !row.on {
-            return String::new();
+            return row.unused.iter().filter(|_| row.asks).cloned().chain(ask).collect::<Vec<_>>().join("\n");
         }
         let named = [named(&self.mod_absent, &row.absent), named(&self.mod_needs, &row.needs), named(&self.mod_refuses, &row.refuses)];
         named.into_iter().flatten().chain(row.errors.iter().chain(&row.unused).cloned()).collect::<Vec<_>>().join("\n")
+    }
+
+    /// How many of its parts are on.
+    pub(crate) fn mod_parts(&self, row: &StartMod) -> String {
+        let on = row.parts.iter().filter(|p| p.on).count();
+        self.mod_parts_on.replace("{on}", &on.to_string()).replace("{n}", &row.parts.len().to_string())
     }
 
     pub(crate) fn mod_details(&self, row: &StartMod) -> String {
         let version = (!row.version.is_empty()).then(|| self.mod_version.replace("{version}", &row.version));
         let about = Some(row.about.clone()).filter(|a| !a.is_empty());
         let files = Some(self.mod_files.replace("{n}", &row.files.to_string()));
-        // Of one that is on it stands among its problems.
-        let unused = (!row.on && !row.unused.is_empty()).then(|| row.unused.join("\n"));
+        // Of one that is on, or asks, it stands among its problems.
+        let unused = (!row.on && !row.asks && !row.unused.is_empty()).then(|| row.unused.join("\n"));
         [version, about, files, named(&self.mod_loses, &row.loses_to), unused].into_iter().flatten().collect::<Vec<_>>().join("\n")
     }
 }

@@ -89,8 +89,9 @@ pub enum IssueKind {
     EntryPointOutsideNamespace { path: String },
     MissingStyle { path: String },
     InvalidPath { path: String, message: String },
-    /// Files this game does nothing with: `what` they are for, in words for the player.
-    NotUsed { what: String, files: usize },
+    /// Files this game does nothing with: `what` they are for, in words for the player. `asks`: the mod may do little without them, so a new one
+    /// stays off until the player says so ([`ModRow::asks`](crate::ModRow)).
+    NotUsed { what: String, files: usize, asks: bool },
     // Records
     /// No loader handles this record file extension.
     UnknownRecordFormat { path: String },
@@ -223,7 +224,7 @@ impl fmt::Display for IssueKind {
                 write!(f, "script entry point {path} must be under scripts/<mod id>/")
             }
             Self::MissingStyle { path } => write!(f, "stylesheet {path} not found in the mod's assets"),
-            Self::NotUsed { what, files } => write!(f, "{what} ({files} {})", if *files == 1 { "file" } else { "files" }),
+            Self::NotUsed { what, files, .. } => write!(f, "{what} ({files} {})", if *files == 1 { "file" } else { "files" }),
             Self::InvalidPath { path, message } => write!(f, "invalid path {path:?}: {message}"),
             Self::UnknownRecordFormat { path } => write!(f, "no loader for record file {path}"),
             Self::RecordFile { path, line, column, message } => {

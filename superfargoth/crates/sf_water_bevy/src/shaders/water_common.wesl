@@ -151,6 +151,9 @@ struct WaterParams {
     // The look of the held water (river, lake) the ocean draws from the map (BG-350), laid out as one entry of
     // `looks`; `[2].w` 1 = on.
     held_look: array<vec4<f32>, 3>,
+    // The light through the crests (`crest_light.rs`): (strength; 1 / a full crest's height, 1/m;
+    // 1 / the pinch of a breaking crest; how narrow round the sun, 0 = off).
+    crest_light: vec4<f32>,
 }
 
 // Shore field sample at render-space `xz`: (signed distance to the shoreline m, openness,
