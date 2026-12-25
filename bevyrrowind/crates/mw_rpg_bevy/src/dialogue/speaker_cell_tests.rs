@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use sf_character_bevy::CharacterState;
+use sf_character::CharacterState;
 use sf_coords::WorldPos;
 use sf_records::RecordDb;
 use sf_world::{Partition, WorldspaceId};
