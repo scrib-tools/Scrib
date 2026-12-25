@@ -62,8 +62,8 @@ fn the_river_rests_from_its_spring_to_the_sea() {
             continue;
         };
         println!("  x {x:5.0} level {:6.2} depth {:.2} speed {:.2}", s.height, s.depth, s.velocity.length());
-        assert!(f64::from(s.height) < highest + 0.6, "x {x}: the river climbs from {highest} to {}", s.height);
-        highest = highest.min(f64::from(s.height));
+        assert!(s.height < highest + 0.6, "x {x}: the river climbs from {highest} to {}", s.height);
+        highest = highest.min(s.height);
         if (148.0..194.0).contains(&x) {
             fastest = fastest.max(s.velocity.length());
         }
