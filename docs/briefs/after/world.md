@@ -1,4 +1,4 @@
-**For the owner:** `bash tools/bake-world.sh skerry_sound` (in `scrib-worldgen`, branch `claude/lane-world`), then `bash bevyrrowind/tools/owner_launch.sh scene world-walk` (in Scrib, branch `claude/after`) opens a made-up fjord coast with rivers, lakes, three hamlets, farms, ruins, tracks and fields. **New, bake again first: the tracks cross the rivers on bridges: planks for a path, stone for a cart road over a wide river.** The nearest is about 125 m north of where you start; the hamlet Fellgate has three. Walk over one from bank to bank: is there a step or a gap? Does the stone one look like a bridge of stone, and is it right that low ones have no railing? Also look for brooks that lie in the ground, houses standing on it, fields and walls. Houses, crops, walls and bridges are plain shapes.
+**For the owner:** `bash tools/bake-world.sh skerry_sound` (in `scrib-worldgen`, branch `claude/lane-world`), then `bash bevyrrowind/tools/owner_launch.sh scene world-walk` (in Scrib, branch `claude/after`) opens a made-up fjord coast with rivers, lakes, three hamlets, farms, ruins, tracks and fields. **New, bake again first: the tracks cross the rivers on bridges: planks for a path, stone for a cart road over a wide river.** The nearest is about 125 m north of where you start; the hamlet Fellgate, 1 km to the south-west, has three, one of stone. Walk over one from bank to bank: is there a step or a gap? Does the stone one look like a bridge of stone, and is it right that low ones have no railing? Also look for brooks that lie in the ground, houses standing on it, fields and walls. Houses, crops, walls and bridges are plain shapes.
 
 # World lane, 25 December
 
@@ -17,7 +17,8 @@ A bake took 75 to 140 s on 4 cloud cores; the first run also builds the tools. B
 - Rivers, lakes, places, roads, ground materials, solid houses, fields: "As built" in `superfargoth/docs/specs/worldgen.md`, `sites.md`,
   `worldgen-landuse.md`, `worldgen-ground.md`. One more hamlet is five lines in `recipes/worlds/<name>/sites.toml`.
 - **Bridges** (WG-BR1, `worldgen-bridges.md`), as the owner chose on the 25th: planks for a path (road up to 2 m), stone arches for a big road (3.5 m or more) over 8 m of water or more,
-  timber for the rest; a railing only where the fall is 3 m or more. All of it rows and numbers in `bridges.toml`; one more kind needs a row. BRIDGE_FACTS
+  timber for the rest; a railing only where the fall is 3 m or more. All of it rows and numbers in `bridges.toml`; one more kind needs a row. Skerry Sound: 6, all clear of the water: five of planks (7 to 11 m) and one of stone, 32 m with
+  its ramps over a river of about 9 m, near Fellgate at (-7, -2666); steepest slope 0.34. The other two worlds were not baked again with the new kinds.
 - BG-581 fixed. Where two streets cross on one brook (Ashmother's village) one deck is built, not two in each other (`share_m` in `bridges.toml`); needs a new bake.
 
 ## Known, not done
