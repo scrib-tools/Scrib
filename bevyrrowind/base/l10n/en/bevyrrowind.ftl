@@ -897,7 +897,7 @@ map-pin = Pin
 map-unpin = Remove pin
 map-pins-full = No more pins fit on the map.
 map-none = There is no map of this place.
-map-not-baked = This map has not been drawn yet. Close the game and run: bevyrrowind bake --only-map
+map-not-baked = This map has not been drawn yet. "Prepare the world again" in the options draws it.
 
 # Brewing (alchemy_screen.rs). The refusals and the results use the game's own words where its data has them.
 alchemy-title = Brew a potion
@@ -1004,6 +1004,7 @@ legend-previous = Previous
 legend-next = Next
 legend-zoom-in = Zoom in
 legend-zoom-out = Zoom out
+legend-find-me = Find me
 legend-less = Less
 legend-more = More
 legend-clear = Clear
