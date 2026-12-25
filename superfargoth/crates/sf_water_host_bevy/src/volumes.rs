@@ -178,8 +178,8 @@ fn surface(top: &[[Vec3; 3]], current: Vec3) -> Mesh {
     let normals: Vec<Vec3> = top.iter().flat_map(|t| [(t[1] - t[0]).cross(t[2] - t[0]).normalize_or(Vec3::Y); 3]).collect();
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
         .with_inserted_attribute(ATTRIBUTE_WATER_FLOW, vec![[current.x, current.z]; top.len() * 3])
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, top.iter().flatten().map(|p| p.to_array()).collect::<Vec<_>>())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals.iter().map(|n| n.to_array()).collect::<Vec<_>>())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, top.iter().flatten().map(Vec3::to_array).collect::<Vec<_>>())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals.iter().map(Vec3::to_array).collect::<Vec<_>>())
 }
 
 /// In render space, round the floating origin.
