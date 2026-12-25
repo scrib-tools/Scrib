@@ -29,13 +29,15 @@ Kit(
       Toggle( id: "trousers", label: "Trousers", action: "human.wear.trousers" ),
       Toggle( id: "boots", label: "Boots", action: "human.wear.boots" ),
       Toggle( id: "cuirass", label: "Cuirass", action: "human.wear.cuirass" ),
-      Toggle( id: "hair", label: "Hair", action: "human.wear.hair" ),
+      Toggle( id: "helmet", label: "Helmet", action: "human.wear.helmet" ),
+      Toggle( id: "hair", label: "Long hair", action: "human.wear.long_hair" ),
     ]),
   ],
   checks: [
     ( id: "HUM-2", look_for: "the clothes of the three square figures; they are cut from the body itself, so they are as square as it is", questions: [
       "Do the clothes of the left figure follow Leg length and Weight, with no skin coming through?",
       "Put the cuirass on: does it lie over the shirt everywhere, and grow with Weight without bending?",
+      "Put the helmet on: does it sit on the head, with the hair still hanging out behind?",
       "Take everything off again: is the body under it whole?",
     ]),
     ( id: "HUM-1", look_for: "three plain figures of square tubes, only there to test the sliders: the left one is yours to change. Camera head is close to its face", questions: [
