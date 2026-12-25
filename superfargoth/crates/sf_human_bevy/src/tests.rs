@@ -266,11 +266,11 @@ fn a_name_never_leaves_the_folder() {
     let mut library = HumanLibrary::new(HumanLook::default());
     library.set_folder(std::env::temp_dir());
     for name in ["", "..", "../x", "/etc/x", "a/b", "a\\b", "nobody there"] {
-        let (model, why) = library.model(name);
-        assert_eq!(model.name, MADE_UP);
-        assert!(why.is_some(), "{name:?}");
+        let ready = library.model(name);
+        assert_eq!(ready.model.name, MADE_UP);
+        assert!(ready.told.is_some(), "{name:?}");
     }
-    assert!(library.model(MADE_UP).1.is_none());
+    assert!(library.model(MADE_UP).told.is_none());
 }
 
 /// Bevy gives children no layers: without this a person in a world with a layer of its own shows in every world, and no lamp lights it.
