@@ -14,7 +14,7 @@
 //!   cell, else to the floor under the camera ([`floor_below`]), not onto the roof.
 //! - **Entities.** The body ([`PlayerBody`]: `ActionCharacter`, `ActionBody`, `PlayerInput`,
 //!   the `PlayerControls` context with the bindings below) is a `big_space` child of the active
-//!   worldspace grid; after the interpolation [`regrid`] keeps its `CellCoord` canonical and
+//!   worldspace grid; after the interpolation [`sf_player_bevy::regrid`] keeps its `CellCoord` canonical and
 //!   `frame_origin` on its cell. The view camera (the streaming camera, `doors::DoorUser`) gets
 //!   a `PlayerCamera` following it. The capsule is the invisible gameplay shape; the visible
 //!   body is the dressed `player` record playing the humanoid graph ([`avatar`]: locomotion
@@ -133,7 +133,6 @@ use sf_records::{RecordDb, RecordId};
 use sf_script::Handle as ScriptHandle;
 use sf_script_bevy::{ScriptPlacements, ScriptSlot};
 use sf_world::{Location, PlacementId, WorldspaceId};
-use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_world_bevy::{ActiveWorldspace, FadePhase, FadeTransition, StartTravel, StreamingSystems, TravelArrived, WorldPosOf, from_grid, to_grid};
 
 // Moved to `mw_game_core` (app-split.md slice 1); the old paths keep working.
@@ -502,7 +501,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
                 .chain(),
         )
         .add_systems(Update, swim_keys::swim_sneak_hold.after(rebind))
-        .add_systems(RunFixedMainLoop, regrid.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop).after(ActionSystems::Interpolate))
+        .add_systems(RunFixedMainLoop, sf_player_bevy::regrid::<PlayerBody>.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop).after(ActionSystems::Interpolate))
         .add_systems(PostUpdate, (avatar::link, avatar::feed::<Physics>, grip::feed).chain().in_set(sf_anim_bevy::AnimSystems::Probe));
     add_ground_guards::<Physics>(app);
     unstuck::add(app);
@@ -1134,19 +1133,6 @@ pub fn follow_worldspace(
         {
             commands.entity(camera.follow).insert(ChildOf(parent.parent()));
         }
-    }
-}
-
-/// After the interpolation: the drawn root back into canonical grid coordinates.
-fn regrid(mut bodies: Query<(&mut ActionBody, &mut CellCoord, &mut Transform), With<PlayerBody>>) {
-    for (mut body, mut cell, mut transform) in &mut bodies {
-        let world = body.frame_origin.offset(transform.translation);
-        let (c, local) = to_grid(world);
-        if *cell != c {
-            *cell = c;
-        }
-        transform.translation = local.translation;
-        body.frame_origin = from_grid(&c, &Transform::IDENTITY);
     }
 }
 

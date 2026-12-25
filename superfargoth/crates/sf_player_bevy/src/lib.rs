@@ -6,7 +6,7 @@
 //! and whatever it adds between or after them ([`sf_ui_bevy::bind_action`]), calls it for a new body and hands it to
 //! [`Rebind`], so a key bound anew works at once, the additions included.
 //!
-//! Its body and the view of it: [`PlayerSpawn`], [`view_of`].
+//! Its body and the view of it: [`PlayerSpawn`], [`view_of`]; on a floating origin, [`regrid`].
 //!
 //! The keys that use things, with the list of verbs: [`add_interact_controls`], [`InteractLatch`].
 //!
@@ -30,7 +30,7 @@ mod stand;
 #[cfg(test)]
 mod tests;
 
-pub use body::{PlayerSpawn, view_of};
+pub use body::{PlayerSpawn, regrid, view_of};
 pub use drop::{DropSettings, DropSpots, add_drop_places, drop_place, drop_place_beside, put_down};
 pub use interact::{
     ButtonEdges, InteractButtons, InteractKeys, InteractLatch, InteractListControls, InteractListOpen, LIST_CONTEXT, ListControl, RebindInteract, UseAction, UseControls, UseSecondaryAction,
