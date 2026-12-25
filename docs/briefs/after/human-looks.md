@@ -15,9 +15,8 @@ Checked 25th, 18:20, merged state: compiles with all test targets; named tests g
 player_options, `mw_exterior_bevy` looks_option, body_parts, kit, graphics_page). Not run: the sample's.
 **Checked 25th, 20:43, on `claude/after` ed01d52e2:** all tests of `mw_rpg_bevy` (864), `mw_fx_bevy` (21) and `sf_skin_bevy` (6, and the ignored shader test) green.
 CI on `ci/after24` (d938c2221, the last cut), ended 21:42: clippy, policy and shard 1 green; red:
-- `level::human` `every_slider_reaches...`: the test compared people in the order of a query, which is not promised. Repaired on this branch only
-  (`mw_exterior_bevy/src/level/human_tests.rs`), NOT COMPILED with the crate and not run; not in `claude/after`.
-- `level::foot_steps_tests` `the_panel_has...`: a stale list of rows; repaired by 272f2a85d on `claude/after-moves-start-stop`, not in `claude/after`.
+- `level::human` `every_slider_reaches...` (order of a query) and `level::foot_steps_tests` `the_panel_has...` (stale list of rows): both repaired by
+  b4c63ce11 in `claude/after`. `check -p mw_exterior_bevy --tests` is clean there (merged with ed116edef, 21:53); the two tests were not run.
 - `come_back_tests` (two) and `mw_script` `binding_matches...`: 18f999aac in `claude/after` changes both.
 `level::human` `all_walk_on_the_ground...` fails in the cloud only: the walking clips are Git LFS pointers here.
 **Repaired 25th, 19:30:** a person on the stage (inventory, creation) was not drawn there while the switch was on, and first-person arms would have been missing;
