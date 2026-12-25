@@ -292,3 +292,23 @@ fn every_mesh_is_on_the_layers_of_the_person() {
     app.update();
     assert_eq!(on(&app), vec![None; 2]);
 }
+
+#[test]
+fn a_person_puts_clothes_on_and_takes_them_off() {
+    let mut app = app(true);
+    let who = person(&mut app, Human { worn: vec!["shirt".to_owned(), "no such hat".to_owned()], ..Human::default() });
+    let naked = 2;
+    assert_eq!(body(&app, who).meshes().count(), naked + 1, "the shirt; what is not there is left out");
+    let shape = weights(&[("body_000", 2.0)]);
+    let mut human = app.world_mut().get_mut::<Human>(who).unwrap();
+    human.worn = vec!["shirt".to_owned(), "cuirass".to_owned(), "trousers".to_owned()];
+    human.shape = shape.clone();
+    shown(&mut app, who, &shape);
+    assert_eq!(body(&app, who).meshes().count(), naked + 3);
+    let shape = weights(&[("legs", 1.0)]);
+    let mut human = app.world_mut().get_mut::<Human>(who).unwrap();
+    human.worn.clear();
+    human.shape = shape.clone();
+    shown(&mut app, who, &shape);
+    assert_eq!(body(&app, who).meshes().count(), naked);
+}

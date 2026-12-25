@@ -39,13 +39,24 @@ All of it off the frame. **Once per garment** (`bind`), on the model's template:
 1. *Carry*: the place on the person, plus the offset turned as the skin there turned.
 2. *Loose* points (far from the skin) take a share of their neighbours' movement.
 3. *Plates* take the one affine change that fits their points best: they widen, deepen and grow, and stay as flat and straight as they were made.
-4. *Guard*: every point keeps the height over the skin it had, at least `gap`, at most `keep`; a skin vertex that comes through between the points lifts the
-   triangle. Then the same against each garment under it.
+4. *Guard*, against the skin and every garment under it at once: every point keeps the height over the skin it had, at least `gap`, at most `keep`; a skin vertex that comes through between the points lifts the
+   triangle. One garment after the other did not work: lifted off the shirt, a cuirass sank back into the body.
 5. Normals turn with the surface; hard edges stay hard.
 
-**From another body** (`lay`): a garment made for a game's old body is carried bone by bone onto the template first (turned, as long as the bone, as wide as the limb), then guarded.
+**From another body** (`lay`, **not built**): a garment made for a game's old body is carried bone by bone onto the template first (turned, as long as the bone, as wide as the limb), then guarded.
 
 **Garments are files**: `base/framework/human/wardrobe.ron`. A garment is a *shell* (named body parts, pushed out) or a mesh a game hands over. One more shell needs: a row.
 
+## In a scene
+`Human::worn` names garments; `HumanLibrary::garment` ties each to a model once, off the frame. A game hands over its own meshes with `insert_garment`. Colour
+and roughness are the garment's. An unknown name is left out and said once in the log.
+
 ## Tests
-On the made-up human, thin, heavy and tall, standing and with bent limbs: the count of visible skin vertices outside a garment, and of garment points inside the skin, is 0.
+`sf_human/src/fit/tests.rs`, on the made-up human (84 vertices, and the same with each triangle in sixteen), thin, as made, heavy, tall, tall and heavy: visible
+skin outside its garment 0, garment points inside the skin 0. With a bent elbow and knee the count is 0 **around those two joints only**: at hip and shoulder the
+made-up limbs stick in the trunk, so nothing can be counted there. Coarse cloth over fine skin does come through when a limb bends; the test uses cloth as fine as the skin.
+
+## Open
+- Never run on the real model: its time, its armpits and fingers.
+- `lay`, and with it Morrowind's shirt and cuirass. Helmets and hair: the page's second question.
+- Each garment is a draw of its own.
