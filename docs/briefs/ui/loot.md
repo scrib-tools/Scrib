@@ -84,4 +84,13 @@ Open, smallest first:
 2. Jumps of a quarter of the stack in the amount box (see "Sources"): an idea, not asked for.
 3. The old small window (`InventoryLayout::Window`): the game never opens it (`inventory_ui.rs`:413 opens Carry and Wear), so the pictures' fault on `inventory` and `inventory count`
    (a name runs into its count) reaches no player. Only an example, the demo and tests use the window: it can go, after version 1.
+Tests passed on the merge (Linux): `sf_ui_screens` whole (422) and its clippy, `mw_boot_bevy` `ui_theme` (36), both censuses. Trial build 3 (real art) named nothing for bag, worn view and chest.
+
+**Next for lane `items`: nothing is open here, so back to `claude/after-hosts`** (`docs/briefs/after/hosts.md` there), and first of all merge `origin/main` (238dcb31e, batch 18): 15 files conflict, looked
+at but not begun. Most are two additions side by side (`lib.rs`, `list.rs`, `view.rs`, `Cargo.toml`, `tests/it/main.rs` of `sf_sample`, `sample.md`, the wiki, the ledger, imports of `dialogue.rs`). Three need thought:
+- `mw_exterior_bevy/src/level.rs`: the branch moved the spawning of a level's objects into the engine, `main` changed that code meanwhile (moving door bodies and pivots, `Mover`, `BodyVisual`): port it into the moved code.
+- `sf_sample/src/items.rs` put down: `main` keeps a piece's own state (`Laid`), the branch uses `sf_player_bevy::put_down`: both are needed, or a dulled blade is new again once laid down.
+- `pause_menu.rs`: the branch's way to open the options, and `main`'s "I am stuck"; the pass has moved that row into Options since.
+`tools/tunables-baseline.json`: made anew, not merged by hand.
+
 Read by ranges: `container.rs`, `inventory.rs` and `tests.rs` fill a context.
