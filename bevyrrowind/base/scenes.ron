@@ -1177,6 +1177,16 @@
             checks: ["CB-WORDS"],
         ),
         (
+            name: "level-spell-shapes",
+            level: "spell-shapes",
+            spec: "superfargoth/docs/specs/magic.md",
+            hour: 14.0,
+            description: "Greybox for spells that strike a whole shape at once: the player in the middle knows four of them, three people ahead, one to the right, one behind, one behind a wall on the left (cameras: middle, side; X cast, hold it for Ember Breath, Tab view, Insert kit panel)",
+            look_for: "Ember Ring burns everybody near but the one behind the wall; Ember Breath the two in front while X is held; Ember Ray both in line; Ember Fall whoever stands where it is aimed",
+            flags: ["--weather", "clear", "--set", "magic.bolt.enabled=true", "--set", "magic.words.enabled=true", "--set", "fx.enabled=true", "--set", "fx.spells.enabled=true"],
+            checks: ["CB-SHAPES"],
+        ),
+        (
             name: "level-world-reacts",
             level: "world-reacts",
             spec: "superfargoth/docs/specs/reacting-world.md",

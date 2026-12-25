@@ -1,0 +1,21 @@
+// The controls of the spells that strike at once (scene `level-spell-shapes`; test-scene-kit.md). Open the panel with Insert (pad L3+R3).
+Kit(
+  title: "Spells that strike a whole shape",
+  sections: [
+    ( name: "Spells", rows: [
+      Toggle( id: "words", label: "Spells made of words", tunable: "magic.words.enabled" ),
+      Toggle( id: "bolts", label: "Target spells fly and strike", tunable: "magic.bolt.enabled" ),
+      Toggle( id: "particles", label: "Spells have particles", tunable: "fx.spells.enabled" ),
+      Toggle( id: "caster", label: "Ember Fall burns you too", tunable: "magic.bolt.burst_hits_caster" ),
+      Button( id: "fill", label: "Fill magicka and health, target too", action: "fill_pools" ),
+      Button( id: "make", label: "Make a spell from words", action: "make_spell" ),
+    ]),
+  ],
+  checks: [
+    ( id: "CB-SHAPES", look_for: "The next-spell key picks one, X casts: Ember Ring all round you, Ember Breath while X is held, Ember Ray after a moment through both people in line, Ember Fall where you aim", questions: [
+      "Can you see for each spell where it strikes, before and after you know it?",
+      "Do the sizes feel right: ring 4 m, breath 5 m, ray 15 m, fall 2.5 m wide?",
+      "Is it right that the ring, the breath and the ray never burn you, and Ember Fall does?",
+    ]),
+  ],
+)
