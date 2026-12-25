@@ -13,6 +13,7 @@ use std::sync::OnceLock;
 use bevy_app::prelude::*;
 pub use sf_devpanel_bevy::run_tunables::TUNABLES_META;
 use sf_devpanel_bevy::run_tunables::RunTunables;
+use sf_tunables_bevy::catalog::TunableList;
 use sf_tunables_bevy::{Catalog, TunablesAppExt};
 pub use sf_tunables_bevy::catalog::{non_default_label, run_overrides};
 pub use sf_tunables_bevy::overrides::OverrideSet;
@@ -36,6 +37,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_cloth::push", sf_cloth::PUSH_TUNABLES),
     ("sf_cloth::parts", sf_cloth::PARTS_TUNABLES),
     ("sf_heat", sf_heat::TUNABLES),
+    ("sf_mount", sf_mount::settings::TUNABLES),
     ("sf_human", sf_human::TUNABLES),
     ("sf_skin_bevy", sf_skin_bevy::TUNABLES),
     ("sf_wildlife", sf_wildlife::settings::TUNABLES),
@@ -257,6 +259,11 @@ pub fn catalog() -> Catalog {
     Catalog::new(CATALOG).with("mw_devtools_bevy::live_switches", live)
 }
 
+/// [`catalog`] and `more`, the lists of crates above this one.
+pub fn catalog_with(more: &[TunableList]) -> Catalog {
+    more.iter().fold(catalog(), |all, (krate, defs)| all.with(krate, defs.iter().copied()))
+}
+
 /// [`catalog`] in a fresh store (defaults only): the source of `bevyrrowind tunables --md` / `--json`.
 pub fn catalog_store() -> Result<sf_tunables::Tunables, String> {
     catalog().store()
@@ -329,8 +336,8 @@ pub fn store_with(sets: &[OverrideSet]) -> Result<sf_tunables::Tunables, String>
     catalog().store_with(sets)
 }
 
-/// The run's overrides over this game's catalog ([`RunTunables`]).
-pub(super) fn add(app: &mut App, sets: Vec<OverrideSet>, bench: bool) {
+/// The run's overrides over this game's catalog and `more`, the lists of crates above this one ([`RunTunables`]).
+pub(super) fn add(app: &mut App, sets: Vec<OverrideSet>, bench: bool, more: &[TunableList]) {
     // What the start before the game reads, in an app of its own: the player's file may name it, so every app that reads the file knows it.
     use mw_rpg_bevy::player_options::{PROGRESS_TUNABLES, SETUP_TUNABLES, START_TUNABLES};
     for known in [SETUP_TUNABLES, START_TUNABLES, PROGRESS_TUNABLES] {
@@ -339,7 +346,7 @@ pub(super) fn add(app: &mut App, sets: Vec<OverrideSet>, bench: bool) {
     app.add_plugins(RunTunables {
         sets,
         bench,
-        catalog: catalog(),
+        catalog: catalog_with(more),
         listed_in: "mw_devtools_bevy::perf::tunables::CATALOG",
         names_from: "`bevyrrowind tunables --md`",
     });
@@ -491,7 +498,7 @@ mod tests {
         let user = temp("start", "ui.setup.start_page = true\nui.setup.mods_settle_s = 2.0\nui.setup.known_after_s = 9.0\n");
         let mut app = App::new();
         app.add_plugins(sf_tunables_bevy::TunablesPlugin);
-        add(&mut app, run_overrides(&[], &[], false, Some(&user)).unwrap(), false);
+        add(&mut app, run_overrides(&[], &[], false, Some(&user)).unwrap(), false, &[]);
         app.finish();
         assert!(app.world().resource::<OverrideRefusals>().0.is_empty());
         let tunables = app.world().resource::<Tunables>();

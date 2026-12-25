@@ -107,6 +107,8 @@ sf_human_bevy.workspace = true
 sf_skin_bevy.workspace = true
 # `level/wildlife.rs`: a level's wild animals.
 sf_wildlife_bevy.workspace = true
+# `level/ride.rs`: a level's mounts.
+sf_mount_bevy.workspace = true
 # The AI lab's owned objects into `ChangeOwners` (AI-19, `level/ai_lab.rs`).
 sf_interaction_bevy.workspace = true
 # The far forest and a level's trees (`level/scatter.rs`).
