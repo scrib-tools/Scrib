@@ -4,8 +4,10 @@ use std::sync::Arc;
 
 use bevy_app::Update;
 use mw_rpg::NoSheets;
+use sf_people_bevy::performer::Part;
 use sf_controller::{Locomotion, MoverParams};
 use sf_ai::PerceptTarget;
+use sf_interaction_bevy::sf_interaction::performer::{Ask, Strength};
 use sf_records::RecordDb;
 use sf_rpg::ActorKey;
 use sf_rpg::talk::TalkCause;
@@ -64,6 +66,18 @@ fn the_camera_has_the_speaker_while_the_talk_is_open() {
     app.world_mut().entity_mut(speaker).insert(GlobalTransform::from_translation(drawn + Vec3::X));
     near(shown(&mut app), Vec3::Y * 1.7, Vec3::new(1.0, 1.4, 0.0));
 
+    // Free to turn: no word of the way they face. In a seat: there is one.
+    let facing = |app: &mut App| {
+        app.update();
+        app.world().get::<CameraTalk>(camera).expect("a talk before the camera").facing
+    };
+    let mover = Mover::new(feet, std::f32::consts::FRAC_PI_2, MoverParams::default(), feet);
+    app.world_mut().entity_mut(speaker).insert((WalkerBody::default(), mover));
+    assert_eq!(facing(&mut app), None);
+    let seat = Ask { strength: Strength::Displace, needs: Channels::POSE, keeps: Channels::POSE };
+    app.world_mut().get_mut::<WalkerBody>(speaker).unwrap().set(Part::Slot, Some(seat));
+    assert!(facing(&mut app).is_some_and(|f| f.distance(Vec3::X) < 1e-3));
+
     app.world_mut().resource_mut::<ScreenStackRes>().0.close("dialogue");
     assert_eq!(shown(&mut app), None, "the talk is over");
 }
@@ -72,7 +86,7 @@ fn the_camera_has_the_speaker_while_the_talk_is_open() {
 #[test]
 fn the_light_is_told_where_the_faces_are() {
     let at = |v: Vec3| WorldPos::ORIGIN.offset(Vec3::new(500_000.0, 0.0, 0.0)).offset(v);
-    let talk = CameraTalk { mine: at(Vec3::new(1.0, 1.7, 0.0)), theirs: at(Vec3::new(0.0, 1.6, -1.5)), at: 0.0 };
+    let talk = CameraTalk { mine: at(Vec3::new(1.0, 1.7, 0.0)), theirs: at(Vec3::new(0.0, 1.6, -1.5)), facing: None, at: 0.0 };
     let light = seen_from(&talk, at(Vec3::new(0.0, 1.6, 0.2)));
     assert!(light.face.distance(Vec3::new(0.0, 0.0, -1.7)) < 0.01 && light.partner.distance(Vec3::new(1.0, 0.1, -0.2)) < 0.01, "{light:?}");
 
