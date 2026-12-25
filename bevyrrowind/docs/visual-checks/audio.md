@@ -34,10 +34,10 @@ synthetic and app tests cover selection, timing and routing (`mw_audio` voice te
 - Status: known bug (owner pass 2026-10-30).
 
 ### AU-10: Feet sound by the ground (`scene level-step-sounds`, with `--sound`)
-- Kind: test level. Strips to walk on: wood on the left, the bare floor, stone, metal on the right; at their end blocks of 0.5, 1.5 and 3 m to
+- Kind: test level. Soft ground with strips to walk on: wood on the left, stone and metal on the right; at their end blocks of 0.5, 1.5 and 3 m to
   jump from. Panel (Insert): on / off, how loud, how far. In the game: console `audio.step.enabled true`, then walk into water and swim.
-- Asks: does each strip sound like what it is made of; is a run louder than a walk, a high jump harder than a low one; does anything sound twice?
-- Log: `audio: cue step_ground_wood -> ...`, `audio: cue defaultland -> ...`; `sf.audio.step names sounds that are not there` if one is missing.
+- Asks: do ground, wood, stone and metal each sound right; is sneaking silent; is a run louder than a walk, a high jump harder than a low one; does anything sound twice?
+- Log: `audio: cue step_soft_walk_bare_left -> ...`, `audio: cue step_wood_extra -> ...`, `audio: cue land_soft -> ...`; `sf.audio.step names sounds that are not there` if one is missing.
 - Reach: `step_sounds_tests` (scene, switch, panel, grounds), `mw_audio_bevy` `step_tests` (what plays when). Not checked: the sounds.
 - Status: awaiting owner.
 

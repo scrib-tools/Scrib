@@ -285,6 +285,7 @@ IN-NIGHT | awaiting owner | [interaction](visual-checks/interaction.md) | Someth
 IN-REST-2 | awaiting owner | [interaction](visual-checks/interaction.md) | The player's cell: Wait only inside a no-sleep interior (Balmora, Guild of Mages), Rest again outside (BG-331)
 IN-VILLAGE | awaiting owner | [interaction](visual-checks/interaction.md) | The village `level-village`: 18 people live their day by themselves (Alt+5 day speed, Alt+6 morning, Alt+7 evening, Alt+8 night, Alt+9 who does what)
 PH-STUMBLE | awaiting owner | [physics](visual-checks/physics.md) | Stumble lab `level-stumble-lab`: people pushed harder from left to right stand, step, stumble, fall
+PH-BRUSH | awaiting owner | [physics](visual-checks/physics.md) | Brush lab `level-brush-lab`: people who touch give way with the shoulder, a step or a fall, from a walk to a sprint; one walks through a crowd
 PH-DOWN | awaiting owner | [physics](visual-checks/physics.md) | Knockdown lab `level-knockdown-lab`: people get up from the side they lie on and stay down longer after a harder blow
 IN-TOUCH | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: a bell, a supply crate, a basin, a cookpot, a shrine, a button for the bell, a lever for a gate and a stuck lever, each used through its prompt, each doing what its record says (IN49b, IN34)
 IN-GESTURE | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: the hand or a clip at each use, both views, weapon away and drawn (IN49)
@@ -341,6 +342,7 @@ AI-2 | confirmed by owner 2026-11-18 (Balmora: no one frozen, follow drawn paths
 RG-1 | awaiting owner | [streaming](visual-checks/streaming.md) | Nothing pops in after a door fade or the loading screen lifts (reveal gate W1; `reveal:` lines)
 DR-5 | confirmed with follow-up (owner 2026-11-17: door in/out fine; F3 drop not read) | [streaming](visual-checks/streaming.md) | Interiors park the exterior (`set stream.interior.disable_exterior on`): door in and out unchanged, F3 entities/main ms drop indoors
 NS-3 | confirmed with follow-up (owner 2026-11-17: moonrise, per-moon glows; open: glow behind the disk, black inner circle on Masser) | [weather-sky](visual-checks/weather-sky.md) | Masser and Secunda
+SW-9 | awaiting owner | [weather-sky](visual-checks/weather-sky.md) | Prints with the shape of the foot: `scene level-foot-shapes`, five rows (boot, bare foot, paw, claw, hoof) and three people walking; panel (Insert) switch, camera per row, clearness, size, snow (2026-12-25)
 SW-8 | confirmed with follow-up (owner 2026-11-17: trail fixed after the viewport fix; crouch/NPC/1P not reported; small creatures leave no trace) | [weather-sky](visual-checks/weather-sky.md) | Legs and bodies carve deep snow (depth view from below): Skaal Village `surface set snow 1`, wade, crouch, NPC passing, first person
 RO-22 | awaiting owner | [rendering](visual-checks/rendering.md) | Near/far handoff band: no gaps or doubles with GPU-culled statics, A/B `--off cpuculltag` (perf-push P3, 2026-11-12)
 CB-24 | awaiting owner | [combat](visual-checks/combat.md) | Player death: the lethal hit, the third-person death view, the death screen and its load (scene level-sparring, 2026-12-18)
@@ -362,6 +364,7 @@ FX-2 | awaiting owner | [rendering](visual-checks/rendering.md) | Torches, a fir
 CLO-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Cloth in the wind: flag, banner, tent wall, sail, lamp behind cloth, a sheltered flag (scene level-cloth-lab, 2026-12-24)
 ENV-CLOUDS-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Clouds in the light and reflections from the sky: metal, water and white blocks, switch on the panel (scene level-env-clouds, 2026-12-25)
 GLARE-1 | awaiting owner | [rendering](visual-checks/rendering.md) | The low sun bleeds over a bare tree, a roof and pillars, not over a wall that hides it; strength and reach (scene level-sun-glare, 2026-12-25)
+RIDE-1 | awaiting owner | [interaction](visual-checks/interaction.md) | Riding a plain block animal: on and off, gaits, a ditch to jump, an edge it refuses (scene level-ride, 2026-12-25)
 WILD-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Wild animals round a pond as plain blocks: they wander, drink, flee from the player and the hunter (scene level-wildlife, 2026-12-25)
 HUM-1 | awaiting owner | [characters](visual-checks/characters.md) | The adjustable human: three figures of square tubes, sliders for legs, weight, jaw and mouth (scene level-human, 2026-12-25)
 HUM-2 | awaiting owner | [characters](visual-checks/characters.md) | Clothes, a cuirass and hair on the adjustable human follow its body; on and off on the panel (scene level-human, 2026-12-25)

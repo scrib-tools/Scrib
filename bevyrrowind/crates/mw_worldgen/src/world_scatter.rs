@@ -12,6 +12,7 @@ use sf_coords::{WorldPos, WorldTransform};
 use sf_rockgen::Libraries;
 use sf_vfs::VfsPath;
 use sf_world::{ModelInfo, Placement, PlacementFlags, PlacementId, RecordRef};
+use sf_worldgen::bridges::{Bridge, BridgesFile, Part};
 use sf_worldgen::buildings::Buildings;
 use sf_worldgen::scatter::Params;
 use sf_worldgen::scatter_species::Layer;
@@ -33,6 +34,15 @@ const HOUSE_ID_NAMESPACE: &str = "mw_worldgen.world.houses";
 /// Record kind of a plain house's base (its id is the look).
 // tunables: const (format: the record kind of plain houses)
 const HOUSE_BASE_KIND: &str = "world_house";
+/// Hash namespace of the bridge pieces' placement ids.
+// tunables: const (format: id namespace)
+const BRIDGE_ID_NAMESPACE: &str = "mw_worldgen.world.bridges";
+/// Record kind of a bridge piece's base (its id is the look).
+// tunables: const (format: the record kind of plain bridges)
+const BRIDGE_BASE_KIND: &str = "world_bridge";
+/// The bridges' list name.
+// tunables: const (name in the log)
+pub const BRIDGE_LIST: &str = "bridge pieces";
 /// Hash namespace of the crops' and walls' placement ids.
 // tunables: const (format: id namespace)
 const FIELD_ID_NAMESPACE: &str = "mw_worldgen.world.fields";
@@ -193,6 +203,39 @@ pub fn houses(all: &Buildings, ground: &dyn Fn(f64, f64) -> f64) -> (Vec<Placeme
         })
     });
     (placed.collect(), models, looks)
+}
+
+/// The pieces of a world folder's bridges (`sf_worldgen::bridges`) as placements, solid like the houses, with the bounds
+/// and the look of every model they name.
+#[must_use]
+pub fn bridges(kinds: &BridgesFile, all: &[Bridge]) -> (Vec<Placement>, HashMap<VfsPath, ModelInfo>, HashMap<VfsPath, StandinLook>) {
+    let (mut models, mut looks, mut bases) = (HashMap::new(), HashMap::new(), HashMap::new());
+    for (i, kind) in kinds.kind.iter().enumerate() {
+        for (part, look) in kind.looks() {
+            let name = format!("bridge_{}_{}", kind.name, if part == Part::Deck { "deck" } else { "wood" });
+            let Ok(path) = VfsPath::new(&format!("{}{name}", standin::PREFIX)) else { continue };
+            models.insert(path.clone(), standin_info(&look));
+            looks.insert(path.clone(), look);
+            bases.insert((i, part), (path, RecordRef::new(BRIDGE_BASE_KIND, name.as_str())));
+        }
+    }
+    let mut placed = Vec::new();
+    for b in all {
+        for (n, p) in b.pieces.iter().enumerate() {
+            let Some((model, base)) = bases.get(&(b.kind, p.part)) else { continue };
+            #[allow(clippy::cast_possible_truncation)] // poses are f32 in the placement
+            let scale = Vec3::new(p.size_m[0] as f32, p.size_m[2] as f32, p.size_m[1] as f32);
+            placed.push(Placement {
+                id: PlacementId::from_key(BRIDGE_ID_NAMESPACE, format!("{}/{n}", b.id).as_bytes()),
+                base: base.clone(),
+                model: Some(model.clone()),
+                transform: pose(p.at, p.up, p.yaw_rad, scale),
+                class: WORLD_HOUSES,
+                flags: PlacementFlags::default(),
+            });
+        }
+    }
+    (placed, models, looks)
 }
 
 /// What the farmers of a world folder put on their land (`sf_worldgen::landuse`): crops and orchard trees, then walls,

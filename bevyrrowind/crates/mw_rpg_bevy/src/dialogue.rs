@@ -61,12 +61,12 @@ use sf_ui_screens::{
 };
 use tes3::esp::{FilterComparison, FilterFunction, FilterType, FilterValue, GlobalValue, GlobalVariable, Npc, Script};
 use sf_world::PlacementId;
-use sf_world_bevy::{StreamCell, WorldOverlay};
+use sf_world_bevy::{WorldOverlay, WorldPosOf};
 use bevy_ecs::system::SystemParam;
 use mw_game_core::player::HOST_KEY;
 use mw_stats::{MwGmst, MwTable};
 use sf_rpg::PlayerKey;
-use sf_rpg::rules::{FactPath, FactValue};
+use sf_rpg::rules::{FactPath, FactValue, Outside};
 use sf_stats_bevy::sf_stats::{CauseKind, Rules, Sheet, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTick, Stats};
 use sf_tunables_bevy::rest::when;
@@ -151,8 +151,12 @@ pub mod spellmaking_screen;
 #[cfg(test)]
 mod sheet_change_tests;
 #[cfg(test)]
+mod speaker_cell_tests;
+#[cfg(test)]
 mod standing_tests;
 mod talk_camera;
+#[cfg(test)]
+mod talked_tests;
 pub mod talk_requests;
 pub mod trade_screen;
 mod travel;
@@ -280,7 +284,13 @@ pub struct RpgState {
     pub globals: BTreeMap<RecordId, f32>,
     pub deaths: Deaths,
     pub put_in: PutIn,
+    pub talked: Talked,
 }
+
+/// Who has talked with a player before, for the `TalkedToPc` condition: from their first greeting on (`OpenMW`'s
+/// `hasTalkedToPlayer`, `mwdialogue/dialoguemanagerimp.cpp` `startDialogue` @ 6b464b5f). TODO(co-op): the host's only.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Talked(pub std::collections::BTreeSet<ActorKey>);
 
 /// What players put into containers, by container: a break never destroys or clears it (`breakable.rs` "Kept"). By item, not
 /// by piece: pieces that joined loot of the same kind are not told apart, so the whole stack counts as put in.
@@ -367,6 +377,10 @@ struct Content {
     travelling: std::collections::BTreeSet<PlayerId>,
     /// Speakers the `Alarmed` filter reads as 1: a guard crime sent to arrest the player ([`talk_requests`]).
     alarmed: talk_requests::Alarmed,
+    /// What it is like outside, for what people say ([`Rpg::set_outside`]).
+    outside: Outside,
+    /// Who is in their first talk with the player: they count as strangers until it ends or greets again.
+    first_talk: Option<ActorKey>,
     /// The game's placement overlay, where scripts hide and show placements ([`sync_overlay`]); its own without a world.
     overlay: WorldOverlay,
 }
@@ -486,6 +500,15 @@ impl Rpg {
     /// The journal's quests and their names.
     pub fn journal_db(&self) -> &mw_rpg::MwJournalDb {
         &self.content.dialogue.journal
+    }
+
+    /// What it is like outside: the host of the weather tells it here when it changes.
+    pub fn set_outside(&mut self, outside: Outside) {
+        self.content.outside = outside;
+    }
+
+    pub fn outside(&self) -> &Outside {
+        &self.content.outside
     }
 
     /// The stats the showcase checks file tests, lowercase ids: what the talk lab's raise key
@@ -620,6 +643,10 @@ impl MwView for View<'_> {
         sf_rpg::look::look_fact(&self.c.look, sf_rpg::look::worn(&self.s.pc.loadout), path)
     }
 
+    fn outside(&self) -> Option<&Outside> {
+        Some(&self.c.outside)
+    }
+
     fn dead_count(&self, base: &RecordId) -> i32 {
         self.s.deaths.count(base)
     }
@@ -644,6 +671,11 @@ impl MwView for View<'_> {
         }
         if function == FilterFunction::Alarmed && self.c.alarmed.contains(&ctx.speaker) {
             return Some(1.0);
+        }
+        if function == FilterFunction::Weather {
+            // Its index in Morrowind's list of ten (`OpenMW` 6b464b5f `mwworld/worldimp.cpp` `getCurrentWeatherScriptId`).
+            #[allow(clippy::cast_precision_loss)] // below ten
+            return self.c.outside.weather.as_ref().and_then(mw_weather::type_of_preset).map(|ty| ty.index() as f32);
         }
         if let Some(value) = self.person_condition(ctx, function) {
             return Some(value);
@@ -895,6 +927,8 @@ impl Rpg {
                 in_jail: crime_hooks::InJail::new(),
                 travelling: std::collections::BTreeSet::new(),
                 alarmed: talk_requests::Alarmed::new(),
+                outside: Outside::default(),
+                first_talk: None,
                 overlay: WorldOverlay::default(),
             },
             state: RpgState::default(),
@@ -1246,6 +1280,9 @@ impl Rpg {
             let rules = MwRuleDialogue::new(&self.content.dialogue, &view);
             DialogueSession::open(&self.content.dialogue.db, &rules, ctx)
         };
+        if !session.history().is_empty() {
+            self.content.first_talk = self.state.talked.0.insert(speaker).then_some(speaker);
+        }
         let mut talk = Talk {
             session,
             speaker,
@@ -1352,6 +1389,7 @@ impl Rpg {
         if talk.regreeting {
             return;
         }
+        self.content.first_talk = None;
         self.write_arrest_globals(talk.session.ctx().player, sheets);
         let ctx = ConversationCtx { choice: None, ..talk.session.ctx().clone() };
         let (session, out) = {
@@ -1895,20 +1933,15 @@ impl MwSheets for WorldSheets<'_> {
     }
 }
 
-/// The speaker's cell name for the `Cell` filter: the interior's name, or the exterior cell's
-/// name at the streaming cell's grid (empty in the wilderness).
-fn cell_name(rpg: &Rpg, e: Entity, parents: &Query<&ChildOf>, cells: &Query<&StreamCell>) -> String {
-    let mut current = e;
-    loop {
-        if let Ok(cell) = cells.get(current) {
-            if cell.worldspace == mw_world::ids::exterior() {
-                return rpg.exterior_name((cell.cell.x, cell.cell.y)).unwrap_or_default().to_owned();
-            }
-            return cell.worldspace.as_str().to_owned();
-        }
-        let Ok(parent) = parents.get(current) else { return String::new() };
-        current = parent.parent();
+/// The speaker's cell name for the `Cell` filter: the interior's name, or outside the name of the exterior square it
+/// stands on (empty in the wilderness). BG-337: from its place, as [`crate::place`] does it for the player; the streaming
+/// cell is another grid.
+fn cell_name(rpg: &Rpg, e: Entity, places: &WorldPosOf) -> String {
+    let Some(at) = places.location(e) else { return String::new() };
+    if at.worldspace == mw_world::ids::exterior() {
+        return rpg.exterior_name(mw_world::convert::grid_at(at.pos)).unwrap_or_default().to_owned();
     }
+    at.worldspace.as_str().to_owned()
 }
 
 /// Characters that appear get their record's name; NPCs become talkable.
@@ -1917,12 +1950,11 @@ fn track_actors(
     mut commands: Commands,
     mut rpg: ResMut<Rpg>,
     fresh: Query<(Entity, &Character, Option<&CharacterPlacement>), (Added<Character>, Without<mw_game_core::player::PlayerAvatar>)>,
-    parents: Query<&ChildOf>,
-    cells: Query<&StreamCell>,
+    places: WorldPosOf,
 ) {
     for (e, character, placement) in &fresh {
         let Character::Record { id, .. } = character else { continue };
-        let cell = cell_name(&rpg, e, &parents, &cells);
+        let cell = cell_name(&rpg, e, &places);
         // The console's `find` and `prid` go by name, creatures too.
         commands.entity(e).try_insert(Name::new(id.as_str().to_owned()));
         if rpg.add_actor(key(e, placement), id, &cell) {

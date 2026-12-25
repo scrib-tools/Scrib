@@ -10,6 +10,7 @@
 
 use bevy_camera::visibility::Visibility;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bevy_enhanced_input::prelude::*;
 use bevy_input::ButtonInput;
 use bevy_input::keyboard::KeyCode;
@@ -417,6 +418,37 @@ pub(crate) fn track_typing(
     typing.set_if_neq(now);
 }
 
+/// Whether confirm on a text field asks for letters on the screen while the pad is in use ([`UiTypeText`]); off: it activates the
+/// field like anything else (docs/specs/pad-typing.md).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UiPadTyping(pub bool);
+
+/// Confirm by pad on the text field `field`, instead of its `Activate`: whoever has a keyboard for the screen opens it.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UiTypeText {
+    pub field: Entity,
+}
+
+/// Which confirms ask for letters.
+#[derive(SystemParam)]
+pub(crate) struct PadTyping<'w, 's> {
+    on: Res<'w, UiPadTyping>,
+    device: Res<'w, InputMode>,
+    fields: Query<'w, 's, (), With<EditableText>>,
+    out: MessageWriter<'w, UiTypeText>,
+}
+
+impl PadTyping<'_, '_> {
+    /// Asks for letters for `entity` if it is a field and the pad is in use; whether it did.
+    fn ask(&mut self, entity: Entity) -> bool {
+        let asks = self.on.0 && self.device.0 == Device::Gamepad && self.fields.contains(entity);
+        if asks {
+            self.out.write(UiTypeText { field: entity });
+        }
+        asks
+    }
+}
+
 /// Forwards the button-like UI actions that started this frame as
 /// [`UiActionEvent`]s. Confirm activates the focused entity (`Activate`, the
 /// headless widgets' contract); Back closes a menu or modal input target
@@ -430,6 +462,7 @@ pub(crate) fn dispatch_actions(
     focus: Res<InputFocus>,
     activated: Res<ActivatedThisFrame>,
     typing: Res<Typing>,
+    mut letters: PadTyping,
     mut out: MessageWriter<UiActionEvent>,
 ) {
     let Some(target) = stack.0.input_target().cloned() else {
@@ -452,7 +485,7 @@ pub(crate) fn dispatch_actions(
         {
             continue;
         }
-        close |= act(action, &target, &mut commands, &roots, &focus, &activated, &mut out);
+        close |= act(action, &target, &mut commands, &roots, &focus, &activated, &mut letters, &mut out);
     }
     if close {
         stack.0.close(target.id.as_str());
@@ -460,6 +493,7 @@ pub(crate) fn dispatch_actions(
 }
 
 /// What `action` does on the screen `target`; whether it closes it.
+#[allow(clippy::too_many_arguments)] // system parameters
 fn act(
     action: UiAction,
     target: &OpenScreen,
@@ -467,6 +501,7 @@ fn act(
     roots: &Query<(Entity, &UiScreenRoot, Has<UiHandlesBack>)>,
     focus: &InputFocus,
     activated: &ActivatedThisFrame,
+    letters: &mut PadTyping,
     out: &mut MessageWriter<UiActionEvent>,
 ) -> bool {
     out.write(UiActionEvent { action, screen: target.id.clone() });
@@ -474,6 +509,7 @@ fn act(
         UiAction::Confirm => {
             if let Some(entity) = focus.get()
                 && !activated.0.contains(&entity)
+                && !letters.ask(entity)
             {
                 commands.trigger(Activate { entity });
             }
@@ -494,11 +530,12 @@ pub(crate) fn dispatch_presses(
     roots: Query<(Entity, &UiScreenRoot, Has<UiHandlesBack>)>,
     focus: Res<InputFocus>,
     activated: Res<ActivatedThisFrame>,
+    mut letters: PadTyping,
     mut out: MessageWriter<UiActionEvent>,
 ) {
     for UiActionPress(action) in presses.read() {
         let Some(target) = stack.0.input_target().filter(|_| !rebinder.0.blocks_ui()).cloned() else { continue };
-        if act(*action, &target, &mut commands, &roots, &focus, &activated, &mut out) {
+        if act(*action, &target, &mut commands, &roots, &focus, &activated, &mut letters, &mut out) {
             stack.0.close(target.id.as_str());
         }
     }

@@ -24,12 +24,15 @@ fn foot() -> String {
 pub struct StepRow {
     /// What happens: a clip's word for the step, or `land`.
     pub events: Vec<String>,
-    /// Only on this ground (a surface's name; `water` for feet in it).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ground: Option<String>,
+    /// Only on one of these grounds (a surface's name; `water` for feet in it); none: on any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grounds: Vec<String>,
     /// Only for feet in this footwear.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wears: Option<String>,
+    /// Only for a body at least this fast, m/s (a landing: falling this fast): a run beside a walk.
+    #[serde(default)]
+    pub from_mps: f32,
     /// One row of each layer plays, the one that fits best; the layers sound together.
     #[serde(default = "foot")]
     pub layer: String,
@@ -38,15 +41,29 @@ pub struct StepRow {
 }
 
 impl StepRow {
-    /// How well the row fits: `None` not at all, else the ground counts more than the footwear.
-    fn fits(&self, event: &str, ground: Option<&str>, wears: Option<&str>) -> Option<u8> {
-        let says = |want: &Option<String>, is: Option<&str>, worth: u8| match want {
-            None => Some(0),
-            Some(w) => is.is_some_and(|i| i.eq_ignore_ascii_case(w)).then_some(worth),
+    /// How well the row fits: `None` not at all, else the ground counts more than the footwear, and that more than the speed.
+    fn fits(&self, step: &Step<'_>) -> Option<(u8, f32)> {
+        let says = |want: &[String], is: Option<&str>, worth: u8| {
+            if want.is_empty() {
+                return Some(0);
+            }
+            is.is_some_and(|i| want.iter().any(|w| i.eq_ignore_ascii_case(w))).then_some(worth)
         };
-        self.events.iter().any(|e| e.eq_ignore_ascii_case(event)).then_some(())?;
-        Some(says(&self.ground, ground, 2)? + says(&self.wears, wears, 1)?)
+        let mine = self.events.iter().any(|e| e.eq_ignore_ascii_case(step.event)) && step.mps >= self.from_mps;
+        mine.then_some(())?;
+        Some((says(&self.grounds, step.ground, 2)? + says(self.wears.as_slice(), step.wears, 1)?, self.from_mps))
     }
+}
+
+/// One step or landing to look up in [`StepRows`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Step<'a> {
+    pub event: &'a str,
+    /// `None`: rows that name a ground are not asked.
+    pub ground: Option<&'a str>,
+    pub wears: Option<&'a str>,
+    /// How fast the body is, of a landing how fast it fell, m/s.
+    pub mps: f32,
 }
 
 /// The table, in the order of the records' ids.
@@ -60,11 +77,11 @@ impl StepRows {
         Self(rows.into_iter().map(|(_, r)| r.clone()).collect())
     }
 
-    /// What `event` plays on `ground` (`None`: rows that name a ground are not asked) for feet in `wears`.
-    pub fn cues(&self, event: &str, ground: Option<&str>, wears: Option<&str>) -> Vec<&RecordId> {
-        let mut best: BTreeMap<&str, (u8, &StepRow)> = BTreeMap::new();
+    /// What `step` plays.
+    pub fn cues(&self, step: &Step<'_>) -> Vec<&RecordId> {
+        let mut best: BTreeMap<&str, ((u8, f32), &StepRow)> = BTreeMap::new();
         for row in &self.0 {
-            let Some(fit) = row.fits(event, ground, wears) else { continue };
+            let Some(fit) = row.fits(step) else { continue };
             let at = best.entry(&row.layer).or_insert((fit, row));
             if fit > at.0 {
                 *at = (fit, row);
@@ -94,6 +111,8 @@ pub struct StepParams {
     pub land_full_mps: f32,
     /// Heard this far from the listener, m.
     pub range_m: f32,
+    /// Times the volume of a sneaking body's steps and landings; 0: silent.
+    pub sneak_volume: f32,
 }
 
 impl Default for StepParams {
@@ -105,6 +124,7 @@ impl Default for StepParams {
             land_min_mps: settings::STEP_LAND_MIN_MPS.default_value(),
             land_full_mps: settings::STEP_LAND_FULL_MPS.default_value(),
             range_m: settings::STEP_RANGE_M.default_value(),
+            sneak_volume: settings::STEP_SNEAK_VOLUME.default_value(),
         }
     }
 }
@@ -183,16 +203,19 @@ mod tests {
         let src = db.add_source("zorp", &[]);
         let text = r#"[
             define(kind: "sf.audio.step", id: "a", value: (events: ["tip", "tap"], sounds: ["pat"])),
-            define(kind: "sf.audio.step", id: "b", value: (events: ["tip"], ground: Some("Jelly"), sounds: ["squish"])),
+            define(kind: "sf.audio.step", id: "b", value: (events: ["tip"], grounds: ["wax", "Jelly"], sounds: ["squish"])),
             define(kind: "sf.audio.step", id: "c", value: (events: ["tip"], wears: Some("clogs"), sounds: ["clop"])),
-            define(kind: "sf.audio.step", id: "d", value: (events: ["tip"], ground: Some("gong"), wears: Some("clogs"), sounds: ["bong"])),
-            define(kind: "sf.audio.step", id: "e", value: (events: ["tip"], ground: Some("wool"), sounds: [])),
+            define(kind: "sf.audio.step", id: "d", value: (events: ["tip"], grounds: ["gong"], wears: Some("clogs"), sounds: ["bong"])),
+            define(kind: "sf.audio.step", id: "e", value: (events: ["tip"], grounds: ["wool"], sounds: [])),
             define(kind: "sf.audio.step", id: "f", value: (events: ["tip"], wears: Some("bells"), layer: "gear", sounds: ["ting"])),
+            define(kind: "sf.audio.step", id: "g", value: (events: ["tip"], from_mps: 3.0, sounds: ["pat_fast"])),
+            define(kind: "sf.audio.step", id: "h", value: (events: ["tip"], wears: Some("clogs"), from_mps: 3.0, sounds: ["clop_fast"])),
         ]"#;
         let done = sf_records::apply_record_file(&mut db, src, text, sf_records::RecordFormat::Ron).unwrap();
         assert!(done.errors.is_empty(), "{:?}", done.errors);
         let rows = StepRows::load(&db);
-        let cues = |e, g, w| rows.cues(e, g, w).into_iter().map(RecordId::as_str).collect::<Vec<_>>().join("+");
+        let at = |event, ground, wears, mps| rows.cues(&Step { event, ground, wears, mps }).into_iter().map(RecordId::as_str).collect::<Vec<_>>().join("+");
+        let cues = |e, g, w| at(e, g, w, 1.0);
         assert_eq!(cues("Tap", Some("jelly"), Some("clogs")), "pat", "no row of its own for this event");
         assert_eq!(cues("tip", Some("jelly"), Some("clogs")), "squish", "the ground before the footwear");
         assert_eq!(cues("tip", Some("gong"), Some("clogs")), "bong", "both before one");
@@ -201,12 +224,14 @@ mod tests {
         assert_eq!(cues("tip", Some("wool"), None), "", "a silent ground");
         assert_eq!(cues("tip", Some("wool"), Some("bells")), "ting", "but the bells ring");
         assert_eq!(cues("hop", None, None), "");
-        assert_eq!(rows.all().len(), 5);
+        assert_eq!([2.9, 3.0].map(|v| at("tip", None, Some("clogs"), v)), ["clop", "clop_fast"], "the pace");
+        assert_eq!([at("tip", Some("jelly"), None, 9.0), at("tip", None, None, 9.0)], ["squish", "pat_fast"], "the ground before the pace");
+        assert_eq!(rows.all().len(), 7);
     }
 
     #[test]
     fn faster_is_louder() {
-        let p = StepParams { quiet_mps: 1.0, loud_mps: 5.0, quiet_volume: 0.5, land_min_mps: 2.0, land_full_mps: 6.0, range_m: 9.0 };
+        let p = StepParams { quiet_mps: 1.0, loud_mps: 5.0, quiet_volume: 0.5, land_min_mps: 2.0, land_full_mps: 6.0, range_m: 9.0, sneak_volume: 0.0 };
         assert!((p.step(0.0) - 0.5).abs() < 1e-6 && (p.step(3.0) - 0.75).abs() < 1e-6 && (p.step(9.0) - 1.0).abs() < 1e-6);
         assert_eq!(p.land(1.9), None);
         assert!((p.land(4.0).unwrap() - 0.75).abs() < 1e-6);

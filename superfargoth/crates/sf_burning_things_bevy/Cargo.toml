@@ -12,6 +12,8 @@ doctest = false
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
+bevy_camera.workspace = true
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 glam.workspace = true
 sf_coords.workspace = true
 sf_effects.workspace = true
@@ -26,7 +28,6 @@ workspace-hack.workspace = true
 [dev-dependencies]
 bevy_math.workspace = true
 bevy_time = { workspace = true, features = ["std"] }
-bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 sf_controller.workspace = true
 sf_effects_bevy.workspace = true
 sf_records.workspace = true

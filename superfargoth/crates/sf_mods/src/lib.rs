@@ -50,3 +50,6 @@ mod tests_personal;
 mod tests_pipeline;
 #[cfg(test)]
 mod tests_records;
+
+#[cfg(test)]
+mod tests_damage;

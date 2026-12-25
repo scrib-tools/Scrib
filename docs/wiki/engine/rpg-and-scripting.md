@@ -47,6 +47,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   Recall (DQ-49b, `sf_rpg::recall`, spec dialogue-recall.md): memory reaches rules through the `RecallSource` seam
   (`KnownView`: fact, kind, hops, conf, age, value, teller, place); `speaker.knows.<kind>[.<detail>]` is routed by
   `RuleDb::read` to `Facts::knows` with the query's `event.fact` (default `Missing`; hosts answer with `knows_fact`).
+- `world.weather` (preset record id), `world.raining`, `world.night`: `Outside::fact` (`sf_rpg/src/rules/facts.rs`). The game writes it
+  through `Rpg::set_outside` (`mw_exterior_bevy/src/ai_ambient.rs` `tell_the_talk`) when it changes; Morrowind's `Weather` dialogue filter
+  reads the same as its index 0 to 9. `world.hour` and `world.day` are not answered.
   `once_per: fact` marks `<rule>@<fact hex>` (each deed once); rules on `talk.recall.*`/`bark.recall.*` must declare
   `voice` (`saw` adds `hops == 0`, `heard` `>= 1`); `expand`/`check_text` handle `{place}{when}{teller}{value}`. No
   `RecallSource` exists yet (DQ-49a after AI13). Flow (DQ-50): `recall::pick` tries the speaker's facts best first
@@ -339,7 +342,8 @@ No `--off` part. Unknown MWScript functions are reported once per session by `Mw
 Global and object (local) scripts run on `FixedUpdate` (`dialogue/global_scripts.rs`); unbound functions are reported
 once and read 0. Deaths (DQ-12): `mw_walkers_bevy/src/deaths.rs` sends `sf_character_bevy::death::CharacterDied` once per
 kept death, `count_deaths` (`dialogue.rs`) fills `RpgState::deaths`, read by the `Dead` filter, `GetDeadCount` and
-`OnDeath` (1 on its first read, then 0), saved as `mw/deaths`; `OnMurder` and `OnKnockout` are not bound. Moment and
+`OnDeath` (1 on its first read, then 0), saved as `mw/deaths`; `OnMurder` and `OnKnockout` are not bound. `TalkedToPc` reads `RpgState::talked` (`mw/talked`): 0 through
+the first talk, 1 from its end or a second greeting on. Moment and
 place (`mw_script` `WorldRead`): `MenuMode` (a talk or message box; pausing screens stop the scripts), `GetSecondsPassed` (the fixed step), `CellChanged`,
 `GetPCCell`, `GetDistance` (actors where they stand now, `set_actor_places`). Step limit is the tunable's default, not the store's. The guards' `PayFine`/`PayFineThief`/`GoToJail`
 and `ShowMap` leave the RPG host as messages (`dialogue/crime_hooks.rs`, DQ-15b: `MwCrimeScriptCall`, `JailDue` once
