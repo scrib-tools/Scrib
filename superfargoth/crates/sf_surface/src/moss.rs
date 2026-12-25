@@ -8,20 +8,28 @@
 //! Then the cover's own height blend (`crate::layer::{cover_height, cover_blend}`): moss starts in the hollows.
 
 /// The ramp of the top on the normal's Y: none from ~70°, full from ~32°.
+// tunables: const (shape of the mask, twin of the shader; the live values are `MossLook`)
 pub const MOSS_UP_LOW: f32 = 0.35;
+// tunables: const (shape of the mask, twin of the shader; the live values are `MossLook`)
 pub const MOSS_UP_HIGH: f32 = 0.85;
 /// Faces that look down: from this Y of the normal to level nothing to all of the side's moss.
+// tunables: const (shape of the mask, twin of the shader; the live values are `MossLook`)
 pub const MOSS_DOWN: f32 = -0.3;
 /// The share young growth has of full growth (age noise 0).
+// tunables: const (shape of the mask, twin of the shader; the live values are `MossLook`)
 pub const MOSS_YOUNG: f32 = 0.6;
 /// How far the patch noise swings the amount up and down.
+// tunables: const (shape of the mask, twin of the shader; the live values are `MossLook`)
 pub const MOSS_RAGGED: f32 = 0.5;
 /// Lattice cells of the patch noise across the noise picture (its G channel, `view::noise_atlas`): the picture's tile is
 /// this many patches wide.
+// tunables: const (shape of the mask, twin of the shader; the live values are `MossLook`)
 pub const MOSS_PATCH_CELLS: f32 = 16.0;
 /// The age noise is this much wider than the patches.
+// tunables: const (shape of the mask, twin of the shader; the live values are `MossLook`)
 pub const MOSS_AGE_SCALE: f32 = 4.0;
 /// Pictures are read along an axis only where its weight is over this.
+// tunables: const (shape of the mask, twin of the shader; the live values are `MossLook`)
 pub const MOSS_AXIS_MIN: f32 = 0.02;
 
 /// The shader's constants under their names there (a `sf_surface_bevy` test compares them).

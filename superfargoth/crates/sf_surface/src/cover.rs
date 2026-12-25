@@ -180,7 +180,7 @@ impl DrawnLook {
 }
 
 /// One tuft in each of `cells` x `cells` tiling cells, somewhere in it: 1 at the nearest tuft's middle, 0 from a cell away.
-#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::many_single_char_names)]
 fn tuft(u: f32, v: f32, cells: u32, seed: u32) -> f32 {
     let n = cells as i32;
     let (x, y) = (u * cells as f32, v * cells as f32);

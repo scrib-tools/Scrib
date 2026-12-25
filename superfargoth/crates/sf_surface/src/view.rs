@@ -722,7 +722,7 @@ fn value_noise(x: u32, y: u32, cells: u32, rows: u32, seed: u32) -> f32 {
 }
 
 /// Tiling value noise (0..1) at `u`, `v` in 0..1, `cells` lattice cells across.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, clippy::many_single_char_names)]
 pub(crate) fn tiling_noise(u: f32, v: f32, cells: u32, seed: u32) -> f32 {
     let (x, y) = (u * cells as f32, v * cells as f32);
     let (x0, y0) = (x.floor() as u32 % cells, y.floor() as u32 % cells);
