@@ -114,6 +114,13 @@ pub struct RestDone {
     elapsed: Duration,
 }
 
+impl RestDone {
+    /// The tiles that did not come out, of all agents.
+    pub fn failures(&self) -> impl Iterator<Item = (&ProductKey, &Arc<BakeError>)> {
+        self.classes.iter().flat_map(|t| &t.failures).map(|(key, error)| (key, error))
+    }
+}
+
 impl Rest {
     pub fn len(&self) -> usize {
         self.keys.iter().map(Vec::len).sum()

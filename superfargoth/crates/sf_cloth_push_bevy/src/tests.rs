@@ -94,7 +94,7 @@ fn fly(time: Res<Time>, wall: Res<Wall>, mut flying: ResMut<Projectiles>, mut en
     let wall = -AWAY_M - wall.0;
     let hit = |from: WorldPos, dir: Vec3, len: f32, _: f32| {
         let distance = (wall - WorldPos::ORIGIN.delta_f32(from).z) / dir.z;
-        (0.0..=len).contains(&distance).then_some(WorldHit { distance, normal: Vec3::Z, surface: 0, on_mover: false })
+        (0.0..=len).contains(&distance).then_some(WorldHit { distance, normal: Vec3::Z, surface: 0, on_mover: false, body: None })
     };
     flying.0.step(time.delta_secs(), &[], hit, &mut out);
     ended.write_batch(out.into_iter().map(|ended| ProjectileEnded { ended, hit: None, reached: Vec::new() }));

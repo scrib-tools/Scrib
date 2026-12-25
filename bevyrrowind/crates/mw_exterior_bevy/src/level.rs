@@ -38,6 +38,8 @@ use sf_level::Shape;
 use sf_physics::Layer;
 #[cfg(test)]
 use sf_physics_bevy::Physics;
+#[cfg(test)]
+pub(crate) use sf_level_bevy::place::prop_id;
 
 pub use sf_level_bevy::place::{self, LevelHost, LevelObject, LevelProp, PlacedAs, grid_image, render_mesh};
 

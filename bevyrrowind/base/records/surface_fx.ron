@@ -7,7 +7,8 @@
 //
 // `hit` names a file's effect in `fx/`, which must end by itself (`Burst(n)` emitters), or is "none". A surface without a record here, and
 // a record without `hit`, take `default`'s. One more surface is one more record, under the word a level's object says (`surface: "..."`).
-// So far only test levels name their surfaces: every wall, tree and ground of the game itself is `default`, so that must fit anything.
+// The game's own models have theirs by their textures (`texture_surfaces.ron`); every ground and what that file does not name is `default`,
+// so that must fit anything.
 [
   define(kind: "sf.fx.surface", id: "default", value: (hit: "hit_dust")),
   define(kind: "sf.fx.surface", id: "stone", value: (hit: "hit_stone")),
