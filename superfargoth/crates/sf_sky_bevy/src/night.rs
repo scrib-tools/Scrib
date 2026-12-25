@@ -140,6 +140,7 @@ fn load_moon_images(config: Res<SkyConfig>, server: Option<Res<AssetServer>>, mu
 }
 
 /// Builds the frame's uniform from [`CurrentSky`].
+#[allow(clippy::too_many_arguments)] // system parameters
 fn prepare_frame(
     sky: Res<CurrentSky>,
     config: Res<SkyConfig>,
