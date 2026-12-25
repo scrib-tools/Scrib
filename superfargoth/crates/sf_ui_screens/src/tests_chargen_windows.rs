@@ -28,11 +28,11 @@ fn list(count: usize, picked: usize) -> ChargenWindowPart {
     ChargenWindowPart::List { title: String::new(), options: (0..count).map(|i| format!("Sort {i}")).collect(), picked: Some(picked) }
 }
 
-fn kin(sort: usize, hats: usize) -> ChargenWindowsModel {
+pub(super) fn kin(sort: usize, hats: usize) -> ChargenWindowsModel {
     ChargenWindowsModel { detail: format!("About sort {sort}"), ..window("kin", vec![list(40, sort), list(hats, 0)], true) }
 }
 
-fn summary() -> ChargenWindowsModel {
+pub(super) fn summary() -> ChargenWindowsModel {
     let link = |label: &str, value: &str| ChargenLink { label: label.into(), value: value.into() };
     window("summary", vec![ChargenWindowPart::Links(vec![link("Moniker", "Ash"), link("Kin", "Sort 35")])], true)
 }
@@ -242,13 +242,13 @@ fn buttons(title: &str, count: usize, under: bool) -> ChargenWindowPart {
 }
 
 /// A band's papers: its name, a trade with two moods and a note under it, the lead's tunes, the back's.
-fn papers(name: &str) -> ChargenWindowsModel {
+pub(super) fn papers(name: &str) -> ChargenWindowsModel {
     let field = ChargenWindowPart::Text { title: "Called".into(), value: name.into(), suggest: None, long: false };
     window("papers", vec![field, buttons("Trade", 1, false), buttons("Mood", 2, true), buttons("Lead", 5, false), buttons("Back", 5, false)], true)
 }
 
 /// A question: its text and three answers, no Done.
-fn question() -> ChargenWindowsModel {
+pub(super) fn question() -> ChargenWindowsModel {
     ChargenWindowsModel { detail: "It rains. What now?".into(), done: None, ..window("question", vec![buttons("Answer", 3, false)], true) }
 }
 
