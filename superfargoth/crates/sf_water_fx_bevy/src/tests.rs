@@ -165,3 +165,14 @@ fn effects_follow_their_fall_on_the_grid() {
     assert!(seen(&mut app).is_empty());
     assert_eq!(app.world().resource::<Assets<EffectAsset>>().len(), 2, "one asset a kind");
 }
+
+/// BG-577: a told sky takes the place of the guessed share of the sun, it does not come on top.
+#[test]
+fn a_told_sky_replaces_the_share_of_the_sun() {
+    use sf_render_order_bevy::SkyIrradiance;
+    let told = SkyIrradiance(Some(Vec3::splat(std::f32::consts::PI)));
+    let (ambient, share) = SkyIrradiance::or_share(Some(&told), Vec3::ONE, 0.25);
+    assert!((ambient - Vec3::splat(2.0)).abs().max_element() < 1e-5 && share == 0.0);
+    assert_eq!(SkyIrradiance::or_share(Some(&SkyIrradiance(None)), Vec3::ONE, 0.25), (Vec3::ONE, 0.25));
+    assert_eq!(SkyIrradiance::or_share(None, Vec3::ONE, 0.25), (Vec3::ONE, 0.25));
+}

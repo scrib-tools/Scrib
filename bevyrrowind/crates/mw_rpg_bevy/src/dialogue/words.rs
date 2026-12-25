@@ -135,7 +135,8 @@ mod tests {
         assert_eq!(DialogueWords { months: Vec::new(), ..words }, DialogueWords::default());
         let screens = sf_ui_screens::ScreenLabels::default();
         assert_eq!(strings.0.template("dialogue-interjection", &["skill", "text"]), Some(screens.interjection));
-        assert_eq!(strings.0.template("dialogue-standing", &["value", "highest"]), Some(screens.standing));
+        // Morrowind's own word for it.
+        assert_eq!(strings.0.template("dialogue-standing", &["value", "highest"]), Some(format!("Disposition {}", screens.standing)));
         for action in sf_rpg_ui::REPLY_ACTIONS {
             let label = format!("keybind-{}-{action}", super::super::replies::CONTEXT);
             assert!(strings.0.has(&label), "no string for {label}");
@@ -156,7 +157,7 @@ mod tests {
         register_tunables(&mut app);
         app.update();
         assert!(app.world().resource::<Rpg>().show_persuasion_odds);
-        assert!(!app.world().resource::<Rpg>().show_standing, "off until the owner has seen it");
+        assert!(app.world().resource::<Rpg>().show_standing, "on, as the owner wants it");
         {
             let mut t = app.world_mut().resource_mut::<Tunables>();
             for def in sf_rpg::TUNABLES.iter().chain(sf_rpg_ui::TUNABLES).chain(TUNABLES) {
@@ -165,10 +166,10 @@ mod tests {
             let show = t.id("mw.persuasion.show_odds").unwrap();
             t.set_by(show, Value::Bool(false), SetBy::Console).unwrap();
             let standing = t.id(sf_rpg_ui::SHOW_STANDING.name()).unwrap();
-            t.set_by(standing, Value::Bool(true), SetBy::Console).unwrap();
+            t.set_by(standing, Value::Bool(false), SetBy::Console).unwrap();
         }
         app.update();
         assert!(!app.world().resource::<Rpg>().show_persuasion_odds, "the classic menu");
-        assert!(app.world().resource::<Rpg>().show_standing);
+        assert!(!app.world().resource::<Rpg>().show_standing);
     }
 }

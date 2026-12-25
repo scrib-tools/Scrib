@@ -7,7 +7,7 @@ Kit(
       Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
       Slider( id: "size", label: "Sharpness of reflected clouds", tunable: "sky.clouds.env.size", min: 16, max: 256, step: 16 ),
       Slider( id: "steps", label: "Samples through the clouds", tunable: "sky.clouds.env.steps", min: 8, max: 64, step: 8 ),
-      Slider( id: "deck", label: "Extra flat light under clouds", tunable: "sky.cloud.ambient_nits", min: 0, max: 10000, step: 500 ),
+      Slider( id: "flat", label: "Extra light under clouds", tunable: "sky.clouds.env.flat_share", min: 0, max: 1, step: 0.25 ),
     ]),
   ],
   checks: [

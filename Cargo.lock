@@ -5709,6 +5709,7 @@ dependencies = [
  "sf_world",
  "sf_world_bevy",
  "sf_worldgen",
+ "tempfile",
  "tes3",
  "workspace-hack",
 ]
@@ -6049,6 +6050,7 @@ dependencies = [
  "sf_emitters",
  "sf_fx",
  "sf_heat",
+ "sf_human",
  "sf_interaction",
  "sf_map",
  "sf_map_bake",
@@ -9602,11 +9604,16 @@ dependencies = [
 name = "sf_human"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "glam 0.33.12",
  "postcard",
+ "ron",
  "serde",
+ "sf_anim",
+ "sf_base",
  "sf_character",
  "sf_model",
+ "sf_records",
  "thiserror 2.0.21",
 ]
 

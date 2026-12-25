@@ -305,8 +305,7 @@
     color: var(--mw-normal);
 }
 
-.sf-dialogue-log,
-.sf-dialogue-side {
+.sf-dialogue-log {
     padding: 8px;
 }
 
