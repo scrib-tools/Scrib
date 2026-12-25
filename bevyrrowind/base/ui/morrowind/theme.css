@@ -183,6 +183,10 @@
     --menu-focus: rgb(255, 250, 238);
     --menu-mark: rgb(223, 201, 159);
     --menu-scrim: rgba(8, 8, 12, 0.84);
+    /* Its way out, in steps that start and end slowly: one straight fade shows an edge where it begins. */
+    --menu-scrim-3: rgba(8, 8, 12, 0.7);
+    --menu-scrim-2: rgba(8, 8, 12, 0.42);
+    --menu-scrim-1: rgba(8, 8, 12, 0.14);
     --menu-clear: rgba(8, 8, 12, 0);
     --menu-back-low: rgb(9, 9, 12);
     --menu-back-high: rgb(38, 35, 34);
@@ -196,7 +200,7 @@
 }
 
 .modern .sf-main-menu-scrim {
-    background-image: linear-gradient(to right, var(--menu-scrim) 0vh, var(--menu-scrim) 69vh, var(--menu-clear) 110vh);
+    background-image: linear-gradient(to right, var(--menu-scrim) 0vh, var(--menu-scrim) 69vh, var(--menu-scrim-3) 84vh, var(--menu-scrim-2) 104vh, var(--menu-scrim-1) 126vh, var(--menu-clear) 150vh);
 }
 
 .modern .sf-main-menu-entries {

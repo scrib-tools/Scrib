@@ -134,7 +134,15 @@ fn check(theme: &str, screen: UVec2, cases: &[SizeCase]) {
     // Under the new one six entries of forty letters, each with a long second line, are higher than the screen in the largest text. The game has one second line,
     // the last save's; it wraps before the picture (menu.css), which matters at every text size.
     if theme == "quiet" {
-        for node in ["sf-main-menu-title", "sf-main-menu-entry", "sf-main-menu-detail"] {
+        // The game's name is large: one of forty letters takes two lines and goes over the top first. A short one, over entries of one line, is whole at every size
+        // (the everyday words of the same case).
+        if screen == FULL_HD {
+            known.push(("main menu modern", "sf-main-menu-title", 150, Long));
+            resized.push(("main menu modern", "sf-main-menu-title", 150, 100, Long));
+        } else {
+            known.push(("main menu modern", "sf-main-menu-title", 100, Long));
+        }
+        for node in ["sf-main-menu-entry", "sf-main-menu-detail"] {
             if screen == FULL_HD { resized.push(("main menu modern", node, 150, 150, Long)) } else { known.push(("main menu modern", node, 150, Long)) }
         }
     }

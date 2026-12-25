@@ -283,6 +283,32 @@ fn a_notice_is_in_the_sheets_font() {
     assert!(run_until(&mut app, styled), "the notice keeps the engine's own font");
 }
 
+/// A page ends inside a paragraph: the sheet's ink is on the words of the page and not on the unseen ones after them.
+#[test]
+fn a_sheets_colour_leaves_the_next_pages_words_unseen() {
+    let content = Dir::new(Path::new("").to_path_buf());
+    content.insert_asset_text(Path::new("ui/a/style.css"), "#page { color: #ff0000; }\n[input=gamepad] #page { color: #00ff00; }");
+    let mut app = unfinished(source(&content), AssetPlugin::default());
+    app.add_plugins(sf_ui_bevy::UiTextPlugin);
+    app.finish();
+    app.insert_resource(mods(&[("a", "ui/a/style.css")]));
+    let world = app.world_mut();
+    let read = world.spawn(TextSpan::new("The road was ")).id();
+    let unseen = world.spawn((TextSpan::new("longer"), TextColor(Color::NONE), sf_ui_bevy::ReaderTail)).id();
+    let words = world.spawn(Text::default()).add_children(&[read, unseen]).id();
+    let page = world.spawn((Name::new("page"), Node::default())).add_child(words).id();
+    world.spawn((UiScreenRoot("book".into()), Node::default())).add_child(page);
+    for (device, ink) in [(Device::Kbm, Color::srgb(1.0, 0.0, 0.0)), (Device::Gamepad, Color::srgb(0.0, 1.0, 0.0))] {
+        app.insert_resource(InputMode(device));
+        let color = |app: &App, e| app.world().get::<TextColor>(e).unwrap().0;
+        assert!(run_until(&mut app, |app| color(app, read) == ink), "the sheet gives the page its ink: {:?}", color(&app, read));
+        for _ in 0..3 {
+            assert_eq!(color(&app, unseen), Color::NONE);
+            app.update();
+        }
+    }
+}
+
 /// A theme on top of another changes what it says, is on the root by its class, and leaves nothing behind when it goes.
 #[test]
 fn a_theme_over_its_base_restyles_live_and_leaves_nothing() {

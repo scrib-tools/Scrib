@@ -208,7 +208,7 @@ pub(crate) fn follow_saves(
         if !changed {
             continue;
         }
-        let next = model(localizer.as_deref(), &saves.offer(localizer.as_deref(), calendar.as_deref()), art);
+        let next = model(menu.look(), localizer.as_deref(), &saves.offer(localizer.as_deref(), calendar.as_deref()), art);
         if menu.model != next {
             menu.model = next;
         }
