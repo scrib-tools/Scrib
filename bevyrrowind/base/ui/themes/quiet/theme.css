@@ -35,6 +35,7 @@
     --mw-journal-link-pressed: rgb(28, 26, 24);
     --page-heading: rgb(116, 40, 20);
     --page-focus: rgb(120, 60, 0);
+    --page-dead: rgb(164, 156, 140);
 }
 
 /* ---------------------------------------------------------------- windows, boxes, framed buttons */
@@ -66,6 +67,12 @@
    Picked: a light underline, as the Carry view's tabs. Focus: the accent's colour and a bar at the left edge, drawn as a gradient with
    hard stops, so nothing moves. These come after every colour rule of the base of the same weight. */
 
+/* No mark, said aloud for every button: without it a bar can stay on a row the focus only passed over. Four stops as the marks have: a shorter
+   gradient leaves the longer one's last stops standing. */
+.sf-button {
+    background-image: linear-gradient(to right, transparent 0px, transparent 3px, transparent 3px, transparent 100%);
+}
+
 .sf-options-tab.selected,
 .sf-chargen-tab.selected,
 .sf-chargen-option.picked,
@@ -90,7 +97,7 @@
 .sf-carry-cell:focus-visible,
 .sf-wear-slot:focus-visible,
 .modern .sf-main-menu-entry:focus-visible {
-    -bevy-background-gradient: initial;
+    background-image: linear-gradient(transparent, transparent);
 }
 
 /* ---------------------------------------------------------------- item cells

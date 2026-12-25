@@ -55,6 +55,8 @@ const MORE_SCREENS: &str = r#"[
   define(kind: "ui.screen", id: "kit", value: (layer: Menu, pause: WhileOpen, implementation: Template("kit"))),
   define(kind: "ui.screen", id: "setup", value: (layer: Menu, pause: WhileOpen, implementation: Template("setup"))),
   define(kind: "ui.screen", id: "reading", value: (layer: Menu, pause: WhileOpen, implementation: Template("reading"))),
+  // content: code (the engine's own message box, which each game's records place: the demo is a game of its own)
+  define(kind: "ui.screen", id: "sf.message_box", value: (layer: Modal, input: "modal", implementation: Template("message_box"))),
   define(kind: "ui.setting", id: "ui.size.text", value: (label: "Text size", page: "interface", kind: Float(default: 100, min: 75, max: 150, step: 25))),
 ]"#;
 
@@ -597,7 +599,7 @@ fn craft(w: &mut World, long: bool, count: usize) -> Entity {
         result: if used < 2 { ListDetail { notes: vec![pick(long, "Two things at least.", LONG_NAME)], ..ListDetail::default() } } else { of(3) },
         name_label: button("Name"),
         name: "Stew".into(),
-        amount: button("1 of 3"),
+        amount: if used > 1 { button("1 of 3") } else { String::new() },
         less: used > 1,
         more: used > 1,
         note: pick(long, "Two things at least.", LONG_NAME),
@@ -1131,6 +1133,7 @@ fn creation_window(w: &mut World, long: bool, parts: Vec<ChargenWindowPart>, det
         parts,
         figure: None,
         start: None,
+        progress: String::new(),
         detail,
         notice: name(long, 0, "Say who you are."),
         back: Some(pick(long, "Back", LONG_BUTTON)),
@@ -1166,7 +1169,11 @@ fn creation_window_menu(w: &mut World, long: bool) -> Entity {
 fn creation_window_question(w: &mut World, long: bool) -> Entity {
     let labels = (0..3).map(|i| pick(long, "Wait for the ferry.", &description().repeat(1 + i % 2))).collect();
     let answers = ChargenWindowPart::Buttons { title: String::new(), labels, marked: None, under: false };
-    creation_window(w, long, vec![answers], pick(long, "It rains. What now?", &description()))
+    let root = creation_window(w, long, vec![answers], pick(long, "It rains. What now?", &description()));
+    if let Some(mut screen) = w.get_mut::<ChargenWindowsScreen>(root) {
+        screen.model.progress = pick(long, "3 of 10", LONG_BUTTON);
+    }
+    root
 }
 
 /// What the answers come to: a text alone.
@@ -1219,7 +1226,8 @@ fn loading(w: &mut World, long: bool) -> Entity {
 
 fn message_box(w: &mut World, long: bool) -> Entity {
     let config = w.get_resource::<MessageBoxConfig>().cloned().unwrap_or_default();
-    let buttons = (0..4).map(|i| if long && i == 2 { LONG_WORD.into() } else { pick(long, "Yes", LONG_BUTTON) }).collect();
+    let plain = ["Leave it", "Take it along", "Break it", "Look again"];
+    let buttons = plain.iter().enumerate().map(|(i, word)| if long && i == 2 { LONG_WORD.into() } else { pick(long, word, LONG_BUTTON) }).collect();
     w.resource_mut::<MessageBoxes>().show(pick(long, "Leave it here?", &description()), buttons, &config);
     w.spawn_empty().id()
 }

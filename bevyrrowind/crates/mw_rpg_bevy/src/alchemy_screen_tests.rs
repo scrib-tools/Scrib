@@ -103,10 +103,12 @@ fn a_brew_with_the_pad_alone() {
     let names: Vec<_> = items(&model).iter().map(|i| i.0.clone()).collect();
     assert_eq!(names, ["test_ash × 1", "test_leaf × 3", "test_root × 2"], "by name");
     assert_eq!((model.note.as_str(), model.ready), ("Choose at least two ingredients.", false));
+    assert_eq!(model.amount, "", "no number while nothing is chosen");
     // The leaf; the focus is then on the root, which goes with it.
     taps(&mut app, &[DPadDown, South]);
     let model = shown(&mut app);
     assert_eq!(items(&model).iter().map(|i| i.2).collect::<Vec<_>>(), [false, true], "{model:?}");
+    assert_eq!(model.amount, "", "nor with one");
     taps(&mut app, &[South]);
     let model = shown(&mut app);
     assert_eq!(model.slots.iter().filter(|s| s.filled).count(), 2);

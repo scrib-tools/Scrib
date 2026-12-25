@@ -53,7 +53,20 @@ Ran green on the 25th, 07:45 Bangkok: clippy `-D warnings` of `sf_ui_screens` an
 `sf_ui_screens` map, legend, sizes, idle, pad, list, craft, dialogue (on the merge). Pictures of `map`: no fault found. **Not seen:** the names over real, dark land (the demo has blank
 paper only) and the target's mark; look at both in the next game build.
 
-**Next.** Spellmaking (`S/compose_screen.rs`) onto the grid of a full screen, off in the game (`spellmaking.enabled`); then `claude/after-weather`.
+**Spellmaking** (`S/compose_screen.rs`), full screen on the grid: at the left the effects, those in the spell already on a plate; in the middle the spell, the open effect's values
+under it; at the right the name, what it costs, Buy. Left and right walk between the three columns, up and down inside one. No Close button. The fault of `pictures.md`
+(names letter under letter, ">" and "+" over the edge) is gone, so are its two `KNOWN` entries. Off in the game as before: `spellmaking.enabled`. Try: scene
+`level-spellmaking`; demo pages `compose`, `compose question`.
+**Alchemy**: with fewer than two ingredients chosen the line "Brew 1 of 0" is not there; the note says "Choose at least two ingredients.".
+
+**Ran green on the merge with `claude/ui`, 25 December, 08:30 Bangkok:** tests by name of `sf_ui_screens` (compose, craft, legend, idle, pad, sizes) and `mw_rpg_bevy` (alchemy, spellmaking, Magic),
+clippy `-D warnings` of both, both censuses. Pictures of `compose` and `craft`, quiet: no text cut or overlapping. **Not run:** any scene in the game; the old look's pictures.
+
+**Alchemy and spellmaking at large text** (fault of `pictures.md`): the amount and Make / Buy stand still below the right column, what is above them scrolls
+(`craft_screen.rs` `column_with_end`). With it, in `menu`'s `scroll_mark.rs`: `Section`, a marker for a part of a list that always gives its own lines; without it a section lower than half the
+list was hidden whole, a hole under "What comes of it". The rows of a detail (`sf-list-block`) have it too. Pictures of `craft`, `compose`, `list` at every size: nothing cut or overlapping.
+
+**Next.** All screens of this part are built. Only what the next look in the game names; then `claude/after-weather` (its handoff: `docs/briefs/after/weather.md`).
 
 Changed in files of other lanes, only what the new screen needs to run: `lib.rs`, `open.rs`, `legend.rs` (its keys), `demo/sizes.rs` (four rows, as `pictures.md` allows),
 `tests_idle.rs` (two rows), and two lines of a test in `mw_exterior_bevy/src/pause_menu.rs` that reads the Magic window.

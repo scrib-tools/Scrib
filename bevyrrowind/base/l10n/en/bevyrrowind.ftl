@@ -409,6 +409,8 @@ hud-use-pray = Pray
 
 ## Main menu (mw_exterior_bevy main_menu.rs): entries `main-menu-<id>`, in Morrowind's order
 ## (OpenMW mwgui/mainmenu.cpp).
+# The game's name, large over the entries.
+main-menu-title = Morrowind
 main-menu-continue = Continue
 main-menu-new = New Game
 main-menu-load = Load Game
@@ -682,6 +684,8 @@ chargen-back = Back
 chargen-next = Next
 chargen-ok = OK
 chargen-cancel = Cancel
+# Over a question that helps to find a class: which one it is, and how many there are.
+chargen-question-of = { $at } of { $count }
 chargen-found = Your answers come to:
 # What the answers came to is not in the player's data ($pick: its id).
 chargen-found-gone = Your answers come to { $pick }, which this game does not have. Choose another way.

@@ -101,24 +101,25 @@ fn taps(ui: &mut Ui, root: Entity, buttons: &[GamepadButton]) -> Vec<ComposePart
 
 #[test]
 fn every_control_is_reached_by_focus() {
-    use ComposePart::{Cancel, Close, Done, Entry, Less, Make, More, Name, Option, Remove, Value};
+    use ComposePart::{Cancel, Done, Entry, Less, Make, More, Name, Option, Remove, Value};
     let (mut ui, root) = compose_ui(model(2, None));
     assert_eq!(at(&ui, root), Option(7));
-    assert_eq!(taps(&mut ui, root, &[DPadDown, DPadDown, DPadDown, DPadRight, DPadRight]), [Option(8), Option(9), Option(9), Make, Close]);
-    assert_eq!(taps(&mut ui, root, &[DPadLeft, DPadUp, DPadUp, DPadUp, DPadUp]), [Make, Name, Entry(1), Entry(0), Entry(0)]);
+    assert_eq!(taps(&mut ui, root, &[DPadDown, DPadDown, DPadDown, DPadRight, DPadRight, DPadRight]), [Option(8), Option(9), Option(9), Entry(0), Make, Make]);
+    assert_eq!(taps(&mut ui, root, &[DPadUp, DPadUp, DPadLeft, DPadDown, DPadUp]), [Name, Name, Entry(0), Entry(1), Entry(0)]);
     ui.tap(South);
     assert_eq!(got(&mut ui), [ComposeIntent::Open(0)]);
     answer(&mut ui, root, model(2, Some(0)));
     assert_eq!(at(&ui, root), Value(SIDE), "the values are what the player came for");
     let down = taps(&mut ui, root, &[DPadDown; 8]);
-    assert_eq!(down, [Value(HEAT), Value(TIME), Done, Remove, Entry(1), Name, Make, Close]);
-    for part in down.into_iter().chain([Option(7), Entry(0), Value(SIDE), Less(SIDE), More(SIDE), Less(HEAT), More(HEAT)]) {
+    assert_eq!(down, [Value(HEAT), Value(TIME), Done, Remove, Entry(1), Entry(1), Entry(1), Entry(1)]);
+    for part in down.into_iter().chain([Name, Make, Option(7), Entry(0), Value(SIDE), Less(SIDE), More(SIDE), Less(HEAT), More(HEAT)]) {
         let node = ui.world().get::<ComputedNode>(entity(&ui, root, part).unwrap()).unwrap();
         assert!(node.size().min_element() > 0.0, "{part:?} is on the screen");
     }
-    assert_eq!(taps(&mut ui, root, &[DPadUp, DPadLeft]), [Make, Option(9)], "back where the list was left");
+    assert_eq!(taps(&mut ui, root, &[DPadLeft]), [Option(9)], "back where the list was left");
+    assert_eq!(taps(&mut ui, root, &[DPadRight, DPadUp, DPadRight, DPadLeft]), [Entry(1), Remove, Name, Remove], "the middle and the right side too");
     answer(&mut ui, root, asking(2));
-    assert_eq!(taps(&mut ui, root, &[DPadDown, DPadDown, DPadRight, DPadLeft]), [ComposePart::Answer(1), Cancel, Make, Cancel]);
+    assert_eq!(taps(&mut ui, root, &[DPadDown, DPadDown, DPadRight, DPadLeft]), [ComposePart::Answer(1), Cancel, Entry(0), Cancel]);
     assert_eq!(got(&mut ui), []);
 }
 
@@ -266,7 +267,6 @@ fn compose_with_the_mouse() {
         same(ComposePart::Remove, Some(ComposeIntent::Remove(0))),
         same(ComposePart::Value(TIME), None),
         same(ComposePart::Make, Some(ComposeIntent::Make)),
-        same(ComposePart::Close, Some(ComposeIntent::Close)),
     ] {
         let entity = entity(&ui, root, part).unwrap();
         ui.world_mut().trigger(Activate { entity });
@@ -302,12 +302,13 @@ fn compose_long_lists_stay_inside_the_window() {
     let y = |ui: &Ui, part| ui.world().get::<UiGlobalTransform>(entity(ui, root, part).unwrap()).unwrap().translation.y;
     taps(&mut ui, root, &[DPadDown, DPadDown]);
     ui.frames(4);
-    assert!(y(&ui, ComposePart::Value(TIME)) > 0.0 && y(&ui, ComposePart::Value(TIME)) < y(&ui, ComposePart::Name));
+    assert!(y(&ui, ComposePart::Value(TIME)) > 0.0 && y(&ui, ComposePart::Value(TIME)) < TARGET.as_vec2().y);
     taps(&mut ui, root, &[DPadDown, DPadLeft]);
+    assert_eq!(at(&ui, root), ComposePart::Option(0));
     for _ in 0..29 {
         ui.world_mut().get_mut::<ComposeScreen>(root).unwrap().navigate(bevy::math::CompassOctant::South);
     }
     ui.frames(4);
-    assert!(y(&ui, ComposePart::Option(29)) > 0.0 && y(&ui, ComposePart::Option(29)) < y(&ui, ComposePart::Close));
-    assert!(y(&ui, ComposePart::Close) < TARGET.as_vec2().y);
+    assert!(y(&ui, ComposePart::Option(29)) > 0.0 && y(&ui, ComposePart::Option(29)) < TARGET.as_vec2().y);
+    assert!(y(&ui, ComposePart::Make) > 0.0 && y(&ui, ComposePart::Make) < TARGET.as_vec2().y);
 }

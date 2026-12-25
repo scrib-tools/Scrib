@@ -27,6 +27,7 @@ use crate::kit::{self, FullScreen, GAP, Row};
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
 use crate::list_screen::{ListDetail, ListPicture, Painter, picture_row, write_detail};
+use crate::scroll_mark::Section;
 use crate::widgets::{ScreenColors, button, classes, framed_button, label, part, relabel, role, set_disabled, set_label, text_field, text_px};
 use crate::{is_target, on_target, screen_of};
 
@@ -80,6 +81,7 @@ pub struct CraftScreenModel {
     pub result: ListDetail,
     pub name_label: String,
     pub name: String,
+    /// Empty: nothing can be made yet, the line is not there.
     pub amount: String,
     /// The amount can go down, up.
     pub less: bool,
@@ -190,7 +192,8 @@ impl CraftScreen {
     /// The right side, top to bottom.
     fn right_side(&self) -> Vec<CraftPart> {
         let slots = (0..self.model.slots.len()).map(CraftPart::Slot);
-        slots.chain([CraftPart::Name, CraftPart::Amount, CraftPart::Make]).collect()
+        let amount = (!self.model.amount.is_empty()).then_some(CraftPart::Amount);
+        slots.chain([CraftPart::Name]).chain(amount).chain([CraftPart::Make]).collect()
     }
 
     fn set_focus(&mut self, part: CraftPart) {
@@ -291,6 +294,7 @@ pub struct CraftScreenParts {
     result: Entity,
     name_label: Entity,
     name: Entity,
+    amounts: Entity,
     amount: Entity,
     less: Entity,
     more: Entity,
@@ -322,14 +326,9 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
         let screen = kit::full_screen(c, root, "sf-craft", "", &colors);
         let list = kit::list(c, screen.body, "sf-craft-items", SHARES[0]);
         let detail = kit::list(c, screen.body, "sf-craft-detail", SHARES[1]);
-        let right = kit::list(c, screen.body, "sf-craft-right", SHARES[2]);
+        let (right, end) = column_with_end(c, screen.body, ["sf-craft-right", "sf-craft-made"], SHARES[2]);
         let holder = |c: &mut Commands, name| {
-            c.spawn((part(name), Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..Node::default() }, ChildOf(right))).id()
-        };
-        // A line of controls, a group's gap over it.
-        let line = |c: &mut Commands, name| {
-            let node = Node { flex_shrink: 0.0, align_items: AlignItems::Center, column_gap: text_px(GAP[1]), margin: UiRect::top(text_px(GAP[2])), ..Node::default() };
-            c.spawn((part(name), node, ChildOf(right))).id()
+            c.spawn((part(name), Section, Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..Node::default() }, ChildOf(right))).id()
         };
         let slots_title = kit::group(c, right, "sf-craft-title", "", &colors);
         let slots = holder(c, "sf-craft-slots");
@@ -340,7 +339,9 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
         let named = c.spawn((part("sf-craft-named"), Node { flex_shrink: 0.0, ..Node::default() }, ChildOf(right))).id();
         let name = text_field(c, named, "sf-craft-input", NAME_MAX, &colors);
         c.entity(name).insert(CraftPart::Name);
-        let amounts = line(c, "sf-craft-amounts");
+        // A group's gap over it.
+        let node = Node { flex_shrink: 0.0, align_items: AlignItems::Center, column_gap: text_px(GAP[1]), margin: UiRect::top(text_px(GAP[2])), ..Node::default() };
+        let amounts = c.spawn((part("sf-craft-amounts"), node, ChildOf(end))).id();
         let amount = c.spawn((button("sf-craft-amount", "", &colors), CraftPart::Amount, ChildOf(amounts))).id();
         // The words take the room, so the two buttons stand still while the number changes.
         let grows = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), padding: UiRect::axes(text_px(GAP[1]), text_px(GAP[0])), ..Node::default() };
@@ -352,15 +353,8 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
         };
         let less = step("-", CraftPart::Less);
         let more = step("+", CraftPart::More);
-        let makes = line(c, "sf-craft-makes");
-        let make = c.spawn((framed_button("sf-craft-make", "", &colors), CraftPart::Make, ChildOf(makes))).id();
-        let note = c.spawn((label("sf-craft-note", "", &colors), crate::widgets::breaks_words(), ChildOf(makes))).id();
-        // Beside the button, under it where the column is too narrow for both.
-        c.entity(makes).entry::<Node>().and_modify(|mut node| {
-            node.flex_wrap = FlexWrap::Wrap;
-            node.row_gap = text_px(GAP[1]);
-        });
-        c.entity(note).insert(Node { flex_grow: 1.0, flex_basis: text_px(NOTE_WIDTH), min_width: Val::Px(0.0), ..Node::default() });
+        let (make, said) = make_line(c, end, ["sf-craft-makes", "sf-craft-make", "sf-craft-note"], &colors);
+        c.entity(make).insert(CraftPart::Make);
         c.entity(root).insert(CraftScreenParts {
             screen,
             list,
@@ -371,16 +365,45 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
             result,
             name_label,
             name,
+            amounts,
             amount,
             less,
             more,
             make,
-            note,
+            note: said,
             rows: Vec::new(),
             seen: None,
             seen_shown: None,
         });
     }
+}
+
+/// The column of what is made: a list as high as its lines while there is room, then it scrolls, and what is put into the column after it (the amount, Make)
+/// stays in sight below it. `names` the column's and the list's. Returns the list, then the column.
+pub(crate) fn column_with_end(c: &mut Commands, body: Entity, names: [&'static str; 2], share: f32) -> (Entity, Entity) {
+    let node = Node {
+        flex_direction: FlexDirection::Column,
+        flex_grow: share,
+        flex_basis: Val::Px(0.0),
+        min_width: Val::Px(0.0),
+        min_height: Val::Px(0.0),
+        ..Node::default()
+    };
+    let column = c.spawn((part(names[0]), node, ChildOf(body))).id();
+    let list = kit::list(c, column, names[1], 0.0);
+    c.entity(list).entry::<Node>().and_modify(|mut node| node.flex_basis = Val::Auto);
+    (list, column)
+}
+
+/// The line that ends a making screen, `names` its own, its button's and its note's: the button, beside it what is missing, under it
+/// where the column is too narrow for both.
+pub(crate) fn make_line(c: &mut Commands, parent: Entity, names: [&'static str; 3], colors: &ScreenColors) -> (Entity, Entity) {
+    let across = Node { flex_shrink: 0.0, flex_wrap: FlexWrap::Wrap, align_items: AlignItems::Center, column_gap: text_px(GAP[1]), row_gap: text_px(GAP[1]), margin: UiRect::top(text_px(GAP[2])), ..Node::default() };
+    let line = c.spawn((part(names[0]), across, ChildOf(parent))).id();
+    let make = c.spawn((framed_button(names[1], "", colors), ChildOf(line))).id();
+    let said = c.spawn((label(names[2], "", colors), crate::widgets::breaks_words(), ChildOf(line))).id();
+    c.entity(said).insert(Node { flex_grow: 1.0, flex_basis: text_px(NOTE_WIDTH), min_width: Val::Px(0.0), ..Node::default() });
+    (make, said)
 }
 
 /// Model and focus → texts, entries, classes and focus. Writes only what changed.
@@ -469,6 +492,12 @@ fn write_model(c: &mut Commands, screen: &CraftScreen, parts: &mut CraftScreenPa
     if seen.is_none_or(|s| s.result != model.result) {
         write_detail(c, parts.result, ("", None), &model.result, painter, colors);
     }
+    let shown = if model.amount.is_empty() { Display::None } else { Display::Flex };
+    c.entity(parts.amounts).entry::<Node>().and_modify(move |mut node| {
+        if node.display != shown {
+            node.display = shown;
+        }
+    });
     relabel(c, parts.amount, model.amount.clone(), colors.text);
     relabel(c, parts.make, model.make_label.clone(), if model.ready { colors.text } else { colors.muted });
     for (entity, on) in [(parts.less, model.less), (parts.more, model.more), (parts.make, model.ready)] {

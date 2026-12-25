@@ -377,6 +377,11 @@ impl Subtitles {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScreenOverPlay(pub bool);
 
+/// Run condition of [`fade_lines`]: a line is drawn.
+pub(crate) fn lines_drawn<L: Lines>(views: Query<(), With<L::View>>) -> bool {
+    !views.is_empty()
+}
+
 /// The column of the notices.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct ToastStack;
@@ -392,6 +397,26 @@ pub struct ToastView(pub ToastId);
 /// One drawn subtitle.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct SubtitleView(pub ToastId);
+
+/// On what fades with a line (its plate, its text): the colour its writer gave it, a theme sheet or [`NotifyColors`], and
+/// the one drawn from it. A colour that is not the drawn one is a new one of the writer's.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub(crate) struct LineColor {
+    own: Color,
+    drawn: Option<Color>,
+}
+
+impl LineColor {
+    /// The colour to draw where `now` stands, `None` when it is that already.
+    fn fade(&mut self, now: Color, opacity: f32) -> Option<Color> {
+        if self.drawn != Some(now) {
+            self.own = now;
+        }
+        let drawn = self.own.with_alpha(self.own.alpha() * opacity);
+        self.drawn = Some(drawn);
+        (drawn != now).then_some(drawn)
+    }
+}
 
 /// Timed lines with a column of their own: the notices and the subtitles.
 pub(crate) trait Lines: Resource<Mutability = Mutable> {
@@ -490,7 +515,7 @@ pub(crate) fn lines_live<L: Lines>(lines: Res<L>, mut seen: Local<Option<u64>>) 
 
 /// Something under a column, or a column, that changed its place or its size.
 type Moved = (
-    Or<(With<UnderToasts>, With<ToastStack>, With<SubtitleStack>)>,
+    Or<(With<UnderToasts>, With<ClearOfToasts>, With<ToastStack>, With<SubtitleStack>)>,
     Or<(
         Changed<ComputedNode>,
         Changed<UiGlobalTransform>,
@@ -506,10 +531,11 @@ pub(crate) fn column_moved<L: Lines>(
     over: Res<ScreenOverPlay>,
     moved: Query<(), Moved>,
     mut gone: RemovedComponents<UnderToasts>,
+    mut away: RemovedComponents<ClearOfToasts>,
     mut unshaped: RemovedComponents<HudShaped>,
 ) -> bool {
     // All of them are read: no `||`.
-    (gone.read().count() > 0) | (unshaped.read().count() > 0) | lines.is_changed() | over.is_changed() | !moved.is_empty()
+    (gone.read().count() > 0) | (away.read().count() > 0) | (unshaped.read().count() > 0) | lines.is_changed() | over.is_changed() | !moved.is_empty()
 }
 
 /// Advances lines on real time.
@@ -536,6 +562,11 @@ pub(crate) fn place_column<L: Lines>(over: Res<ScreenOverPlay>, mut stacks: Quer
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct UnderToasts;
 
+/// On a node in the middle of the screen: while it is shown, a column at the lower middle that would reach into it stands
+/// above it instead (the thing one looks at and its list of verbs). One that has room under it stays there.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct ClearOfToasts;
+
 /// How far from the screen's edges the HUD's parts at its corners stand, in percent: the edge of a full screen.
 // tunables: const (layout, `ui-style.md` "The grid of a full screen")
 pub const HUD_EDGE_PERCENT: f32 = 6.0;
@@ -546,43 +577,62 @@ const TOAST_BOTTOM_PERCENT: f32 = 12.0;
 // tunables: const (layout, the column's own row gap)
 const TOAST_GAP: f32 = 6.0;
 
-/// Raises a column at the lower middle above the shown [`UnderToasts`] nodes, from last frame's layout. It comes
-/// down only once no line is up, so a line being read never drops. A column the player moved stays there, and a node the
-/// player moved lifts nothing.
+/// A shown node a column gives way to, and whether it does so only where they would meet.
+type InTheWay = (&'static ComputedNode, &'static UiGlobalTransform, Option<&'static HudShaped>, Has<ClearOfToasts>);
+
+/// Raises a column at the lower middle above the shown [`UnderToasts`] nodes, and above the [`ClearOfToasts`] ones it would
+/// reach into, from last frame's layout. It comes down only once no line is up, so a line being read never drops, or when
+/// it would leave the screen or lie on a [`ClearOfToasts`] node. A column the player moved stays there, and a node the player moved lifts nothing.
 #[allow(clippy::type_complexity)]
 pub(crate) fn lift_lines<L: Lines>(
     lines: Res<L>,
-    under: Query<(&ComputedNode, &UiGlobalTransform, Option<&HudShaped>), (With<UnderToasts>, Without<L::Stack>)>,
-    mut stacks: Query<(&mut Node, &ComputedUiRenderTargetInfo, Option<&HudShaped>), With<L::Stack>>,
+    others: Query<InTheWay, (Or<(With<UnderToasts>, With<ClearOfToasts>)>, Without<L::Stack>)>,
+    mut stacks: Query<(&mut Node, &ComputedNode, &ComputedUiRenderTargetInfo, Option<&HudShaped>), With<L::Stack>>,
 ) {
     let moved = |shaped: Option<&HudShaped>| shaped.is_some_and(HudShaped::moved);
-    for (mut node, target, shaped) in &mut stacks {
+    for (mut node, column, target, shaped) in &mut stacks {
         let height = target.physical_size().as_vec2().y;
         let scale = target.scale_factor();
         // `Auto`: it hangs from the top.
         if height <= 0.0 || scale <= 0.0 || node.bottom == Val::Auto || moved(shaped) {
             continue;
         }
-        let top = under
-            .iter()
-            .filter(|(n, _, shaped)| n.size().x > 0.0 && n.size().y > 0.0 && !moved(*shaped))
-            .map(|(n, at, _)| (height - (at.translation.y - n.size().y * at.matrix2.y_axis.length() / 2.0)) / scale + TOAST_GAP)
-            .fold(0.0_f32, f32::max);
+        // The lower and the upper edge of each, over the bottom of the screen.
+        let shown = others.iter().filter(|(n, _, shaped, _)| n.size().x > 0.0 && n.size().y > 0.0 && !moved(*shaped)).map(|(n, at, _, clear)| {
+            let half = n.size().y * at.matrix2.y_axis.length() / 2.0;
+            let middle = height - at.translation.y;
+            ((middle - half) / scale, (middle + half) / scale, clear)
+        });
+        let (mut clear, under): (Vec<_>, Vec<_>) = shown.partition(|(.., clear)| *clear);
         let base = height / scale * TOAST_BOTTOM_PERCENT / 100.0;
+        let mut top = under.iter().map(|(_, top, _)| top + TOAST_GAP).fold(0.0_f32, f32::max);
+        clear.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let lines_high = column.size().y / scale;
+        for &(from, to, _) in &clear {
+            let at = top.max(base);
+            let over = to + TOAST_GAP;
+            // Lines too high for the room above it cover it: a word off the screen is worse.
+            if at < to && at + lines_high > from && over + lines_high <= height / scale {
+                top = over;
+            }
+        }
         let lifted = match node.bottom {
             Val::Px(px) => px,
             _ => base,
         };
         let want = if top > base { Val::Px(top) } else { Val::Percent(TOAST_BOTTOM_PERCENT) };
         let lower = top.max(base) < lifted;
-        if node.bottom != want && (!lower || lines.lines().queue.visible().is_empty()) {
+        let off = lifted + lines_high > height / scale;
+        // The place it was raised to can lie on a list that opened, or a window that changed its size, since.
+        let meets = clear.iter().any(|&(from, to, _)| lifted < to && lifted + lines_high > from);
+        if node.bottom != want && (!lower || off || meets || lines.lines().queue.visible().is_empty()) {
             node.bottom = want;
         }
     }
 }
 
-/// Spawns, relabels and despawns the nodes of the lines, and fades them.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+/// Spawns, relabels and despawns the nodes of the lines.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn sync_lines<L: Lines>(
     mut commands: Commands,
     lines: Res<L>,
@@ -590,93 +640,105 @@ pub(crate) fn sync_lines<L: Lines>(
     theme: Res<RichTextTheme>,
     colors: Res<NotifyColors>,
     stacks: Query<Entity, With<L::Stack>>,
-    mut views: Query<(Entity, &L::View, &mut BackgroundColor, &Children)>,
-    mut texts: Query<(&mut Text, &mut TextColor), Without<TextSpan>>,
+    views: Query<(Entity, &L::View, &Children)>,
+    mut texts: Query<&mut Text, Without<TextSpan>>,
     mut seen: Local<Option<u64>>,
 ) {
     let queue = &lines.lines().queue;
-    let config = queue.config;
-    let faded = |color: Color, opacity: f32| color.with_alpha(color.alpha() * opacity);
-    let changed = *seen != Some(queue.version());
-    *seen = Some(queue.version());
-    if changed {
-        let column = stacks.iter().next().unwrap_or_else(|| {
-            let mut node = Node {
-                position_type: PositionType::Absolute,
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(6.0),
-                ..Node::default()
-            };
-            L::place(&mut node, over.0);
-            commands
-                .spawn((
-                    part(L::COLUMN),
-                    L::Stack::default(),
-                    // Under no screen's root: without this no sheet reaches it, and its text keeps the engine's own font.
-                    UiStyleRoot,
-                    HudPart::new(L::PART),
-                    node,
-                    GlobalZIndex(TOAST_Z),
-                    // Over every menu, and nothing to press: the menu under it gets the pointer.
-                    Pickable::IGNORE,
-                ))
-                .id()
-        });
-        for (entity, view, _, children) in &views {
-            match queue.visible().iter().find(|t| t.id == L::id(view)) {
-                None => commands.entity(entity).despawn(),
-                Some(toast) => {
-                    let label = L::label(toast);
-                    for child in children {
-                        if let Ok((mut text, _)) = texts.get_mut(*child)
-                            && text.0 != label
-                        {
-                            text.0.clone_from(&label);
-                        }
+    if seen.replace(queue.version()) == Some(queue.version()) {
+        return;
+    }
+    let column = stacks.iter().next().unwrap_or_else(|| {
+        let mut node = Node {
+            position_type: PositionType::Absolute,
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(6.0),
+            ..Node::default()
+        };
+        L::place(&mut node, over.0);
+        commands
+            .spawn((
+                part(L::COLUMN),
+                L::Stack::default(),
+                // Under no screen's root: without this no sheet reaches it, and its text keeps the engine's own font.
+                UiStyleRoot,
+                HudPart::new(L::PART),
+                node,
+                GlobalZIndex(TOAST_Z),
+                // Over every menu, and nothing to press: the menu under it gets the pointer.
+                Pickable::IGNORE,
+            ))
+            .id()
+    });
+    for (entity, view, children) in &views {
+        match queue.visible().iter().find(|t| t.id == L::id(view)) {
+            None => commands.entity(entity).despawn(),
+            Some(toast) => {
+                let label = L::label(toast);
+                for child in children {
+                    if let Ok(mut text) = texts.get_mut(*child)
+                        && text.0 != label
+                    {
+                        text.0.clone_from(&label);
                     }
                 }
             }
         }
-        let font = text_font(&theme);
-        for toast in queue.visible() {
-            if views.iter().any(|(_, v, ..)| L::id(v) == toast.id) {
-                continue;
-            }
-            let opacity = toast.opacity(&config);
-            commands.spawn((
-                part(L::LINE),
-                Pickable::IGNORE,
-                L::view(toast.id),
-                Node {
-                    padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)),
-                    max_width: Val::Vw(L::WIDEST),
-                    ..Node::default()
-                },
-                BackgroundColor(faded(colors.toast_background, opacity)),
-                ChildOf(column),
-                children![(
-                    Text::new(L::label(toast)),
-                    font.clone(),
-                    TextColor(faded(colors.text, opacity)),
-                    // A word wider than the line breaks instead of leaving the plate.
-                    TextLayout::linebreak(bevy_text::LineBreak::WordOrCharacter),
-                    // Measured at its exact width and drawn at the rounded one, a long text can need a line more than it got
-                    // (docs/ledger/ui.md 2026-12-24).
-                    LayoutConfig { use_rounding: false },
-                    Pickable::IGNORE,
-                )],
-            ));
-        }
     }
-    for (_, view, mut background, children) in &mut views {
+    let font = text_font(&theme);
+    for toast in queue.visible() {
+        if views.iter().any(|(_, v, ..)| L::id(v) == toast.id) {
+            continue;
+        }
+        commands.spawn((
+            part(L::LINE),
+            Pickable::IGNORE,
+            L::view(toast.id),
+            Node {
+                padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)),
+                max_width: Val::Vw(L::WIDEST),
+                ..Node::default()
+            },
+            BackgroundColor(colors.toast_background),
+            LineColor::default(),
+            ChildOf(column),
+            children![(
+                Text::new(L::label(toast)),
+                font.clone(),
+                TextColor(colors.text),
+                LineColor::default(),
+                // A word wider than the line breaks instead of leaving the plate.
+                TextLayout::linebreak(bevy_text::LineBreak::WordOrCharacter),
+                // Measured at its exact width and drawn at the rounded one, a long text can need a line more than it got
+                // (docs/ledger/ui.md 2026-12-24).
+                LayoutConfig { use_rounding: false },
+                Pickable::IGNORE,
+            )],
+        ));
+    }
+}
+
+/// `Last`, after the theme's sheet: draws the lines as clear as their age says, in the colours they were given.
+#[allow(clippy::type_complexity)]
+pub(crate) fn fade_lines<L: Lines>(
+    lines: Res<L>,
+    mut views: Query<(&L::View, &mut BackgroundColor, &mut LineColor, &Children)>,
+    mut texts: Query<(&mut TextColor, &mut LineColor), Without<L::View>>,
+) {
+    let queue = &lines.lines().queue;
+    for (view, mut plate, mut color, children) in &mut views {
         let Some(toast) = queue.visible().iter().find(|t| t.id == L::id(view)) else {
             continue;
         };
-        let opacity = toast.opacity(&config);
-        background.0 = faded(colors.toast_background, opacity);
+        let opacity = toast.opacity(&queue.config);
+        if let Some(drawn) = color.fade(plate.0, opacity) {
+            plate.0 = drawn;
+        }
         for child in children {
-            if let Ok((_, mut color)) = texts.get_mut(*child) {
-                color.0 = faded(colors.text, opacity);
+            if let Ok((mut text, mut color)) = texts.get_mut(*child)
+                && let Some(drawn) = color.fade(text.0, opacity)
+            {
+                text.0 = drawn;
             }
         }
     }

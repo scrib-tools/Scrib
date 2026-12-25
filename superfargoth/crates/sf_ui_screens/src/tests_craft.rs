@@ -194,6 +194,22 @@ fn craft_a_long_list_stays_inside_the_window() {
     assert!(y(CraftPart::Make) < TARGET.as_vec2().y);
 }
 
+/// Large text in a small window: the amount and Make stay in sight, what is above them scrolls.
+#[test]
+fn craft_make_stays_in_sight_when_the_rest_does_not_fit() {
+    let mut full = model(&[1, 2, 3], 2);
+    full.result.notes = (0..40).map(|n| format!("Warm, {n} points")).collect();
+    let (mut ui, root) = craft_ui(full);
+    ui.frames(4);
+    let lower = |part| {
+        let entity = entity(&ui, root, part).unwrap();
+        ui.world().get::<UiGlobalTransform>(entity).unwrap().translation.y + ui.world().get::<ComputedNode>(entity).unwrap().size().y / 2.0
+    };
+    assert!(lower(CraftPart::Amount) < lower(CraftPart::Make), "the amount is above Make");
+    assert!(lower(CraftPart::Make) < TARGET.as_vec2().y, "{}", lower(CraftPart::Make));
+    assert!(lower(CraftPart::Slot(0)) > 0.0, "the places are at the list's beginning");
+}
+
 /// Those that go with the choice stand first; the mouse shows what it is over, but leaves the name's field only by a click.
 #[test]
 fn craft_the_matching_ones_stand_first_and_the_mouse_shows_the_one_under_it() {
@@ -218,4 +234,23 @@ fn craft_the_matching_ones_stand_first_and_the_mouse_shows_the_one_under_it() {
     over(&mut ui, CraftPart::Item(2));
     assert_eq!(at(&ui, root), CraftPart::Name, "one writes there");
     assert_eq!(got(&mut ui), [], "looking asks for nothing");
+}
+
+/// No amount yet: its line takes no room and no step; it comes with the amount.
+#[test]
+fn craft_without_an_amount_has_no_line_for_it() {
+    let bare = |used| CraftScreenModel { amount: String::new(), ..model(&[1, 2], used) };
+    let (mut ui, root) = craft_ui(bare(1));
+    let tall = |ui: &Ui| ui.world().get::<ComputedNode>(entity(ui, root, CraftPart::Amount).unwrap()).unwrap().size().y;
+    assert!(tall(&ui) <= 0.0);
+    ui.tap(GamepadButton::DPadRight);
+    assert_eq!(at(&ui, root), CraftPart::Make);
+    ui.tap(GamepadButton::DPadUp);
+    assert_eq!(at(&ui, root), CraftPart::Name, "past the amount");
+    answer(&mut ui, root, model(&[1, 2], 2));
+    ui.tap(GamepadButton::DPadDown);
+    assert_eq!(at(&ui, root), CraftPart::Amount);
+    assert!(tall(&ui) > 0.0);
+    answer(&mut ui, root, bare(1));
+    assert_eq!(at(&ui, root), CraftPart::Make, "gone from under the focus");
 }
