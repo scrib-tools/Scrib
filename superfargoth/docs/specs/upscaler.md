@@ -1,6 +1,6 @@
 # Vendor-neutral temporal upscaler
 
-Status: **U1 and U2 built** (2026-12-25, crate `sf_upscale`), run on a software Vulkan device only; no Bevy camera uses it yet.
+Status: **U1, U2 and U3 built** (2026-12-25, crates `sf_upscale`, `sf_upscale_bevy`), run on a software Vulkan device only; no setting turns it on yet (U4).
 Spec of 2026-12-23, ROADMAP 1.24. Choices marked
 "(decided by the agents, owner to confirm)" are open.
 
@@ -134,6 +134,14 @@ U5 must come right after U3 and U4: the owner looks before U6 to U8.
 - Exposure is a choice at build time (`ExposureSource`): FSR's own estimate, or our 1x1 texture with the pre-exposure of each frame.
 - `record` always gives the encoder back; a failed frame is an error, not a panic. Building compiles the pipelines: off the frame.
 - llvmpipe has every feature FSR asks for, so U3's picture tests can run there too. Numbers: `docs/ledger/sky-weather.md`.
+
+**As built, U3** (`superfargoth/crates/sf_upscale_bevy`; `FsrUpscaling` on a camera with `Msaa::Off`; decided by the agents, owner to confirm):
+- Until the pipelines are compiled, and for 12 steady frames after a new size, the camera renders at full resolution, without jitter.
+- `FsrSupport::available()` is false without the graphics features and from the first failure on: U4 falls back to TAA by it.
+- Jitter: Bevy's `TemporalJitter.offset` moves the picture the other way, so FSR gets the negated offset, as DLSS does. Proven by a rendered
+  test that fails with the sign turned; the same for the motion vectors.
+- The mip bias is written every frame: camera extraction overwrites the render world's `MipBias` with the camera's own each frame.
+- A view that does not fill its target (split screen) is not upscaled.
 
 ## Risks
 

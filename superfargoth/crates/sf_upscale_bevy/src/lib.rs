@@ -30,9 +30,11 @@ pub struct FsrUpscaling {
     pub reset: bool,
 }
 
-impl Default for FsrUpscaling {
-    fn default() -> Self {
-        Self { ratio: 1.5, sharpness: 0.0, metres_per_unit: 1.0, reset: false }
+impl FsrUpscaling {
+    /// In a world of metres. How much and how sharp is the host's to say: they are its settings.
+    #[must_use]
+    pub fn new(ratio: f32, sharpness: f32) -> Self {
+        Self { ratio, sharpness, metres_per_unit: 1.0, reset: false }
     }
 }
 

@@ -62,7 +62,7 @@ impl Lab {
         for (at, texel) in (0u16..).zip(pattern.data.as_mut().expect("data").chunks_mut(4 * 512)) {
             for (x, texel) in (0u16..).zip(texel.chunks_mut(TextureFormat::Rgba8Unorm.pixel_size().expect("4 bytes"))) {
                 let (x, y) = (f32::from(x), f32::from(at));
-                let stripes = ((x * 0.9 + y * 0.35) * 0.5).sin() > 0.0;
+                let stripes = (x * 0.45 + y * 0.175).sin() > 0.0;
                 let rings = ((x - 256.0).hypot(y - 256.0) * 0.3).sin() > 0.0;
                 texel.copy_from_slice(if stripes ^ rings { &[204, 204, 204, 255] } else { &[38, 38, 38, 255] });
             }
@@ -156,7 +156,7 @@ fn psnr(a: &[f32], b: &[f32]) -> f32 {
 #[ignore = "needs a GPU adapter"]
 fn a_camera_renders_smaller_and_its_detail_comes_back() {
     let truth = truth(0);
-    let mut lab = Lab::new(OUTPUT, Some(FsrUpscaling::default()));
+    let mut lab = Lab::new(OUTPUT, Some(FsrUpscaling::new(1.5, 0.0)));
     lab.wait(true);
     assert_eq!(lab.override_of(), Some(UVec2::new(213, 120)));
     for _ in 0..60 {
@@ -177,7 +177,7 @@ fn a_camera_renders_smaller_and_its_detail_comes_back() {
 #[ignore = "needs a GPU adapter"]
 fn a_moving_camera_keeps_its_detail() {
     const STEPS: u16 = 40;
-    let mut lab = Lab::new(OUTPUT, Some(FsrUpscaling::default()));
+    let mut lab = Lab::new(OUTPUT, Some(FsrUpscaling::new(1.5, 0.0)));
     lab.wait(true);
     for step in 0..=STEPS {
         lab.app.world_mut().entity_mut(lab.camera).insert(Lab::at(step));

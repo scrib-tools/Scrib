@@ -149,3 +149,5 @@ Format: `date | tried | result | verdict | commit or doc`. Newest first. Owner c
 - 2026-12-25, FSR 3.1.4 as WGSL (`sf_upscale`, upscaler.md U1) on llvmpipe, a still picture finer than a pixel, 320x180 out, against the truth:
   24.3 dB at 1/1.5 and 24.4 at 1/2 (one frame enlarged 15.5 and 14.7; jitter sign flipped 18.9 and 16.2). With a given exposure that
   drifts 3 % a frame it stays 37 dB from the steady one. No look, no milliseconds, no real graphics card.
+- 2026-12-25, FSR on a Bevy camera (`sf_upscale_bevy`, upscaler.md U3) on llvmpipe, 213x120 to 320x180, a fine pattern against the scene drawn four times as large: still
+  21.7 to 24.0 dB over 6 runs, full resolution without anti-aliasing 19.2; camera moving 21.3 to 21.5. Jitter sign turned: 19.2; motion sign turned: moving 14.1. No ms: needs a graphics card.
