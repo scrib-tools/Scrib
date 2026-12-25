@@ -148,6 +148,8 @@ pub struct AiMingles;
 pub struct AiStands {
     pub feet: WorldPos,
     pub yaw: f32,
+    /// Meters. Its body is solid to sight as the world is, so its look starts at the edge of it (0: no such body).
+    pub radius: f32,
 }
 
 /// The game's date, as people remember it.

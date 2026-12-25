@@ -1,6 +1,6 @@
 # Minds: the behaviour roadmap (lane `minds`)
-Branch `claude/after-minds`. **To see:** `cargo run -p sf_sample gossip`. Kill the hen while Cora looks on, then talk to her, and about a minute later to
-Dora and Emil behind the wall: "I saw you kill my hen", "Cora says you killed a hen". Killed out of her sight, nobody ever knows. Switch:
+Branch `claude/after-minds`. **To see:** `cargo run -p sf_sample gossip`. Kill the goat while Cora looks on, then talk to her, and about a minute later to
+Dora and Emil behind the wall: "I saw you kill my goat", "Cora says you killed a goat". Killed out of her sight, nobody ever knows. Switch:
 `ai.memory.enabled` (console, F1 panel of tunables), on in the sample, off in Morrowind, where nothing calls it yet.
 
 **How it is built:** spec `superfargoth/docs/specs/ai-memory.md`, "As built". Engine: `sf_ai_bevy/src/memory.rs`; sample: `src/word.rs`, `talk.rs` `bring_up`;

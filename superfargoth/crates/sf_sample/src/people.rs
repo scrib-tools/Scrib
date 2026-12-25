@@ -90,7 +90,7 @@ pub(crate) fn stand(
         usable.name = Some(person.name.clone());
         usables.0.push(usable);
         let interact = person.interact.clone();
-        let wits = word::wits(ActorKey(placement.0), height, at.pos, frame.rotation);
+        let wits = word::wits(ActorKey(placement.0), (radius, height), at.pos, frame.rotation);
         let owner = commands.spawn((Name::new(id.to_string()), wits, Standing { id, placement, person }, place, Visibility::default())).id();
         items::offer(&mut data, &mut index, (PERSON_KIND, &interact), placement, frame, owner);
     }

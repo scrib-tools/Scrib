@@ -5,27 +5,27 @@
 // A line's concept is Named("talk.recall.<deed>"), said instead of a greeting. `voice: Some(Saw)`: only who saw it says it;
 // Some(Heard): only who was told, and its words may use { $teller }. `once_per: Fact`: once for each deed.
 [
-  define(kind: "sf.ai.fact_kind", id: "sample/hen_killed", value: (shareable: true, max_hops: 3, salience: 0.8, half_life_days: 10.0)),
+  define(kind: "sf.ai.fact_kind", id: "sample/goat_killed", value: (shareable: true, max_hops: 3, salience: 0.8, half_life_days: 10.0)),
 
   define(kind: "sample.person", id: "sample/cora", value: (name: "person-cora", interact: "sample/person", height: 1.7, radius: 0.3, material: Red)),
   define(kind: "sample.person", id: "sample/dora", value: (name: "person-dora", interact: "sample/person", height: 1.6, radius: 0.3, material: Green)),
   define(kind: "sample.person", id: "sample/emil", value: (name: "person-emil", interact: "sample/person", height: 1.8, radius: 0.3, material: Purple)),
 
   // Said while they know nothing.
-  define(kind: "sf.dialogue.rule", id: "hen/cora", value: (
-    concept: Greeting, criteria: ["speaker.id is sample/cora"], line: Some((topic: "greeting", response: "hen-cora")),
+  define(kind: "sf.dialogue.rule", id: "goat/cora", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/cora"], line: Some((topic: "greeting", response: "goat-cora")),
   )),
-  define(kind: "sf.dialogue.rule", id: "hen/dora", value: (
-    concept: Greeting, criteria: ["speaker.id is sample/dora"], line: Some((topic: "greeting", response: "hen-stranger")),
+  define(kind: "sf.dialogue.rule", id: "goat/dora", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/dora"], line: Some((topic: "greeting", response: "goat-stranger")),
   )),
-  define(kind: "sf.dialogue.rule", id: "hen/emil", value: (
-    concept: Greeting, criteria: ["speaker.id is sample/emil"], line: Some((topic: "greeting", response: "hen-stranger")),
+  define(kind: "sf.dialogue.rule", id: "goat/emil", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/emil"], line: Some((topic: "greeting", response: "goat-stranger")),
   )),
   // Anybody who knows of it.
-  define(kind: "sf.dialogue.rule", id: "hen/saw", value: (
-    concept: Named("talk.recall.sample/hen_killed"), voice: Some(Saw), line: Some((topic: "greeting", response: "hen-saw")),
+  define(kind: "sf.dialogue.rule", id: "goat/saw", value: (
+    concept: Named("talk.recall.sample/goat_killed"), voice: Some(Saw), line: Some((topic: "greeting", response: "goat-saw")),
   )),
-  define(kind: "sf.dialogue.rule", id: "hen/heard", value: (
-    concept: Named("talk.recall.sample/hen_killed"), voice: Some(Heard), line: Some((topic: "greeting", response: "hen-heard")),
+  define(kind: "sf.dialogue.rule", id: "goat/heard", value: (
+    concept: Named("talk.recall.sample/goat_killed"), voice: Some(Heard), line: Some((topic: "greeting", response: "goat-heard")),
   )),
 ]

@@ -41,25 +41,27 @@ pub(crate) fn deeds(records: &RecordDb, creatures: &BTreeMap<RecordId, Creature>
 }
 
 /// What makes a person see and tell.
-pub(crate) fn wits(key: ActorKey, height: f32, feet: WorldPos, facing: Quat) -> impl Bundle {
-    (AiActor(key), AiObserver { eye_m: EYES * height }, stands(feet, facing), AiMingles)
+pub(crate) fn wits(key: ActorKey, (radius, height): (f32, f32), feet: WorldPos, facing: Quat) -> impl Bundle {
+    (AiActor(key), AiObserver { eye_m: EYES * height }, stands(feet, facing, radius), AiMingles)
 }
 
 /// A figure's face is at +z, and so is the mover's yaw 0.
-pub(crate) fn stands(feet: WorldPos, facing: Quat) -> AiStands {
-    AiStands { feet, yaw: facing.to_euler(EulerRot::YXZ).0 }
+pub(crate) fn stands(feet: WorldPos, facing: Quat, radius: f32) -> AiStands {
+    AiStands { feet, yaw: facing.to_euler(EulerRot::YXZ).0, radius }
 }
 
+type Turned = (With<Standing>, Changed<Transform>);
+
 /// They look where they turned to.
-pub(crate) fn follow(mut people: Query<(&Transform, &mut AiStands), (With<Standing>, Changed<Transform>)>) {
+pub(crate) fn follow(mut people: Query<(&Transform, &mut AiStands), Turned>) {
     for (at, mut body) in &mut people {
-        *body = stands(body.feet, at.rotation);
+        *body = stands(body.feet, at.rotation, body.radius);
     }
 }
 
-fn report(mut deaths: MessageReader<CombatantDied>, dead: Query<(&Creature, &Placed, &ActionBody)>, players: Query<(), With<Player>>, mut done: MessageWriter<AiDeedDone>) {
+fn report(mut deaths: MessageReader<CombatantDied>, fallen: Query<(&Creature, &Placed, &ActionBody)>, players: Query<(), With<Player>>, mut done: MessageWriter<AiDeedDone>) {
     for death in deaths.read().filter(|d| d.killer.is_some_and(|k| players.contains(k))) {
-        let Ok((creature, placed, body)) = dead.get(death.who) else { continue };
+        let Ok((creature, placed, body)) = fallen.get(death.who) else { continue };
         let Some(kind) = creature.deed.clone() else { continue };
         let deed = Deed { kind, subject: ActorKey::player(PlayerKey(1)), about: Some(ActorKey(placed.0.0)), place: None, value: 1 };
         done.write(AiDeedDone { deed, at: body.loco.position });

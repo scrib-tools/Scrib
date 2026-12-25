@@ -129,7 +129,11 @@ impl<G: GroundProbe + Resource> AiWitnesses<'_, '_, G> {
             let moved = mover.map(|m| &m.loco).or(fighter.map(|f| &f.loco)).map(|l| (l.position, l.motion.yaw));
             let Some((feet, yaw)) = moved.or(stands.map(|s| (s.feet, s.yaw))) else { continue };
             let eff = eff.map_or(&global, |e| &e.0);
-            let eye = feet.offset(Vec3::Y * obs.eye_m);
+            let mut eye = feet.offset(Vec3::Y * obs.eye_m);
+            if let Some(own) = stands.filter(|_| moved.is_none()) {
+                // tunables: const (a centimetre clear of its own surface)
+                eye = eye.offset(eye.delta_f32(body.target.chest).with_y(0.0).normalize_or_zero() * (own.radius + 0.01));
+            }
             let facing = forward(yaw);
             let visibility = match culprit {
                 Some(_) => check_visibility(

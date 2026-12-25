@@ -33,7 +33,7 @@ fn yard() -> App {
     app.world_mut().resource_mut::<Walls>().0.push((Vec3::new(1.0, 0.0, -5.0), Vec3::new(9.0, 3.0, -4.5)));
     target(&mut app, Vec3::ZERO);
     for (key, x) in [(SEER, 0.0), (FRIEND, 2.0), (OTHER, 4.0)] {
-        app.world_mut().spawn((AiActor(ActorKey(key)), AiObserver { eye_m: 1.6 }, AiStands { feet: wpos(Vec3::new(x, 0.0, -6.0)), yaw: 0.0 }, AiMingles));
+        app.world_mut().spawn((AiActor(ActorKey(key)), AiObserver { eye_m: 1.6 }, AiStands { feet: wpos(Vec3::new(x, 0.0, -6.0)), yaw: 0.0, radius: 0.0 }, AiMingles));
     }
     app
 }
@@ -78,6 +78,20 @@ fn who_saw_it_knows_and_word_goes_down_the_row() {
     assert_eq!(told, [(SEER, FRIEND), (FRIEND, OTHER)]);
 }
 
+/// Somebody whose own body is a wall to sight still sees past it.
+#[test]
+fn ones_own_body_hides_nothing() {
+    let mut app = yard();
+    app.world_mut().resource_mut::<Walls>().0.push((Vec3::new(-0.3, 0.0, -6.3), Vec3::new(0.3, 1.8, -5.7)));
+    break_pot(&mut app);
+    assert_eq!(hops(&app)[0], None, "a body of no size sees its inside");
+    for mut body in app.world_mut().query::<&mut AiStands>().iter_mut(app.world_mut()) {
+        body.radius = 0.3;
+    }
+    break_pot(&mut app);
+    assert_eq!(hops(&app)[0], Some(0));
+}
+
 #[test]
 fn who_walks_past_hears_nothing() {
     let mut app = yard();
@@ -86,7 +100,7 @@ fn who_walks_past_hears_nothing() {
     // Near at one exchange, gone at the next, again and again.
     for i in 0..6 {
         let x = if i % 2 == 0 { 2.0 } else { 60.0 };
-        app.world_mut().entity_mut(friend).insert(AiStands { feet: wpos(Vec3::new(x, 0.0, -6.0)), yaw: 0.0 });
+        app.world_mut().entity_mut(friend).insert(AiStands { feet: wpos(Vec3::new(x, 0.0, -6.0)), yaw: 0.0, radius: 0.0 });
         wait(&mut app);
     }
     assert_eq!(hops(&app), [Some(0), None, None]);
