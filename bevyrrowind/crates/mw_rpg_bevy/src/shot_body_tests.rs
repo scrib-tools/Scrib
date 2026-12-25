@@ -79,7 +79,7 @@ fn range() -> (Rig, Entity) {
         app.add_plugins(TransformPlugin).insert_resource(ActiveWorldspace(Some(here.clone()))).init_resource::<WorldOverlay>();
         crate::stats::add(app, Some(db.clone()));
         app.init_resource::<Heard>().add_message::<AiDamaged>();
-        mw_walkers_bevy::hurt::add(app);
+        sf_ai_bevy::damage::add_hits(app);
         app.add_systems(FixedUpdate, hear.after(AiPerceptionSystems::Damage));
     });
     rig.app.world_mut().despawn(rig.target);
