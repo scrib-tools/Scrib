@@ -18,10 +18,10 @@ chair: it burns and lights its neighbours; an urn does not. Water puts lamps and
 - Content only in files: `records/fire_things.ron`, `levels/fire-things*.ron`. One more thing that burns needs a def and an object, no Rust.
 
 ## Checks
-Green (25th, 15:19): clippy `--all-targets` of the eight crates touched; all tests of `sf_effects`, `sf_reactions_bevy`, `sf_burning_things_bevy`;
-`level::` of `mw_exterior_bevy` (313); hakari, tunables and content census, catalog, wiki refs. **Not run:** the tests of `sf_interaction`,
-`sf_interaction_bevy`, `sf_level_bevy` (its new `broken.rs` has none) and `mw_interaction_bevy` (the limit of three crates an hour), `cargo deny`,
-the other modules of the game crates. The headless test covers verbs, states and records of the scene, not the prompt or the club on the lamp.
+Green (25th, 16:28, merged state): clippy `--all-targets` of `sf_effects`, `sf_burning_things_bevy`, `sf_reactions_bevy`, `mw_interaction_bevy`,
+`mw_exterior_bevy`; tests of the first three; `level::`, `reacts`, `teardown` of `mw_exterior_bevy` (335); 32 of `mw_interaction_bevy` by name;
+hakari, census, catalog, wiki refs. **Not run:** the other 97 tests of `mw_interaction_bevy`, `sf_interaction*`, `cargo deny`; the measuring of
+the game's visuals (`live_boxes`) and `Bodies` have no test of their own.
 
 ## Known gaps
 - Slice 3: in rain every object outdoors gets `wet` with its drips: particles and sky rays for hundreds of them. Look at the cost before the switch goes on.
