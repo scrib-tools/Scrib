@@ -12,7 +12,11 @@ Researched: yes. Spec `superfargoth/docs/specs/human-dress.md`. Off in the game 
   along an edge missed. It decides which skin is hidden and whether something pokes through. Now with a test of its own.
 - `lay` (`fit/lay.rs`): a garment made for another body onto the template. **No tool calls it yet**, and it has only seen made-up bodies.
 
-**Checks:** `sf_human` `fit::` and `parts::` were green before `lay` was added; `lay` itself is not compiled yet and is not in `claude/after`.
+- **A second fault repaired:** trousers of the square figure hung on the ankles at the hip (`transfer_weights` judges by flat faces and fills blocky edges from far away). Cloth near the skin now takes the joints
+  of the skin under it (`near_skin` in `fit/bind.rs`); the real, smooth body was probably hardly touched by it.
+
+**Checks:** `sf_human` `fit::`, `parts::`, `races::` (24), all of `sf_human_bevy`; the scene's own tests and clippy: see the last commit. On a fresh cloud machine first
+`apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev`, or nothing with Bevy's window compiles.
 
 **Next**
 1. A garment as a file (`.sfgarment`, as `file.rs` does for a model), read by `HumanLibrary` from the models' folder. `Garment` needs pictures, one for each piece (`OldPart::picture` has them; the look has only

@@ -89,12 +89,15 @@ impl Change {
     }
 }
 
+/// A known bone, and how much hangs on it.
+type Share = (usize, f32);
+
 /// A body as seen by its bones.
 struct Seen<'a> {
     /// Where each known bone begins.
     start: HashMap<usize, Vec3>,
     /// Triangles of skin, and for each corner how much of it hangs on which known bone.
-    skin: Vec<([Vec3; 3], [&'a [(usize, f32)]; 3])>,
+    skin: Vec<([Vec3; 3], [&'a [Share]; 3])>,
 }
 
 /// For each joint of the old body.
@@ -116,8 +119,8 @@ fn changes(model: &HumanModel, map: &JointMap, parts: &Parts, body: &OldBody, se
     for (j, joint) in model.joints.iter().enumerate() {
         known.push(if start_old.contains_key(&j) { j } else { joint.parent.map_or(first, |p| known[usize::from(p)]) });
     }
-    let of_model: Vec<Vec<(usize, f32)>> = model.skin.iter().map(|s| hangs_on(s, |j| known[j])).collect();
-    let of_old: Vec<Vec<Vec<(usize, f32)>>> = body.parts.iter().map(|p| p.skin.iter().map(|s| hangs_on(s, |j| to_human[j].unwrap_or(first))).collect()).collect();
+    let of_model: Vec<Vec<Share>> = model.skin.iter().map(|s| hangs_on(s, |j| known[j])).collect();
+    let of_old: Vec<Vec<Vec<Share>>> = body.parts.iter().map(|p| p.skin.iter().map(|s| hangs_on(s, |j| to_human[j].unwrap_or(first))).collect()).collect();
     let outside = parts.outside(model);
     let new = Seen {
         start: start_new,
@@ -154,8 +157,8 @@ fn changes(model: &HumanModel, map: &JointMap, parts: &Parts, body: &OldBody, se
 }
 
 /// Joints as known bones, each once.
-fn hangs_on(skin: &SkinVertex, bone: impl Fn(usize) -> usize) -> Vec<(usize, f32)> {
-    let mut out: Vec<(usize, f32)> = Vec::new();
+fn hangs_on(skin: &SkinVertex, bone: impl Fn(usize) -> usize) -> Vec<Share> {
+    let mut out: Vec<Share> = Vec::new();
     for (&j, &w) in skin.joints.iter().zip(&skin.weights).filter(|(_, w)| **w > 0.0) {
         let bone = bone(usize::from(j));
         match out.iter_mut().find(|(b, _)| *b == bone) {
