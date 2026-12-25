@@ -570,7 +570,7 @@ fn the_sky_lights_lit_particles_without_a_sun() {
     world.insert_resource(GlobalAmbientLight { brightness: 0.0, ..default() });
     world.insert_resource(sf_render_order_bevy::TranslucentFog { volume: Handle::default(), params: sf_render_order_bevy::NO_FOG });
     world.init_resource::<sf_render_order_bevy::Landing>();
-    let mut light = |world: &mut World| {
+    let light = |world: &mut World| {
         let def = lit.clone();
         let at = WorldPos::from_f64(EYE);
         world.run_system_once(move |weather: crate::pool::Weather| weather.lights(None, 0.25, true).on(&def, at, 0.1, at)).unwrap()

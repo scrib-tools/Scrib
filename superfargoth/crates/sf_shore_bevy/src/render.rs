@@ -1391,7 +1391,7 @@ const SPRAY_LUX: f32 = 10_000.0; // tunables: const (unit: Swash counts light in
 /// The spray's per-frame inputs from the main world (`SprayInputs` of `Spray.ts:29-36`): the first active camera's
 /// eye and forward in the shore's local frame, the wind tunables in that frame, the light in 10 klx, and the bursts
 /// queued on [`ShoreSpray`]. Runs after [`drive_shore`]; no camera, no spray frame.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 fn drive_spray(
     runtime: Option<Res<ShoreRuntime>>,
     mut spray: ResMut<ShoreSpray>,

@@ -1,5 +1,7 @@
 # After particles: rain, smoke and fire on the GPU system
 
+**MERGED: claude/after-particles** (25th, BG-577). To test: `scene level-fire`, Weather to Rain, midday and 19:00. Smoke, splashes and mist should be lit like the ground beside them, not brown. No switch, it is a repair. Colour not judged by anyone: the told sky is rather blue (noon, clear: 5200, 10900, 23000 lx in red, green, blue).
+
 **To test (scene `level-fire`, then Insert):**
 - Rain that lands: section "Rain", Weather to Rain, "Splashes, drips and mist where the rain lands" on. Look for splashes on ground and roof, drips from the roof's edge, none under it.
 - New flames and smoke: "New flames and smoke in place of the old". Look whether torch, fire and chimney look better than the old ones.
@@ -49,10 +51,15 @@ their numbers: spec "Slices and tests", 8. Any object can carry one: `StandingFx
   flames have their own check for it.
 
 ## Next
-1. On a machine with the install: `cargo test -p mw_assets --test emitters_install every_emitter_of_the_models -- --ignored --nocapture` lists every
-   emitter's picture, height and refusal. From it: records for torches, candles, fires, smoke in `fx_stand_ins.ron`; `none` for sparks or smoke the new effect brings along.
+1. **Realistic fire and smoke** (`touch.md`, "Second"; owner 25th: today's "looks like shit"): NOT STARTED, only looked into. First version wanted by 16:30, better ones until 19:00. Spec first (`COMMON.md` 12).
+   The relay's flames are in: `candle_flame.ron` and the records `flames`, `fires`, `fire_company`, `chimneys` in `fx_stand_ins.ron`, sizes tried on real models. Change what the effects look like, keep the records.
+   - Proposal, not yet backed by opened sources: pictures from a small offline fluid simulation of ours (no licence question). Heat, density and motion vectors a frame; a word `flipbook` in `EmitterDef` (columns, rows, frames a second,
+     start frame by chance); two frames blended along their vectors; heat to colour in the shader; smoke with light from several sides in its channels.
+   - Where it goes in: `Variant` and `Look` in `effects.rs` (slot "card" is 1, soft depth 2 then), `fragment_rich.wgsl`; `core`, `cover`, `soft_m`, `Upright`, `lean` stay useful. Test like `rich_tests.rs`.
+   - Search found leads, none opened: unity.com, godotshaders.com and loronsodev.github.io do not resolve in this session. Try GitHub sources. CC0 fire sheets exist (OpenGameArt, itch.io); none was seen with motion vectors.
+   - `level-fire` lacks a candle and a brazier beside torch, fire and chimney; its switch old / new is there.
 2. The owner's look at `level-fire`, then `ab weather.precip.landing false,true` in a storm.
-3. One signal for a flame and its lamp's flicker. Two emitters with one picture at one place get two effects: see in 1 whether that happens.
+3. One signal for a flame and its lamp's flicker. Two emitters with one picture at one place get two effects.
 
 ## Lines to add
 - bugs.md BG-577: fixed 2026-12-25 in code, headless only: lit particles and the water's and shore's spray take the sky's light (`SkyIrradiance`, written by `sf_sky_bevy`) instead of a share of the low sun. It is the CPU estimate the lamps' shadows are weighed by (single scattering, errs low), not the picture surfaces read. The look at `scene level-fire`, Rain, 19:00 is open.
