@@ -52,6 +52,7 @@
 )]
 
 pub mod anchors;
+pub mod bridges;
 pub mod buildings;
 pub mod cliffs;
 pub mod climate;
