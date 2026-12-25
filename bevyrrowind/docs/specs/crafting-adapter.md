@@ -86,7 +86,7 @@ told before a missing name; the suggested name is the first effect the brewer ca
 hidden effect away; a typed name stays when the ingredients change. The rolls count the tries as well as the tick, because
 an open screen stops the tick. Since 2026-12-24 the engine stages (`sf_crafting::Staged`) by the way `mw.alchemy` of
 `brewing.ron`: 4 places, 2 at least, none twice; the formulas stay here.
-The screen: `sf_ui_screens::craft_screen` (generic: items, places, result lines, name, amount, Make, Close) with the host
+The screen: `sf_ui_screens::craft_screen` (generic: items, places, result lines, name, amount, Make) with the host
 `mw_rpg_bevy/src/alchemy_screen.rs`. Leaving it by any way ends the session. Choices: the list is by name and shows each
 ingredient's effects the player can tell; one that shares such an effect with a staged one is marked, one that shares an
 unknown effect is not (it would give it away); Brew cannot be pressed while something is missing, the line beside it says

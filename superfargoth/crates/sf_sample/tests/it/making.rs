@@ -99,20 +99,20 @@ fn a_mix_goes_in_and_comes_out_with_its_powers_and_the_page_tells_it() {
     run.use_at(KeyCode::KeyA, "Make things at Pot");
     let first = run.model();
     assert!(first.items.len() == 4 && !first.ready && first.pages.is_empty() && first.name_label.is_empty(), "{first:?}");
-    assert_eq!((first.items[0].name.as_str(), first.items[0].text.as_str(), first.note.as_str()), ("Emberleaf (6)", "?, ?", "Put something in"));
+    assert_eq!((first.items[0].name.as_str(), first.items[0].value.as_str(), first.items[0].detail.notes[0].as_str(), first.note.as_str()), ("Emberleaf", "6", "?, ?", "Put something in"));
     assert!(run.app.world().resource::<Time<Virtual>>().is_paused());
 
     let mixed = run.put(&["Rootle", "Emberleaf", "Slow salt"]);
-    assert_eq!((mixed.result, mixed.note, mixed.ready), (vec!["?".to_owned()], String::new(), true), "two pieces and two powers are not given away");
+    assert_eq!((mixed.result.notes, mixed.note, mixed.ready), (vec!["?".to_owned()], String::new(), true), "two pieces and two powers are not given away");
     run.wish(CraftIntent::More);
     let made = run.wish(CraftIntent::Make);
     assert_eq!(made.note, "You made: Glazed emberroot (4)");
     // Skill 0.5 at the pot is 0.75: of 4, and of 3 x 1.5.
     let powers = power("sample/heals", 3.0).with("sample/warms", AttrValue::Float(3.0));
     assert_eq!((run.pieces("sample/emberroot"), run.pieces("sample/rootle")), (vec![(4, powers.clone())], vec![(4, Attrs::new())]));
-    assert_eq!(made.result, ["Glazed emberroot (2)", "Heals 3", "Warms 3"]);
+    assert_eq!(made.result.notes, ["Glazed emberroot (2)", "Heals 3", "Warms 3"]);
     assert_eq!((made.pages[0].name.as_str(), made.pages[0].text.as_str()), ("Glazed emberroot", "Emberleaf, Rootle, Slow salt"));
-    assert!(made.items[0].text.contains("warms"), "{:?}", made.items[0]);
+    assert!(made.items[0].detail.notes[0].contains("warms"), "{:?}", made.items[0]);
 
     // Closed, the places are forgotten and nothing is lost; the page fills them again.
     let has = run.has();
@@ -180,7 +180,7 @@ fn a_taste_costs_a_piece_and_tells_what_the_thing_is() {
     let tasted = run.wish(CraftIntent::Taste(leaf));
     assert_eq!((tasted.note.as_str(), run.pieces("sample/emberleaf")), ("Emberleaf: warms", vec![(5, Attrs::new())]));
     assert_eq!((tasted.amount.as_str(), tasted.slots[0].text.as_str()), ("Times: 5 of 5", "Emberleaf"), "the places follow");
-    assert_eq!(tasted.items.iter().find(|i| i.key == leaf).map(|i| (i.text.as_str(), i.taste)), Some(("?, warms", true)));
+    assert_eq!(tasted.items.iter().find(|i| i.key == leaf).map(|i| (i.detail.notes[0].as_str(), i.taste)), Some(("?, warms", true)));
     let known = run.wish(CraftIntent::Taste(leaf));
     assert_eq!((known.note.as_str(), known.items.iter().any(|i| i.key == leaf && i.taste)), ("Emberleaf: herb", false));
     assert_eq!(run.wish(CraftIntent::Taste(leaf)).note, "There is nothing more to learn of it");
@@ -451,6 +451,6 @@ fn two_stacks_of_one_thing_tell_what_each_can_do() {
     // The bench takes anything, so its own list has both.
     run.use_at(KeyCode::KeyD, "Make things at Bench");
     let items = run.model().items;
-    let of = |name: &str| items.iter().filter(|i| i.name == name).map(|i| i.text.as_str()).collect::<Vec<_>>();
-    assert_eq!((of("Meal"), of("Rootle (4)")), (vec!["Heals 3", "Heals 4"], vec!["?, heals"]), "{items:?}");
+    let of = |name: &str| items.iter().filter(|i| i.name == name).map(|i| i.detail.notes[0].as_str()).collect::<Vec<_>>();
+    assert_eq!((of("Meal"), of("Rootle")), (vec!["Heals 3", "Heals 4"], vec!["?, heals"]), "{items:?}");
 }

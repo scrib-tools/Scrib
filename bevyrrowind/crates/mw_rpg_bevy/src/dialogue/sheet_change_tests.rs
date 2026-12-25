@@ -138,7 +138,7 @@ fn a_raised_skill_reaches_the_odds_and_the_gated_option() {
     let shown = |app: &App| {
         let screen = app.world().resource::<ActiveTalk>().screen;
         let view = &app.world().get::<DialogueScreen>(screen).unwrap().view;
-        let admire = view.actions()[0].submenu[0].label.clone();
+        let admire = view.actions()[0].submenu[0].value.clone();
         let options: Vec<(String, bool)> = view.options().iter().map(|o| (o.label.clone(), o.enabled)).collect();
         (admire, options)
     };

@@ -16,6 +16,8 @@ use crate::main_menu::{MAIN_MENU, NEW_GAME};
 use crate::pause_menu::tests::{app_with, frames, open};
 use bevy::prelude::*;
 use sf_records::RecordDb;
+use sf_ui_bevy::UiLocalizer;
+use sf_ui_screens::MainMenuParts;
 use sf_vfs::Vfs;
 use sf_video_bevy::sf_video::VideoDecoders;
 use sf_video_bevy::{VideoDecoderRegistry, VideoPlayer};
@@ -130,9 +132,7 @@ fn menu_as(look: &str, files: &[(&str, Vec<u8>)], rows: &[&str]) -> App {
             .add_plugins((VideoPlugin, AppPhasePlugin::default()));
         app.register_asset_loader(LoadsNothing);
         crate::main_menu::add(app, true);
-        if look != "classic" {
-            set(app, "ui.main_menu.look", Value::Str(look.into()));
-        }
+        set(app, "ui.main_menu.look", Value::Str(look.into()));
     })
 }
 
@@ -277,6 +277,36 @@ fn without_a_candidate_the_drawn_background_shows() {
     let mut app = menu(&[], &[PICTURES]);
     assert_eq!(shown(&mut app), None);
     assert!(open(&app, MAIN_MENU));
+}
+
+/// A plain install brings no sharp picture: the menu says the game's name, from the content's own strings, over its entries.
+/// The classic look has the name in its picture and shows none.
+#[test]
+fn without_a_candidate_the_name_and_the_entries_stand() {
+    const SMALL: (u32, u32) = (1024, 512);
+    let name = |app: &mut App| {
+        let title = app.world_mut().query::<&MainMenuParts>().single(app.world()).expect("one menu").title();
+        let display = app.world().get::<Node>(title).expect("a node").display;
+        let words = app.world().get::<Text>(title).expect("text").0.clone();
+        (display != Display::None).then_some(words)
+    };
+    for files in [vec![], vec![("textures/menu_morrowind.dds", picture(SMALL.0, SMALL.1))]] {
+        let mut app = menu(&files, &[include_str!("../../../base/records/backdrops.ron")]);
+        assert_eq!(shown(&mut app), None, "nothing small is enlarged");
+        let l = &app.world().resource::<UiLocalizer>().0;
+        assert!(l.has("main-menu-title"));
+        let words = l.format("main-menu-title", None).into_owned();
+        assert_eq!(name(&mut app).as_deref(), Some(words.as_str()));
+        let model = crate::main_menu::tests::menu(&mut app).model;
+        assert_eq!(model.ids().first().map(String::as_str), Some(NEW_GAME));
+
+        set(&mut app, "ui.main_menu.look", Value::Str("classic".into()));
+        frames(&mut app, 3);
+        assert_eq!(name(&mut app), None);
+        set(&mut app, "ui.main_menu.look", Value::Str("modern".into()));
+        frames(&mut app, 3);
+        assert_eq!(name(&mut app), Some(words));
+    }
 }
 
 /// The classic look over the shipped list: a mod's video, the install's, the picture; the first that is there, however small,

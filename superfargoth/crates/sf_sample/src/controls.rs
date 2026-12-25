@@ -3,22 +3,25 @@
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
-use bevy_enhanced_input::prelude::*;
 use sf_action::ActionClass;
-use sf_action_bevy::{PlayerAction, spawn_player_actions};
-use sf_camera_bevy::{CameraAction, spawn_camera_actions};
-use sf_ui::{ActionDef, ActionRef};
-use sf_ui_bevy::{UiKeymap, is_vertical_axis, keymap_bindings};
+use sf_action_bevy::PlayerAction;
+use sf_camera::LookSpeed;
+use sf_camera_bevy::{CameraAction, LookInput};
+use sf_player_bevy::{InteractKeys, ListControl, MoveInputs, Rebind, RebindInteract, add_interact_controls, spawn_camera_controls, spawn_interact_controls, spawn_player_controls};
+use sf_ui::{ActionDef, ActionRef, Keymap};
+use sf_ui_bevy::{HUD_SCOPE, UiKeymap};
 
-use crate::Feel;
+use crate::{Feel, Player};
 
-const CONTEXT: &str = "gameplay";
+pub(crate) const CONTEXT: &str = "gameplay";
 /// What a key can be bound to (the verbs); which key is `controls.toml`'s.
-const BUTTONS: [&str; 13] = ["move_forward", "move_back", "move_left", "move_right", "zoom", "jump", "sprint", "walk", USE, ITEMS, ATTACK, QUICKSAVE, QUICKLOAD];
+const BUTTONS: [&str; 14] = ["move_forward", "move_back", "move_left", "move_right", "zoom", "jump", "sprint", "walk", USE, SECOND, ITEMS, ATTACK, QUICKSAVE, QUICKLOAD];
 const STICKS: [&str; 2] = ["move", "look"];
 
 /// The action that uses the focused object.
 const USE: &str = "use";
+/// The action that does the second thing the focused object offers.
+const SECOND: &str = "use_second";
 /// The action that swings.
 const ATTACK: &str = "attack";
 /// The action that opens and closes the list of what one has.
@@ -26,17 +29,40 @@ pub(crate) const ITEMS: &str = "items";
 pub(crate) const QUICKSAVE: &str = "quicksave";
 pub(crate) const QUICKLOAD: &str = "quickload";
 
-pub(crate) fn use_action() -> ActionRef {
-    ActionRef::new(CONTEXT, USE)
+pub(crate) fn action(name: &str) -> ActionRef {
+    ActionRef::new(CONTEXT, name)
 }
 
-/// The engine's keymap with the sample's actions as `tables` bind them.
+pub(crate) fn use_action() -> ActionRef {
+    action(USE)
+}
+
+pub(crate) fn second_action() -> ActionRef {
+    action(SECOND)
+}
+
+fn interact_keys() -> InteractKeys {
+    InteractKeys { use_key: use_action(), secondary: second_action() }
+}
+
+/// The keys that use things and choose in the list of verbs.
+pub(crate) fn add(app: &mut App) {
+    add_interact_controls(app, interact_keys());
+    app.add_systems(Startup, |mut commands: Commands, keymap: Res<UiKeymap>| spawn_use(&mut commands, &keymap.0))
+        .add_systems(Update, |mut controls: RebindInteract| controls.on_change(spawn_use));
+}
+
+fn spawn_use(commands: &mut Commands, keymap: &Keymap) {
+    spawn_interact_controls(commands, keymap, &interact_keys());
+}
+
+/// The engine's keymap with the sample's actions as `tables` bind them, which are the defaults a reset brings back.
 ///
 /// # Errors
 /// An action the sample doesn't know, or an input name that isn't one.
 pub(crate) fn keymap(tables: &BTreeMap<String, toml::Table>) -> Result<UiKeymap, String> {
     let UiKeymap(mut keymap) = UiKeymap::default();
-    let defs = BUTTONS.map(|n| ActionDef::button(CONTEXT, n, [])).into_iter().chain(STICKS.map(|n| ActionDef::stick(CONTEXT, n, []).slots(1, 1)));
+    let defs = BUTTONS.map(|n| ActionDef::button(CONTEXT, n, [])).into_iter().chain(STICKS.map(|n| ActionDef::stick(CONTEXT, n, []).slots(1, 1))).chain(ListControl::ALL.map(ListControl::def));
     for def in defs {
         keymap.register(def).map_err(|e| e.to_string())?;
     }
@@ -46,91 +72,42 @@ pub(crate) fn keymap(tables: &BTreeMap<String, toml::Table>) -> Result<UiKeymap,
         }
     }
     let issues = keymap.load_tables(tables);
-    if issues.is_empty() { Ok(UiKeymap(keymap)) } else { Err(format!("controls.toml: {issues:?}")) }
-}
-
-pub(crate) fn inputs(controls: &UiKeymap, name: &str) -> Vec<Binding> {
-    keymap_bindings(&controls.0, &ActionRef::new(CONTEXT, name))
+    if !issues.is_empty() {
+        return Err(format!("controls.toml: {issues:?}"));
+    }
+    // The key that opens the menu is heard in the game too: taking it for something else asks first.
+    keymap.link_scopes(CONTEXT, HUD_SCOPE);
+    keymap.make_defaults();
+    Ok(UiKeymap(keymap))
 }
 
 /// Spawns `body`'s actions with their bindings.
-pub(crate) fn bind(commands: &mut Commands, controls: &UiKeymap, feel: &Feel, body: Entity) {
-    let inputs = |name: &str| inputs(controls, name);
-    for (tag, action) in spawn_player_actions(commands, body) {
+pub(crate) fn spawn(commands: &mut Commands, keymap: &Keymap, body: Entity) {
+    let moves = MoveInputs { right: action("move_right"), left: action("move_left"), forward: action("move_forward"), back: action("move_back"), stick: action("move") };
+    spawn_player_controls(commands, keymap, body, &moves, |tag| {
         let name = match tag {
-            PlayerAction::Stick => {
-                for (name, turn, back) in [("move_forward", true, false), ("move_back", true, true), ("move_left", false, true), ("move_right", false, false)] {
-                    for binding in inputs(name) {
-                        let mut e = commands.spawn((BindingOf(action), binding));
-                        // A key is +x: the vertical ones move to y, back and left turn round.
-                        match (turn, back) {
-                            (true, true) => e.insert((Negate::all(), SwizzleAxis::YXZ)),
-                            (true, false) => e.insert(SwizzleAxis::YXZ),
-                            (false, true) => e.insert(Negate::all()),
-                            (false, false) => &mut e,
-                        };
-                    }
-                }
-                for binding in inputs("move") {
-                    let mut e = commands.spawn((BindingOf(action), binding));
-                    stick_axis(&binding, &mut e);
-                }
-                continue;
-            }
             PlayerAction::Button(ActionClass::Jump) => "jump",
             PlayerAction::Button(ActionClass::Sprint) => "sprint",
             PlayerAction::Button(ActionClass::Interact) => USE,
             PlayerAction::Button(ActionClass::Light) => ATTACK,
             PlayerAction::Walk => "walk",
-            PlayerAction::Button(_) | PlayerAction::DodgeSprint => continue,
+            PlayerAction::Button(_) | PlayerAction::DodgeSprint | PlayerAction::Stick => return None,
         };
-        for binding in inputs(name) {
-            commands.spawn((BindingOf(action), binding));
-        }
-    }
-    for (tag, action) in spawn_camera_actions(commands, body) {
-        let name = match tag {
-            CameraAction::Look => "look",
-            CameraAction::Zoom => "zoom",
-            CameraAction::ZoomHold | CameraAction::ZoomStick | CameraAction::ToggleView | CameraAction::SwapShoulder => continue,
-        };
-        for binding in inputs(name) {
-            let mut e = commands.spawn((BindingOf(action), binding));
-            match (tag, binding) {
-                (CameraAction::Zoom, _) => {
-                    e.insert(SwizzleAxis::YXZ);
-                }
-                // Mouse counts are a step already; a stick is a rate.
-                (_, Binding::MouseMotion { .. }) => {
-                    e.insert((LookScale::Mouse, Scale::splat(feel.mouse), Negate::y()));
-                }
-                _ => {
-                    stick_axis(&binding, &mut e);
-                    e.insert((LookScale::Stick, DeltaScale::default(), Scale::splat(feel.stick)));
-                }
-            }
-        }
-    }
+        Some(action(name))
+    });
+    spawn_camera_controls(commands, keymap, body, |tag| match tag {
+        CameraAction::Look => Some(action("look")),
+        CameraAction::Zoom => Some(action("zoom")),
+        CameraAction::ZoomHold | CameraAction::ZoomStick | CameraAction::ToggleView | CameraAction::SwapShoulder => None,
+    });
 }
 
-fn stick_axis(binding: &Binding, e: &mut EntityCommands<'_>) {
-    if is_vertical_axis(binding) {
-        e.insert(SwizzleAxis::YXZ);
-    }
+/// A key bound anew works at once.
+pub(crate) fn rebind(mut controls: Rebind, players: Query<Entity, With<Player>>) {
+    controls.on_change(players.single().ok(), spawn);
 }
 
-/// Which look speed a binding follows.
-#[derive(Component, Clone, Copy)]
-pub(crate) enum LookScale {
-    Mouse,
-    Stick,
-}
-
-pub(crate) fn look_speed(feel: Res<Feel>, mut bindings: Query<(&LookScale, &mut Scale)>) {
-    for (kind, mut scale) in &mut bindings {
-        *scale = Scale::splat(match kind {
-            LookScale::Mouse => feel.mouse,
-            LookScale::Stick => feel.stick,
-        });
-    }
+/// The sample's look speeds, for the camera's bindings.
+pub(crate) fn look_speed(feel: Res<Feel>, mut look: ResMut<LookInput>) {
+    look.set_if_neq(LookInput(LookSpeed { mouse: feel.mouse, stick: feel.stick, invert_y: false }));
 }

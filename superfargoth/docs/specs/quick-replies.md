@@ -126,6 +126,8 @@ Outcome lines are ordinary bark rules on the `then` concepts. Rules that should 
 - Under the bark subtitle, bottom-centre: one row per option, `<key> <label>`, and one shrinking bar from
   `deadline.remaining(now)` over the offer's full window. A pick highlights its row for `ui.replies.confirm_s` before
   the panel closes (visible confirmation, CONTRIBUTING "Tests and visual checks"); ignore fades it.
+- Look (2026-12-25, decided by the agents, owner to confirm): the rows stand on one dark plate, for the world behind may be light; the
+  answers begin under each other whatever their keys are called; the bar is as wide as the plate; after a pick the others step back.
 - Player control is never taken: no cursor, no camera, no pause (RDR2, GTA 6). Keys are keymap actions `reply_1` ..
   `reply_4` (rebindable) in their own input context `quick_replies`, live only while an offer is open, with
   `consume_input`, at a `ContextPriority` above on-foot and below the interaction list (`LIST_CONTEXT_PRIORITY`,

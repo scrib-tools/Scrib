@@ -13,7 +13,7 @@ use sf_records::{RecordDb, RecordFormat, apply_record_file};
 use sf_script_bevy::ScriptsPlugin;
 use sf_script_bevy::sf_script::Handle;
 use sf_stats_bevy::Stats;
-use sf_tunables_bevy::TunablesPlugin;
+use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 
 use super::*;
 use crate::effects::test_records::{MISC_ITEM, RESTORE_HEALTH_POTION, spell_db};
@@ -220,6 +220,8 @@ struct Shown(Vec<UseGestureAsked>, Vec<PlayFx>);
 #[test]
 fn an_effect_plays_at_the_object_and_only_the_players_own_use_is_a_gesture() {
     let mut app = app();
+    app.world_mut().write_message(SetTunable::new("fx.uses.enabled", "true", SetBy::Console));
+    frames(&mut app);
     app.init_resource::<Shown>().add_systems(Last, |mut g: MessageReader<UseGestureAsked>, mut fx: MessageReader<FxRequest>, mut shown: ResMut<Shown>| {
         shown.0.extend(g.read().cloned());
         shown.1.extend(fx.read().filter_map(|r| if let FxRequest::Play(p) = r { Some(p.clone()) } else { None }));
@@ -236,6 +238,12 @@ fn an_effect_plays_at_the_object_and_only_the_players_own_use_is_a_gesture() {
     frames(&mut app);
     let shown = app.world().resource::<Shown>();
     assert_eq!((shown.0.len(), shown.1.as_slice()), (0, [effect.clone(), effect].as_slice()));
+    app.world_mut().resource_mut::<Shown>().1.clear();
+    app.world_mut().write_message(SetTunable::new("fx.uses.enabled", "false", SetBy::Console));
+    frames(&mut app);
+    use_it(&mut app, "drink");
+    let shown = app.world().resource::<Shown>();
+    assert_eq!((shown.0.len(), shown.1.len()), (1, 0), "switched off, the use stays");
 }
 
 /// Only a screen somebody gave its name to, and only for the player's own hand.

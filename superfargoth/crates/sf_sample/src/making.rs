@@ -19,7 +19,7 @@ use sf_records::{RecordDb, RecordId};
 use sf_rpg::{AttrValue, Attrs, StackId};
 use sf_ui::{FluentArgs, Localizer};
 use sf_ui_bevy::{UiCommands, UiLocalizer, UiScreenRoot};
-use sf_ui_screens::{CraftIntent, CraftItemView, CraftPageView, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftSlotView, ScreenSystems};
+use sf_ui_screens::{CraftIntent, CraftItemView, CraftPageView, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftSlotView, ListDetail, ScreenSystems};
 use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 
@@ -210,7 +210,6 @@ fn act(
     strings: Res<UiLocalizer>,
     mut has: ResMut<Belongings>,
     mut book: ResMut<Book>,
-    mut screens: UiCommands,
 ) {
     let (making, words) = (&tables.making, Words { strings: &strings.0, items: &items });
     for event in events.read() {
@@ -254,10 +253,6 @@ fn act(
                 Ok(())
             }
             CraftIntent::Name(_) => Ok(()),
-            CraftIntent::Close => {
-                screens.close(SCREEN);
-                continue;
-            }
         };
         match done {
             Err(why) => at.note = words.refused(why),
@@ -284,9 +279,16 @@ fn model(at: &AtTable, making: &Making, skill: f32, words: &Words, has: &Belongi
     let (costs, staged) = (at.staged.costs(1), at.staged.items(stock));
     let left = stock.stacks().iter().filter(|s| fits(&s.item) && (way.twins || !staged.contains(&s.item))).filter_map(|s| {
         let left = s.count - costs.iter().find(|(id, _)| *id == s.id).map_or(0, |(_, n)| *n).min(s.count);
-        let text = [words.traits(making, book, &s.item), words.powers(making, &s.attrs)].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", ");
+        let notes = [words.traits(making, book, &s.item), words.powers(making, &s.attrs)].into_iter().filter(|t| !t.is_empty()).collect();
         let taste = way.taste.is_some() && book.untold(making, &s.item).is_some();
-        (left > 0).then(|| CraftItemView { key: s.id.0.into(), name: words.pieces(&s.item, left), text, matches: false, taste })
+        (left > 0).then(|| CraftItemView {
+            key: s.id.0.into(),
+            name: words.item(&s.item),
+            value: left.to_string(),
+            detail: ListDetail { notes, ..ListDetail::default() },
+            taste,
+            ..CraftItemView::default()
+        })
     });
     let mut pages: Vec<_> = book.pages().filter(|(w, ..)| **w == at.way).map(|(_, items, page)| {
         let name = words.outcome(making, &page.outcome);
@@ -294,8 +296,8 @@ fn model(at: &AtTable, making: &Making, skill: f32, words: &Words, has: &Belongi
         CraftPageView { key: key(items), name, text, ready: Staged::default().fill(way, bag, items, fits).is_ok() }
     }).collect();
     pages.sort_by(|a, b| (&a.name, &a.text).cmp(&(&b.name, &b.text)));
-    let mut slots: Vec<_> = staged.iter().map(|item| CraftSlotView { text: words.item(item), filled: true }).collect();
-    slots.resize_with(usize::from(way.places).max(slots.len()), || CraftSlotView { text: words.say("making-empty"), filled: false });
+    let mut slots: Vec<_> = staged.iter().map(|item| CraftSlotView { text: words.item(item), filled: true, ..CraftSlotView::default() }).collect();
+    slots.resize_with(usize::from(way.places).max(slots.len()), || CraftSlotView { text: words.say("making-empty"), ..CraftSlotView::default() });
     let ready = at.staged.ready(way, stock);
     let made = making.mix(&at.way, &staged, Maker { skill, table: at.factor }).filter(|_| ready.is_ok());
     // An unknown result is one "?", whatever hides behind it: neither how many pieces nor how many powers.
@@ -316,15 +318,17 @@ fn model(at: &AtTable, making: &Making, skill: f32, words: &Words, has: &Belongi
         taste_label: way.taste.as_deref().map_or_else(String::new, |t| words.say(t)),
         pages_title: words.say("making-pages"),
         pages,
+        slots_title: words.say("making-slots"),
         slots,
         result_title: words.say("making-result"),
-        result,
+        result: ListDetail { notes: result, ..ListDetail::default() },
         amount: words.strings.format("making-times", Some(&times)).into_owned(),
         less: at.staged.count > 1,
         more: at.staged.count < most,
         note: if at.note.is_empty() { ready.err().map_or_else(String::new, |why| words.refused(why)) } else { at.note.clone() },
         make_label: words.say("making-make"),
-        close_label: words.say("making-close"),
+        add_label: words.say("making-add"),
+        remove_label: words.say("making-remove"),
         ready: ready.is_ok(),
         ..CraftScreenModel::default()
     })

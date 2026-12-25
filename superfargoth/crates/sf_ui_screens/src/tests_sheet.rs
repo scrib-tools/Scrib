@@ -2,7 +2,7 @@
 //! what the model says, long columns scroll.
 
 use super::*;
-use crate::{SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView};
+use crate::{DetailBlock, DetailLine, SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone};
 
 fn model() -> SheetScreenModel {
     let row = |i: usize| SheetRow { name: format!("Craft {i}"), value: i.to_string(), detail: format!("About craft {i}"), ..SheetRow::default() };
@@ -164,4 +164,27 @@ fn the_chosen_row_is_marked_and_the_mark_moves_in_place() {
     assert_eq!(marked(&ui), [true, false]);
     assert_eq!([part(&ui, root, 0, 0), part(&ui, root, 0, 1)], rows, "the same entities");
     assert_eq!(ui.focus(), Some(rows[1]), "the focus stays");
+}
+
+#[test]
+fn the_right_side_tells_of_the_focused_row_alone_and_a_changed_value_has_its_class() {
+    let mut ui = Ui::new();
+    let mut m = model();
+    let rows = &mut m.columns[0][0].rows;
+    rows[0].over = "Few".into();
+    rows[0].detail = "First line\nSecond line".into();
+    rows[0].blocks = vec![DetailBlock { title: "Parts".into(), lines: vec![DetailLine { name: "Without salt".into(), value: "31".into(), ..DetailLine::default() }] }];
+    rows[1].tone = SheetTone::Worse;
+    let root = ui.open("lockpick", SheetScreen::new(m));
+    let parts = |ui: &Ui| ui.world().get::<SheetScreenParts>(root).unwrap().detail();
+    let detail = parts(&ui);
+    let text = ui.text_of(detail);
+    for shown in ["Few", "Craft 0", "First line", "Second line", "Parts", "Without salt", "31"] {
+        assert!(text.contains(shown), "{shown}: {text}");
+    }
+    let class = |ui: &Ui, row| ui.class_of(ui.world().get::<SheetScreenParts>(root).unwrap().value(SheetPart { column: 0, row }).unwrap());
+    assert!(class(&ui, 1).split(' ').any(|c| c == "worse") && !class(&ui, 0).contains("worse"));
+    ui.tap(GamepadButton::DPadDown);
+    let text = ui.text_of(detail);
+    assert!(text.contains("About craft 1") && !text.contains("Without salt"), "{text}");
 }

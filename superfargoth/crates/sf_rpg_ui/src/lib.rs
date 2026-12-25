@@ -85,7 +85,7 @@ pub use dialogue::{
 };
 pub use labels::JournalLabels;
 pub use option_rows::{
-    CheckShown, LIKELY_FROM, OddsBand, OddsEdges, OptionLabels, OptionRowView, UNLIKELY_BELOW, fill, interjection_line, stat_number,
+    CheckShown, LIKELY_FROM, OddsBand, OddsEdges, OptionLabels, OptionRowView, UNLIKELY_BELOW, fill, interjection_line, option_rows, stat_number,
     option_row,
 };
 pub use replies::{CONFIRM_S, REPLY_ACTIONS, ReplyPanel, ReplyPanelState, ReplyRow};
