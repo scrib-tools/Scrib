@@ -6,3 +6,5 @@
 Goal: Starts, stops, pivots and turns without sliding feet, in third person and in first person, as calm as the owner asked.
 Read: `superfargoth/docs/specs/locomotion.md`, `first-person.md`, `first-person-eye.md`, `action.md`, `docs/ledger` for animation, ROADMAP 3.4b, 3.4c, 3.1. No new clips: the logic with the clips we have. Lane `people` has `parkour`.
 Rows: `moves-start-stop` (starts, stops, pivots, turns chosen by data) - `moves-first-person` (FP-2c, FP-3) - `moves-slope` (stairs and slopes, feet planted) - `moves-slide` (run and slide).
+
+**Found on the laptop in Morrowind's real data, 25th 14:28** (`docs/research/realdata/3-clips.md`, on `claude/after` soon; Morrowind's facts belong to the adapter, the engine stays general). No clip of its own for start, stop or half turn. But nearly every walk and run begins and ends in the standing pose around its loop, so the first and the last step are there to use (men: right foot first, 0.20 s in, 0.13 s out).

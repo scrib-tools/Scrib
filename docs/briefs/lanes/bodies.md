@@ -6,3 +6,5 @@
 Goal: A shove, a fall, an arrow, a slope: people stumble, catch themselves, get knocked down and stand up again.
 Read: `superfargoth/docs/specs/delirium-reactions.md`, `physics.md`, `physics-fix-plan.md`, `combat-hit-feel.md`, `docs/ledger/{physics,animation}.md`. Never build with `delirium` code of a GPL-3.0-only kind outside its feature. Lane `combat` owns the numbers of a fight.
 Rows: `bodies-stumble` (D5 on) - `bodies-knockdown` (down, how long, up by the side they lie on) - `bodies-crowd` (people brush past each other) - `hit-host`.
+
+**Found on the laptop in Morrowind's real data, 25th 14:28** (`docs/research/realdata/3-clips.md`, on `claude/after` soon; Morrowind's facts belong to the adapter, the engine stays general). Knockdown and knockout exist for people and nearly all creatures; getting up is the end of the same clip. No stumble clip.

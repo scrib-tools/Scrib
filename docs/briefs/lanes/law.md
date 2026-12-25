@@ -6,3 +6,5 @@
 Goal: In a scene: sneak past a guard, pick a lock, steal, be seen, be chased, pay, go to jail or fight.
 Read: `docs/roadmaps/crime.md`, `superfargoth/docs/specs/crime.md`, `crime-locks.md`, `docs/ledger` for crime. Row `noticed` of `NEXT.md` belongs to this lane unless `minds` has begun it.
 Rows: `law-table` (from the code: what runs, what is missing) - `noticed` - `law-witness` (who saw what, who tells) - `law-guards` (stop, talk, fine, jail, resist) - `law-fence`. Rules from OpenMW, what a guard does on screen modern.
+
+**Found on the laptop in Morrowind's real data, 25th 14:28** (`docs/research/realdata/4-crime.md`, on `claude/after` soon; Morrowind's facts belong to the adapter, the engine stays general). 391 guards, 8 prisons (each with its chest for stolen things), 32,960 owned loose things, 441 locked doors, per town. By our rule 12 people of the class ordinator are no guards, and 15 guards have an alarm under 100. Its section 5 answers your data questions (fence, trap, prices).
