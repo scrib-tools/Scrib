@@ -25,6 +25,9 @@ frame for a clip: kept. The clips exist (`getup.*`, `sources.ron`) and the human
 - **Roll:** only if turning the body half round its spine brings it nearer to the picked way. With a face-down way nobody is rolled over any more.
 - Off: as before, the first way, rolled over when face down, up as soon as settled.
 
+- **In this game** people fall through Delirium where it is built in (the default): it already picks the nearest way, and takes our time down for walkers. The rest
+  (animals, builds without it) use the engine's own ragdoll. Fighters and the player keep combat's own times.
+
 ## Tunables
 `body.down.enabled` (off), `.least_s`, `.per_100ns_s`, `.most_s`, `.variation`, `.first_margin_deg`: `Guess`.
 

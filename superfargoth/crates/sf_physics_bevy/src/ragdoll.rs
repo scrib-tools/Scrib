@@ -21,7 +21,7 @@
 //! - `Knockdown`: the hit's impulse lands on the nearest body, the joints
 //!   brace and fade along the reaction set's knockdown curves; once the
 //!   controller settles (pelvis slower than the set's rest speed for its rest
-//!   time) and enters its get-up the character gets up: its frame moves to [`get_up_root`] for the get-up
+//!   time, then `body.down.*`'s time down, [`crate::knockdown`]) and enters its get-up the character gets up: its frame moves to [`get_up_root`] for the get-up
 //!   clip's first root-body pose, the graph inertializes from the ragdoll's
 //!   pose, the host's `get_up_flag` graph bool is cleared, the bodies are
 //!   removed and the component with them ([`RagdollGotUp`] tells the host).
@@ -52,12 +52,16 @@ use sf_anim_bevy::{Animator, PhysicsPose, PoseAtRest};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_ragdoll::{
     Drive, DriveParams, DriveTarget, HitImpulse, RagdollDef, RagdollInstance, RagdollSettings, ReactionClass, ReactionController, ReactionRequest, ReactionSet, ReactionState, Region, Sensed, SpawnPose,
-    StrengthProfile, get_up_root, yaw_of,
+    StrengthProfile, get_up_root,
+    rise::{nearest_way, rolls_over},
+    yaw_of,
 };
+use sf_tunables_bevy::TunablesAppExt;
 use sf_world::WorldspaceId;
 use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_world_bevy::{WorldspaceRoot, from_grid};
 
+use crate::knockdown::{self, DownRules};
 use crate::{Physics, PhysicsSystems};
 
 #[cfg(test)]
@@ -110,18 +114,35 @@ pub enum RagdollMode {
         /// The hit: world point, impulse (N·s, world).
         point: WorldPos,
         impulse: Vec3,
-        /// The get-up clip's first-frame root body in model space at scale 1
-        /// (rotation, position); `None`: [`LYING_REST_GET_UP`].
-        get_up: Option<(Quat, Vec3)>,
+        /// The ways up, the plain one first ([`ways_up`]); empty: [`LYING_REST_GET_UP`].
+        /// The first is taken unless `body.down.enabled` picks by how the body lies.
+        ways: Vec<WayUp>,
+        /// The graph number that says which way is taken ([`WayUp::value`]).
+        get_up_choice: String,
         /// The graph bool cleared at the get-up (the host's knocked-out flag).
         get_up_flag: String,
     },
 }
 
+/// One way a character's graph gets up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WayUp {
+    /// What the graph's choice number must be for it.
+    pub value: f32,
+    /// Its clip's first-frame root body in model space at scale 1 (rotation, position: [`clip_root_body`]).
+    pub body: (Quat, Vec3),
+}
+
+/// The ways up a graph has: the clips it leaves by once `flag` clears, by the value of `choice` (knockdown.md "Ways up").
+pub fn ways_up(def: &RagdollDef, asset: &sf_anim_bevy::AnimAsset, flag: &str, choice: &str) -> Vec<WayUp> {
+    let ways = asset.graph.ways_out(flag, choice).into_iter();
+    ways.filter_map(|w| Some(WayUp { value: w.value, body: clip_root_body(def, &asset.skeleton, asset.clips.get(usize::from(w.clip))?, 0.0)? })).collect()
+}
+
 /// **`LYING_REST_GET_UP` scaffold**: without the get-up clip's first-frame
 /// root body, the rest pose's root body turned onto its back (−90° about X)
-/// at the pelvis height. Removal: hosts pass `RagdollMode::Knockdown::get_up`
-/// sampled from their get-up clip.
+/// at the pelvis height. Removal: hosts pass `RagdollMode::Knockdown::ways`
+/// read from their graph ([`ways_up`]).
 pub const LYING_REST_GET_UP: f32 = -std::f32::consts::FRAC_PI_2;
 
 /// Hand the character to physics: on its `Animator` entity.
@@ -208,6 +229,8 @@ struct Live {
     regions: Vec<Region>,
     /// Within the powered budget and not yet faded to limp.
     driving: bool,
+    /// Seconds left to lie once settled (`body.down.*`; 0 when off).
+    stay: f32,
     /// The entity's own scale before the handoff made it uniform, restored
     /// at the get-up (bodies are scaled uniformly; see [`handoff`]).
     own_scale: Vec3,
@@ -226,7 +249,8 @@ pub struct RagdollStats {
 }
 
 pub(crate) fn add(app: &mut App) {
-    app.init_resource::<RagdollConfig>()
+    app.register_tunables(knockdown::TUNABLES)
+        .init_resource::<RagdollConfig>()
         .init_resource::<Ragdolls>()
         .init_resource::<RagdollStats>()
         .add_message::<RagdollGotUp>()
@@ -271,6 +295,7 @@ pub fn move_frame(transform: &mut Transform, current: &WorldTransform, scale: f3
 fn handoff(
     time: Res<Time>,
     config: Res<RagdollConfig>,
+    rules: DownRules,
     source: Option<Res<RagdollSource>>,
     mut physics: ResMut<Physics>,
     mut ragdolls: ResMut<Ragdolls>,
@@ -349,6 +374,7 @@ fn handoff(
         // the bodies stay limp whatever the curves say.
         let mut controller = ReactionController::new(config.reactions.clone());
         let seed = entity.to_bits();
+        let down = rules.params();
         let (driving, class, body, point, impulse) = match &request.mode {
             RagdollMode::Death { crumple } => (*crumple && budget && !still, ReactionClass::Death, 0, WorldPos::default(), Vec3::ZERO),
             RagdollMode::Knockdown { point, impulse, .. } => {
@@ -393,6 +419,7 @@ fn handoff(
                 controller,
                 regions,
                 driving,
+                stay: down.map_or(0.0, |d| d.time.secs(impulse.length(), seed)),
                 own_scale,
             },
         );
@@ -409,7 +436,10 @@ fn drive(fixed: Res<Time<Fixed>>, config: Res<RagdollConfig>, mut physics: ResMu
         let Some(w) = physics.worlds.get_mut(&l.worldspace) else { continue };
         // `upright` and `grounded` are for the stagger and balance slices (R3/R4):
         // knockdown and death only use the pelvis speed.
-        let sensed = Sensed { pelvis_speed: l.instance.pelvis_speed(w), ..Sensed::default() };
+        if l.controller.state() == ReactionState::Down {
+            l.stay -= dt;
+        }
+        let sensed = Sensed { pelvis_speed: l.instance.pelvis_speed(w), can_get_up: l.stay <= 0.0, ..Sensed::default() };
         let out = l.controller.step(dt, &sensed);
         if l.driving {
             let region = l.regions.iter().zip(0u8..).map(|(r, i)| (i, Drive::Powered { strength: out.strength(*r) })).collect();
@@ -495,6 +525,7 @@ const GET_UP_PROBE: (f32, f32) = (1.0, 2.0);
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn get_up(
     config: Res<RagdollConfig>,
+    rules: DownRules,
     mut physics: ResMut<Physics>,
     mut ragdolls: ResMut<Ragdolls>,
     mut stats: ResMut<RagdollStats>,
@@ -513,9 +544,13 @@ fn get_up(
         .filter(|(_, l)| matches!(l.mode, RagdollMode::Knockdown { .. }) && matches!(l.controller.state(), ReactionState::GettingUp | ReactionState::Tracking))
         .map(|(e, _)| *e)
         .collect();
+    if ready.is_empty() {
+        return;
+    }
+    let down = rules.params();
     for entity in ready {
         let l = ragdolls.live.remove(&entity).expect("listed");
-        let RagdollMode::Knockdown { get_up: clip_body, get_up_flag, .. } = &l.mode else { continue };
+        let RagdollMode::Knockdown { ways, get_up_flag, get_up_choice, .. } = &l.mode else { continue };
         let Some(w) = physics.worlds.get_mut(&l.worldspace) else {
             commands.entity(entity).try_remove::<(Ragdoll, PhysicsPose, PoseAtRest)>();
             got_up.write(RagdollGotUp { entity });
@@ -528,7 +563,9 @@ fn get_up(
             got_up.write(RagdollGotUp { entity });
             continue;
         };
-        let clip_body = clip_body.unwrap_or_else(|| lying_rest(&l.def, &l.target));
+        let by_side = down.and_then(|d| nearest_way(pelvis.rotation, ways.iter().map(|w| w.body.0), d.first_margin));
+        let way = by_side.map_or_else(|| ways.first(), |(i, _)| ways.get(i));
+        let clip_body = way.map_or_else(|| lying_rest(&l.def, &l.target), |w| w.body);
         // The clip plays under the build's own (non-uniform) scale, restored
         // below: its root body sits at that scale, not the uniform one.
         let build = l.own_scale / l.own_scale.y.max(1e-4);
@@ -538,7 +575,9 @@ fn get_up(
         let b0 = &l.def.bodies[0];
         let rest = animator.asset.skeleton.rest_model();
         let spine = rest.get(usize::from(b0.joint)).map_or(Vec3::Y, |m| (m.to_scale_rotation_translation().1 * b0.local.1).inverse() * Vec3::Y);
-        let mut to = get_up_root(&pelvis, clip_body, spine, l.scale, face_down);
+        // Picked by how it lies: turned over only when that brings it nearer to its clip.
+        let roll = if by_side.is_some() { rolls_over(pelvis.rotation, clip_body.0, spine) } else { face_down };
+        let mut to = get_up_root(&pelvis, clip_body, spine, l.scale, roll);
         // On the ground under it (physics.md "get-up"): the frame is where the
         // capsule goes and where the clip stands up, so the mover doesn't
         // re-ground it after the hand-back.
@@ -561,6 +600,7 @@ fn get_up(
             anchor_pelvis(&animator.asset.skeleton, usize::from(l.def.bodies[0].joint), build, &mut pose);
             animator.instance.inertialize_from(&pose, &pose, 1.0 / 60.0, config.get_up_blend);
         }
+        animator.set_float(get_up_choice, way.map_or(0.0, |w| w.value));
         animator.set_bool(get_up_flag, false);
         l.instance.remove(w);
         commands.entity(entity).try_remove::<(Ragdoll, PhysicsPose, PoseAtRest)>();

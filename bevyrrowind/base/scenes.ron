@@ -2051,6 +2051,15 @@
             checks: ["PH-STUMBLE"],
         ),
         (
+            name: "level-knockdown-lab",
+            level: "knockdown-lab",
+            hour: 12.0,
+            flags: ["--weather", "clear", "--set", "body.down.enabled=true"],
+            description: "Knockdown lab: people knocked down from four sides, people knocked down harder from left to right, two animals (cameras sides, harder, animals)",
+            look_for: "each gets up from the side they lie on; the harder the blow, the longer they stay down",
+            checks: ["PH-DOWN"],
+        ),
+        (
             name: "level-shapes-bench",
             level: "shapes-bench",
             hour: 12.0,
