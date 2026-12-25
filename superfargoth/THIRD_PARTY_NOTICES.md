@@ -761,7 +761,7 @@ THE SOFTWARE.
 
 - Source: https://quaternius.itch.io/universal-animation-library, the copy in `bevyrrowind/assets/animation/quaternius/` (`UAL1_RM.glb`, its `PROVENANCE.md`).
 - Licence: CC0 1.0 Universal (public domain dedication); credit is not asked for and gladly given.
-- Used as: `crates/sf_sample/base/assets/models/person.glb`, the figure and seven of its clips, cut down by `tools/make_sample_person.py`.
+- Used as: `crates/sf_sample/base/assets/models/person.glb`, the figure and eight of its clips, cut down by `tools/make_sample_person.py`.
 
 ## Community Shaders (skin and hair light)
 

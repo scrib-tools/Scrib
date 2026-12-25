@@ -13,6 +13,8 @@
 //! - **Text**: Bevy's own `TextInput`, focused while its step shows; each change goes out. The framework's router leaves
 //!   the typing keys to it (`sf_ui_bevy` "Typing"). Activating it (Enter, pad confirm) goes on, on the last step to Confirm.
 //!   The app may offer a suggestion button, so a pad alone gets through.
+//! - **Rows**: choices, sliders and buttons ([`crate::chargen_rows`]). On a choice or a slider left and right change it; the tab actions
+//!   are the steps' there as everywhere.
 //! - **Review**: the answers as rows, each opens its step.
 //! - **Figure**: a column the app draws the character into ([`ChargenScreenParts::figure`], e.g. `sf_stage_bevy`'s `StageView`);
 //!   there only while [`ChargenScreenModel::figure`]. The wheel over it, a drag and the scroll stick turn it ([`ChargenScreen::turned`]).
@@ -39,9 +41,11 @@ use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiFocusable, UiNavEven
 use sf_ui_css::UiClass;
 
 use crate::chargen_figure::{Turns, on_chargen_drag};
+use crate::chargen_rows::{ChargenRow, RowNodes, RowPlace, spawn_row, sync_row};
 use crate::chargen_windows::ChargenWindowsParts;
 use crate::keyed::KeyedChildren;
 use crate::kit::{self, GAP};
+use crate::labels::ScreenLabels;
 use crate::widgets::{ScreenColors, breaks_words, classes, label, part, part_as, relabel, role, set_disabled, set_label, spawn_framed_button, text_px};
 use crate::{is_target, on_target, screen_of};
 
@@ -107,7 +111,7 @@ pub struct ChargenAnswer {
 }
 
 /// What a step shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ChargenBody {
     /// Free text. `suggest`: the label of a button that asks the app for a text (`None`: no button).
     Text { value: String, hint: String, suggest: Option<String> },
@@ -115,10 +119,12 @@ pub enum ChargenBody {
     Options { options: Vec<ChargenOptionView>, picked: Option<usize> },
     /// What was picked, and what it comes to.
     Review { rows: Vec<ChargenAnswer>, facts: Vec<ChargenFacts> },
+    /// Rows to walk, each with its own to change. `page` tells one set of them from another: another one is new, and the focus is on its first.
+    Rows { page: usize, rows: Vec<ChargenRow> },
 }
 
 /// One step.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ChargenTab {
     pub title: String,
     /// The screen's title while the step is open.
@@ -135,7 +141,7 @@ pub struct ChargenTab {
 }
 
 /// What the app shows (module docs); every string is the app's.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChargenScreenModel {
     pub tabs: Vec<ChargenTab>,
     /// The app shows a picture of the character in the figure's column.
@@ -150,7 +156,7 @@ pub struct ChargenScreenModel {
 }
 
 /// What the player asked for; the app answers with a new model (or closes the screen).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ChargenIntent {
     Pick { tab: usize, option: usize },
     Text { tab: usize, value: String },
@@ -158,10 +164,16 @@ pub enum ChargenIntent {
     Suggest { tab: usize },
     /// Into another way to this tab's pick.
     Way { tab: usize, way: usize },
+    /// The choice of this row by so many: 1 on, -1 back.
+    Step { tab: usize, row: usize, by: i32 },
+    /// The slider of this row to here: within its range, on its grid.
+    Slide { tab: usize, row: usize, to: f32 },
+    /// The button of this row.
+    Press { tab: usize, row: usize },
     Confirm,
 }
 
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
+#[derive(Message, Clone, Debug, PartialEq)]
 pub struct ChargenScreenEvent {
     pub screen: Entity,
     pub intent: ChargenIntent,
@@ -175,6 +187,8 @@ pub enum ChargenPart {
     Option(usize),
     /// A row of the open review.
     Answer(usize),
+    /// A row of the open step's [`ChargenBody::Rows`].
+    Row(usize),
     Text,
     Suggest,
     /// Another way to the open step's pick.
@@ -191,6 +205,8 @@ pub struct ChargenScreen {
     pub model: ChargenScreenModel,
     tab: usize,
     focus: Option<ChargenPart>,
+    /// The page of rows the focus was put on.
+    page: Option<usize>,
     /// What the last click was on, while nothing else moved: a second one goes on.
     clicked: Option<ChargenPart>,
     /// The walk through the list that goes on: its direction, and the pick it set off from.
@@ -206,7 +222,7 @@ pub struct ChargenScreen {
 impl Default for ChargenScreen {
     fn default() -> Self {
         // The middle of the places is the front.
-        Self { model: ChargenScreenModel::default(), tab: 0, focus: None, clicked: None, walk: None, moved_at: None, opened: BTreeSet::new(), turned: LAST / 2.0 }
+        Self { model: ChargenScreenModel::default(), tab: 0, focus: None, page: None, clicked: None, walk: None, moved_at: None, opened: BTreeSet::new(), turned: LAST / 2.0 }
     }
 }
 
@@ -228,6 +244,7 @@ impl ChargenScreen {
         let order = self.order();
         if taken && let Some(on) = order.iter().find(|p| matches!(p, ChargenPart::Next | ChargenPart::Confirm)) {
             self.focus = Some(*on);
+            self.page = self.page();
         }
     }
 
@@ -258,7 +275,7 @@ impl ChargenScreen {
         self.tab + 1 < self.model.tabs.len()
     }
 
-    fn body(&self) -> Option<&ChargenBody> {
+    pub(crate) fn body(&self) -> Option<&ChargenBody> {
         self.model.tabs.get(self.tab).map(|t| &t.body)
     }
 
@@ -280,6 +297,7 @@ impl ChargenScreen {
             }
             Some(ChargenBody::Options { options, .. }) => (0..options.len()).map(ChargenPart::Option).collect(),
             Some(ChargenBody::Review { rows, .. }) => (0..rows.len()).map(ChargenPart::Answer).collect(),
+            Some(ChargenBody::Rows { rows, .. }) => (0..rows.len()).map(ChargenPart::Row).collect(),
             None => Vec::new(),
         };
         order.extend((0..self.model.tabs.get(self.tab).map_or(0, |t| t.ways.len())).map(ChargenPart::Way));
@@ -296,6 +314,14 @@ impl ChargenScreen {
         self.walk = None;
         let first = self.order().into_iter().find(|p| !matches!(p, ChargenPart::Way(_) | ChargenPart::Answer(_)));
         self.focus = self.picked().map(ChargenPart::Option).or(first);
+        self.page = self.page();
+    }
+
+    /// The mouse is on this row now.
+    pub(crate) fn focus_row(&mut self, row: usize) {
+        self.focus = Some(ChargenPart::Row(row));
+        self.clicked = None;
+        self.walk = None;
     }
 
     /// A direction comes at `now`: after `stay` without one the player had chosen what they stood on.
@@ -305,7 +331,8 @@ impl ChargenScreen {
         }
     }
 
-    /// One navigation step: up and down over the entries, left and right over the steps (both clamped). Coming onto an option picks it.
+    /// One navigation step: up and down over the entries, left and right over the steps (both clamped), but on a row that has
+    /// something to change left and right change it. Coming onto an option picks it.
     /// From the list onto another way the pick is again the one this walk set off from: a walk begins on the pick the step opened with,
     /// where the player turned round, came into the list, or had stood for [`STAY_S`].
     pub fn navigate(&mut self, direction: CompassOctant) -> Option<ChargenIntent> {
@@ -316,7 +343,11 @@ impl ChargenScreen {
             CompassOctant::South => at.map_or(0, |i| (i + 1).min(order.len() - 1)),
             CompassOctant::North => at.map_or(0, |i| i.saturating_sub(1)),
             CompassOctant::East | CompassOctant::West => {
-                self.step_tab(direction == CompassOctant::East);
+                let on = direction == CompassOctant::East;
+                if let Some(row) = self.changing_row() {
+                    return self.change_row(row, if on { 1 } else { -1 });
+                }
+                self.step_tab(on);
                 return None;
             }
             _ => return None,
@@ -398,6 +429,10 @@ impl ChargenScreen {
                 }
                 intent
             }
+            ChargenPart::Row(row) => {
+                self.focus = Some(part);
+                self.press_row(row)
+            }
             ChargenPart::Suggest => {
                 self.focus = Some(part);
                 Some(ChargenIntent::Suggest { tab })
@@ -420,7 +455,7 @@ impl ChargenScreen {
         }
     }
 
-    /// The right side: the focused option (else the pick), the typed text with its hint, the review's facts.
+    /// The right side: the focused option (else the pick), the typed text with its hint, the review's facts, the focused row.
     #[must_use]
     pub fn chosen(&self) -> ChargenOptionView {
         match self.body() {
@@ -433,6 +468,10 @@ impl ChargenScreen {
             }
             Some(ChargenBody::Text { value, hint, .. }) => ChargenOptionView { name: value.clone(), text: hint.clone(), ..ChargenOptionView::default() },
             Some(ChargenBody::Review { facts, .. }) => ChargenOptionView { facts: facts.clone(), ..ChargenOptionView::default() },
+            Some(ChargenBody::Rows { rows, .. }) => {
+                let focused = if let Some(ChargenPart::Row(i)) = self.focus { rows.get(i) } else { None };
+                focused.map(|r| ChargenOptionView { name: r.label.clone(), text: r.value.clone(), ..ChargenOptionView::default() }).unwrap_or_default()
+            }
             None => ChargenOptionView::default(),
         }
     }
@@ -443,8 +482,10 @@ impl ChargenScreen {
 pub struct ChargenScreenParts {
     question: Entity,
     tabs: KeyedChildren<ChargenPart>,
-    /// The open step's entries; the key carries the step, so another step's are new entities.
-    entries: KeyedChildren<(usize, ChargenPart)>,
+    /// The open step's entries; the key carries the step, and a row's page and kind, so another step's or page's are new entities.
+    entries: KeyedChildren<(usize, ChargenPart, Option<RowPlace>)>,
+    /// What is in the rows among them.
+    rows: BTreeMap<usize, RowNodes>,
     /// The open step's other ways, keyed as the entries.
     ways: KeyedChildren<(usize, ChargenPart)>,
     figure: Entity,
@@ -490,7 +531,7 @@ impl ChargenScreenParts {
             ChargenPart::Next => Some(self.next),
             ChargenPart::Tab(_) => self.tabs.get(&part),
             ChargenPart::Way(_) => self.ways.get(&(tab, part)),
-            _ => self.entries.get(&(tab, part)),
+            _ => self.entries.iter().find(|((t, p, _), _)| (*t, *p) == (tab, part)).map(|(_, e)| e),
         }
     }
 }
@@ -568,6 +609,7 @@ pub(crate) fn spawn_chargen_screen(mut commands: Commands, colors: Res<ScreenCol
             question: screen.title,
             tabs: KeyedChildren::new(tabs),
             entries: KeyedChildren::new(entries),
+            rows: BTreeMap::new(),
             ways: KeyedChildren::new(ways),
             figure,
             chosen: Chosen { column, name, picture, text, facts },
@@ -633,17 +675,19 @@ fn set_second(commands: &mut Commands, entity: Entity, text: String) {
     });
 }
 
+/// A half of its row, however long its words are.
+pub(crate) fn half(mut node: Mut<Node>) {
+    node.flex_grow = 1.0;
+    node.flex_shrink = 1.0;
+    node.flex_basis = Val::Px(0.0);
+    node.min_width = Val::Px(0.0);
+}
+
 /// A row of a list or a review (`answer`: with something at its right).
 pub(crate) fn entry_row(commands: &mut Commands, list: Entity, name: &'static str, answer: bool, colors: &ScreenColors) -> kit::Row {
     let row = kit::row(commands, list, name, "", "", colors);
     // Shares of the row, not the words' own width: `kit::row`'s least width of nothing stood them letter under letter. An
     // answer may be as long as a name gets, so both sides give way.
-    let half = |mut node: Mut<Node>| {
-        node.flex_grow = 1.0;
-        node.flex_shrink = 1.0;
-        node.flex_basis = Val::Px(0.0);
-        node.min_width = Val::Px(0.0);
-    };
     commands.entity(row.label).entry::<Node>().and_modify(half);
     if answer {
         commands.entity(row.value).insert(breaks_words().with_justify(Justify::Right)).entry::<Node>().and_modify(half);
@@ -684,7 +728,7 @@ fn spawn_facts(commands: &mut Commands, parent: Entity, facts: &[ChargenFacts], 
 pub(crate) fn sync_chargen_screen(
     mut commands: Commands,
     stack: Res<ScreenStackRes>,
-    colors: Res<ScreenColors>,
+    (colors, labels): (Res<ScreenColors>, Res<ScreenLabels>),
     mut screens: Query<(&UiScreenRoot, &mut ChargenScreen, &mut ChargenScreenParts)>,
     mut fields: Query<&mut EditableText>,
     mut focus: ResMut<InputFocus>,
@@ -695,7 +739,7 @@ pub(crate) fn sync_chargen_screen(
         let parts = &mut *parts;
         let open = screen.tab.min(screen.model.tabs.len().saturating_sub(1));
         let order = screen.order();
-        if !screen.focus.is_some_and(|c| order.contains(&c)) {
+        if !screen.focus.is_some_and(|c| order.contains(&c)) || screen.page != screen.page() {
             screen.open_tab(open);
         }
         if parts.seen.as_ref().is_none_or(|(m, t)| *m != screen.model || *t != open) {
@@ -724,9 +768,15 @@ pub(crate) fn sync_chargen_screen(
                 set_classes(&mut commands, entity, classes("sf-chargen-tab", &[(role::TAB, true), ("selected", i == open), ("missing", tab.missing)]));
             }
             let body = model.tabs.get(open).map(|t| &t.body);
-            let keys: Vec<_> = order.iter().filter(|p| !matches!(p, ChargenPart::Way(_) | ChargenPart::Next | ChargenPart::Confirm)).map(|p| (open, *p)).collect();
+            let keys: Vec<_> = order.iter().filter(|p| !matches!(p, ChargenPart::Way(_) | ChargenPart::Next | ChargenPart::Confirm)).map(|p| (open, *p, screen.place(*p))).collect();
             let list = parts.entries.parent();
-            parts.entries.sync(&mut commands, keys, |commands, (_, part)| match (part, body) {
+            let made = &mut parts.rows;
+            parts.entries.sync(&mut commands, keys, |commands, (_, part, _)| match (part, body) {
+                (ChargenPart::Row(i), Some(ChargenBody::Rows { rows, .. })) => {
+                    let nodes = spawn_row(commands, list, *i, rows[*i].kind, &labels, &colors);
+                    made.insert(*i, nodes);
+                    nodes.button
+                }
                 (ChargenPart::Text, Some(ChargenBody::Text { value, .. })) => text_field(commands, value, &colors),
                 (ChargenPart::Suggest, _) => {
                     let (button, _) = spawn_framed_button(commands, None, "sf-chargen-suggest", "", &colors);
@@ -746,12 +796,12 @@ pub(crate) fn sync_chargen_screen(
             match body {
                 Some(ChargenBody::Text { value, suggest, .. }) => {
                     if let Some(label) = suggest
-                        && let Some(entity) = parts.entries.get(&(open, ChargenPart::Suggest))
+                        && let Some(entity) = parts.entry(open, ChargenPart::Suggest)
                     {
                         relabel(&mut commands, entity, label.clone(), colors.text);
                     }
                     // The app's text (a suggestion) → the field; the field's own typing came back equal.
-                    if let Some(mut field) = parts.entries.get(&(open, ChargenPart::Text)).and_then(|e| fields.get_mut(e).ok())
+                    if let Some(mut field) = parts.entry(open, ChargenPart::Text).and_then(|e| fields.get_mut(e).ok())
                         && field.value().to_string() != *value
                     {
                         field.editor_mut().set_text(value);
@@ -759,16 +809,23 @@ pub(crate) fn sync_chargen_screen(
                 }
                 Some(ChargenBody::Options { options, picked }) => {
                     for (i, option) in options.iter().enumerate() {
-                        let Some(entity) = parts.entries.get(&(open, ChargenPart::Option(i))) else { continue };
+                        let Some(entity) = parts.entry(open, ChargenPart::Option(i)) else { continue };
                         relabel(&mut commands, entity, option.name.clone(), colors.text);
                         set_classes(&mut commands, entity, classes("sf-chargen-option", &[(role::ROW, true), ("selected", *picked == Some(i))]));
                     }
                 }
                 Some(ChargenBody::Review { rows, .. }) => {
                     for (i, row) in rows.iter().enumerate() {
-                        let Some(entity) = parts.entries.get(&(open, ChargenPart::Answer(i))) else { continue };
+                        let Some(entity) = parts.entry(open, ChargenPart::Answer(i)) else { continue };
                         relabel(&mut commands, entity, row.label.clone(), colors.text);
                         set_second(&mut commands, entity, row.value.clone());
+                    }
+                }
+                Some(ChargenBody::Rows { rows, .. }) => {
+                    for (i, row) in rows.iter().enumerate() {
+                        if let Some(nodes) = parts.rows.get(&i) {
+                            sync_row(&mut commands, *nodes, row, &colors);
+                        }
                     }
                 }
                 None => {}

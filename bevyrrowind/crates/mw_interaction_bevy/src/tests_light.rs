@@ -29,7 +29,7 @@ use sf_world::{IndexedPlacement, Level, PlacementClass, PlacementId};
 use sf_world_bevy::{ActivateCx, EndInputs, LoadedModel, PlacementSpawner, SpawnCx, StreamingConfig, WorldOverlay};
 use tes3::esp::{Light, LightFlags};
 
-use crate::light::{LightAnchor, LightAnchors, LightFactsTable, LightHook, LitMaterial, PartsLookedAt, ResidentLights, SnuffSwitch, light_facts};
+use crate::light::{DarkMaterials, LightAnchor, LightAnchors, LightFactsTable, LightHook, LitMaterial, PartsLookedAt, ResidentLights, SnuffSwitch, light_facts};
 use crate::tests::{Nothing, app, cell, placement, tick};
 use crate::tests_door::ws;
 
@@ -404,4 +404,26 @@ fn a_part_that_arrives_late_under_a_dark_light_is_dark() {
     };
     assert_eq!(shown(&app, late), (Visibility::Hidden, false), "dark");
     assert_eq!(shown(&app, other), (Visibility::Inherited, true), "its own anchor burns");
+}
+
+/// A cell with a dark light that streams out and in again brings its material anew each time: the dark copies of the
+/// materials that are gone are not kept.
+#[test]
+fn the_dark_copies_of_materials_that_are_gone_are_given_back() {
+    let mut app = light_app();
+    save(&app, false);
+    spawn(&mut app, &LightHook(Arc::new(Nothing)), &candle());
+    app.update();
+    let anchor = app.world().resource::<LightAnchors>().get(CANDLE).expect("an anchor");
+    for visit in 0..10 {
+        let world = app.world_mut();
+        let material = world.resource_mut::<Assets<StandardMaterial>>().add(emissive());
+        let part = world.spawn((MeshMaterial3d(material.clone()), Visibility::Inherited, ChildOf(anchor))).id();
+        app.update();
+        let world = app.world_mut();
+        assert!(world.get::<LitMaterial>(part).is_some(), "visit {visit}: dark");
+        assert_eq!(world.resource::<DarkMaterials>().kept(), 1, "visit {visit}: only this visit's copy");
+        world.despawn(part);
+        world.resource_mut::<Assets<StandardMaterial>>().remove(material.id());
+    }
 }

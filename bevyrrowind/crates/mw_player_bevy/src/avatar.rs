@@ -31,6 +31,9 @@
 //!   `RootMotionMode::Progress`; its playhead is the move's chain progress, interpolated between
 //!   the last two ticks like the body. When the move ends the slot stops and the graph
 //!   inertializes back to locomotion.
+//! - **Moves with their own speed** (parkour.md: a slide, a roll out of a landing, a wall run): the mover carries the body, the
+//!   move's slot clip plays in the same montage slot on the slot's playhead ([`driven_clip`]). Without a baked clip the graph's
+//!   own air and ground states show, as before.
 //! - **First person** (superfargoth `docs/specs/first-person.md`, FP-1): the avatar carries
 //!   `RoleLayers`, so its outfit is split by role (head, arms, body; held items) and first person
 //!   only re-layers it: the head leaves every camera but keeps casting (shadow-only layer, FP-1b;
@@ -60,7 +63,7 @@ use sf_camera::ViewChoice;
 use sf_camera_bevy::PlayerCamera;
 use sf_character_bevy::{ArmsReady, CharacterBody, RoleLayers, ViewArms, ViewModelSettings};
 use sf_combat_bevy::{CombatData, Combatant};
-use sf_controller::{CharacterFrame, Gait, GroundProbe, LocomotionIntent, MoverMode};
+use sf_controller::{CharacterFrame, Gait, GroundProbe, LocomotionIntent, MoverMode, Side};
 use sf_controller_bevy::{ControllerSettings, FeedGait, FeedValues, FootProbes, Mover};
 
 use mw_game_core::player::{LocoAb, PlayerAvatar, PlayerBody};
@@ -134,6 +137,34 @@ pub struct PlayerFeed {
     accent: Option<AccentRun>,
     /// A ladder's climb clip places the feet ([`crate::ladder_climb`]).
     pub(crate) climbing: bool,
+    /// The clip of a move that keeps its own speed, this frame ([`driven_clip`]).
+    pub(crate) driven: Option<DrivenClip>,
+}
+
+/// What a move with a drive ([`sf_action::Drive`]) shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct DrivenClip {
+    pub clip: SlotKey,
+    /// Clip seconds.
+    pub playhead: f32,
+}
+
+/// The clip a move with a drive shows, `behind` seconds before its last tick: the one of its slot (a wall run's by the side of the
+/// wall), a loop wrapped. A move of one clip and a fixed time (a roll) plays the whole clip in that time. `None`: no such move, or
+/// its clip isn't in the graph.
+pub(crate) fn driven_clip(rule: &sf_action::CompiledRule, character: &ActionCharacter, slots: &AvatarSlots, asset: &sf_anim_bevy::AnimAsset, behind: f32) -> Option<DrivenClip> {
+    let drive = rule.rule.drive?;
+    let out = &character.output;
+    let key = out.slot?;
+    let clip = character.state.freerun.wall_side().and_then(|s| slots.sided(key, s)).unwrap_or(key);
+    let playing = asset.clips.get(usize::from(asset.graph.slot_clip(slots.name(clip)?)?))?;
+    let secs = (out.playhead - behind).max(0.0);
+    let whole = match drive {
+        sf_action::Drive::Glide { time: Some(t), .. } if rule.slots.len() == 1 && playing.loop_range.is_none() => playing.duration / t,
+        _ => 1.0,
+    };
+    let playhead = if playing.loop_range.is_some() && playing.duration > 0.0 { secs % playing.duration } else { secs * whole };
+    Some(DrivenClip { clip, playhead })
 }
 
 /// A move's attack accents being driven (`AN34b`, `mw_combat::accent`): the graph params and the
@@ -240,6 +271,13 @@ impl AvatarSlots {
 
     fn name(&self, key: SlotKey) -> Option<&str> {
         self.names.get(&key).map(String::as_str)
+    }
+
+    /// The clip slot of `key` for a wall on this side (`<slot>.left`, `<slot>.right`), if there is one.
+    fn sided(&self, key: SlotKey, side: Side) -> Option<SlotKey> {
+        let side = if side == Side::Left { "left" } else { "right" };
+        let clip = SlotKey::of(&format!("{}.{side}", self.name(key)?));
+        self.names.contains_key(&clip).then_some(clip)
     }
 
     fn duration(&self, key: SlotKey) -> f32 {
@@ -404,7 +442,10 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
         a.set_bool(gp::JUMPING, launched && !on_ground);
         // A Warp or Clip move owns the body: its clip places the feet, not the ground.
         // A procedural pose part (no clip, `WarpOutput::blend`) keeps the feet on the ground by the foot IK.
-        let owned = character.output.warp.is_some_and(|w| w.blend.is_none()) || character.output.clip.is_some() || feed.climbing;
+        let behind = (1.0 - alpha) * fixed.timestep().as_secs_f32();
+        let rule = rules.as_deref().and_then(|r| r.rules.get(character.state.mov));
+        feed.driven = rule.and_then(|r| driven_clip(r, character, slots, &a.asset, behind));
+        let owned = character.output.warp.is_some_and(|w| w.blend.is_none()) || character.output.clip.is_some() || feed.climbing || feed.driven.is_some();
         if owned || !settings.foot_probes || ground.is_none() {
             FootProbes::drop_samples(a);
         } else {
@@ -445,6 +486,7 @@ pub(crate) fn traversal(
 ) {
     let out = &character.output;
     let upper = layer == Layer::Upper;
+    let driven = feed.driven.filter(|_| !upper && out.warp.is_none() && out.clip.is_none());
     // A procedural pose part (sf_action pose.rs): the enter shows the loop blending in over the part, held on its
     // first frame (the hold's playhead starts at 0: no phase pop), the exit blends the pose out over it.
     let pose = out.warp.and_then(|w| w.blend);
@@ -454,9 +496,9 @@ pub(crate) fn traversal(
         (Some(w), _, None) => (Some(w.progress), TRAVERSAL_BLEND_IN),
         (None, Some(c), _) => (Some(c.progress), CLIP_BLEND_IN),
         (None, None, _) if upper && out.slot.is_some() => (Some(out.playhead), CLIP_BLEND_IN),
-        (None, None, _) => (None, CLIP_BLEND_IN),
+        (None, None, _) => (driven.map(|d| d.playhead), TRAVERSAL_BLEND_IN),
     };
-    let ticks = if upper || pose.is_some() { None } else { ticks };
+    let ticks = if upper || pose.is_some() || driven.is_some() { None } else { ticks };
     let montage = if upper { UPPER_SLOT } else { TRAVERSAL_SLOT };
     // A looping slot (a held guard, combat.md "C2b") wraps its progress: across the wrap the
     // playhead jumps to the current tick's instead of scrubbing back through the loop.
@@ -466,7 +508,7 @@ pub(crate) fn traversal(
         (p - offset).max(0.0)
     };
     let shown = pose.and_then(|b| b.show).or(out.slot);
-    let moving = moving.zip(shown).map(|(p, key)| (p, key, aliases.map_or(key, |al| al.resolve(key))));
+    let moving = moving.zip(shown).map(|(p, key)| (p, key, driven.map_or_else(|| aliases.map_or(key, |al| al.resolve(key)), |d| d.clip)));
     let chain_secs = moving.map(|(p, ..)| progress(p, 0.0));
     match (moving, feed.traversal.as_mut()) {
         (Some((p, key, clip)), Some(t)) if t.key == key && t.clip == clip && ((t.rule == out.rule && t.since == character.state.started) || t.shown) => {
@@ -479,7 +521,7 @@ pub(crate) fn traversal(
             // The next slot of the same move's chain starts where the previous clip ended (an upper-body move's playhead
             // is its slot's own: it starts at 0 again).
             let offset = match current {
-                _ if upper => 0.0,
+                _ if upper || driven.is_some() => 0.0,
                 Some(t) if t.rule == out.rule && t.since == character.state.started && out.chain > t.chain => t.offset + slots.duration(t.clip),
                 _ => 0.0,
             };

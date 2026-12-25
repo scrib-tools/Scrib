@@ -100,6 +100,9 @@ pub trait FactResolver { fn resolve(&self, text: &str) -> Option<u32>; }  // ada
 | `event.` | the query's own context (eager, from the emitter) | `reason`, `target`, `offence`, `damage`, `distance_m`, `roll` (0-99, emitter-seeded), `choice` (pending choice value), `topic` | emitter |
 | `memory.` | this engine's writes | `memory.world.<name>`, `memory.speaker.<name>`, `memory.player.<name>` | `DialogueMemory` |
 
+- **`world.weather`, `.raining`, `.night`** are answered (2026-12-25) by `Outside` (`sf_rpg/src/rules/facts.rs`), which a host fills in when they
+  change; `weather` is the preset's record id over the player, patches included (`WeatherState::prevailing`), indoors what is outside. `hour`
+  and `day` have no answer yet. The sample has no weather and still refuses the key.
 - **Seams until their owners land (DQ-REV):** `quest.` answers `<id>.stage` (`QuestLog::stage`) and `<id>.status`
   from today's store (0 not started = absent, 1 active, 2 = `finished`; 3 failed needs DQ-17a); `.objective.*`,
   `.alias.*` and `alias_in` read `Missing` until DQ-17a, then `quest_fact` replaces the shim with no rule change.

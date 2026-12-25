@@ -180,6 +180,15 @@ pub fn preset_names() -> impl Iterator<Item = (&'static str, RecordId)> {
         .chain(EXTRA_PRESETS.iter().map(|(name, _)| (*name, preset_id_of(name))))
 }
 
+/// The original weather a preset stands for: one of Morrowind's ten, or the base of an extra one (Windy: Cloudy,
+/// [`EXTRA_PRESETS`]). `None` for a mod's.
+pub fn type_of_preset(id: &RecordId) -> Option<WeatherType> {
+    WeatherType::ALL
+        .into_iter()
+        .find(|ty| ty.preset_id() == *id)
+        .or_else(|| EXTRA_PRESETS.iter().find(|(name, _)| preset_id_of(name) == *id).map(|(_, base)| *base))
+}
+
 /// The name of one of this adapter's presets (`Thunderstorm`, `Windy`), from its record id.
 pub fn preset_name_of(id: &RecordId) -> Option<&'static str> {
     preset_names().find(|(_, p)| p == id).map(|(name, _)| name)
