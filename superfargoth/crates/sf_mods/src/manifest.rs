@@ -87,6 +87,9 @@ pub struct ModManifest {
     /// Folder the manifest was loaded from, if any. Asset roots resolve against it.
     #[serde(skip)]
     pub root: Option<PathBuf>,
+    /// One part of a download with several: off until the player wants it ([`ModList`](crate::ModList)).
+    #[serde(skip)]
+    pub choice: bool,
     /// Name of the [`ContentAdapter`](crate::ContentAdapter) that synthesized this mod.
     #[serde(skip)]
     pub adapter: Option<String>,
@@ -214,6 +217,7 @@ impl ModManifest {
             ui: UiContent::default(),
             texture: TextureSection::default(),
             root: None,
+            choice: false,
             adapter: None,
         }
     }

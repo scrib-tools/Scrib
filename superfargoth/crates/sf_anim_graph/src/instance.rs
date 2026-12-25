@@ -41,6 +41,9 @@ use crate::slot::{
 use crate::sync::{loop_span, phase, sync_time, wrapped_delta};
 use crate::variety::Variety;
 
+mod parts;
+mod starts;
+
 const EPS: f32 = 1e-5;
 /// A running `SpeedMatch`: rate min, max, rate share, the stride warp's
 /// min, max and grade scale (1, 1, 1 without a warp), and the gate (0-1).
@@ -424,6 +427,8 @@ struct PlayerState {
     layer: u16,
     leader: usize,
     fresh: bool,
+    /// Its transition said where it begins ([`parts`]).
+    placed: bool,
     finished: bool,
     input: [Smooth; 2],
     /// `(lane, event)` from the last advance.
@@ -494,6 +499,12 @@ pub struct GraphInstance {
     joins: JoinTuning,
     /// The previous update played a gait.
     strode: bool,
+    /// A distance-matched player played in this update: the feet go by its steps.
+    led: bool,
+    /// Where the looping players a transition of this update enters begin ([`parts`]).
+    entry: Option<parts::Entry>,
+    /// This update's velocity, for the transitions' conditions.
+    going: Vec3,
     /// `prepare` is in an input a montage hid until this update: a machine there switches unseen.
     unseen: bool,
     /// The pose a settling join starts from, in model space.
@@ -517,6 +528,10 @@ pub struct GraphInstance {
     /// Per limb: the animated effector at the previous posed update (empty
     /// when there is none), for extrapolating probe origins.
     effectors: Vec<Vec3>,
+    /// Where the last posed update drew the feet (only with `anim.steps.start_phase`; `starts`).
+    feet: Vec<starts::Foot>,
+    /// First swings of a gait begun from standing.
+    lifts: Vec<starts::Lift>,
     /// Per montage slot ([`CompiledGraph::slots`]).
     slots: Vec<SlotState>,
     next_montage: u32,
@@ -692,6 +707,9 @@ impl GraphInstance {
             joins: JoinTuning::default(),
             unseen: false,
             strode: false,
+            led: false,
+            entry: None,
+            going: Vec3::ZERO,
             join_from: ModelPose::new(0),
             inertial: Inertializer::default(),
             prev: LocalPose::new(n),
@@ -712,6 +730,8 @@ impl GraphInstance {
             grade: 0.0,
             anim_velocity: Vec3::ZERO,
             effectors: Vec::new(),
+            feet: Vec::new(),
+            lifts: Vec::new(),
             slots: vec![SlotState::default(); g.slots.len()],
             next_montage: 0,
             variety: Variety::default(),
@@ -808,6 +828,8 @@ impl GraphInstance {
         self.history = 0;
         self.inertial.cancel();
         self.effectors.clear();
+        self.feet.clear();
+        self.lifts.clear();
     }
 
     /// The physics input (physics.md "Ragdolls and the animation blend"): a
@@ -1141,6 +1163,7 @@ impl GraphInstance {
         self.request = None;
         self.joins = inputs.joins;
         self.strode = self.stride.1 > EPS;
+        (self.led, self.entry, self.going) = (false, None, inputs.velocity);
         // Ground grade along the travel, filtered (AN-21); no samples (airborne,
         // a LOD without probes) eases it back to flat.
         let goal = ground_grade(inputs.ground, inputs.velocity).unwrap_or(0.0);
@@ -1174,7 +1197,7 @@ impl GraphInstance {
         let map = std::mem::take(&mut self.clip_map);
         let cx = Cx { g, clips: b.clips, map: &map, dt };
         self.prepare(b, &cx, g.root, 1.0, 1.0, 0);
-        self.advance(&cx, inputs);
+        self.advance(b, &cx, inputs);
         // A slot switch inertializes where the slot is seen.
         for st in &mut self.slots {
             if let Some(d) = st.blend.take()
@@ -1282,6 +1305,7 @@ impl GraphInstance {
         // A gait or a montage of its own footwork: feet held since a turn clip are not its feet.
         let lets_go = inputs.release_feet
             || self.stride.1 > EPS
+            || self.led
             || self.slots.iter().any(|s| s.playing.as_ref().is_some_and(|m| !m.req.keep_feet));
         // The history and the probe origins see the animated pose, without the
         // physics share: inertialization runs before the physics blend, so a
@@ -1300,6 +1324,7 @@ impl GraphInstance {
         local_to_model(b.skeleton, &out.pose, &mut out.model, &Affine3A::IDENTITY);
         self.probe_origins(g, dt, out);
         let stride_ratio = if self.stride.1 > EPS { self.stride.0 / self.stride.1 } else { 1.0 };
+        let lifts = self.start_lifts(g.legs.len(), dt);
         let mut pcx = ProceduralCx {
             graph: g,
             skeleton: b.skeleton,
@@ -1318,6 +1343,7 @@ impl GraphInstance {
             lets_go,
             hidden: self.slots.iter().any(|s| s.hides),
             landing: &landing,
+            lifts: &lifts,
             inertializing,
             probes: &mut out.probe_origins,
         };
@@ -1363,6 +1389,7 @@ impl GraphInstance {
             c.update(&out.model, inputs.moved, dt, lod);
         }
         out.feet = pcx.feet;
+        self.note_feet(g, out, inputs.steps.start_phase);
         self.hits.clear();
     }
 
@@ -1635,16 +1662,19 @@ impl GraphInstance {
     /// while the passes run).
     fn reset_range(&mut self, b: &Binding<'_>, map: &[u16], start: u32, end: u32) {
         let offset = self.variety.phase;
+        let entry = self.entry;
         for k in start as usize..end as usize {
             match (&b.graph.nodes[k].kind, &mut self.nodes[k]) {
                 (NodeKind::Player(p), NodeState::Player(st)) => {
+                    let at = entry.and_then(|e| e.of(k)).filter(|_| p.looping);
                     for (lane, &clip) in st.lanes.iter_mut().zip(&p.lanes) {
                         let c = &b.clips[usize::from(mapped(map, clip))];
                         let (a, e) = loop_span(c, p.looping);
-                        let time = if p.looping { a + (p.start + offset).rem_euclid(1.0) * (e - a) } else { p.start * c.duration };
+                        let time = if let Some(at) = at { a + at * (e - a) } else if p.looping { a + (p.start + offset).rem_euclid(1.0) * (e - a) } else { p.start * c.duration };
                         *lane = Lane { time, prev: time, ..Lane::default() };
                     }
                     st.fresh = true;
+                    st.placed = at.is_some();
                     st.finished = false;
                     st.input = [Smooth::default(); 2];
                     st.events.clear();
@@ -1708,6 +1738,8 @@ impl GraphInstance {
                 })
             }
             Condition::PhaseAtLeast(x) => lead().is_some_and(|(clip, looping, t, _)| phase(clip, looping, t) >= x),
+            Condition::PhaseNear(x, within) => lead().is_some_and(|(clip, looping, t, _)| parts::apart(phase(clip, looping, t), x) <= within),
+            Condition::WayFits { node, share } => self.way_fits(cx, node, share),
             Condition::TimeLeft(x) => lead().is_some_and(|(clip, looping, t, _)| !looping && clip.duration - t <= x),
             Condition::Finished => lead().is_some_and(|(.., finished)| finished),
             Condition::StateTime(x) => state_time >= x,
@@ -1744,7 +1776,11 @@ impl GraphInstance {
             let snapshot: Vec<(u16, f32)> = ms.weights.iter().copied().filter(|(s, _)| *s != t.to).collect();
             if restart {
                 let node = m.states[usize::from(t.to)].node;
+                self.enter_at(cx.g, node, t.at);
                 self.reset_range(b, cx.map, node, cx.g.nodes[node as usize].subtree_end);
+                if t.when.iter().any(|c| matches!(c, Condition::WayFits { .. })) {
+                    self.player_mut(node as usize).placed = true;
+                }
             }
             let NodeState::Machine(ms) = &mut self.nodes[n] else { unreachable!() };
             ms.current = t.to;
@@ -1798,16 +1834,18 @@ impl GraphInstance {
 
     // --- Advance ------------------------------------------------------------------------
 
-    fn advance(&mut self, cx: &Cx<'_>, inputs: &UpdateInputs<'_>) {
+    fn advance(&mut self, b: &Binding<'_>, cx: &Cx<'_>, inputs: &UpdateInputs<'_>) {
         let ticks = std::mem::take(&mut self.ticks);
         let mut groups = std::mem::take(&mut self.groups);
         for gr in &mut groups {
             gr.clear();
         }
         for &n in &ticks {
-            match &cx.g.nodes[n as usize].kind {
-                NodeKind::Player(PlayerNode { sync: Some((gid, _)), .. }) => groups[usize::from(*gid)].push(n),
-                _ => self.advance_own(cx, n as usize, inputs),
+            if let NodeKind::Player(PlayerNode { sync: Some((gid, _)), .. }) = &cx.g.nodes[n as usize].kind {
+                groups[usize::from(*gid)].push(n);
+            } else {
+                self.start_phase(b, cx, n as usize, inputs);
+                self.advance_own(cx, n as usize, inputs);
             }
         }
         for (g, members) in groups.iter().enumerate() {
@@ -1825,6 +1863,8 @@ impl GraphInstance {
                 && matches!(&self.nodes[leader], NodeState::Player(p) if p.fresh)
             {
                 self.join(cx, leader, prev as usize);
+            } else if self.group_leaders[g].is_none() {
+                self.start_phase(b, cx, leader, inputs);
             }
             self.group_leaders[g] = u32::try_from(leader).ok();
             self.advance_own(cx, leader, inputs);
@@ -1864,6 +1904,7 @@ impl GraphInstance {
         let speed_match = if def.distance.is_some() { None } else { self.speed_match };
         let matched = def.distance.map(|d| (d, self.params.value(d.value)));
         let mut stride = None;
+        let mut led = false;
         let mut anim_vel = Vec3::ZERO;
         let mut stride_vel = Vec3::ZERO;
         let st = self.player_mut(n);
@@ -1913,6 +1954,12 @@ impl GraphInstance {
         if let Some((d, value)) = matched
             && let Some(curve) = clip.curves.get(usize::from(d.curve))
         {
+            led = st.weight > EPS;
+            // A part begins where the way is, at its own pace, and not with a chase for it.
+            if st.fresh && st.placed {
+                let at = distance::time_at(&curve.values, clip.rate, clip.duration, value);
+                st.lanes[leader].time = (at - delta).max(0.0);
+            }
             delta = distance::matched_delta(&curve.values, clip.rate, clip.duration, st.lanes[leader].time, value, delta, d.rate_clamp);
         }
         st.events.clear();
@@ -1931,6 +1978,7 @@ impl GraphInstance {
         sync_lanes(cx, def, st, leader, delta >= 0.0);
         st.fresh = false;
         let w = st.weight;
+        self.led |= led;
         if let Some(r) = stride {
             self.stride.0 += r * w;
             self.stride.1 += w;

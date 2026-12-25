@@ -10,6 +10,8 @@
 //!   go on), and the open entry's two buttons are also walked sideways.
 //! - **The focus follows** what appears: a question's first answer, an entry's first value; and goes back to the option or
 //!   the entry it came from. When the part it is on goes, it takes the one now at its place.
+//! - **An option that does not go in now** (`refused`) is quiet and says why in the note while the focus is on it. Options with a
+//!   `group` stand under its name; the app keeps those of a group together.
 //! - **Back** closes the question, then the open values, then asks to close the screen. Confirm on the open entry closes
 //!   its values too, on the name it moves on to Make (typing: `craft_screen`).
 
@@ -51,6 +53,10 @@ pub struct ComposeOption {
     pub name: String,
     /// It is in already.
     pub marked: bool,
+    /// The heading it stands under; empty: none.
+    pub group: String,
+    /// Why it cannot go in now; empty: it can.
+    pub refused: String,
 }
 
 /// What a value is and what it can become.
@@ -242,6 +248,17 @@ impl ComposeScreen {
         [self.left_side(), self.middle_side(), vec![ComposePart::Name, ComposePart::Make]]
     }
 
+    /// Why the option `key` cannot go in now.
+    fn refused(&self, key: u64) -> Option<&str> {
+        self.model.options.iter().find(|o| o.key == key).map(|o| o.refused.as_str()).filter(|r| !r.is_empty())
+    }
+
+    /// What the note says: about the option the focus is on, else the app's.
+    fn note(&self) -> &str {
+        let of = |part| if let ComposePart::Option(key) = part { self.refused(key) } else { None };
+        self.focus.filter(|_| self.model.question.is_none()).and_then(of).unwrap_or(&self.model.note)
+    }
+
     fn row(&self, key: u64) -> Option<&ComposeRow> {
         self.model.rows.iter().find(|r| r.key == key)
     }
@@ -351,7 +368,7 @@ impl ComposeScreen {
     pub fn activate(&mut self, part: ComposePart) -> Option<ComposeIntent> {
         self.point_at(part);
         match part {
-            ComposePart::Option(key) => Some(ComposeIntent::Add(key)),
+            ComposePart::Option(key) => self.refused(key).is_none().then_some(ComposeIntent::Add(key)),
             ComposePart::Answer(key) => Some(ComposeIntent::Answer(key)),
             ComposePart::Cancel => Some(ComposeIntent::Cancel),
             ComposePart::Entry(n) if self.model.open == Some(n) => Some(ComposeIntent::Done),
@@ -394,6 +411,14 @@ impl ComposeScreen {
     }
 }
 
+/// A line of the left side.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum LeftLine {
+    /// The heading of a group of options.
+    Group(String),
+    Part(ComposePart),
+}
+
 /// A line of the middle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Line {
@@ -424,7 +449,7 @@ pub(crate) struct ComposeSlider(u64);
 pub struct ComposeScreenParts {
     screen: FullScreen,
     left_title: Entity,
-    left: KeyedChildren<ComposePart>,
+    left: KeyedChildren<LeftLine>,
     no_options: Entity,
     entries_title: Entity,
     no_entries: Entity,
@@ -437,6 +462,8 @@ pub struct ComposeScreenParts {
     name: Entity,
     totals: Entity,
     note: Entity,
+    /// What the note says.
+    noted: Option<String>,
     make: Entity,
     seen: Option<ComposeScreenModel>,
 }
@@ -445,7 +472,7 @@ impl ComposeScreenParts {
     #[must_use]
     pub fn entry(&self, part: ComposePart) -> Option<Entity> {
         match part {
-            ComposePart::Option(_) | ComposePart::Answer(_) | ComposePart::Cancel => self.left.get(&part),
+            ComposePart::Option(_) | ComposePart::Answer(_) | ComposePart::Cancel => self.left.get(&LeftLine::Part(part)),
             ComposePart::Entry(n) => self.lines.get(&Line::Entry(n)),
             ComposePart::Value(key) => self.rows.get(&key).map(|r| r.button),
             ComposePart::Less(key) => self.rows.get(&key).map(|r| r.less),
@@ -506,6 +533,7 @@ pub(crate) fn spawn_compose_screen(mut commands: Commands, colors: Res<ScreenCol
             name,
             totals,
             note,
+            noted: None,
             make,
             seen: None,
         });
@@ -597,6 +625,11 @@ pub(crate) fn sync_compose_screen(
             }
             parts.seen = Some(model);
         }
+        if parts.noted.as_deref() != Some(screen.note()) {
+            let note = screen.note().to_owned();
+            set_label(&mut commands, parts.note, note.clone(), colors.text);
+            parts.noted = Some(note);
+        }
         if is_target(&stack, root)
             && let Some(target) = screen.focus.and_then(|c| parts.entry(c))
             && focus.get() != Some(target)
@@ -616,7 +649,6 @@ fn write_model(commands: &mut Commands, model: &ComposeScreenModel, parts: &mut 
         (parts.entries_title, model.entries_title.clone(), colors.muted),
         (parts.no_entries, when(model.entries.is_empty(), &model.no_entries), colors.muted),
         (parts.name_label, model.name_label.clone(), colors.muted),
-        (parts.note, model.note.clone(), colors.text),
     ] {
         set_label(commands, entity, text, color);
     }
@@ -629,27 +661,40 @@ fn write_model(commands: &mut Commands, model: &ComposeScreenModel, parts: &mut 
 /// The options, or the question's answers and its Cancel.
 fn write_left(commands: &mut Commands, model: &ComposeScreenModel, parts: &mut ComposeScreenParts, colors: &ScreenColors) {
     let asked = model.question.as_ref();
-    let options = asked.map_or(&model.options, |q| &q.options).iter();
-    let options = options.map(|o| (if asked.is_some() { ComposePart::Answer(o.key) } else { ComposePart::Option(o.key) }, o));
-    let keys = options.clone().map(|(part, _)| part).chain(asked.map(|_| ComposePart::Cancel));
-    let keys: Vec<_> = keys.collect();
+    let options = asked.map_or(&model.options, |q| &q.options);
+    let part = |o: &ComposeOption| if asked.is_some() { ComposePart::Answer(o.key) } else { ComposePart::Option(o.key) };
+    let mut keys = Vec::new();
+    for option in options {
+        let group = LeftLine::Group(option.group.clone());
+        if !option.group.is_empty() && !keys.contains(&group) {
+            keys.push(group);
+        }
+        keys.push(LeftLine::Part(part(option)));
+    }
+    keys.extend(asked.map(|_| LeftLine::Part(ComposePart::Cancel)));
     let list = parts.left.parent();
-    parts.left.sync(commands, keys, |commands, part_| {
-        if *part_ == ComposePart::Cancel {
+    parts.left.sync(commands, keys, |commands, line| {
+        let part = match line {
+            LeftLine::Group(title) => return kit::group(commands, list, "sf-compose-group", title.clone(), colors),
+            LeftLine::Part(part) => *part,
+        };
+        if part == ComposePart::Cancel {
             let node = Node { align_self: AlignSelf::FlexStart, max_width: Val::Percent(100.0), margin: UiRect::top(text_px(GAP[1])), padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)), ..Node::default() };
-            return commands.spawn((framed_button("sf-compose-cancel", "", colors), *part_)).insert(node).id();
+            return commands.spawn((framed_button("sf-compose-cancel", "", colors), part)).insert(node).id();
         }
         let row = kit::row(commands, list, "sf-compose-option", "", "", colors).button;
-        commands.entity(row).insert(*part_);
+        commands.entity(row).insert(part);
         row
     });
-    for (part, option) in options {
-        let Some(entity) = parts.left.get(&part) else { continue };
-        relabel(commands, entity, option.name.clone(), if option.marked { colors.better } else { colors.text });
+    for option in options {
+        let Some(entity) = parts.left.get(&LeftLine::Part(part(option))) else { continue };
+        let refused = !option.refused.is_empty();
+        let color = if refused { colors.muted } else if option.marked { colors.better } else { colors.text };
+        relabel(commands, entity, option.name.clone(), color);
         // The plate, so the colour is not the only sign of one that is in already.
-        commands.entity(entity).insert(classes("sf-compose-option", &[(role::ROW, true), ("selected", option.marked), ("marked", option.marked)]));
+        commands.entity(entity).insert(classes("sf-compose-option", &[(role::ROW, true), ("selected", option.marked), ("marked", option.marked), ("refused", refused)]));
     }
-    if let Some((entity, q)) = parts.left.get(&ComposePart::Cancel).zip(asked) {
+    if let Some((entity, q)) = parts.left.get(&LeftLine::Part(ComposePart::Cancel)).zip(asked) {
         relabel(commands, entity, q.cancel_label.clone(), colors.text);
     }
 }
@@ -722,6 +767,7 @@ impl ComposeScreen {
             // Confirm in the text goes on to Make.
             Some(ComposePart::Name) => (true, &own.next),
             Some(ComposePart::Make) => (self.model.ready, &own.select),
+            Some(ComposePart::Option(key)) => (self.refused(key).is_none(), &own.select),
             focus => (focus.is_some(), &own.select),
         };
         let said = match self.back() {

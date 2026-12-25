@@ -22,11 +22,16 @@ pub struct FocusBody {
 
 /// The bodies by worldspace and id (module docs).
 #[derive(Resource, Clone, Debug, Default)]
-pub struct FocusBodies(HashMap<WorldspaceId, HashMap<BodyId, FocusBody>>);
+pub struct FocusBodies(HashMap<WorldspaceId, HashMap<BodyId, FocusBody>>, HashMap<WorldspaceId, Vec<FocusBody>>);
 
 impl FocusBodies {
     pub fn insert(&mut self, worldspace: &WorldspaceId, body: BodyId, what: FocusBody) {
         self.0.entry(worldspace.clone()).or_default().insert(body, what);
+    }
+
+    /// `what` has no body in the physics world: the ray meets a shape of its own (a mount's).
+    pub fn insert_loose(&mut self, worldspace: &WorldspaceId, what: FocusBody) {
+        self.1.entry(worldspace.clone()).or_default().push(what);
     }
 
     #[must_use]
@@ -34,20 +39,22 @@ impl FocusBodies {
         self.0.get(worldspace)?.get(&body)
     }
 
-    /// The body listed for `placement`.
+    /// The body, or the thing without one, listed for `placement`.
     #[must_use]
     pub fn of(&self, worldspace: &WorldspaceId, placement: PlacementId) -> Option<&FocusBody> {
-        self.0.get(worldspace)?.values().find(|b| b.placement == placement)
+        let bodies = self.0.get(worldspace).into_iter().flat_map(HashMap::values);
+        bodies.chain(self.1.get(worldspace).into_iter().flatten()).find(|b| b.placement == placement)
     }
 
     /// The level is gone, its bodies with it.
     pub fn clear(&mut self) {
         self.0.clear();
+        self.1.clear();
     }
 
     #[must_use]
     pub fn len(&self) -> usize {
-        self.0.values().map(HashMap::len).sum()
+        self.0.values().map(HashMap::len).sum::<usize>() + self.1.values().map(Vec::len).sum::<usize>()
     }
 
     #[must_use]

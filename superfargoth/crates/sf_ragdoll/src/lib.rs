@@ -31,6 +31,7 @@ mod instance;
 mod powered;
 mod react;
 mod shapes;
+pub mod rise;
 #[cfg(feature = "bake")]
 pub mod steps;
 
