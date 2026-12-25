@@ -1,16 +1,15 @@
 # Co-op networking: host-authoritative 2-4 player co-op
 
-Status: **N1 done (2026-12-25), N2 being built** on `claude/after-net-spike`: "First build". The rest is spec only.
-Crates (planned): `sf_net` (thin Bevy plugin, N2: session, handshake, replication rules, prediction
-glue), on a replication crate picked in N1. Game side: Steam transport as an opt-in feature in the
-game repo (N8).
+Status: **N1 done; of N2 the rules are built and tested (`sf_net`, 2026-12-25)**, the sockets (`sf_net_bevy`) and the sample's part are not:
+nobody can join anything yet. "First build". The rest is spec only.
+Crates: `sf_net` (no Bevy), `sf_net_bevy` (planned: sockets, session, systems). Steam transport: an opt-in feature in the game repo (N8).
 Sources: the R12 co-op research (`../research/coop/README.md`, crate survey, prior art, "Owner
 decisions (2026-10-19)"), [action.md](action.md) "Co-op readiness" (R11b), [camera.md](camera.md),
 ARCHITECTURE.md §10.
 
 <!-- agent-summary -->
-> **Agent summary (2026-10-26).** Status: spec only (N0); nothing built, `sf_net` does not exist. Timing: N1-N5 after the current phase, N6-N8 after M7 (ROADMAP "[p] Co-op N1-N8"); design-only until after Phase 3. Net-ready rules bind every spec.
-> Planned: `sf_net` (session, handshake, replication rules, prediction glue) on lightyear, or replicon plus a transport plus our own one-entity rollback, picked in the N1 spike. Decisions: 2-4 players, host-authoritative with client prediction, no lockstep; shared world, own characters; direct IP/LAN first, Steam later as opt-in ("Owner decisions", "Topology and transport", "Quest model").
+> **Agent summary (2026-10-26).** Status: N1 done, `sf_net` (rules without sockets) built, nothing joins yet. Timing: N1-N5 after the current phase, N6-N8 after M7 (ROADMAP "[p] Co-op N1-N8"); design-only until after Phase 3. Net-ready rules bind every spec.
+> `renet` carries it ("Crate decision"). Decisions: 2-4 players, host-authoritative with client prediction, no lockstep; shared world, own characters; direct IP/LAN first, Steam later as opt-in ("Owner decisions", "Topology and transport", "Quest model").
 > Read next: "Net-ready rules" before writing any system spec; "Ownership per system" and "Replication model" for state; "Prediction" for own character; "Crate decision (N1 spike)"; "Open questions (owner)".
 <!-- /agent-summary -->
 
@@ -378,29 +377,41 @@ night: "started twice on one machine; both walk, see each other move with our cl
 is seen of somebody who left, is open: a page with options comes before any screen is built. Until then only the command line joins.
 
 **`sf_net`** (no Bevy): all rules, tested without sockets.
-- *Handshake.* `Hello { protocol, build, content: [{ name, version, hash }], level, name, key }`. The host answers `Welcome { player, start }` or
-  `Refused(Protocol | Build | Content(differences by name) | Level | Full | AlreadyHere)`. The guest sees which mods differ, in words. The protocol number
-  is the first field and never moves, so an old build still gets an answer.
-- *Channels.* Reliable ordered: hello, answer, arrivals, departures. Unreliable: commands (each packet repeats the newest ones), poses.
-- *`HostFeed`*, around `sf_action::CommandFeed`. The guest's ticks are its own; the host maps them by a cursor that starts a small reserve behind the
-  first command. It takes one command each host tick; missing ones repeat and then go empty (the feed's rule). Commands that keep coming too late put
-  the cursor back; a queue that stays too long is shortened by merging two commands, so no press is lost.
-- *`Pose`*: host tick, feet (`WorldPos`), yaw, velocity, vertical speed, on the ground, move key and its start tick, and `ack`: the guest's own tick
-  last applied. Enough for a game's animation to walk the body from it.
-- *`PoseTrack`*, for everybody else's body: drawn `net.view.delay_ms` in the past on a render clock that runs a little faster or slower to keep that
-  distance; a cubic curve through positions and velocities; a short, limited run-on when poses stop; a jump beyond `net.view.snap_m` is shown as a jump.
-- *`OwnPath`*, for one's own body: feet by own tick. A pose with `ack` is compared with the path; a gap over `net.own.tolerance_m` shifts body and path
-  (`ActionBody::reconcile` lets the drawn body glide). **Shift, not replay:** a replay needs the step and the mover callable for one body
-  (code-audit 1, "Can one character run N ticks in one frame?"); that is N3.
-- *Coming back.* The host keeps the last place of each player key; the same key gets it at the next `Welcome`.
+- *Handshake* (`wire.rs`). `Hello { stage: Stage { build, content: [Module { name, version, hash }], level: { name, hash } }, name, key }`.
+  `Stage::admit` answers with a `PlayerId` or `Refusal(Protocol | Build | Content(differences by name) | Level | Full | AlreadyHere | Garbled)`; the host makes a
+  `Welcome { player, start, others }` of it. `encode_first` puts the protocol number in front in two plain bytes that never move, on both sides, so an
+  old build still gets an answer. The transport's own `protocol_id` stays constant for the same reason.
+- *Channels.* Reliable ordered: hello, answer, `News` (came, left). Unreliable: commands (each packet repeats the newest ones), `Poses`.
+- *`HostFeed`*, around `sf_action::CommandFeed`: a queue, not a cursor. It starts when `net.host.reserve_ticks` wait and gives one command each host tick; an
+  empty queue repeats the last and then presses nothing (the feed's rule), and fills to the reserve again. After a burst two commands become one, with the presses of
+  both, first as many as were made up in the break, so that the way stays the same length; later only when the queue stays too long.
+- *`Pose`*: feet as drawn (`ActionBody::poses`, steps smoothed), yaw, velocity in all three axes (from the last two poses), on the ground, move key and its start
+  tick, and `ack`: the guest's own tick last applied. Enough for a game's animation to walk the body from it.
+- *`ViewClock`*, one for all: draws `net.view.delay_ms` in the past, a little faster or slower to keep that distance. *`PoseTrack`*, one for each other
+  body: a cubic curve through positions and velocities; a short, limited run-on when poses stop, whose error dies away; a jump beyond `net.view.snap_m`
+  is shown as a jump.
+- *`OwnPath`*, for one's own body: feet by own tick. A pose with `ack` is compared with the path; a gap over `net.own.tolerance_m` that lasts
+  `net.own.patience_ms` shifts body and path (`ActionBody::reconcile` lets the drawn body glide); without the patience every late packet would pull twice.
+  **Shift, not replay:** a replay needs the step and the mover callable for one body (code-audit 1, "Can one character run N ticks in one frame?"); that is N3.
+- *Coming back.* The host keeps the last place of each player key; the same key gets it at the next `Welcome` (`sf_net_bevy`).
+- *From the wire.* `sound` leaves out commands no machine makes; a `WorldPos` outside the grid is a read error now (it was a panic: any guest could have ended the
+  host's game).
 
-**`sf_net_bevy`**: the sockets, `host` / `join` / `leave`, the state of the session, systems in `ActionSystems::Command` (host: commands of the guests) and
-after `ActionSystems::Move` (poses out), arrivals and departures as events. The game puts its own body on the entity it is handed. While alone, nothing runs.
+**`sf_net_bevy`** (designed, not built): `host` / `join` / `leave`, a `Session` (alone, hosting, joining, joined), all systems under a run condition, so alone nothing runs.
+- Before the fixed loop, on `Time<Real>`: the transport and its messages; a guest's corrections. After the frame: packets out. At `AppExit` and on drop: disconnect.
+- `ActionSystems::Command`, host: `HostFeed::take` into each guest's `ActionCharacter::command`. Guest: its own command, tick `ActionTick`, with the newest repeats.
+- After `ActionSystems::Move`: host sends `Poses` at `net.send.poses_hz`; guest calls `OwnPath::walked` with the drawn feet. After `Interpolate`: `ViewClock` and `PoseTrack`.
+- Others block one's way on a guest through `OtherBodies`; `list_movers` clears that list each tick, so `sf_physics_bevy` needs a public system set to go after.
+- Everybody else is an entity with `Person { player, name }`: on the host the game gives it `ActionCharacter` and `ActionBody` (no `PlayerInput`), on a guest the
+  plugin moves its `Transform`. The game marks its own body `OwnBody`; another entity (a respawn) clears `OwnPath`.
+- The transport must let in more than four, or `Full` is never heard. An I/O error of the guest's socket is not the end (Windows reports a closed port that way):
+  the transport's 5 s are.
 
 **`sf_sample`**, feature `net` (not default): `--host [port]`, `--join <address>[:port]`, `--name <name>` (its own player key each, so two can start on one
-machine), level `together`. No pause while in a session. Nothing but people is shared yet, so the level has nothing else that moves.
+machine), level `together` (its spawns `start`, `start-2` .. are the places of newcomers). Hosting and joining begin
+with `AppPhase::InGame`: a loading screen longer than 5 s would end the connection. The welcomed player is put down by `Entrance::player`. No pause while in a session. Nothing but people is shared yet, so the level has nothing else that moves.
 
-**Tunables** (`net.*`, all `Guess`): send rate, view delay, run-on limit, snap distance, clock speed-up, command repeats, host reserve, own tolerance.
+**Tunables** (`net.*`, all `Guess`, `sf_net/src/tunables.rs`): send rate, command repeats; view delay, run-on, snap distance, speed-up, settling; host reserve and shortening; own tolerance and patience.
 
 **Industry comparison** (code opened on 2026-12-25: `lightyear_sync` and `lightyear_interpolation` 0.31.0, `renet` 2.0.1, `bevy_replicon` 0.45.11;
 the web pages of Valve and Gaffer On Games could not be opened from the cloud). Lightyear draws others 1.2 send intervals behind plus a margin for jitter

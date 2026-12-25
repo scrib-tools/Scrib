@@ -10048,6 +10048,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_net"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "postcard",
+ "serde",
+ "sf_action",
+ "sf_coords",
+ "sf_ids",
+ "sf_tunables",
+]
+
+[[package]]
 name = "sf_people_bevy"
 version = "0.1.0"
 dependencies = [
