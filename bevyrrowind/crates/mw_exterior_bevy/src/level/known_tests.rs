@@ -270,11 +270,11 @@ fn the_spell_shapes_level_shows_whom_each_shape_strikes() {
         assert!(scene.contains(&format!("\"{switch}=true\"")), "{switch}");
     }
 
-    let at = |v: Vec3| sf_coords::WorldPos::ORIGIN.offset(v);
+    let at = |v: Vec3| WorldPos::ORIGIN.offset(v);
     let hurt = sf_combat::HurtShape::from_capsule(0.3, 1.8);
-    let targets: Vec<Target> = (2u64..).zip(&stands).map(|(id, (_, feet))| Target { id: sf_action::CharacterId(id), feet: at(*feet), prev_feet: at(*feet), yaw: 0.0, hurt, evading: false }).collect();
+    let targets: Vec<Target> = (2u64..).zip(&stands).map(|(id, (_, feet))| Target { id: CharacterId(id), feet: at(*feet), prev_feet: at(*feet), yaw: 0.0, hurt, evading: false }).collect();
     // The level's one wall, 1.8 m to the left.
-    let wall = |from: sf_coords::WorldPos, dir: Vec3, len: f32| Some((-1.65 - at(Vec3::ZERO).delta_f32(from).x) / dir.x).filter(|d| (0.0..=len).contains(d));
+    let wall = |from: WorldPos, dir: Vec3, len: f32| Some((-1.65 - at(Vec3::ZERO).delta_f32(from).x) / dir.x).filter(|d| (0.0..=len).contains(d));
     let struck = |spell: &str| -> Vec<&str> {
         let field = match world.resource::<SourceTableRes>().0.get(&RecordId::new(spell)).unwrap().travel.clone().unwrap() {
             sf_effects_bevy::sf_effects::Shape::Around { radius_m } => Field::Around { radius_m },
@@ -283,7 +283,7 @@ fn the_spell_shapes_level_shows_whom_each_shape_strikes() {
             sf_effects_bevy::sf_effects::Shape::AtPoint { range_m, radius_m } => Field::AtPoint { range_m, radius_m },
             other => panic!("{spell}: {other:?}"),
         };
-        let s = Strike { field, from: at(Vec3::Y * 1.35), dir: Vec3::NEG_Z, grow_m: 0.0, owner: sf_action::CharacterId(1), spares_owner: true };
+        let s = Strike { field, from: at(Vec3::Y * 1.35), dir: Vec3::NEG_Z, grow_m: 0.0, owner: CharacterId(1), spares_owner: true };
         strike(&s, &targets, Looks { max: 32, los: true, lift_m: 0.3 }, wall).reached.iter().map(|r| stands[r.index].0.as_str()).collect()
     };
     assert_eq!(struck("ember_ring"), ["target", "beside", "right", "behind"], "not who is behind the wall");

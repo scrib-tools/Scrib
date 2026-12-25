@@ -8,8 +8,8 @@ scene, off in the game. Look for: do you see where each strikes, and are the siz
 # Lane `magic` (branch `claude/after-magic-words`)
 
 Spec: `superfargoth/docs/specs/magic.md`, "Making a spell". **Nobody has seen the window; CI never ran.**
-In `claude/after`. On the merge 2d2d0e4f0: all tests of `mw_rpg_bevy` (840), `sf_ui_screens` (477) and `mw_base` green, clippy of `mw_rpg_bevy`, `sf_ui_screens`, `mw_exterior_bevy` clean; the scene's own tests
-green just before it. Later merges were only compiled. `MERGED: claude/after-magic-words`.
+Checked for the shapes: all tests of `sf_combat`, `sf_combat_bevy`, `sf_effects`; all of `mw_rpg_bevy` on the merge 4d24e12ae (one failed, a count of resting listeners that these shapes raise by one, corrected and run
+again by name); `level::known::` of `mw_exterior_bevy`. After later merges only the named tests, clippy and the build of the game. `MERGED: claude/after-magic-words`.
 
 ## Built
 - Engine: `SpellDraft`, `SentenceError`, `Word::Casts` (`sf_effects`); headings and refused options in `sf_ui_screens::compose_screen` (any composing window can use them).
