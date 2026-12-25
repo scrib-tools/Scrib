@@ -123,3 +123,51 @@ fn every_stock_screen_opens_moves_confirms_and_closes_by_pad() {
     // One thing to focus in the first two; the dial turns with the stick, the map moves under the cross.
     assert_eq!(still, ["level up", "sheet", "lock", "map"], "the D-pad moves nothing here");
 }
+
+/// What a pad does without the cross: the part of a control's name, and the way. A new control that the cross cannot reach fails
+/// [`every_control_in_view_is_reached_by_pad`] until it can be reached or its button stands here.
+const OTHER_WAY: &[(&str, &str)] = &[];
+
+/// Every control in view on every stock screen gets the focus from the cross and the shoulder buttons alone. Walks at random (seeded),
+/// never presses A, and names what it did not reach.
+#[test]
+fn every_control_in_view_is_reached_by_pad() {
+    const STEPS: usize = 260;
+    let ways = [
+        GamepadButton::DPadDown,
+        GamepadButton::DPadRight,
+        GamepadButton::DPadUp,
+        GamepadButton::DPadLeft,
+        GamepadButton::DPadDown,
+        GamepadButton::DPadRight,
+        GamepadButton::RightTrigger,
+        GamepadButton::LeftTrigger,
+    ];
+    let mut missed = Vec::new();
+    for (screen, _, open) in STOCK {
+        let mut ui = pad_ui();
+        open(&mut ui);
+        ui.frames(3);
+        let mut reached = std::collections::HashSet::new();
+        let mut seed = 7_u32;
+        for _ in 0..STEPS {
+            reached.extend(ui.focus());
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ui.tap(ways[(seed >> 16) as usize % ways.len()]);
+        }
+        let world = ui.world_mut();
+        let mut controls = world.query_filtered::<(Entity, &Name, &ComputedNode, &InheritedVisibility), (
+            Or<(With<Button>, With<sf_ui_bevy::UiFocusable>)>,
+            Without<bevy::ui::InteractionDisabled>,
+            Without<LegendKey>,
+        )>();
+        let left: std::collections::BTreeSet<String> = controls
+            .iter(world)
+            .filter(|(e, _, node, seen)| !reached.contains(e) && seen.get() && node.size().min_element() > 0.0)
+            .map(|(_, name, ..)| name.to_string())
+            .filter(|name| !OTHER_WAY.iter().any(|(part, _)| name == part))
+            .collect();
+        missed.extend(left.into_iter().map(|name| format!("{screen}: {name}")));
+    }
+    assert!(missed.is_empty(), "out of a pad's reach:\n{}", missed.join("\n"));
+}
