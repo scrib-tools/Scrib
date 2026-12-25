@@ -63,6 +63,8 @@ pub struct MountSettings {
     pub enabled: bool,
     pub climb_s: f32,
     pub hips: f32,
+    pub sit_blend_s: f32,
+    pub hands_apart_m: f32,
     pub stride: f32,
     pub swing_deg: f32,
     pub call_m: f32,
@@ -76,6 +78,8 @@ impl Default for MountSettings {
             enabled: s::MOUNTS_ENABLED.default_value(),
             climb_s: s::MOUNTS_CLIMB_S.default_value(),
             hips: s::MOUNTS_HIPS.default_value(),
+            sit_blend_s: s::MOUNTS_SIT_BLEND_S.default_value(),
+            hands_apart_m: s::MOUNTS_HANDS_APART_M.default_value(),
             stride: s::MOUNTS_STRIDE.default_value(),
             swing_deg: s::MOUNTS_SWING_DEG.default_value(),
             call_m: s::MOUNTS_CALL_M.default_value(),
@@ -172,6 +176,14 @@ pub struct Riding {
     put: Option<WorldPos>,
 }
 
+impl Riding {
+    /// One in `phase` of its ride, who got on from `side`.
+    #[must_use]
+    pub fn new(mount: Entity, phase: RidePhase, side: Side) -> Self {
+        Self { mount, phase, side, put: None }
+    }
+}
+
 /// A step of somebody's ride, once each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RideStep {
@@ -225,6 +237,8 @@ fn bind(app: &mut App) {
     let _ = app.add_tunable(&s::MOUNTS_ENABLED).bind_resource(|s: &mut S, v| s.enabled = v);
     let _ = app.add_tunable(&s::MOUNTS_CLIMB_S).bind_resource(|s: &mut S, v| s.climb_s = v);
     let _ = app.add_tunable(&s::MOUNTS_HIPS).bind_resource(|s: &mut S, v| s.hips = v);
+    let _ = app.add_tunable(&s::MOUNTS_SIT_BLEND_S).bind_resource(|s: &mut S, v| s.sit_blend_s = v);
+    let _ = app.add_tunable(&s::MOUNTS_HANDS_APART_M).bind_resource(|s: &mut S, v| s.hands_apart_m = v);
     let _ = app.add_tunable(&s::MOUNTS_STRIDE).bind_resource(|s: &mut S, v| s.stride = v);
     let _ = app.add_tunable(&s::MOUNTS_SWING_DEG).bind_resource(|s: &mut S, v| s.swing_deg = v);
     let _ = app.add_tunable(&s::MOUNTS_CALL_M).bind_resource(|s: &mut S, v| s.call_m = v);
@@ -288,7 +302,7 @@ fn climb_on(
         let near = |s: &Side| mount.beside(*s, body.params.radius).delta_f32(from).length();
         let side = mount.kind.sides.iter().copied().min_by(|a, b| near(a).total_cmp(&near(b))).unwrap_or(Side::Left);
         let phase = RidePhase::On { from, yaw: body.loco.motion.yaw, t_s: 0.0 };
-        commands.entity(rider).insert((Riding { mount: e, phase, side, put: None }, Operated, LastMount(e)));
+        commands.entity(rider).insert((Riding::new(e, phase, side), Operated, LastMount(e)));
         reports.write(RideReport { rider, mount: e, step: RideStep::On });
     }
 }

@@ -1,6 +1,6 @@
 # Handoff: mounts (lane `ride`, branch `claude/after-ride-seat`)
 
-**For the owner:** `bevyrrowind scene level-ride`. Three plain block animals stand ahead of you; the big grey one is slow, turns wide and kneels to let you on. Get off, walk away and press H (on a pad hold D-pad left): the one you rode last comes and waits. Walk to one, press Use at "Ride", push the stick, tap Sprint for a faster gait, Sneak for a slower one, Jump over the ditch; Use again gets you off. It must stop by itself before the ditch and at the edge of the grey block. Insert opens the panel with the switch "Mounts" (`mounts.enabled`: on in the scene, off in the game). The rider **stands** in the saddle: there is no sitting pose yet. Your answer of 15:19 is built: option B, each kind its own speed, turning and way of getting on, a key and a pad button for the whistle.
+**For the owner:** `bevyrrowind scene level-ride`. Three plain block animals stand ahead of you; the big grey one is slow, turns wide and kneels to let you on. Get off, walk away and press H (on a pad hold D-pad left): the one you rode last comes and waits. Walk to one, press Use at "Ride", push the stick, tap Sprint for a faster gait, Sneak for a slower one, Jump over the ditch; Use again gets you off. It must stop by itself before the ditch and at the edge of the grey block. Insert opens the panel with the switch "Mounts" (`mounts.enabled`: on in the scene, off in the game). **New, only on the branch `claude/after-ride-seat`, after the last cut for `main`:** the rider sits, hands on the reins and feet in the stirrups; run `bevyrrowind bake` first, else the feet hang as on a chair. In `claude/after` it still stands. Your answer of 15:19 is built: option B, each kind its own speed, turning and way of getting on, a key and a pad button for the whistle.
 Spec: `superfargoth/docs/specs/mounts.md`. Check: RIDE-1 in `bevyrrowind/docs/visual-checks/interaction.md`. CI never ran.
 
 ## Works (headless, over the scene's real ground, record, texts, focus ray and interact key)
@@ -18,7 +18,9 @@ All pad buttons are taken, so the whistle shares D-pad left with the next spell 
 The look, the camera on a mount, the real keys (the test writes the rider's stick, sprint and jump itself; only the use key goes the game's way), the cost. Every number is a guess.
 
 ## Next
-1. The rider sits: an existing sitting clip, after the pattern of `mw_player_bevy/src/ladder_climb.rs`; hands and feet by IK (slice 3 of the spec).
+1. Merge the sitting rider (`mw_player_bevy/src/ride_pose.rs`) into `claude/after`, after a bake on the laptop and a look: the clip is a chair's (`seat.chair.b48.loop`, no human rider clip exists), so
+   see whether the legs go through the animal's sides and whether the hands turn right on the reins (they keep the clip's turn). First person was not looked at. The graph of all people got two more
+   leg IK steps (`mw_humanoid.animgraph.ron`), skipped without a target. Only the player sits; other people have no riders yet.
 2. The path along a navmesh was not tried: the tests have none, there it comes straight. No whistle sound.
 3. Townspeople walk through a mount: its circles into `BlockingBodies`, as `sf_physics_bevy/src/body_block.rs` does.
 4. The mount's place is not saved; a rider's save puts it beside the mount.

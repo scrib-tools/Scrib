@@ -1166,7 +1166,7 @@ impl Compiler<'_> {
                     let leg = self.out.legs[self.out.leg(limb).ok_or_else(|| format!("unknown limb {limb:?}"))?].clone();
                     (Op::LimbIk { limb: leg, target: self.ik_target(target)?, weight: self.value(weight)?, rotation: *rotation }, *max_lod)
                 }
-                OpSpec::HandIk { upper, lower, hand, target, weight, max_lod } => {
+                OpSpec::HandIk { upper, lower, hand, target, weight, pole, max_lod } => {
                     let spec = LegSpec {
                         name: "hand".into(),
                         hip: None,
@@ -1175,7 +1175,7 @@ impl Compiler<'_> {
                         joints: vec![upper.clone(), lower.clone(), hand.clone()],
                         solver: Some(LimbSolver::TwoBone),
                         girdle: None,
-                        pole: Some((0.0, 0.0, -1.0)),
+                        pole: Some(*pole),
                         support: false,
                         contact: None,
                     };
