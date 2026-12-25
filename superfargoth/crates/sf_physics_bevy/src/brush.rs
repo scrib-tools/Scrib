@@ -153,12 +153,10 @@ fn meet(
                 if !one.pushed || feet <= 0.0 {
                     continue;
                 }
-                if !one.mover {
-                    if let Ok((_, mut body, ..)) = others.get_mut(one.entity) {
-                        body.loco.motion.velocity += way * (feet * p.steered / p.mass);
-                    }
-                } else {
+                if one.mover {
                     shoves.write(Shove { entity: one.entity, push: way * feet, at: Some(point) });
+                } else if let Ok((_, mut body, ..)) = others.get_mut(one.entity) {
+                    body.loco.motion.velocity += way * (feet * p.steered / p.mass);
                 }
             }
         }
