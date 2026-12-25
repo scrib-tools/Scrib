@@ -250,7 +250,7 @@ fn a_harder_blow_keeps_it_down_longer() {
             let id = t.id_of(def).unwrap().untyped();
             t.0.set_by(id, Value::Float(v), SetBy::Console).unwrap();
         }
-        (0..1200).find(|_| {
+        (0..1200u32).find(|_| {
             s.app.update();
             s.app.world().resource::<RagdollStats>().got_up > 0
         })
