@@ -644,7 +644,7 @@ fn a_tile_that_goes_and_comes_back_under_a_stander_is_asked_for() {
         app.update();
     }
     let asked = |app: &App| app.world().get::<DirectiveDrive>(e).unwrap().stats.navmesh_asked;
-    let walks = |app: &App| app.world().get::<crate::performer::WalkerBody>(e).unwrap().asked(crate::performer::Part::Walk).is_some();
+    let walks = |app: &App| app.world().get::<sf_people_bevy::performer::WalkerBody>(e).unwrap().asked(sf_people_bevy::performer::Part::Walk).is_some();
     let before = asked(&app);
     app.update();
     assert_eq!((asked(&app), walks(&app)), (before, true), "it stands");
@@ -665,7 +665,7 @@ fn a_tile_that_goes_and_comes_back_under_a_stander_is_asked_for() {
         volumes: Vec::new(),
     };
     let meshes = &mut app.world_mut().resource_mut::<NavMeshes>().0;
-    let cfg = BuildConfig { class, cell_size: 1.0, cell_height: 0.1, tile_cells: 40 };
+    let cfg = BuildConfig { class, cell_size: 1.0, cell_height: 0.1, tile_cells: 40, detail_spacing: 0.0, detail_error: 0.0 };
     let blob = meshes.build_tile(&floor, &cfg, &mw_bake::nav::areas()).unwrap();
     meshes.add_tile(key, &blob).unwrap();
     let gone = asked(&app);
