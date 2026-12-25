@@ -54,6 +54,8 @@
     (name: "speed", kind: Float(0.0)),
     (name: "turn_clip", kind: Float(0.0)),
     (name: "strafing", kind: Bool(false)),
+    // The new walk, jog and sprint (`gait.new`), for everybody while this switch is on.
+    (name: "new_loops", kind: Bool(false), switch: Some("anim.gait.new_loops")),
     (name: "get_up", kind: Float(0.0)),
     (name: "speed_match", kind: Float(1.0)),
     (name: "stride_warp", kind: Float(1.0)),
@@ -140,7 +142,7 @@
     "idle.fidget.4": None, "idle.fidget.5": None, "idle.fidget.6": None, "idle.fidget.7": None, "idle.fidget.8": None,
     "idle.fidget.9": None, "loco.jog.cycle": None, "loco.sprint.cycle": None, "loco.stand.cycle": "Idle",
     "loco.turn.left.180": None, "loco.turn.left.90": None, "loco.turn.right.180": None, "loco.turn.right.90": None,
-    "loco.walk.cycle": None,
+    "loco.new.jog.cycle": None, "loco.new.sprint.cycle": None, "loco.new.walk.cycle": None, "loco.walk.cycle": None,
   },
 
   masks: {
@@ -193,7 +195,39 @@
     "idle.spell": Clip(clip: "IdleSpell", looping: true),
     // Walk. Unarmed and spell stances play Morrowind's clips (owner 2026-12-09). The generated walk / jog / sprint are the
     // `.gait` nodes: to play them, name `walk.none` and `walk.spell.lower` here again, and the same two under Run.
-    "walk": Switch(on: "stance", blend: Inertialize(0.25), cases: {"none": "walk.none.directional", "hh": "walk.hh", "1h": "walk.1h", "2c": "walk.2c", "2w": "walk.2w", "crossbow": "walk.crossbow", "spell": "walk.spell"}),
+    // The `.set` nodes play Morrowind's, and `gait.new` while the switch `anim.gait.new_loops` is on (not while locked on).
+    "gait.new": BlendSpace1D(x: "speed", samples: [
+      (clip: "loco.new.walk.cycle", at: 1.6), (clip: "loco.new.jog.cycle", at: 4.5), (clip: "loco.new.sprint.cycle", at: 7.0),
+    ], smoothing: 0.05, sync: (group: "gait"), rate_clamp: (0.8, 1.25)),
+    "walk.none.set": StateMachine(
+      states: [(name: "own", node: "walk.none.directional"), (name: "new", node: "gait.new")],
+      transitions: [
+        (from: "own", to: "new", when: [IsTrue("new_loops"), IsFalse("strafing")], blend: Inertialize(0.2)),
+        (from: "new", to: "own", when: [IsFalse("new_loops")], blend: Inertialize(0.2)),
+        (from: "new", to: "own", when: [IsTrue("strafing")], blend: Inertialize(0.2)),
+      ]),
+    "walk.spell.lower.set": StateMachine(
+      states: [(name: "own", node: "walk.spell.lower.directional"), (name: "new", node: "gait.new")],
+      transitions: [
+        (from: "own", to: "new", when: [IsTrue("new_loops"), IsFalse("strafing")], blend: Inertialize(0.2)),
+        (from: "new", to: "own", when: [IsFalse("new_loops")], blend: Inertialize(0.2)),
+        (from: "new", to: "own", when: [IsTrue("strafing")], blend: Inertialize(0.2)),
+      ]),
+    "run.none.set": StateMachine(
+      states: [(name: "own", node: "run.none.directional"), (name: "new", node: "gait.new")],
+      transitions: [
+        (from: "own", to: "new", when: [IsTrue("new_loops"), IsFalse("strafing")], blend: Inertialize(0.2)),
+        (from: "new", to: "own", when: [IsFalse("new_loops")], blend: Inertialize(0.2)),
+        (from: "new", to: "own", when: [IsTrue("strafing")], blend: Inertialize(0.2)),
+      ]),
+    "run.spell.lower.set": StateMachine(
+      states: [(name: "own", node: "run.spell.lower.directional"), (name: "new", node: "gait.new")],
+      transitions: [
+        (from: "own", to: "new", when: [IsTrue("new_loops"), IsFalse("strafing")], blend: Inertialize(0.2)),
+        (from: "new", to: "own", when: [IsFalse("new_loops")], blend: Inertialize(0.2)),
+        (from: "new", to: "own", when: [IsTrue("strafing")], blend: Inertialize(0.2)),
+      ]),
+    "walk": Switch(on: "stance", blend: Inertialize(0.25), cases: {"none": "walk.none.set", "hh": "walk.hh", "1h": "walk.1h", "2c": "walk.2c", "2w": "walk.2w", "crossbow": "walk.crossbow", "spell": "walk.spell"}),
     "walk.none": Blend(a: "walk.none.gait", b: "walk.none.directional", alpha: "strafing", smoothing: 0.1),
     "walk.none.gait": BlendSpace1D(x: "speed", samples: [
       (clip: "loco.walk.cycle", at: 1.6), (clip: "loco.jog.cycle", at: 4.5), (clip: "loco.sprint.cycle", at: 7.0),
@@ -224,7 +258,7 @@
       (clip: "WalkLeft1h", at: (-1.0, 0.0)), (clip: "WalkRight1h", at: (1.0, 0.0)),
     ], smoothing: 0.05),
     "walk.crossbow.upper": Clip(clip: "IdleCrossbow"),
-    "walk.spell": LayeredPerBone(base: "walk.spell.lower.directional", layers: [(node: "walk.spell.upper", mask: "upper")]),
+    "walk.spell": LayeredPerBone(base: "walk.spell.lower.set", layers: [(node: "walk.spell.upper", mask: "upper")]),
     "walk.spell.lower": Blend(a: "walk.spell.lower.gait", b: "walk.spell.lower.directional", alpha: "strafing", smoothing: 0.1),
     "walk.spell.upper": Clip(clip: "IdleSpell"),
     "walk.spell.lower.gait": BlendSpace1D(x: "speed", samples: [
@@ -235,7 +269,7 @@
       (clip: "WalkRight", at: (1.0, 0.0)),
     ], smoothing: 0.05),
     // Run
-    "run": Switch(on: "stance", blend: Inertialize(0.25), cases: {"none": "run.none.directional", "hh": "run.hh", "1h": "run.1h", "2c": "run.2c", "2w": "run.2w", "crossbow": "run.crossbow", "spell": "run.spell"}),
+    "run": Switch(on: "stance", blend: Inertialize(0.25), cases: {"none": "run.none.set", "hh": "run.hh", "1h": "run.1h", "2c": "run.2c", "2w": "run.2w", "crossbow": "run.crossbow", "spell": "run.spell"}),
     "run.none": Blend(a: "run.none.gait", b: "run.none.directional", alpha: "strafing", smoothing: 0.1),
     "run.none.gait": BlendSpace1D(x: "speed", samples: [
       (clip: "loco.walk.cycle", at: 1.6), (clip: "loco.jog.cycle", at: 4.5), (clip: "loco.sprint.cycle", at: 7.0),
@@ -266,7 +300,7 @@
       (clip: "RunLeft1h", at: (-1.0, 0.0)), (clip: "RunRight1h", at: (1.0, 0.0)),
     ], smoothing: 0.05),
     "run.crossbow.upper": Clip(clip: "IdleCrossbow"),
-    "run.spell": LayeredPerBone(base: "run.spell.lower.directional", layers: [(node: "run.spell.upper", mask: "upper")]),
+    "run.spell": LayeredPerBone(base: "run.spell.lower.set", layers: [(node: "run.spell.upper", mask: "upper")]),
     "run.spell.lower": Blend(a: "run.spell.lower.gait", b: "run.spell.lower.directional", alpha: "strafing", smoothing: 0.1),
     "run.spell.upper": Clip(clip: "IdleSpell"),
     "run.spell.lower.gait": BlendSpace1D(x: "speed", samples: [

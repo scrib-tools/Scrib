@@ -202,12 +202,18 @@ impl Compiler<'_> {
                 &ParamKind::Vec2(x, y) => (ParamType::Vec2, [x, y]),
                 ParamKind::Trigger => (ParamType::Trigger, [0.0, 0.0]),
             };
+            if p.switch.is_some() && ty != ParamType::Bool {
+                return Err(format!("parameter {:?} follows a switch, so it is a Bool, not {ty:?}", p.name));
+            }
             match self.out.params.iter().find(|q| q.name == p.name) {
                 Some(q) if q.ty != ty => {
                     return Err(format!("parameter {:?} declared as {:?} and {ty:?}", p.name, q.ty));
                 }
+                Some(q) if q.switch != p.switch => {
+                    return Err(format!("parameter {:?} follows {:?} and {:?}", p.name, q.switch, p.switch));
+                }
                 Some(_) => {}
-                None => self.out.params.push(ParamDef { name: p.name.clone(), ty, default }),
+                None => self.out.params.push(ParamDef { name: p.name.clone(), ty, default, switch: p.switch.clone() }),
             }
         }
         u16_of(self.out.params.len(), "parameters")?;

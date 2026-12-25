@@ -1968,6 +1968,17 @@
             flags: ["--weather", "clear"],
             checks: ["ANIM-23"],
         ),
+        // ---- Gait lab (levels/gait-lab.ron; controls levels/gait-lab.kit.ron; BG-38) ----
+        (
+            name: "level-gait-lab",
+            level: "gait-lab",
+            spec: "none (parked work of 7 December comes home)",
+            hour: 12.0,
+            description: "Gait lab: you, in third person, on flat ground at noon. Insert opens the panel: Morrowind's moves or the new ones, and what moving does (walk, jog, sprint)",
+            look_for: "the new moves against Morrowind's at each pace: the body faces where you go, the feet stay put, the arms and the back look natural",
+            flags: ["--weather", "clear"],
+            checks: ["ANIM-20"],
+        ),
         // ---- AI lab (levels/ai-lab.ron, AIL-2b1; controls levels/ai-lab.kit.ron) ----
         (
             name: "level-ai",
