@@ -352,7 +352,7 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
         };
         let less = step("-", CraftPart::Less);
         let more = step("+", CraftPart::More);
-        let (make, note) = make_line(c, right, ["sf-craft-makes", "sf-craft-make", "sf-craft-note"], &colors);
+        let (make, said) = make_line(c, right, ["sf-craft-makes", "sf-craft-make", "sf-craft-note"], &colors);
         c.entity(make).insert(CraftPart::Make);
         c.entity(root).insert(CraftScreenParts {
             screen,
@@ -369,7 +369,7 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
             less,
             more,
             make,
-            note,
+            note: said,
             rows: Vec::new(),
             seen: None,
             seen_shown: None,
@@ -380,12 +380,12 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
 /// The line that ends a making screen, `names` its own, its button's and its note's: the button, beside it what is missing, under it
 /// where the column is too narrow for both.
 pub(crate) fn make_line(c: &mut Commands, parent: Entity, names: [&'static str; 3], colors: &ScreenColors) -> (Entity, Entity) {
-    let node = Node { flex_shrink: 0.0, flex_wrap: FlexWrap::Wrap, align_items: AlignItems::Center, column_gap: text_px(GAP[1]), row_gap: text_px(GAP[1]), margin: UiRect::top(text_px(GAP[2])), ..Node::default() };
-    let line = c.spawn((part(names[0]), node, ChildOf(parent))).id();
+    let across = Node { flex_shrink: 0.0, flex_wrap: FlexWrap::Wrap, align_items: AlignItems::Center, column_gap: text_px(GAP[1]), row_gap: text_px(GAP[1]), margin: UiRect::top(text_px(GAP[2])), ..Node::default() };
+    let line = c.spawn((part(names[0]), across, ChildOf(parent))).id();
     let make = c.spawn((framed_button(names[1], "", colors), ChildOf(line))).id();
-    let note = c.spawn((label(names[2], "", colors), crate::widgets::breaks_words(), ChildOf(line))).id();
-    c.entity(note).insert(Node { flex_grow: 1.0, flex_basis: text_px(NOTE_WIDTH), min_width: Val::Px(0.0), ..Node::default() });
-    (make, note)
+    let said = c.spawn((label(names[2], "", colors), crate::widgets::breaks_words(), ChildOf(line))).id();
+    c.entity(said).insert(Node { flex_grow: 1.0, flex_basis: text_px(NOTE_WIDTH), min_width: Val::Px(0.0), ..Node::default() });
+    (make, said)
 }
 
 /// Model and focus → texts, entries, classes and focus. Writes only what changed.

@@ -471,15 +471,15 @@ pub(crate) fn spawn_compose_screen(mut commands: Commands, colors: Res<ScreenCol
         let [left, middle, right] = std::array::from_fn(|i| kit::list(c, screen.body, columns[i], SHARES[i]));
         let holder = |c: &mut Commands, name, parent| c.spawn((part(name), Node { flex_shrink: 0.0, ..column(0.0) }, ChildOf(parent))).id();
         // In an empty list's place.
-        let none = |c: &mut Commands, parent| {
-            let node = Node { flex_shrink: 0.0, margin: UiRect::left(text_px(GAP[1])), ..kit::reading_width() };
-            c.spawn((label("sf-compose-none", "", &colors), crate::widgets::breaks_words(), ChildOf(parent))).insert(node).id()
+        let nothing = |c: &mut Commands, parent| {
+            let place = Node { flex_shrink: 0.0, margin: UiRect::left(text_px(GAP[1])), ..kit::reading_width() };
+            c.spawn((label("sf-compose-none", "", &colors), crate::widgets::breaks_words(), ChildOf(parent))).insert(place).id()
         };
         let left_title = kit::group(c, left, "sf-compose-title", "", &colors);
-        let no_options = none(c, left);
+        let no_options = nothing(c, left);
         let options = holder(c, "sf-compose-list", left);
         let entries_title = kit::group(c, middle, "sf-compose-title", "", &colors);
-        let no_entries = none(c, middle);
+        let no_entries = nothing(c, middle);
         let lines = holder(c, "sf-compose-list", middle);
         let name_label = kit::group(c, right, "sf-compose-title", "", &colors);
         // In a line of its own: the field grows along its parent.
