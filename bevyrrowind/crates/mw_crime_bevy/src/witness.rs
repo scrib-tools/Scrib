@@ -2,9 +2,10 @@
 //!
 //! - **Who** ([`mark_people`], [`silence_dead`]): each spawned NPC gets [`MwPerson`] (record `Alarm`, class `guard`); a guard
 //!   also `LawEnforcer` of its jurisdiction (`MwJurisdictionMap::of_law`); the dead report nothing (`AiCannotReport`).
-//! - **Violence** ([`file_violence`]): the player's harm to an NPC (`AiDamaged`, blow or spell) files one assault per fight,
-//!   none when the NPC was hostile first (`actorAttacked`, MM 1509-1568); its death after the player's last blow files a
-//!   murder when it was assaulted, or when crime itself made it hostile (`actorKilled`, MM 1570-1601).
+//! - **Violence** ([`file_violence`]): a player's harm to an NPC (`AiDamaged`, blow or spell) files one assault per fight,
+//!   none when the NPC was hostile first (`actorAttacked`, MM 1509-1568); its death after that player's last blow files a
+//!   murder when it was assaulted, or when crime itself made it hostile (`actorKilled`, MM 1570-1601). Each player answers
+//!   for their own blows: who struck is the body's `Perceivable` target, the key others know it by.
 //! - **Assess** ([`assess_offences`]): `AiWitnesses` and `mw_assess` turn each `OffenceAttempted` into `OffenceAssessed`, with
 //!   one `crime: assessed ...` line. Seeing the act itself alerts, so a seer's recognition reads the band `Alerted`.
 //!   A witness tells the nearest guard who is awake in the same worldspace (each has its own origin: distances across them
@@ -22,13 +23,13 @@ use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use mw_ai::settings::aggro_distance_units;
 use mw_crime::{MwOffence, MwReactionRules, MwReportRules, MwVictim, MwWitnessStats, clean, mw_assess};
-use mw_game_core::player::{PlayerBody, PlayerCharacter};
+use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use mw_walkers_bevy::fight_sight::FightSetting;
 use mw_walkers_bevy::physics::{Dead, KnockedDown};
 use mw_walkers_bevy::walkers::ActorSpace;
 use sf_action_bevy::ActionBody;
 use sf_ai::{AwarenessBand, HostileReason, PerceptTarget};
-use sf_ai_bevy::{AiActor, AiCannotReport, AiDamaged, AiHostilities, AiPerceptionSettings, AiWitnesses};
+use sf_ai_bevy::{AiActor, AiCannotReport, AiDamaged, AiHostilities, AiPerceptionSettings, AiWitnesses, Perceivable};
 use sf_character_bevy::Character;
 use sf_controller::GroundProbe;
 use sf_controller_bevy::{Dormant, Mover};
@@ -37,7 +38,7 @@ use sf_crime::{
     WitnessQuery, WitnessRequest, WitnessView,
 };
 use sf_crime_bevy::{
-    CrimeLaw, CrimeLawRules, CrimePursuits, CrimeReportSettings, CrimeSpace, CrimeView, LawEnforcer, OffenceAssessed,
+    CrimeLaw, CrimeLawRules, CrimePlayer, CrimePursuits, CrimeReportSettings, CrimeSpace, CrimeView, LawEnforcer, OffenceAssessed,
     OffenceAttempted, OffenceCommitted, ReportExits, ReportStateChanged, ReportUpdate,
 };
 use sf_ids::{ActorKey, PlayerId};
@@ -139,17 +140,19 @@ pub fn log_reports(mut changed: MessageReader<ReportStateChanged>) {
     }
 }
 
-/// One NPC the player fights: whether its death is murder, and whether the player struck it last.
+/// One player's fight with one NPC: whether its death is murder, and whether this player struck it last.
 #[derive(Clone, Copy, Debug)]
 pub struct Fight {
     murder: bool,
-    by_player: bool,
+    struck_last: bool,
     last: u64,
 }
 
-/// The NPCs the player fights.
+/// The NPCs the players fight, each player's fight on its own.
 #[derive(Resource, Clone, Debug, Default)]
-pub struct Fights(pub(crate) BTreeMap<ActorKey, Fight>);
+pub struct Fights(pub(crate) BTreeMap<(ActorKey, PlayerId), Fight>);
+
+type PlayerParts = (Option<&'static Perceivable>, Option<&'static PlayerCharacter>);
 
 /// Files assaults and murders (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
@@ -157,7 +160,7 @@ pub fn file_violence(
     mut damaged: MessageReader<AiDamaged>,
     people: Query<&AiActor, With<MwPerson>>,
     died: Query<&AiActor, (Added<Dead>, With<MwPerson>)>,
-    player: Query<(), Or<(With<PlayerBody>, With<PlayerCharacter>)>>,
+    players: Query<PlayerParts, Or<(With<PlayerBody>, With<PlayerCharacter>)>>,
     hostilities: Res<AiHostilities>,
     pursuits: Res<CrimePursuits>,
     view: Res<CrimeView>,
@@ -167,16 +170,25 @@ pub fn file_violence(
     mut fights: ResMut<Fights>,
     mut out: MessageWriter<OffenceAttempted>,
 ) {
-    let Some(me) = view.players.iter().find(|p| p.id == PlayerId::HOST) else {
+    if view.players.is_empty() {
         damaged.clear();
         return;
-    };
+    }
     let fights = &mut fights.0;
     let now = tick.0.0;
-    let target = PerceptTarget::Player(me.key);
-    let mut file = |kind: MwOffence, victim: ActorKey| {
+    // Whose body struck. One that nobody can see yet has no key of its own: the host's.
+    let striker = |by: Entity| {
+        let (seen, character) = players.get(by).ok()?;
+        let key = match (seen.map(|p| p.target), character) {
+            (Some(PerceptTarget::Player(key)), _) => key,
+            (_, Some(character)) => character.key,
+            _ => HOST_KEY,
+        };
+        view.players.iter().find(|p| p.key == key)
+    };
+    let mut file = |kind: MwOffence, player: &CrimePlayer, victim: ActorKey| {
         out.write(OffenceAttempted(OffenceAttempt {
-            offender: me.id,
+            offender: player.id,
             kind: RecordId::new(kind.id()),
             victim: Some(victim),
             subject: None,
@@ -184,38 +196,42 @@ pub fn file_violence(
             arg: 0,
             faction: None,
             victim_aware: true,
-            place: me.place.clone(),
+            place: player.place.clone(),
             tick: now,
         }));
     };
     for d in damaged.read() {
         let Ok(actor) = people.get(d.victim) else { continue };
-        let by_player = d.by.is_some_and(|by| player.contains(by));
-        if !by_player {
-            if let Some(f) = fights.get_mut(&actor.0) {
-                f.by_player = false;
-            }
-            continue;
+        for (_, f) in fights.iter_mut().filter(|((a, _), _)| *a == actor.0) {
+            f.struck_last = false;
         }
-        let fight = fights.entry(actor.0).or_insert_with(|| {
+        let Some(player) = d.by.and_then(&striker) else { continue };
+        let fight = fights.entry((actor.0, player.id)).or_insert_with(|| {
             // `Attacked` is this very blow's answer (combat may have read it first): not hostile before.
+            let target = PerceptTarget::Player(player.key);
             let first = hostilities.get(actor.0).and_then(|h| h.get(target)).is_some_and(|h| h.reason != HostileReason::Attacked);
             if !first {
-                file(MwOffence::Assault, actor.0);
+                file(MwOffence::Assault, player, actor.0);
             }
-            Fight { murder: !first || pursuits.fights(actor.0, me.id), by_player, last: now }
+            Fight { murder: !first || pursuits.fights(actor.0, player.id), struck_last: true, last: now }
         });
-        fight.by_player = true;
+        fight.struck_last = true;
         fight.last = now;
     }
     for actor in &died {
-        if fights.remove(&actor.0).is_some_and(|f| f.murder && f.by_player) {
-            file(MwOffence::Murder, actor.0);
+        for player in &view.players {
+            if fights.get(&(actor.0, player.id)).is_some_and(|f| f.murder && f.struck_last) {
+                file(MwOffence::Murder, player, actor.0);
+            }
         }
+        fights.retain(|(a, _), _| *a != actor.0);
     }
     // The fight is over once its hostility is forgotten and as long passed since the last blow.
     let hz = fixed.map_or(64.0, |f| 1.0 / f.timestep().as_secs_f32().max(1e-6)); // tunables: const (Bevy's default fixed rate)
-    fights.retain(|a, f| hostilities.hostile(*a, target) || to_f32(now.saturating_sub(f.last)) < cfg.0.forget_s * hz);
+    fights.retain(|(a, id), f| {
+        let key = view.players.iter().find(|p| p.id == *id).map(|p| p.key);
+        key.is_some_and(|k| hostilities.hostile(*a, PerceptTarget::Player(k))) || to_f32(now.saturating_sub(f.last)) < cfg.0.forget_s * hz
+    });
 }
 
 #[allow(clippy::cast_precision_loss)] // ticks of one fight

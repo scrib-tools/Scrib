@@ -7,25 +7,33 @@
 //!   someone other than its caster. A resisted effect or a missed touch says nothing,
 //!   nor does one that lands on the dead: a strike's, whose blow already killed, would be a new assault after the murder.
 //! - **By whom**: the caster's body in the world. The player's effects live on its character, an entity nobody can
-//!   see; its target perceives, and blames, the player's body.
+//!   see; its target perceives, and blames, that player's body (the one with the character's key).
 //! - **Harm**: the magnitudes against the target's max health, the threat a stronger spell builds.
 //!
 //! [`EffectFlags::harmful`]: sf_effects_bevy::sf_effects::EffectFlags
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use mw_game_core::player::{PlayerBody, PlayerCharacter};
+use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
+use sf_ai::PerceptTarget;
 use sf_action_bevy::ActionBody;
-use sf_ai_bevy::AiDamaged;
+use sf_ai_bevy::{AiDamaged, Perceivable};
 use sf_coords::WorldPos;
 use sf_effects_bevy::sf_effects::EffectEvent;
 use sf_effects_bevy::{EffectIndex, EffectMessage, EffectTableRes};
+use sf_ids::PlayerKey;
 use sf_stats_bevy::sf_stats::{Role, StatOwner};
 use sf_stats_bevy::{StatSystems, StatTableRes, Stats};
 
 /// Before the effects' own ops land on the sheets: a spell that kills is still an attack on the living.
 pub(super) fn add(app: &mut App) {
     app.add_message::<AiDamaged>().add_systems(FixedUpdate, report_harm.in_set(super::HearsEffects).before(StatSystems::Apply));
+}
+
+/// The body of the player `key`. One nobody can see yet has no key of its own: the host's.
+pub(crate) fn body_of<'a>(key: PlayerKey, mut bodies: impl Iterator<Item = (Entity, Option<&'a Perceivable>)>) -> Option<Entity> {
+    let is = |seen: Option<&Perceivable>| seen.map_or(PerceptTarget::Player(HOST_KEY), |p| p.target) == PerceptTarget::Player(key);
+    bodies.find(|(_, seen)| is(*seen)).map(|(body, _)| body)
 }
 
 /// This tick's harmful effects, reported to their targets' perception (module docs).
@@ -37,8 +45,8 @@ pub fn report_harm(
     table: Option<Res<StatTableRes>>,
     index: Option<Res<EffectIndex>>,
     actors: Query<(Option<&Stats>, Option<&ActionBody>)>,
-    characters: Query<(), With<PlayerCharacter>>,
-    player_body: Query<Entity, With<PlayerBody>>,
+    characters: Query<&PlayerCharacter>,
+    player_bodies: Query<(Entity, Option<&Perceivable>), With<PlayerBody>>,
     mut out: MessageWriter<AiDamaged>,
 ) {
     let (Some(defs), Some(table), Some(index)) = (defs, table, index) else {
@@ -64,7 +72,10 @@ pub fn report_harm(
             continue;
         }
         let max = health.map_or(0.0, |(sheet, health)| sheet.max(health));
-        let by = index.get(caster).map(|by| if characters.contains(by) { player_body.iter().next().unwrap_or(by) } else { by });
+        let by = index.get(caster).map(|by| {
+            let Ok(character) = characters.get(by) else { return by };
+            body_of(character.key, player_bodies.iter()).unwrap_or(by)
+        });
         out.write(AiDamaged {
             victim,
             by,
