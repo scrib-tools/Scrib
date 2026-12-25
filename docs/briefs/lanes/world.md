@@ -1,3 +1,5 @@
+**25th 13:45: after BG-580 take row `human-races` of `NEXT.md`: you made the human's measures. The owner calls it, with `human-faces`, the big challenge.**
+
 **FIRST, 25th 12:55: the row `human-measures` of `NEXT.md`, before every other row** (owner: tonight). Read `human.md` beside it. Branch `claude/after-human-measures` from `origin/claude/after`; the types are there (`superfargoth/crates/sf_human`, `docs/briefs/after/human-core.md`). World generation goes on right after it: first BG-580 (the new grass does not show where the generated world starts). The real model file: the cloud may not reach huggingface.co (12:46). Try it once; refused: build and test on `sf_human::sample::made_up()`, and write into the handoff the one command that the laptop runs on `target/human/gnm_body.npz`; the coordination runs it and sends you what comes out.
 
 # Order for the cloud lane `world` (owner, 25 December, 09:40: "Same for world generation"; the subscription ends tonight)

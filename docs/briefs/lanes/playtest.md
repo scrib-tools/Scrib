@@ -1,3 +1,5 @@
+**25th 13:45: after the research `sun-glare` still owes, take row `fall-leaves` of `NEXT.md`: the owner asked for it by name again.**
+
 **FIRST, 25th 13:05: `sun-glare` is in `claude/after` without the procedure: only one engine was read, no spec. After it `sea` the same way: the owner's reference is Sea of Thieves, open Rare's own talks.** `COMMON.md` 12 d; the owner asked again at 13:00 whether this is done. At least three sources opened in this run, one of them code or a talk of the makers; compare them with what is built, correct what they do better; a spec with "Industry comparison", "Reuse check", "Owner", named at the switch and the level so that `tools/design-census.mjs` (branch `claude/after-design-gate`) passes. What a player sees and nobody chose yet: a page with options, at most three questions, by 16:00. Off in the game until then. Then the first free row of `NEXT.md` (the `human-*` rows and the owner's picks first), spec before code.
 
 # Lane `claude/lane-playtest`

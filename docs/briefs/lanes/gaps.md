@@ -1,3 +1,5 @@
+**25th 13:45: the page on shaping a person is answered. Owner: "the sheet human creator seems alright": build the recommended way, C; Morrowind's own faces stay beside the new people; the look can be changed later in the game.** Spec first (`character-creation.md`), then the creator's screen on made-up people, into `claude/after` by 18:30, off in the game.
+
 # AFTER V1 (2026-12-24, afternoon): cloth in the wind
 `AFTER-V1.md` first. Branch: `claude/lane-gaps` (all of it is in `main`; merge `main`, go on there, no pull request). "lane DONE" does not end the lane. This replaces the rows below, which are built.
 **The owner wants** flags, banners, tents and sails that move in the wind, and light that shines through thin cloth. **Not clothes:** Morrowind's robes stay drawn as their makers made them. Simulated robes were tried and were wrong: they went through the body, and limbs that Morrowind hides under a robe were missing (`bevyrrowind/docs/specs/physics-adapter.md` "Cloth"; off by default, leave it so). A better body with better clothes is a later project.
