@@ -7,8 +7,8 @@ For any game and any model. Code: `sf_human::faces`; data: `framework/records/hu
 ## Owner
 - 2026-12-25, 13:40: "the google model to adapt to each character (having each Morrowind face fed into the model might be enough for it to tune it and
   produce the realistic looking version)"; "the big challenge is to have the body fit the texture, size and build of each race".
-- 2026-12-25: `docs/reviews/sheet-human-faces-2026-12-25.html` asks how much of the old look a new face keeps. **No answer yet**; built is what every
-  answer needs: shape, colours, how sure we are, and the page with old and new side by side.
+- 2026-12-25, 15:19, on `docs/reviews/sheet-human-faces-2026-12-25.html`: **B** (shape, colours and the painted marks). "when both disagree, it should be more like a real person. I'll be the ultimate judge I think".
+- 2026-12-25, 18:00, on six real heads fitted with Google's own fitter: "5 or 6" of 6 right. "The way works: go on with all the faces like this" (as the coordination wrote it down).
 
 ## Industry comparison
 Opened 2026-12-25. The survey of tools and licences is `docs/research/gnm-fitting-2026-12-25.md`; read here is code that does this very step:
@@ -52,6 +52,16 @@ what it does not say stays the average person's.
 **Colours.** A colour is a record line: a name, the points it is read around, a radius, which share of the light to dark texels counts. Each point goes from the new face to the old mesh, its picture is read there. Skin takes the middle,
 brows the dark, so painted shadows do not count as skin. Read in linear light.
 
+## A head fitted elsewhere
+On six real heads Google's own fitter (its points and its losses, from one picture of the front) gave faces the owner knew again; our own quick fit made every mouth too narrow (laptop, 2026-12-25).
+Its result is a head of Google's **head** model, whose numbers mean nothing for the **body** model: `README_BODY.md` "Compatibility", read at 69a73d4, says so, and that the body's
+`head` group has the same 17,821 vertices. So `Fitter::follow_head` takes the places, not the numbers:
+1. `<head>.fitted.obj`: the vertices at rest, in the model's order (`superfargoth/tools/fit_heads.py` writes it; any program or a sculptor may). Another count of vertices is refused.
+2. Every looked-at place of the skin is held to its own vertex, `sigma` apart, all together worth `places` separate ones (`fitted` in the record), and the face's numbers, turn, shift and size are solved as
+   for points. No nearest place is searched, so a mouth cannot slide.
+3. The numbers stay; the old head is laid on that face by turn, shift and size alone. Size, colours and `error` come from there.
+`gap` in the file says how far the shown face is from the fitted head (middle of the skin): what 100 numbers of the body cannot say, or `farthest` cut off. The person at rest is written, so a painted smile stays out of the shape.
+
 ## Points
 A text file beside the head, optional. Names: a `sf.human.point`, or `head#1234` (vertex by its place in a group, so a detector's vertex numbers work as they are). Where:
 `At` a place on the mesh, `Picture` a place in the head's own picture, `View` a pixel of one of the views the tool draws (front, two three-quarter).
@@ -66,4 +76,6 @@ The last form is for detectors and for clicking by hand.
 - `sure` counts what the corners could tell when they are right; it does not know that a detail was between two corners. It is too good for coarse heads (0.92 for the 196 triangles).
 - Painted features (wrinkles, tattoos, a painted eye line) are not in the shape. Whether they come over is the page's question.
 - An old head with an open mouth or a painted smile: expression is not solved, it goes into the shape.
+- `gap` on the real body is not known: its face numbers are what is left beside its bones and build, so a very wide or long skull may not be reached.
+- Way B, the painted marks laid over new skin, is not built.
 - Size: the old head may be larger than life. `size` is written, not used: whether a game keeps large heads is `human-races`' choice.
