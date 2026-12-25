@@ -95,8 +95,10 @@ fn turn(
     }
 }
 
+type NewReach = (With<BudgetedShadow>, Changed<ShadowReach>);
+
 /// While asleep: a light that comes, or whose reach its host changes, shines as far as one without a shadow.
-fn keep_short_reach(mut lights: Query<(&ShadowReach, &mut PointLight), (With<BudgetedShadow>, Changed<ShadowReach>)>) {
+fn keep_short_reach(mut lights: Query<(&ShadowReach, &mut PointLight), NewReach>) {
     for (reach, mut light) in &mut lights {
         set_range(&mut light, reach.range(0.0));
     }
