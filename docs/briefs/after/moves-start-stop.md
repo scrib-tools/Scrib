@@ -16,11 +16,11 @@ Nobody has seen any of it; proven on made-up bodies only. Known limits: about on
 step goes backwards in the data and is refused; the player stops in 12 cm, too short for the clip's last step; no parts for a run (never entered).
 
 ## What was tested
-Head with the rows for `2w` and `2c` (merge 02862fda2 and the commit after it): `check -p bevyrrowind`; `mw_graphs` `step_tests` 4, `mw_player_bevy` `tests_avatar` 22,
-`sf_controller_bevy` `a_walker` 3, all pass. Merge 7c0988c94: `mw_bake` `anim` 7 of 8; `the_climb_and_use_slots_cook_from_the_bundled_pack` fails without
-the LFS files (`UAL1_RM.glb` is a pointer there). Merge 06be6af42: `sf_controller_bevy` whole 16 (1 ignored), `mw_graphs` lib 30, `sf_anim_graph` `parts` 7.
-Before the merges: `sf_anim_graph` with `bake` 180 (3 ignored), `mw_walkers_bevy` `foot_steps_tests` 3. Censuses, catalog, wiki refs green.
-**Not run:** `mw_devtools_bevy`, `mw_exterior_bevy` `foot_steps_tests`, clippy, CI.
+74c017522 and the clippy fixes after it: `sf_controller_bevy` 16 (1 ignored), `mw_graphs` `step_tests` 4, `sf_anim_graph` `parts` 7, `mw_player_bevy`
+`tests_avatar` 22, all pass; clippy `--all-targets` of these, `sf_anim_bevy`, `mw_anim`, `mw_bake`, `mw_walkers_bevy` clean; `check -p bevyrrowind`; censuses, catalog, wiki refs.
+7c0988c94 (older): `mw_bake` `anim` 7 of 8; `the_climb_and_use_slots_cook_from_the_bundled_pack` fails where `UAL1_RM.glb` is only an LFS pointer.
+Before the merges: `sf_anim_graph` with `bake` 180 (3 ignored), `mw_walkers_bevy` `foot_steps_tests` 3.
+**Not run:** `mw_devtools_bevy`, `mw_exterior_bevy` `foot_steps_tests` (its panel row list was changed), CI.
 
 ## What is next
 1. The owner's look, then the cost in the running game (`ab anim.steps.on true,false`, the same for `start_phase` and `clip_parts`).
