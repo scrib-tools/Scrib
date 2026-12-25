@@ -9,7 +9,10 @@ Morrowind's own sounds. Spec: `superfargoth/docs/specs/event-sounds.md`. One mor
 The game never ran with it. Volumes are the laptop's proposal; the sprung trap's is the file's own. Look in the log for `sf.audio.event names sounds that are not there`.
 
 ## Tested
-TESTED
+25th, after a merge with `claude/after`: `sf_audio`, `mw_audio`, `mw_audio_bevy` whole (feature `dev`), clippy of these three with `--all-targets` (`--no-deps`), the
+censuses, the wiki's references. Not run: `mw_exterior_bevy` (`break_in_tests` got one line for this scene, and the panel has a new row: run
+`test -p mw_exterior_bevy break_in_tests`), the base records in `mw_mods`, CI, `cargo deny`, hakari (`mw_audio_bevy` now depends on `sf_crime`, `sf_crime_bevy`, `sf_stats_bevy`, crates of ours), the game.
+Clippy with the dependencies was red on `sf_controller_bevy` before the merge (`way.rs:40` `manual_midpoint`; `lib.rs:1172` `feed_animators` over 100 lines): not this lane's, left alone.
 
 ## Next
 1. The answer to the page; then doors by material.
