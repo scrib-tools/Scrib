@@ -39,7 +39,10 @@ that is no record is warned of once and draws nothing. `HotGround { source, amou
 under the sun. The host writes the amount.
 
 **Which ones** (Bevy-free, tested): behind the eye, out of the picture or under `heat.min_px`: out. The rest by size on screen times strength,
-the first `heat.max_sources` (capacity 16). One that nears the end of the list or the smallest size fades, so that nothing pops when two change places.
+the first `heat.max_sources` (capacity 16). One that nears the smallest size fades. The list is steady over time, per camera: a source that is there
+counts `heat.keep` more than one that waits; one that loses its place fades out over `heat.fade_s`, and one that waits fades in only when a place is free, so
+nothing pops, there are never more than the list holds, and of more equal sources than that the same ones stay. On a first look a source is there at once,
+less so the nearer it is to the first one left out. What is not seen is forgotten.
 
 **All hot air is relative to the eye** (world axes, origin at the eye), worked out on the CPU: exact far from the world's origin.
 
@@ -51,7 +54,7 @@ their heads. The direction is noise fixed to the direction of the look, rising; 
 **The pass** runs only while something is hot in the picture: no component, no uniform, no draw otherwise. A pixel that nothing bends is copied exactly
 (`textureLoad`). Depth is the main pass's, at the render resolution of an upscaler. MSAA above 1, an orthographic camera or a sub-viewport: no haze.
 
-**Tunables** `heat.*` (all Guesses): `enabled` (false; feature switch), `strength`, `max_sources`, `min_px`, `speed`, `grain`.
+**Tunables** `heat.*` (all Guesses): `enabled` (false; feature switch), `strength`, `max_sources`, `fade_s`, `keep`, `min_px`, `speed`, `grain`.
 
 ## Not planned
 
@@ -63,7 +66,6 @@ Plumes that lean in the wind; colour fringes; mirrored sky over hot roads (that 
 |---|---|---|
 | HH-1 | `sf_heat`, `sf_heat_bevy`: records, choice, pass; numbers from a drawn picture on a software renderer | built 2026-12-24; not looked at, no cost measured |
 | HH-2a | The game: level word `heat`, records, scene `level-heat-haze` with its panel | built 2026-12-25, off; not looked at (HAZE-1) |
-| HH-2b | Fires of the world by a data file | built 2026-12-25, off; not looked at |
-| | A choice that is stable over time where more are equally visible than `heat.max_sources` | |
+| HH-2b | Fires of the world by a data file; a choice that is stable over time where more are equally visible than `heat.max_sources` | built 2026-12-25, off; not looked at |
 | HH-3 | Hot ground under the sun: the amount from sun, cloud, wetness and the kind of ground, by data | |
 | HH-4 | The sample: a campfire and a lava pit, by files | |

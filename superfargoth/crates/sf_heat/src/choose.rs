@@ -1,4 +1,5 @@
-//! Which hot air is drawn: what can be seen, the most visible first, and none of it leaves at once.
+//! Which hot air is drawn: what can be seen, the most visible first, and none of it leaves at once. [`Held`] remembers from frame to
+//! frame who has a place, so that of more equal sources than the list holds the same ones stay.
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4, Vec4Swizzles};
 
@@ -10,7 +11,7 @@ pub const MAX_SOURCES: usize = 16; // tunables: const (capacity: the uniform's a
 pub const PLUME_END: f32 = 2.2; // tunables: const (maths: where the ported profile is nothing)
 /// A source is there in full from so many times `min_px` on; between, it fades in.
 const SIZE_FADE: f32 = 1.5; // tunables: const (maths: the width of the fade, any above 1 has no jump)
-/// And so much more visible than the first one left out. Narrow: of more equal sources than the list holds none could stay.
+/// On the first look one is there in full if it is so much more visible than the first one left out.
 const LIST_FADE: f32 = 1.15; // tunables: const (maths: the width of the fade, any above 1 has no jump)
 /// Cells of noise across a plume's radius.
 const PLUME_CELLS: f32 = 5.0; // tunables: const (format: the ported noise pattern, scaled by heat.grain)
@@ -84,7 +85,7 @@ pub struct Candidate {
     pub half: Vec2,
     /// Times the record's strength.
     pub amount: f32,
-    /// Its own noise, whatever its place in the list.
+    /// Its own noise, and who it is from one look to the next.
     pub seed: u32,
 }
 
@@ -113,7 +114,22 @@ pub struct Drawn {
     pub bounds: Vec4,
 }
 
+/// How the list changes over time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Steady {
+    /// How long one that lost its place takes to go, and one that got a place to come, seconds.
+    pub fade_s: f32,
+    /// One that is there counts so much more in the ranking, a share of how visible it is.
+    pub keep: f32,
+}
+
+/// What one camera's list held last frame: by [`Candidate::seed`], how much of each source is there. 0: it waits for a place. Only what
+/// was seen last frame is in it.
+#[derive(Clone, Debug, Default)]
+pub struct Held(Vec<(u32, f32)>);
+
 struct Seen {
+    seed: u32,
     drawn: Drawn,
     /// How far it moves the picture, pixels, and less as it nears an edge or the smallest size: 0 where it is left out.
     weight: f32,
@@ -125,21 +141,71 @@ fn smooth(from: f32, to: f32, v: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// What is drawn of `all`: the most visible first, at most `max_sources`.
+/// What is drawn of `all` on a first look: the most visible first, at most `max_sources`.
 #[must_use]
 pub fn choose(all: impl IntoIterator<Item = Candidate>, view: &View, choice: &Choice) -> Vec<Drawn> {
-    let mut seen: Vec<Seen> = all.into_iter().filter_map(|c| c.seen(view, choice)).collect();
-    seen.sort_by(|a, b| b.weight.total_cmp(&a.weight).then_with(|| a.drawn.shape.w.total_cmp(&b.drawn.shape.w)));
-    let most = choice.max_sources.min(MAX_SOURCES);
-    let left_out = seen.get(most).map_or(0.0, |s| s.weight);
-    seen.truncate(most);
-    seen.into_iter()
-        .filter_map(|mut s| {
-            s.drawn.shape.y *= s.fade * if left_out > 0.0 { smooth(1.0, LIST_FADE, s.weight / left_out) } else { 1.0 };
-            let b = s.drawn.bounds;
-            (s.drawn.shape.y > 0.0 && b.x < b.z && b.y < b.w).then_some(s.drawn)
-        })
-        .collect()
+    Held::default().choose(all, view, choice, Steady { fade_s: 0.0, keep: 0.0 }, 0.0)
+}
+
+impl Held {
+    /// What is drawn of `all`, `dt` seconds after the last look. One seen for the first time is there at once, as far as it stands out
+    /// from those left out. Later a source comes and goes over `fade_s`, and one that waits comes only when a place is free: those that
+    /// fade out still have theirs, so there are never more than `max_sources`.
+    #[must_use]
+    pub fn choose(&mut self, all: impl IntoIterator<Item = Candidate>, view: &View, choice: &Choice, steady: Steady, dt: f32) -> Vec<Drawn> {
+        let most = choice.max_sources.min(MAX_SOURCES);
+        if most == 0 {
+            // No list: nobody waits for a place in it.
+            self.0.clear();
+            return Vec::new();
+        }
+        let step = if steady.fade_s > 0.0 { (dt / steady.fade_s).clamp(0.0, 1.0) } else { 1.0 };
+        let before = |seed: u32| self.0.iter().find(|(s, _)| *s == seed).map(|(_, there)| *there);
+        // With how much of it was there (`None`: not seen last frame) and its rank.
+        let mut seen: Vec<(Seen, Option<f32>, f32)> = all
+            .into_iter()
+            .filter_map(|c| {
+                let s = c.seen(view, choice)?;
+                let was = before(s.seed);
+                let rank = s.weight * if was.is_some_and(|there| there > 0.0) { 1.0 + steady.keep } else { 1.0 };
+                Some((s, was, rank))
+            })
+            .collect();
+        seen.sort_by(|(a, _, x), (b, _, y)| y.total_cmp(x).then_with(|| a.drawn.shape.w.total_cmp(&b.drawn.shape.w)));
+        let left_out = seen.get(most).map_or(0.0, |(s, ..)| s.weight);
+        // First those that have a place, then those that want one.
+        let mut free = most;
+        let mut there: Vec<f32> = seen
+            .iter()
+            .enumerate()
+            .map(|(i, (_, was, _))| {
+                let was = was.unwrap_or(0.0);
+                let now = if was <= 0.0 || free == 0 { 0.0 } else if i < most { (was + step).min(1.0) } else { (was - step).max(0.0) };
+                free -= usize::from(now > 0.0);
+                now
+            })
+            .collect();
+        for ((s, was, _), there) in seen.iter().zip(&mut there).take(most) {
+            if free > 0 && *there <= 0.0 {
+                *there = match was {
+                    Some(_) => step,
+                    None if left_out > 0.0 => smooth(1.0, LIST_FADE, s.weight / left_out),
+                    None => 1.0,
+                };
+                free -= usize::from(*there > 0.0);
+            }
+        }
+        self.0.clear();
+        self.0.extend(seen.iter().zip(&there).map(|((s, ..), there)| (s.seed, *there)));
+        seen.into_iter()
+            .zip(there)
+            .filter_map(|((mut s, ..), there)| {
+                s.drawn.shape.y *= s.fade * there;
+                let b = s.drawn.bounds;
+                (s.drawn.shape.y > 0.0 && b.x < b.z && b.y < b.w).then_some(s.drawn)
+            })
+            .collect()
+    }
 }
 
 impl Candidate {
@@ -191,6 +257,6 @@ impl Candidate {
         let fade = if choice.min_px > 0.0 { smooth(1.0, SIZE_FADE, size_px / choice.min_px) } else { 1.0 };
         let weight = moves_px * sight * fade;
         // Also false for a number that is none.
-        (weight > 0.0 && weight.is_finite() && drawn.place.is_finite()).then_some(Seen { drawn, weight, fade })
+        (weight > 0.0 && weight.is_finite() && drawn.place.is_finite()).then_some(Seen { seed: self.seed, drawn, weight, fade })
     }
 }

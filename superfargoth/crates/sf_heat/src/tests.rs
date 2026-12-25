@@ -163,3 +163,93 @@ fn the_settings_reach_what_is_drawn() {
     let far = choose([one(FIRE, Vec3::new(0.0, -1.5, -40.0))], &view(), &CHOICE)[0].shape;
     assert!(far.z < plain.z);
 }
+
+const STEADY: Steady = Steady { fade_s: 0.5, keep: 0.25 };
+/// A sixtieth of a second, and how much a source comes or goes in it.
+const FRAME: f32 = 1.0 / 60.0;
+const STEP: f32 = 0.2 * FRAME / 0.5 + 1e-4;
+
+/// One more frame of the list `held`: how strongly each of `all` is drawn, by its place in `all` (which is its seed).
+fn frame(held: &mut Held, all: &[Candidate], choice: &Choice, steady: Steady) -> Vec<f32> {
+    let all: Vec<Candidate> = all.iter().zip(0..).map(|(c, seed)| Candidate { seed, ..*c }).collect();
+    let got = held.choose(all.iter().copied(), &view(), choice, steady, FRAME);
+    assert!(got.len() <= choice.max_sources, "{} in a list of {}", got.len(), choice.max_sources);
+    all.iter().map(|c| got.iter().find(|d| d.place.truncate().distance(c.at + Vec3::Y) < 1e-4).map_or(0.0, |d| d.shape.y)).collect()
+}
+
+/// `n` fires side by side, each as far as `far` says.
+fn row(n: u16, far: impl Fn(u16) -> f32) -> Vec<Candidate> {
+    (0..n).map(|i| one(FIRE, Quat::from_rotation_y((f32::from(i) - f32::from(n - 1) * 0.5) * 0.05) * Vec3::new(0.0, -1.0, -far(i)))).collect()
+}
+
+fn largest_change(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
+}
+
+/// More equal fires than the list holds: as many are there as it holds, and though each is now a little nearer, now a little farther
+/// than the others, always the same ones.
+#[test]
+fn of_a_ring_of_equal_fires_the_same_ones_stay() {
+    let (mut held, mut before, mut first) = (Held::default(), vec![0.0; 12], Vec::new());
+    for i in 0..600_u16 {
+        let now = frame(&mut held, &row(12, |k| 10.0 + 0.5 * (f32::from(i) * 0.1 + f32::from(k)).sin()), &CHOICE, STEADY);
+        if i > 0 {
+            assert!(largest_change(&now, &before) < STEP, "{i}: {before:?} {now:?}");
+        }
+        if i == 60 {
+            first = now.clone();
+            assert_eq!(first.iter().filter(|s| (**s - 0.2).abs() < 1e-4).count(), 8, "{first:?}");
+        }
+        assert!(i < 60 || now == first, "{i}: {first:?} {now:?}");
+        before = now;
+    }
+}
+
+/// One that becomes much more visible gets the place of another: that one goes first, then it comes.
+#[test]
+fn a_place_changes_hands_over_time_and_only_for_much() {
+    let list = Choice { max_sources: 1, ..CHOICE };
+    let at = |far: f32| [one(FIRE, Vec3::new(-1.0, -1.0, -10.0)), one(FIRE, Vec3::new(1.0, -1.0, -far))];
+    let mut held = Held::default();
+    let mut before = frame(&mut held, &at(14.0), &list, STEADY);
+    assert!(before[0] > 0.199 && before[1] == 0.0, "{before:?}");
+    for _ in 0..120 {
+        assert_eq!(frame(&mut held, &at(9.0), &list, STEADY), before, "a tenth nearer is not enough");
+    }
+    let mut frames = 0;
+    while before[1] < 0.199 {
+        let now = frame(&mut held, &at(6.0), &list, STEADY);
+        assert!((now[0] == 0.0 || now[1] == 0.0) && largest_change(&now, &before) < STEP, "{before:?} {now:?}");
+        (before, frames) = (now, frames + 1);
+        assert!(frames < 100, "{before:?}");
+    }
+    assert!(frames > 55, "half a second each, took {frames}");
+    (0..5).for_each(|_| before = frame(&mut held, &at(6.0), &list, STEADY));
+    // Nor does the first get it back for a little.
+    for _ in 0..60 {
+        assert_eq!(frame(&mut held, &at(10.5), &list, STEADY), before);
+    }
+}
+
+/// One that waited comes over time when a place gets free. What is not seen is forgotten: it is there at once when it comes back.
+#[test]
+fn what_is_gone_is_forgotten() {
+    let list = Choice { max_sources: 1, ..CHOICE };
+    let (near, far) = (one(FIRE, Vec3::new(0.0, -1.0, -5.0)), one(FIRE, Vec3::new(1.0, -1.0, -14.0)));
+    let behind = one(FIRE, Vec3::new(0.0, -1.0, 10.0));
+    let mut held = Held::default();
+    assert_eq!(frame(&mut held, &[near, far], &list, STEADY)[1], 0.0);
+    let comes = frame(&mut held, &[behind, far], &list, STEADY)[1];
+    assert!(comes > 0.0 && comes < STEP, "{comes}");
+    assert_eq!(frame(&mut held, &[behind, behind], &list, STEADY), [0.0, 0.0]);
+    assert!(frame(&mut held, &[behind, far], &list, STEADY)[1] > 0.199);
+}
+
+/// The setting lowered while all are there: the list is never longer than it says.
+#[test]
+fn a_shorter_list_counts_at_once() {
+    let (mut held, all) = (Held::default(), row(8, |i| 8.0 + f32::from(i)));
+    assert!(frame(&mut held, &all, &CHOICE, STEADY).iter().all(|s| *s > 0.199));
+    let now = frame(&mut held, &all, &Choice { max_sources: 3, ..CHOICE }, STEADY);
+    assert!(now[..3].iter().all(|s| *s > 0.199) && now[3..].iter().all(|s| *s == 0.0), "{now:?}");
+}

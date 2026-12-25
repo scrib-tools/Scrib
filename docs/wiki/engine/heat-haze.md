@@ -17,10 +17,13 @@ Plumes over fires and vents, layers over lava and hot ground: the picture behind
   light with the FIRE flag with `FireLight`; an observer on the mark adds the `HeatSource`, a records reload goes over the marks again
   (`bevyrrowind/crates/mw_fx_bevy/src/heat.rs:26`). No row, no haze. A light that is put out is hidden (`mw_interaction_bevy/src/light.rs`), so its haze is gone
   until it is lit. Held torches have none.
-- **Choice:** `choose` (`superfargoth/crates/sf_heat/src/choose.rs:130`) takes what the picture shows, the most visible first, and fades what nears the
-  end of the list, the smallest size or the picture's edge. More *equally* visible sources than `heat.max_sources` all fade: they cannot all stay.
+- **Choice:** `Held::choose` (`superfargoth/crates/sf_heat/src/choose.rs:155`) takes what the picture shows, the most visible first, and fades what nears
+  the smallest size or the picture's edge. It remembers, per camera (`Lists`, `superfargoth/crates/sf_heat_bevy/src/gather.rs:34`), how much of each source is
+  there. One that is there counts `heat.keep` more; one that loses its place goes over `heat.fade_s`, and only then the next one comes, so there
+  are never more than `heat.max_sources`. One seen for the first time is there at once as far as it stands out from those left out. What is not
+  seen for a frame (put out, behind the eye), a camera that is gone and `heat.enabled` off are forgotten. The fade runs in real time.
 - **Relative to the eye:** `HeatPicture` (`superfargoth/crates/sf_heat_bevy/src/pass.rs:52`) holds everything the shader reads, camera included; no world position reaches it.
-- **Pass** `heat_haze` (`superfargoth/crates/sf_heat_bevy/src/pass.rs:232`): after the upscaler, before bloom. It reads the main pass's depth at the render
+- **Pass** `heat_haze` (`superfargoth/crates/sf_heat_bevy/src/pass.rs:238`): after the upscaler, before bloom. It reads the main pass's depth at the render
   resolution. Pixels outside every source's box are copied exactly. A pixel whose bent place shows something nearer is worked out again with
   that depth, so what stands in front is not smeared.
 - **Layer:** the heat along a look in closed form (`superfargoth/crates/sf_heat/src/layer.rs:13`), checked against a numeric integral.

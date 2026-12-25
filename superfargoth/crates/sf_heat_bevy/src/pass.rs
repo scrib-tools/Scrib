@@ -103,6 +103,12 @@ impl HeatPicture {
         self.frame.z as usize
     }
 
+    /// How strongly each source is there.
+    #[cfg(test)]
+    pub(crate) fn strengths(&self) -> Vec<f32> {
+        self.sources[..self.count()].iter().map(|s| s.shape.y).collect()
+    }
+
     /// The part of the picture that may be bent: left, bottom, right, top, from -1 to 1.
     #[must_use]
     pub fn bounds(&self) -> Vec4 {

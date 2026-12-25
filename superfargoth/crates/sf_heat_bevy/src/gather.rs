@@ -4,14 +4,15 @@ use std::collections::HashSet;
 
 use bevy_camera::visibility::{InheritedVisibility, RenderLayers};
 use bevy_camera::{Camera, Camera3d};
+use bevy_ecs::entity::EntityHashMap;
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use bevy_math::{Quat, Vec2, Vec3};
 use bevy_render::render_resource::TextureUsages;
 use bevy_render::view::Msaa;
-use bevy_time::Time;
+use bevy_time::{Real, Time};
 use bevy_transform::components::GlobalTransform;
-use sf_heat::{Candidate, HeatDef, View, choose};
+use sf_heat::{Candidate, HeatDef, Held, View};
 use sf_records::RecordId;
 use sf_view_bevy::GameView;
 
@@ -27,6 +28,10 @@ const ENDLESS: f32 = 1e6; // tunables: const (maths: farther than any look)
 /// How far the noise has risen, cells.
 #[derive(Resource, Default)]
 pub(crate) struct HeatClock(f32);
+
+/// Who has a place in each camera's list. Only of the cameras the haze was drawn through last.
+#[derive(Resource, Default)]
+pub(crate) struct Lists(pub(crate) EntityHashMap<Held>);
 
 /// What the last gathering saw, over all cameras.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,7 +63,9 @@ pub(crate) fn gather(
     library: Res<HeatLibrary>,
     ground: Option<Res<HotGround>>,
     time: Res<Time>,
+    real: Res<Time<Real>>,
     mut clock: ResMut<HeatClock>,
+    mut lists: ResMut<Lists>,
     mut stats: ResMut<HeatStats>,
     sources: Sources,
     mut cameras: Cameras,
@@ -86,6 +93,7 @@ pub(crate) fn gather(
     });
     *stats = HeatStats { hot: hot.len() + usize::from(ground.is_some()), drawn: 0 };
     let everywhere = RenderLayers::default();
+    let mut before = std::mem::take(&mut lists.0);
     for (entity, camera, mut camera_3d, at, msaa, layers, had) in &mut cameras {
         let picture = view_of(camera, at, msaa).and_then(|view| {
             let (eye, sees) = (at.translation(), layers.unwrap_or(&everywhere));
@@ -94,7 +102,9 @@ pub(crate) fn gather(
             }
             let here = hot.iter().filter(|(_, layers, _)| sees.intersects(layers.unwrap_or(&everywhere))).map(|(_, _, c)| *c);
             let ground = ground.map(|(height, c)| Candidate { at: Vec3::Y * (height - eye.y), ..c });
-            let drawn = choose(here.chain(ground), &view, &settings.choice);
+            // In real time: a camera also moves while the game is paused.
+            let list = lists.0.entry(entity).insert(before.remove(&entity).unwrap_or_default()).into_mut();
+            let drawn = list.choose(here.chain(ground), &view, &settings.choice, settings.steady, real.delta_secs());
             stats.drawn += drawn.len();
             (!drawn.is_empty()).then(|| HeatPicture::new(&view, &drawn, clock.0))
         });
@@ -116,8 +126,9 @@ pub(crate) fn gather(
 }
 
 /// Switched off while it ran: what it left goes, and [`gather`] runs no more.
-pub(crate) fn clear(mut commands: Commands, mut stats: ResMut<HeatStats>, cameras: Query<Entity, With<HeatPicture>>) {
+pub(crate) fn clear(mut commands: Commands, mut stats: ResMut<HeatStats>, mut lists: ResMut<Lists>, cameras: Query<Entity, With<HeatPicture>>) {
     *stats = HeatStats::default();
+    lists.0.clear();
     for camera in &cameras {
         commands.entity(camera).remove::<HeatPicture>();
     }

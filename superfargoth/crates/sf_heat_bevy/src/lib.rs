@@ -1,5 +1,5 @@
 //! Heat haze (`docs/specs/heat-haze.md`): hot air bends what is seen through it. [`HeatSource`] on an entity says which record of
-//! [`HeatLibrary`] (kind `sf.heat.source`) is hot there; [`HotGround`] is the land under the sun. Each frame `sf_heat::choose` takes
+//! [`HeatLibrary`] (kind `sf.heat.source`) is hot there; [`HotGround`] is the land under the sun. Each frame `sf_heat::Held::choose` takes
 //! what the picture shows, and one fullscreen pass (`pass.rs`, `shaders/haze.wesl`) bends it.
 //!
 //! The pass runs after the temporal upscaler and before bloom and tonemapping, like the drops on the lens. With nothing hot in the
@@ -15,7 +15,7 @@ use bevy_camera::visibility::VisibilitySystems;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
 use bevy_transform::TransformSystems;
-use sf_heat::{HEAT, HEAT_ENABLED, HEAT_GRAIN, HEAT_MAX_SOURCES, HEAT_MIN_PX, HEAT_SPEED, HEAT_STRENGTH, Library};
+use sf_heat::{HEAT, HEAT_ENABLED, HEAT_FADE_S, HEAT_GRAIN, HEAT_KEEP, HEAT_MAX_SOURCES, HEAT_MIN_PX, HEAT_SPEED, HEAT_STRENGTH, Library};
 use sf_records::RecordId;
 use sf_tunables_bevy::TunablesAppExt;
 
@@ -70,6 +70,7 @@ pub struct HeatLibrary(pub Library);
 pub struct HeatSettings {
     pub enabled: bool,
     pub choice: sf_heat::Choice,
+    pub steady: sf_heat::Steady,
     pub speed: f32,
 }
 
@@ -83,6 +84,7 @@ impl Default for HeatSettings {
                 strength: HEAT_STRENGTH.default_value(),
                 grain: HEAT_GRAIN.default_value(),
             },
+            steady: sf_heat::Steady { fade_s: HEAT_FADE_S.default_value(), keep: HEAT_KEEP.default_value() },
             speed: HEAT_SPEED.default_value(),
         }
     }
@@ -98,6 +100,8 @@ fn bind(app: &mut App) {
     let _enabled = app.add_tunable(&HEAT_ENABLED).bind_resource(|s: &mut S, v| s.enabled = v);
     let _strength = app.add_tunable(&HEAT_STRENGTH).bind_resource(|s: &mut S, v| s.choice.strength = v);
     let _most = app.add_tunable(&HEAT_MAX_SOURCES).bind_resource(|s: &mut S, v| s.choice.max_sources = sources(v));
+    let _fade = app.add_tunable(&HEAT_FADE_S).bind_resource(|s: &mut S, v| s.steady.fade_s = v);
+    let _keep = app.add_tunable(&HEAT_KEEP).bind_resource(|s: &mut S, v| s.steady.keep = v);
     let _least = app.add_tunable(&HEAT_MIN_PX).bind_resource(|s: &mut S, v| s.choice.min_px = v);
     let _speed = app.add_tunable(&HEAT_SPEED).bind_resource(|s: &mut S, v| s.speed = v);
     let _grain = app.add_tunable(&HEAT_GRAIN).bind_resource(|s: &mut S, v| s.choice.grain = v);
@@ -110,7 +114,7 @@ pub struct HeatPlugin;
 impl Plugin for HeatPlugin {
     fn build(&self, app: &mut App) {
         bind(app);
-        app.init_resource::<HeatLibrary>().init_resource::<HeatStats>().init_resource::<gather::HeatClock>().add_systems(
+        app.init_resource::<HeatLibrary>().init_resource::<HeatStats>().init_resource::<gather::HeatClock>().init_resource::<gather::Lists>().add_systems(
             PostUpdate,
             (
                 gather::gather.run_if(|s: Res<HeatSettings>| s.enabled),

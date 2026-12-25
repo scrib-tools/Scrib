@@ -4,14 +4,15 @@
 //!
 //! The plume is ported from `bevy_elements` (<https://github.com/bevy-coven/bevy_elements>, commit `2502eac`, `src/heat_haze/mod.rs` and
 //! `haze.wesl`, MIT OR Apache-2.0). Changed: what a plume looks like is a record; the most visible sources are taken instead of the
-//! first eight, and they fade before they leave; everything is relative to the eye. The layer is our own.
+//! first eight, they keep their place from frame to frame and fade before they leave; everything is relative to the eye. The layer is
+//! our own.
 
 mod choose;
 mod def;
 pub mod layer;
 mod settings;
 
-pub use choose::{Candidate, Choice, Drawn, MAX_SOURCES, PLUME_END, View, choose};
+pub use choose::{Candidate, Choice, Drawn, Held, MAX_SOURCES, PLUME_END, Steady, View, choose};
 pub use def::{HeatDef, KIND, Library, register_kinds};
 pub use settings::*;
 

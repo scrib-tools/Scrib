@@ -189,3 +189,76 @@ fn every_tunable_reaches_the_picture() {
     app.update();
     assert_eq!(picture(&app, camera), still);
 }
+
+/// Twelve fires around the eye's axis, all equally far: more than the list of eight holds.
+fn ring() -> (App, Entity, Vec<Entity>) {
+    let (mut app, camera, first) = app(Vec3::ZERO);
+    app.world_mut().despawn(first);
+    let fires = (0..12u8)
+        .map(|i| {
+            let at = Quat::from_rotation_y((f32::from(i) - 5.5) * 0.05) * Vec3::new(0.0, -2.0, -10.0);
+            app.world_mut().spawn((HeatSource::new(RecordId::new("fire")), Transform::from_translation(at))).id()
+        })
+        .collect();
+    tune(&mut app, "heat.enabled", "true");
+    (app, camera, fires)
+}
+
+/// Of more equal fires than the list holds, as many are there in full as it holds.
+#[test]
+fn a_ring_of_equal_fires_does_not_fade_out() {
+    let (mut app, camera, _) = ring();
+    for _ in 0..20 {
+        app.update();
+    }
+    assert_eq!(picture(&app, camera).unwrap().strengths(), [0.4; 8]);
+}
+
+fn frames(app: &mut App, n: usize) {
+    (0..n).for_each(|_| app.update());
+}
+
+/// Each camera has its own list; one that is gone, or all when the haze is off, leaves nothing behind.
+#[test]
+fn the_list_of_a_camera_goes_with_it() {
+    let (mut app, camera, _) = ring();
+    let lists = |app: &App| app.world().resource::<crate::gather::Lists>().0.len();
+    let same = app.world().get::<Camera>(camera).unwrap().clone();
+    let other = app.world_mut().spawn((Camera3d::default(), same, Msaa::Off, Transform::IDENTITY)).id();
+    app.update();
+    assert_eq!(lists(&app), 2);
+    app.world_mut().despawn(other);
+    app.update();
+    assert_eq!(lists(&app), 1);
+    tune(&mut app, "heat.enabled", "false");
+    assert_eq!(lists(&app), 0);
+}
+
+/// `heat.fade_s` and `heat.keep` change who is there and when: a fire comes nearer than the one with the only place.
+#[test]
+fn the_list_follows_its_tunables() {
+    let after = |tunables: &[(&str, &str)], far: f32| {
+        let (mut app, camera, fire) = app(Vec3::ZERO);
+        let near = app.world_mut().spawn((HeatSource::new(RecordId::new("fire")), Transform::from_xyz(1.0, -2.0, -40.0))).id();
+        tune(&mut app, "heat.max_sources", "1");
+        for (name, value) in tunables {
+            tune(&mut app, name, value);
+        }
+        tune(&mut app, "heat.enabled", "true");
+        app.world_mut().entity_mut(near).insert(Transform::from_xyz(1.0, -2.0, -far));
+        // 0.3 s: the default fade takes 0.5 s to go and 0.5 s to come.
+        frames(&mut app, 3);
+        assert_eq!(picture(&app, camera).unwrap().count(), 1);
+        app.world_mut().entity_mut(fire).insert(InheritedVisibility::HIDDEN);
+        // Whether the nearer one has the place in full: with the other gone nothing changes for it.
+        let had = picture(&app, camera);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+        app.update();
+        app.update();
+        picture(&app, camera) == had
+    };
+    assert!(!after(&[], 5.0), "still going");
+    assert!(after(&[("heat.fade_s", "0")], 5.0), "at once");
+    assert!(!after(&[("heat.fade_s", "0")], 9.0), "not visible enough to take the place");
+    assert!(after(&[("heat.fade_s", "0"), ("heat.keep", "0")], 9.0), "a little is enough");
+}
