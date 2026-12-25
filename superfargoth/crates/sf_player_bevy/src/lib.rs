@@ -26,6 +26,7 @@ mod body;
 pub mod drop;
 mod interact;
 mod pause;
+mod stand;
 #[cfg(test)]
 mod tests;
 
@@ -35,6 +36,7 @@ pub use interact::{
     ButtonEdges, InteractButtons, InteractKeys, InteractLatch, InteractListControls, InteractListOpen, LIST_CONTEXT, ListControl, RebindInteract, UseAction, UseControls, UseSecondaryAction,
     add_interact_controls, spawn_interact_controls,
 };
+pub use stand::{StandRoom, stand_place};
 pub use pause::{CursorHold, GAMEPLAY_GRAB, Hearing, MenuCursor, Standstill};
 
 /// The keymap actions that feed [`PlayerAction::Stick`]: four keys and a stick. One the keymap doesn't have binds nothing.

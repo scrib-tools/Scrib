@@ -647,6 +647,8 @@ rest-refused-enemies = You cannot rest with enemies nearby.
 rest-rest = Rest
 rest-wait = Wait
 rest-ok = OK
+rest-visitor-woke = Something wakes you.
+rest-visitor-came = Somebody comes near.
 rest-hours = { $hours ->
     [one] { $hours } hour
    *[other] { $hours } hours

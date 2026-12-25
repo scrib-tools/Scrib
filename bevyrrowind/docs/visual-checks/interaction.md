@@ -245,3 +245,10 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Reachable (headless, real install and bake): `mw_exterior_bevy` `level::street_life::tests::every_state_of_the_street_shows_its_gestures` (9 states, idles on and off, awake in the free camera) and `the_kit_offers_the_streets_states`.
 - Ask (yes/no): (1) In the rain, do the people in the open shiver or look up at the sky, while the two under the roof don't shiver? (2) Do the two at the fire turn to it and warm their hands? (3) Late, do people yawn or nod off, and in the morning, do they stretch? (4) Does every gesture start and end without a pop, and do the six look like different people rather than one film?
 - **PASS (owner 2026-12-08, 82ea55fe):** "everything was good. just one small issue": the NPC with a shield keeps it on his arm while he yawns, and it clips with his face (BG-261).
+
+### IN-NIGHT: something breaks off a night outside (`cargo dev scene level-night-camp`, 21:00, visitors switched on)
+- Kind: test scene (`levels/night-camp.ron`, kit `night-camp.kit.ron`), awaiting owner. Built: while the player sleeps somebody may come (`records/visitors.ron`): the sleep ends at that hour, a line says so, they stand 7 to 12 m off and attack. Off in the game (`rest.visitors.enabled`); the panel (Insert) has the switch and how often.
+- Do: pause menu, Rest / Wait, rest eight hours. Fight or run. Again; then with the switch off.
+- Ask (yes/no): (1) Do you see what woke you, and have time to draw your weapon? (2) Is it clear that your sleep was broken off, and what time it is? (3) With the switch off, do you sleep until morning?
+- Log: `visitors: ... after N h`.
+- Reachable (headless): `mw_rpg_bevy` `visitors_tests` (made-up creatures). Not tried: a real body from this placement, over an install.
