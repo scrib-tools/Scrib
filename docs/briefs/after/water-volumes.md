@@ -1,29 +1,25 @@
-# water-volumes: state (row of `NEXT.md`, claimed by lane tools)
+# water-volumes: state (row of `NEXT.md`, lane tools, branch `claude/after-water-volumes`)
 
-Branch `claude/after-water-volumes`, from `claude/after` ff42f4c8c. **Nothing is built, only read and designed** (25 December, 11:20 Bangkok). Spec: `superfargoth/docs/specs/water-volumes.md`.
-Order of the row: V1, V4, V5; V2 and V3 only after them. A hold is always dry; no wall of water through a hatch.
+**For the owner to try:** scene `level-raised-water`, switch "Raised water and dry room" on its panel (Insert): swim in a pool 5 m up, let the
+chute carry you down into the basin, dive to the orange room and walk in through its open door: dry floor, breath, clear sight.
 
-## What the code has
-- `sf_water/src/query.rs`: the hook for dry spaces exists (`DrySpaces`, `WorldspaceWater::set_dry_spaces`, asked first in `sample`); nobody implements it.
-- `WaterWorld::sample` gets the whole 3D point, but only dry spaces read its height. The camera (`sf_water/src/medium.rs`), buoyancy and `immersion` (the lowest point of the capsule's axis) pass a real one;
-  not checked for every other caller.
-- `swim` and `breathe` go through `immersion`, so a volume in the query should reach them without a change of theirs. To be proven by V4's tests.
-- `claude/after-water-host` moves a level's water into `sf_water_host_bevy` (`level.rs`, `tunables.rs`): wire V4 and V5 there. Merge `claude/after` once it is in; V1 does not wait for it.
+Built 25 December: V1 (shapes, query), V4 but `carry`, V5 as a level of its own. Spec with what was built otherwise and why:
+`superfargoth/docs/specs/water-volumes.md`; wiki `docs/wiki/engine/water-bodies.md`. CI never ran; nobody has seen it; no milliseconds.
 
-## Design for V1 (not compiled; decided by the agents, owner to confirm)
-1. New `sf_water/src/volume.rs`, our own maths, no port. A closed mesh: weld the points, every edge used an even number of times, else an error that says how many are open. An open sheet plus a depth: its copy
-   below, turned round, and walls along the edges used once.
-2. Keep the points turned into the world's axes about the volume's own origin and renew them when it moves; then every question is a vertical line. Point in triangle seen from above by the even-odd rule, each edge
-   worked out with its two points in one fixed order: a line through a shared edge then counts one of the two triangles, and the crossings of a closed mesh stay even. Do not skip upright triangles, it breaks that.
-3. One pass, no allocation: how many crossings lie above the point, the nearest above, the two nearest below. Odd above = inside (surface = nearest above, floor = nearest below); else over the volume, if the
-   nearest below is within `water.volume.reach`. A few cm of slack at the floor for a point that stands on it. Under a ceiling the ceiling is the surface: accepted.
-4. No `WaterShape::Volume`: `add_volume(body, shape, transform)` beside `add_network`, whose body's own shape is not read either. The spec's data section should then say so. Dry spaces: the same shape, behind `DrySpaces`.
-5. Who answers: dry space, then the highest surface among the volumes that hold the point; it beats the shore square, a network or the sea if it lies higher or its priority is higher (a pool on a hill inside the shore
-   square, a pool on a deck at sea). The spec's order has the square first, which would leave such a pool dry.
-6. `cover()` leaves volumes out: it is what is seen from above and drawn, that is V2.
-Tests by made-up names: the list in the spec's V1, a line exactly through an edge and a corner, a point under a raised pool (it is not under water).
+## What works
+- `sf_water/src/volume.rs`: closed meshes at any tilt and height, sheets closed by a depth, dry rooms; they can move (`place_volume`).
+- Level words `volumes`, `dry` (`sf_level/src/volumes.rs`): Box, Slope, Pipe, Mesh. One more needs: a line in the level file.
+- `sf_water_host_bevy/src/volumes.rs`: hands them to the water, draws the tops; both games call it. Switch `water.volume.enabled` (live; on, as
+  nothing exists until content names one), `water.volume.reach`.
+- Under water the look is now also that of a body drawn on its own mesh (`sf_water_bevy/src/medium.rs` `held_by`; before: the sea's).
 
-## Open
-- V1, V4 and V5 alone draw nothing: the owner would swim in water one cannot see. V5 needs at least the volume's own top as a mesh with the water material (the spec's exception for a stacked pool, part of V2).
-  Look in `sf_water_bevy/src/render.rs` and `rest.rs` how a body's own mesh is drawn today.
-- `level-coast` belongs to other lanes too: a small level of its own is safer (a raised pool, a tilted channel, a half-sunk hull with a dry hold, a pipe).
+## Tests
+TESTS
+
+## Known, not done
+- V3: a sea is drawn through a hold that is only half under it; the water outside an open door is not seen from inside (accepted default).
+- V2's raster: no foam or ripples round things in a volume. `carry` per volume (the current already carries swimmers and waders).
+- Nothing in the engine moves a volume with a ship yet; Morrowind's adapter for the reference mod's node names is not built.
+
+## Lines for the shared files
+- CHANGELOG: Water in any closed shape at any height and dry rooms under water: level words `volumes`, `dry`; scene `level-raised-water` (WA-48).
