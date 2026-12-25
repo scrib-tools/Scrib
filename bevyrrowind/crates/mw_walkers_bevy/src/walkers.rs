@@ -1232,6 +1232,8 @@ pub(crate) fn anim_params() -> AnimParamNames {
         speed: Some(gp::SPEED.into()),
         // A body that holds a facing while it moves (a chair pulled out) steps backward or sideways, as the player's.
         strafing: Some(gp::STRAFING.into()),
+        way_gone: Some(gp::WAY_GONE.into()),
+        way_left: Some(gp::WAY_LEFT.into()),
         // Turns in place on the hub idle: the unarmed stance (a drawn weapon turns over its Morrowind loop).
         turn_clips: Some(turn_clip_names()),
     }
@@ -1272,7 +1274,7 @@ pub fn add_body_tunables(app: &mut App) {
     let _ = app.add_tunable(&BODY_LEAN_SCALE).bind_resource(|b: &mut AnimBody, v| b.0.lean_scale = v);
 }
 
-/// The switches a graph file may name (`anim.gait.new_loops`; bound by `SfAnimPlugin`), for the game catalog.
+/// The switches a graph file may name (`anim.gait.new_loops`, `anim.steps.clip_parts`; bound by `SfAnimPlugin`), for the game catalog.
 pub const SWITCH_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::SWITCH_TUNABLES;
 
 /// The tunables of [`add_step_tunables`].

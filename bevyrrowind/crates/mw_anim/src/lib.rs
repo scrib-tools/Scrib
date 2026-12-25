@@ -24,7 +24,7 @@ pub mod text_keys;
 
 use mw_nif::anim::{Curve as NifCurve, Target, TransformTrack};
 use mw_nif::{Model, ModelError};
-use sf_anim::{AnimImporter, AnimSource, ClipRules, ImportError, RootMotionRules, SourceClip};
+use sf_anim::{AnimImporter, AnimSource, ClipRules, DistanceCurve, DistanceRules, ImportError, RootMotionRules, SourceClip};
 
 pub use report::{ReportOptions, report};
 pub use text_keys::{Group, Section, events, groups, loop_part};
@@ -129,6 +129,20 @@ pub fn root_motion_rules(group: &str, part: Option<&str>) -> RootMotionRules {
     } else {
         RootMotionRules::default()
     }
+}
+
+/// The way a loop part of a walk, run or sneak goes, as a curve ([`sf_anim::DISTANCE_CURVE`]) a graph can play it by: `"head"`
+/// is the way in, `"tail"` the way out. None for other parts and for groups whose parts are no steps (a jump, a knockout).
+pub fn distance_rules(group: &str, part: &str) -> Option<DistanceRules> {
+    // content: code (a file format: how a `.kf` names the groups of a gait, as `text_keys::loops_whole`)
+    const GAITS: [&str; 3] = ["walk", "run", "sneak"];
+    let curve = match part {
+        "head" => DistanceCurve::Start,
+        "tail" => DistanceCurve::Stop,
+        _ => return None,
+    };
+    let lower = group.to_ascii_lowercase();
+    GAITS.iter().any(|g| lower.starts_with(g)).then(|| DistanceRules::new(curve))
 }
 
 /// The cook rules of a group's clip: its default looping (the clip is

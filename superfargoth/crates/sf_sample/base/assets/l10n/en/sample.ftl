@@ -10,6 +10,15 @@ verb-locked = Locked
 verb-unlock = Unlock
 verb-take = Pick up
 verb-search = Search
+verb-steer = Take
+verb-raise-anchor = Raise or drop
+verb-hoist = Lower or raise
+verb-swing = Turn
+verb-let-go = Let go of
+ship-wheel = Wheel
+ship-anchor = Anchor
+ship-halyard = Sail
+ship-brace = Sail
 put-down = Put down
 search-found = You found:
 search-nothing = It is empty
@@ -247,6 +256,12 @@ goat-cora = That is my goat. It gives good milk.
 goat-stranger = Good day.
 goat-saw = I saw you kill my goat.
 goat-heard = { $teller } says you killed a goat.
+goat-news-saw = That stranger killed a goat. I saw it.
+goat-news-cora = That stranger killed my goat. I saw it.
+goat-news-heard = { $teller } says that stranger killed a goat.
+goat-news-answer = Then I will keep my eyes open.
+# What people say to one another, as the player reads it.
+chat-line = { $name }: { $words }
 
 # Playing together (the feature `net`).
 net-open = Others can join you now, on port { $port }.

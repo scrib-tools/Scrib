@@ -64,7 +64,9 @@ used objects ask too, each **off** by a switch of its own.
 - **Under water** (`in_water: true`, lit and plain cards only): it dims with its own depth and the water between it and the eye hides it (`shaders/water_update.wgsl`, in place of the air's
   fog); over the surface it is not drawn. Plays only while the eye is under (`EyeMedium`, `superfargoth/crates/sf_render_order_bevy/src/medium.rs`). Nothing asks for one yet (`water-below-life.md`).
 - **Falling leaves** (`fx.leaves.enabled`, off; `fall-leaves.md`): a record `sf.fx.shed` says what one kind of tree sheds, by wind, season and rain (`superfargoth/crates/sf_fx/src/shed.rs`).
-  Who knows trees lists their crowns in `SheddingCrowns` when `wanted` changes (`superfargoth/crates/sf_fx/src/crowns.rs`; nobody does yet); `superfargoth/crates/sf_weather_bevy/src/leaves.rs` asks for the nearest.
+  Who knows trees lists their crowns in `SheddingCrowns` when `wanted` changes (`superfargoth/crates/sf_fx/src/crowns.rs`): planted woods do (`superfargoth/crates/sf_bigworld_bevy/src/crowns.rs`, from the near trees' own tiles, while
+  `bigworld.mesh.enabled`), by a `ForestSheds` that says what each kind of tree sheds and how high the ground is. A level's `scatter` species names its record in `sheds`.
+  `superfargoth/crates/sf_weather_bevy/src/leaves.rs` asks for the nearest. Leaf and needle pictures: `superfargoth/tools/leaf_cards`.
 - **Light on `Lit` ones**, one sum per instance on the CPU: sun, moon, sky (`light_of`) and the point lights in reach (`lamp_light`, both
   `superfargoth/crates/sf_render_order_bevy/src/light.rs`). The sky's part is `SkyIrradiance` (same file), which
   `sf_sky_bevy` writes each frame from `SkyState::sky_irradiance`; the water's and the shore's spray read it too. Only without a told sky is it a

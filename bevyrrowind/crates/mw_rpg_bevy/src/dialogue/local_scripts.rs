@@ -539,10 +539,12 @@ pub(super) struct LocalScripts {
     /// Per holder, its scripted stacks and their scripts at the last [`Self::sync_stacks`]
     /// (absent: not synced since a clear or load).
     stacks: HashMap<u128, Held>,
-    /// Stack instances removed since the last [`Self::publish`].
+    /// Instances removed since the last [`Self::publish`].
     pub(super) gone: Vec<LocalKey>,
     /// The centre and radius the instances were last synced to.
     synced: Option<(RegionCell, u32)>,
+    /// What was taken or destroyed for good: no script of it runs, near or far ([`Self::set_removed`]).
+    removed: BTreeSet<u128>,
     /// `mw.script.active_radius`, in cells.
     pub(super) radius: u32,
 }
@@ -559,6 +561,7 @@ impl LocalScripts {
             stacks: HashMap::new(),
             gone: Vec::new(),
             synced: None,
+            removed: BTreeSet::new(),
             radius: mw_script::ACTIVE_RADIUS.default_value(),
         }
     }
@@ -603,6 +606,16 @@ impl LocalScripts {
         reports
     }
 
+    /// The placements taken or destroyed for good, in id order: their instances go, live and parked, and none starts until
+    /// they are put back. A hidden one is none of them: its script runs on.
+    pub(super) fn set_removed(&mut self, removed: impl Iterator<Item = u128> + Clone) {
+        if self.removed.iter().copied().eq(removed.clone()) {
+            return;
+        }
+        self.removed = removed.collect();
+        self.synced = None;
+    }
+
     /// The instances matched to the region around `centre` (`None`: unchanged): references that
     /// left are parked, ones that entered restored or started zeroed. Returns the restore
     /// reports, for the caller to log.
@@ -612,7 +625,14 @@ impl LocalScripts {
         if self.synced.as_ref().is_some_and(|(c, r)| c == centre && *r == self.radius) {
             return reports;
         }
-        let wanted = self.refs.region(centre, self.radius);
+        for &placement in &self.removed {
+            let key = LocalKey::Placement(placement);
+            if self.instances.remove(key) | self.parked.remove(&key).is_some() {
+                self.gone.push(key);
+            }
+        }
+        let mut wanted = self.refs.region(centre, self.radius);
+        wanted.retain(|placement, _| !self.removed.contains(placement));
         let leaving: BTreeSet<LocalKey> = self
             .instances
             .iter()

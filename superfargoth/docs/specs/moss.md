@@ -1,6 +1,6 @@
 # Moss on stones, walls and trunks
 
-Status 2026-12-25: slice 1 (rules, records) built; no shader, switch or scene yet (`docs/briefs/after/moss.md`). Switch `surface.moss.enabled` (off in the game), scene `level-moss`.
+Status 2026-12-25: slices 1 and 2 (rules, shader, switch) built; no scene and no look in the game yet (`docs/briefs/after/moss.md`). Switch `surface.moss.enabled` (off in the game), scene `level-moss`.
 Part of [surface-weather.md](surface-weather.md) "Shader integration": one more look in the cover layer, which never comes and goes with the weather.
 
 ## Goal
@@ -52,7 +52,8 @@ Pictures are read from above and from the stronger side, blended by the normal, 
 
 **Order and shading.** Base, moss, snow, ash, wet, puddles. Moss counts as porous, has no glints, moves no geometry. Past the look's detail only its mean colour is mixed in; the same for `CLASS_FAR`, so a rock does not change colour when its far form takes over.
 
-**Where not.** `CLASS_DYNAMIC` never. Statics include doors, dropped and held things: a mesh flag for "grows nothing", beside `MESH_FLAGS_TERRAIN_BLEND_BIT` in the `bevy_pbr` patch, set by the host on whatever can move. Leaves: only opaque materials take moss, not cut-out ones.
+**Where not.** `CLASS_DYNAMIC` never. What stands still is marked (`SurfaceGrowthReceiver`, `MeshFlags::SURFACE_GROWTH` in the `bevy_pbr` patch SW), not what moves: a forgotten mark leaves a wall
+bare instead of a door green. Leaves: only opaque materials take moss, not cut-out ones.
 
 **Ground.** The record field `ground_share` (0 to 1) scales the terrain's amount. At 1 there is no step where a stone meets the ground; below 1 the patch noise is shared, so the edge falls inside a patch.
 
