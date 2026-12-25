@@ -112,6 +112,8 @@ pub struct ListRow {
     pub chosen: bool,
     /// Nothing would come of it now: quiet, class `muted`. It can still be chosen: the app says why not.
     pub muted: bool,
+    /// What choosing this row does, for the line of keys, when it is not what the others do ([`ListScreenModel::act`]).
+    pub act: String,
     pub detail: ListDetail,
 }
 
