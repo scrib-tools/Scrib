@@ -908,15 +908,12 @@ fn foot_placement(
             let (velocity, acceleration) = (cx.inputs.velocity, cx.inputs.acceleration);
             let under = |at: Vec3| lift_at(leg, li, at, toe.map(|t| t + horizontal(at - f)), leg_reach).flatten().map(|(l, _)| l);
             let placed = step.advance((f, toe, rot), (velocity, acceleration, dt), under);
-            let y = match placed.air {
-                Some(_) => {
-                    st.height = Spring { value: placed.at.y - f.y, velocity: 0.0 };
-                    placed.at.y
-                }
-                None => {
-                    let ground = under(placed.at.with_y(f.y)).unwrap_or(st.height.value);
-                    f.y + st.height.update(ground, guards.foot_halflife, dt)
-                }
+            let y = if placed.air.is_some() {
+                st.height = Spring { value: placed.at.y - f.y, velocity: 0.0 };
+                placed.at.y
+            } else {
+                let ground = under(placed.at.with_y(f.y)).unwrap_or(st.height.value);
+                f.y + st.height.update(ground, guards.foot_halflife, dt)
             };
             let target = placed.at.with_y(y);
             (st.offset, st.offset_velocity) = (horizontal(target - f), Vec3::ZERO);

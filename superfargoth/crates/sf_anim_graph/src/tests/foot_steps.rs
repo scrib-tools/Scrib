@@ -48,15 +48,16 @@ fn rig() -> Rig {
         src.clips.insert(c.name.clone(), c);
     }
     let names = ["stride", "stand", "walk", "lifted"];
-    let mut transitions = String::new();
+    let mut transitions = Vec::new();
     for (i, to) in names.iter().enumerate() {
         for from in names.iter().filter(|n| *n != to) {
             let (lo, hi) = (i as f32 - 0.5, i as f32 + 0.5);
-            transitions += &format!(r#"(from: "{from}", to: "{to}", when: [Greater("to", {lo:?}), Less("to", {hi:?})], blend: Inertialize(0.15)),"#);
+            transitions.push(format!(r#"(from: "{from}", to: "{to}", when: [Greater("to", {lo:?}), Less("to", {hi:?})], blend: Inertialize(0.15))"#));
         }
     }
-    let states: String = names.iter().map(|n| format!(r#"(name: "{n}", node: "{n}"),"#)).collect();
-    let nodes: String = names.iter().map(|n| format!(r#""{n}": Clip(clip: "{n}"),"#)).collect();
+    let transitions = transitions.join(",");
+    let states = names.map(|n| format!(r#"(name: "{n}", node: "{n}")"#)).join(",");
+    let nodes = names.map(|n| format!(r#""{n}": Clip(clip: "{n}")"#)).join(",");
     let ron = format!(
         r#"(
     params: [(name: "to", kind: Float(0.0))],
@@ -193,7 +194,7 @@ fn without_the_switch_the_feet_glide_as_before() {
     let (plain, tuned) = (run(StepTuning::default()), run(StepTuning { on: false, min: 0.0, time: 1.0, height: 1.0, height_max: 1.0 }));
     assert!(plain.feet == tuned.feet && plain.stepped == 0);
     assert!(read(&plain.feet[29..80]).slid > 0.1, "what the steps are for");
-    assert!(run(ON).feet != plain.feet);
+    assert_ne!(run(ON).feet, plain.feet);
 }
 
 #[test]
