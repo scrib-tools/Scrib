@@ -1871,6 +1871,7 @@
         (
             name: "level-steps",
             level: "steps",
+            spec: "superfargoth/docs/specs/foot-steps.md",
             camera: "row",
             hour: 12.0,
             description: "Settle steps: four NPCs walk a short way and stop, over and over, at 1.0, 1.7 and 1.4 m/s and at a run; F11 takes the player onto the same floor. Insert opens the panel: the steps on or off, their time and lift. Cameras row, feet",
@@ -2044,6 +2045,7 @@
         (
             name: "level-stumble-lab",
             level: "stumble-lab",
+            spec: "superfargoth/docs/specs/stumble.md",
             hour: 12.0,
             flags: ["--weather", "clear", "--set", "body.stumble.enabled=true"],
             description: "Stumble lab: five people in a row, each pushed every 4 s, harder from left to right: stand, step, stumble, fall (cameras row, side)",
