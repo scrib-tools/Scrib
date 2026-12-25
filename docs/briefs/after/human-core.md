@@ -1,10 +1,10 @@
-# human-core (lane life), 25 December, about 13:20 Bangkok
+# human-core (lane life), 25 December, 12:45 Bangkok
 
 **For the owner:** nothing to see yet. The types of the adjustable human are there; the figure with sliders is the next slice.
 
 **Built** (`superfargoth/crates/sf_human`, spec `superfargoth/docs/specs/parametric-human.md`): `HumanModel`, `HumanShape`
 (= `sf_character::ShapeWeights`), `evaluate`, `add_shape`, `add_mix`, the cooked file `.sfhuman`, `sample::made_up()` (a human of a
-few dozen vertices with a real one's joint names: test on it). 10 tests, clippy clean on this crate. CI never ran.
+few dozen vertices with a real one's joint names: test on it). 10 tests, clippy clean on this crate, hakari clean; `cargo deny` not run (no new outside crate). CI never ran.
 
 **For the other rows**
 - measures: a named slider is a `Mix { name, parts }`; `evaluate` resolves it. rig: `Joint::rotation`, `twists`. peoples: `Shape` with
