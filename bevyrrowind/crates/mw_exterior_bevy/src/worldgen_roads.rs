@@ -17,7 +17,7 @@
 //! names its network in [`WorldgenRoad::source`] ([`GUIDE_SOURCE`], or the file's VFS path); a bad file is a warning
 //! naming it, and the others still draw.
 //!
-//! Not yet: bridge and causeway decks (the ribbon's spans are skipped, a later slice), and the ribbon does not
+//! A guide with a `bridges.toml` has decks where the ribbon stops ([`under_bridges`]); causeways have none yet. The ribbon does not
 //! follow a live `worldgen.filter` rebuild (it stays on the surface it was built on). `--off roads` (the app)
 //! leaves the roads out.
 //!
@@ -44,6 +44,8 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Source, Unit, def};
 use sf_world::WorldspaceId;
 use sf_world_bevy::{WorldspaceRegistry, to_grid};
+use sf_worldgen::bridges::BridgesFile;
+use sf_worldgen::water::GuideWater;
 use sf_worldgen::roads::{RibbonChunk, RibbonParams, RoadNetwork, Segment, ribbon};
 
 #[cfg(test)]
@@ -116,12 +118,26 @@ pub struct WorldgenRoad {
     pub segment: u32,
 }
 
+/// Shortens the guide's crossings to what its bridges cover (`sf_worldgen::bridges`; the bridges themselves come with the
+/// world's placements), so the ribbon runs up to each deck.
+fn under_bridges(network: &mut RoadNetwork, roads: &WorldgenRoads) -> sf_worldgen::Result<()> {
+    let Some(kinds) = BridgesFile::read(&roads.guide_dir)? else { return Ok(()) };
+    let water = GuideWater::read(&roads.guide_dir)?.unwrap_or_default();
+    kinds.build(network, &water, &|x, y| (roads.height)(x, -y));
+    Ok(())
+}
+
 /// The road networks to draw, in order: the guide's `roads.json` (when present), then every `*.json` of
 /// `roads.mod_roads_dir` in `vfs` (VFS path order). Unreadable or invalid files are skipped with a warning.
 pub fn networks(roads: &WorldgenRoads, vfs: Option<&Vfs>) -> Vec<(Arc<str>, RoadNetwork)> {
     let mut out = Vec::new();
     match RoadNetwork::read(&roads.guide_dir) {
-        Ok(Some(n)) => out.push((Arc::from(GUIDE_SOURCE), n)),
+        Ok(Some(mut n)) => {
+            if let Err(e) = under_bridges(&mut n, roads) {
+                warn!("worldgen roads: {}: {e}; its bridges are left out", roads.guide_dir.display());
+            }
+            out.push((Arc::from(GUIDE_SOURCE), n));
+        }
         Ok(None) => info!("worldgen roads: {} has no roads.json", roads.guide_dir.display()),
         Err(e) => warn!("worldgen roads: {}: {e}; skipped", roads.guide_dir.join("roads.json").display()),
     }
