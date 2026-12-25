@@ -42,7 +42,16 @@ towns, whether their names overlap on the panel, and the printed warnings. All n
 for four hours" (a parked patch, `WeatherState::park`), and a called strike takes the storm that drifts over its place. Saves: `sf/weather` is v3
 (parked patches), older saves open through a step; new golden `weather-v3.sfsave`. Green on the 25th: clippy of the five touched crates, the named tests of sf_weather, sf_weather_bevy, sf_weathermap_bevy, the saves and the lab level.
 
+**Which worlds feed the land to the weather** (owner's question, 12:15; read in the code, never run in a window):
+- A level with `climates` and a `relief` in its file: yes (`weather-lab`, tested).
+- Morrowind's island: yes, from its baked terrain (`strike_land.rs` `lay_under`). Needs the bake, so no test here has run it.
+- A generated world (`scene world-walk`): **half.** Its own baked terrain is what `strike_land.rs` reads, but the climate squares under it are still
+  Morrowind's regions (`WeatherSetup::raster`, built from the game's cells, `mw_environment_bevy/src/weather.rs`), and so is the raster's extent.
+- One mechanism, two worlds: test `each_worlds_own_land_steers_the_same_weather` (`sf_weather/src/tests/land.rs`).
+
 **Next:**
+0. **First: a generated world's own climates.** `WeatherSetup` takes a raster from the world's pack instead of the game's cells, as `draw` does for a level;
+   `sf_worldgen/src/climate.rs` has the climate per place; which of its climates is which weather record belongs in a text file. Test on a small made-up pack.
 1. The laptop starts `level-weather-lab` once and reads the log (visual-checks WE-27).
 2. **What people say follows the weather**: a fact `world.weather` for rule files. The key is known (`sf_rpg/src/rules/facts.rs`), nobody answers it (looked at on the
    25th, nothing built). It has to be the weather over the player, patches included (`WorldWeatherMap::under_patches`), not the region's own.

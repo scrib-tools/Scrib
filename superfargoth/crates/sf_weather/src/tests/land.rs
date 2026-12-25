@@ -137,3 +137,22 @@ fn what_the_table_costs() {
         println!("{side} squares a side: {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
     }
 }
+
+/// Two worlds with the same weather records and seed, one with its ridge in the west and one in the east: the rain leans on
+/// each world's own ridge.
+#[test]
+fn each_worlds_own_land_steers_the_same_weather() {
+    let world = |ridge_x: f64| {
+        let (mut b, mut r) = island(0.0, RAIN, false);
+        #[allow(clippy::cast_possible_truncation)]
+        r.set_heights(|p| if p.x.abs() < 5000.0 && p.y.abs() < 4000.0 { (10.0 + TOP_M * (1.0 - (p.x - ridge_x).abs() / FOOT_M).max(0.0)) as f32 } else { 0.0 });
+        assert!(b.set_moving(Some(&r)));
+        b
+    };
+    let (west, east) = (world(-2500.0), world(2500.0));
+    // Behind the western ridge, and before the eastern one.
+    let [lee_west, lee_east] = [&west, &east].map(|b| over(b, "shower", -2300.0, -1300.0));
+    let [foot_west, foot_east] = [&west, &east].map(|b| over(b, "shower", 1500.0, 2300.0));
+    println!("behind the western ridge: {lee_west:.3}, the same place in the other world {lee_east:.3}; before the eastern ridge {foot_east:.3}, other world {foot_west:.3}");
+    assert!(lee_east > 1.2 * lee_west && foot_east > 1.2 * foot_west);
+}
