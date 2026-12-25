@@ -5,6 +5,7 @@
 //! What the old head does not say stays the average person's, and [`Likeness::sure`] tells how much it said.
 
 mod colours;
+mod fitted;
 mod likeness;
 mod old;
 pub(crate) mod page;
@@ -13,11 +14,14 @@ mod rule;
 mod solve;
 
 #[cfg(test)]
+mod fitted_tests;
+#[cfg(test)]
 mod tests;
 
+pub use fitted::{FittedHead, FittedHeadError};
 pub use likeness::Likeness;
 pub use old::{OldHead, OldHeadError, Picture};
 pub use page::{PageRow, page};
 pub use picture::{Shot, view};
-pub use rule::{ColourRule, FACE_RECORDS, FaceRule, Mark, Marks, Place, Step, ViewRule, apply_face_records, register_face_kinds, rule_of};
+pub use rule::{ColourRule, FACE_RECORDS, FaceRule, FittedRule, Mark, Marks, Place, Step, ViewRule, apply_face_records, register_face_kinds, rule_of};
 pub use solve::{FitError, Fitter};

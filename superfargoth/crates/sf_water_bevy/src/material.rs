@@ -209,6 +209,9 @@ pub struct WaterParams {
     /// The look of the held water the ocean draws from the map (`water.join.look`, BG-350), as one entry of `looks`; its
     /// last number 1 = on. All 0 on every other body.
     pub held_look: [Vec4; 3],
+    /// The light through the crests (`CrestLightSettings::slots`): (strength; 1 / a full crest's height, 1/m; 1 / the pinch of a
+    /// breaking crest; how narrow round the sun, 0 = off).
+    pub crest_light: Vec4,
 }
 
 /// The water draw's pipeline key: which vertex path (`WATER_MESH`: a host mesh body,

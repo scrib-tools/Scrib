@@ -10,6 +10,7 @@ Kit(
       Slider( id: "near", label: "A foot nearer than this stays", tunable: "anim.steps.min_m", min: 0, max: 0.3, step: 0.01, unit: "m" ),
       Toggle( id: "start", label: "Set off on the nearer foot", tunable: "anim.steps.start_phase" ),
       Toggle( id: "parts", label: "First and last step from the walk's own clip", tunable: "anim.steps.clip_parts" ),
+      Slider( id: "fit", label: "Strides change by at most this before a stop", tunable: "anim.steps.fit_pace", min: 0, max: 0.3, step: 0.02 ),
     ]),
   ],
   checks: [

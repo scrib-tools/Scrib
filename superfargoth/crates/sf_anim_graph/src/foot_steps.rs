@@ -79,8 +79,17 @@ pub const STEPS_START_SWING: Def<f32> = def!(float "anim.steps.start_swing" = 0.
     .net(Net::Presentation)
     .lifetime(Lifetime::Live);
 
+/// `anim.steps.fit_pace`: [`StepTuning::fit_pace`].
+pub const STEPS_FIT_PACE: Def<f32> = def!(float "anim.steps.fit_pace" = 0.12)
+    .range(0.0, 0.3)
+    .help("How much longer or shorter the strides before a stop may get so that the walk's own last step fits (0: never; needs anim.steps.clip_parts)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
 /// The settle steps' live tunables (`anim.steps.*`).
-pub const STEP_TUNABLES: &[&dyn AnyDef] = &[&STEPS_ON, &STEPS_MIN, &STEPS_TIME, &STEPS_HEIGHT, &STEPS_HEIGHT_MAX, &STEPS_START_PHASE, &STEPS_START_SWING];
+pub const STEP_TUNABLES: &[&dyn AnyDef] = &[&STEPS_ON, &STEPS_MIN, &STEPS_TIME, &STEPS_HEIGHT, &STEPS_HEIGHT_MAX, &STEPS_START_PHASE, &STEPS_START_SWING, &STEPS_FIT_PACE];
 
 /// [`STEP_TUNABLES`] as set now. Lengths are meters of the unscaled skeleton.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,6 +106,8 @@ pub struct StepTuning {
     pub start_phase: bool,
     /// What a foot in the air counts there against one on the ground.
     pub start_swing: f32,
+    /// The most the pace of a gait's cycle changes on the way to a known stop, for the feet its last step needs (`GraphInstance`, `parts`).
+    pub fit_pace: f32,
 }
 
 impl Default for StepTuning {
@@ -109,6 +120,7 @@ impl Default for StepTuning {
             height_max: STEPS_HEIGHT_MAX.default_value(),
             start_phase: STEPS_START_PHASE.default_value(),
             start_swing: STEPS_START_SWING.default_value(),
+            fit_pace: STEPS_FIT_PACE.default_value(),
         }
     }
 }
