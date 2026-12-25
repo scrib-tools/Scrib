@@ -1618,7 +1618,7 @@ fn sample_swell() -> LocalSwell {
     // One component: k slightly off the axes so both slopes move, amplitude 0.4 m, travelling some way off the axes.
     wave[0] = [0.05, 0.02, 0.7, 0.3];
     amp[0] = [0.4, 0.2, 0.8, 0.6];
-    LocalSwell { at: Vec2::new(10.0, -4.0), ex: Vec2::X, ez: Vec2::Y, domain: 72.0, shelf: 2.4, far: 9.9, reach: 0.0, wave, amp, heading: [0.8, 0.6] }
+    LocalSwell { at: Vec2::new(10.0, -4.0), ex: Vec2::X, ez: Vec2::Y, domain: 72.0, shelf: 2.4, far: 9.9, reach: 0.0, wave, amp, heading: [0.8, 0.6], even: false }
 }
 
 /// Sea state at the rim: beyond the rim the height follows the depth-limited envelope, 1 at the rim, the plain shoaling
