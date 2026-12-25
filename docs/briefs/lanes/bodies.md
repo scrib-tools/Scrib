@@ -4,6 +4,8 @@
 
 # Lane `bodies`: bodies react
 Goal: A shove, a fall, an arrow, a slope: people stumble, catch themselves, get knocked down and stand up again.
+**25th 18:55, the owner's answers, before anything else** (`OWNER-1800.md` 25, 34, 41). Stumble: look A, "but that should be done via Delirium". `stumble.md` says Delirium is too dear for a street and leaves it out: the owner overrules that. So the steps of a stumbling body come from Delirium's own balance (`mw_delirium`, `bevyrrowind/vendor/delirium`), for the few bodies that stumble now, with a declared limit of how many at once; your computed steps stay only as the fallback, for a build without the `delirium` feature and for bodies over the limit. Rewrite that part of the spec first. Whole and compiling into `claude/after` by 20:45, else on your branch with a handoff that says what is left. Knockdown: quick (B), roll away while down. Brushing: A.
+
 Read: `superfargoth/docs/specs/delirium-reactions.md`, `physics.md`, `physics-fix-plan.md`, `combat-hit-feel.md`, `docs/ledger/{physics,animation}.md`. Never build with `delirium` code of a GPL-3.0-only kind outside its feature. Lane `combat` owns the numbers of a fight.
 Rows: `bodies-stumble` (D5 on) - `bodies-knockdown` (down, how long, up by the side they lie on) - `bodies-crowd` (people brush past each other) - `hit-host`.
 

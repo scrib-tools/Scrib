@@ -14,3 +14,9 @@ Their words win over the page and your spec; the spec's part "Owner" gets them. 
 - 23 rapids: C (standing waves AND spray); a swimmer is only carried.
 - 24 wading: B (rings when slow, water thrown when fast) PLUS the spray of C; a fast river foams round standing legs: yes.
 - 32 under water: B (living water); bubbles faster as air runs out: yes; for the player and other people, not animals.
+- 25 stumble: A (steady), "but that should be done via Delirium": the steps come from Delirium, not from clips or hand-made poses. The player too, only by a real blow.
+- 34 knockdown: B (QUICK: up again at once, not by the blow); rolling away while down: yes.
+- Prop remake: "Remade props" is on by default in our own Scrib once the three test models, then the full set, passed the owner's look and the frame cost is measured; off until then. Lamps and candles that stay on the old model: a list for the owner.
+- 26 foot steps: C (clips where they fit, small computed steps for the rest); the player's own character does NOT stop more slowly.
+- 41 brushing past: A (natural); the player is pushed a little too; running somebody over is only an angry word, no offence.
+- 37 archers and mages in cover: B (each alone behind something near, steps out to shoot); easy to flush out; driven out three times: stand and fight.
