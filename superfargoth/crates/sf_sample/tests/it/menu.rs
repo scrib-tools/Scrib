@@ -73,7 +73,8 @@ impl Run {
         let shut: Vec<_> = world.resource::<Doors>().iter().map(|(p, d)| (p, d.state.open)).collect();
         let mut bodies: Vec<_> = world.query::<(&Transform, &Combatant)>().iter(world).map(|(t, c)| format!("{:.1} {:?}", t.translation, c.fighter.vitals)).collect();
         bodies.sort();
-        let people: Vec<_> = world.query::<(&Standing, &Transform)>().iter(world).map(|(p, t)| format!("{} {:.2}", p.id, t.rotation)).collect();
+        let mut people: Vec<_> = world.query::<(&Standing, &Transform)>().iter(world).map(|(p, t)| format!("{} {:.2}", p.id, t.rotation)).collect();
+        people.sort();
         // As a save holds it: the quest log's revision is another number in every game and no part of what is played.
         let story = sf_save::encode(&story);
         format!("{feet:.1} {things:?} {story:?} {lit:?} {shut:?} {bodies:?} {people:?}")
