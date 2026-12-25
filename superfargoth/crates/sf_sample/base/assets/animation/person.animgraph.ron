@@ -1,0 +1,40 @@
+// Which clip of models/person.glb plays when (format: superfargoth/docs/specs/animation.md; read at the start).
+// The game sets `speed` (m/s over the ground), `air` (it falls or jumps) and `swim`. One more clip: a line in `clips`, a node, a state.
+(
+    params: [
+        (name: "speed", kind: Float(0.0)),
+        (name: "air", kind: Bool(false)),
+        (name: "swim", kind: Bool(false)),
+    ],
+    clips: {
+        "stand": "Idle_Loop",
+        "walk": "Walk_Loop",
+        "jog": "Jog_Fwd_Loop",
+        "sprint": "Sprint_Loop",
+        "fall": "Jump_Loop",
+        "tread": "Swim_Idle_Loop",
+        "swim": "Swim_Fwd_Loop",
+    },
+    nodes: {
+        // `at`: how fast the clip itself goes. Between two of them both play, in step.
+        "ground": BlendSpace1D(x: "speed", smoothing: 0.08, samples: [
+            (clip: "stand", at: 0.0), (clip: "walk", at: 0.97), (clip: "jog", at: 5.36), (clip: "sprint", at: 8.25),
+        ]),
+        "air": Clip(clip: "fall"),
+        "water": BlendSpace1D(x: "speed", smoothing: 0.15, samples: [(clip: "tread", at: 0.0), (clip: "swim", at: 2.18)]),
+        "body": StateMachine(
+            states: [(name: "ground", node: "ground"), (name: "air", node: "air"), (name: "water", node: "water")],
+            transitions: [
+                (from: "*", to: "water", when: [IsTrue("swim")], blend: Inertialize(0.3)),
+                (from: "water", to: "ground", when: [IsFalse("swim"), IsFalse("air")], blend: Inertialize(0.3)),
+                (from: "water", to: "air", when: [IsFalse("swim")], blend: Inertialize(0.2)),
+                // A step down is no fall.
+                (from: "ground", to: "air", when: [IsTrue("air"), StateTime(0.1)], blend: Inertialize(0.2)),
+                (from: "air", to: "ground", when: [IsFalse("air")], blend: Inertialize(0.15)),
+            ],
+        ),
+    },
+    layers: [(node: "body")],
+    // The clips' pace follows the speed, so that the feet do not slide.
+    procedural: [SpeedMatch()],
+)

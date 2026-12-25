@@ -33,6 +33,14 @@ synthetic and app tests cover selection, timing and routing (`mw_audio` voice te
   character (a hybrid); research and pick in `audio` spec before changing.
 - Status: known bug (owner pass 2026-10-30).
 
+### AU-10: Feet sound by the ground (`scene level-step-sounds`, with `--sound`)
+- Kind: test level. Strips to walk on: wood on the left, the bare floor, stone, metal on the right; at their end blocks of 0.5, 1.5 and 3 m to
+  jump from. Panel (Insert): on / off, how loud, how far. In the game: console `audio.step.enabled true`, then walk into water and swim.
+- Asks: does each strip sound like what it is made of; is a run louder than a walk, a high jump harder than a low one; does anything sound twice?
+- Log: `audio: cue step_ground_wood -> ...`, `audio: cue defaultland -> ...`; `sf.audio.step names sounds that are not there` if one is missing.
+- Reach: `step_sounds_tests` (scene, switch, panel, grounds), `mw_audio_bevy` `step_tests` (what plays when). Not checked: the sounds.
+- Status: awaiting owner.
+
 ### AU-9: Things sound when they hit something (`scene level-impact-sounds`, with `--sound`)
 - Kind: test level. In front of you a table with a tankard, a book, a hammer and a bottle; right of it a wooden and a metal box; a wall
   behind. Look at a thing, choose Carry, throw it at the wall with the attack button or put it down with guard. Walk into the boxes. Open

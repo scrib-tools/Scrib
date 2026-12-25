@@ -1,0 +1,61 @@
+// A thief's evening (superfargoth docs/specs/crime.md, crime-locks.md; visual check LW-10; controls break-in.kit.ron): a guard
+// under a street lamp, a trader behind his counter, a back room he cannot see into, with a way in from behind the house.
+// Everything in the house is the trader's (`kept`). The guard's law holds here; a sentence is served in the pen on the right.
+// Meters, y up, x east, z south; `at` = footprint center at the bottom; yaw 0 faces north.
+// Open with `bevyrrowind scene level-break-in`, then F11 drops the player under the camera.
+(
+    name: "break-in",
+    description: "A trader's house at night with a locked chest in the back room, a guard under a lamp, a passer-by, and a pen that is the jail",
+    hour: Some(22.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "start", eye: (0.0, 1.7, 18.0), target: (0.0, 1.2, 0.0)),
+        (name: "back-room", eye: (4.5, 1.7, -12.0), target: (4.5, 0.6, -6.0)),
+        (name: "overview", eye: (22.0, 20.0, 22.0), target: (0.0, 0.0, 0.0)),
+    ],
+    player_items: [("pick_journeyman_01", 3), ("gold_001", 500), ("iron dagger", 1)],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 18.0)),
+        (name: "guard", at: (8.0, 0.0, 9.0), yaw: 90.0),
+        (name: "trader", at: (-2.0, 0.0, -4.0), yaw: 180.0),
+        (name: "passer-by", at: (-9.0, 0.0, 9.0), yaw: -90.0),
+        (name: "jail", at: (17.0, 0.0, -6.0), yaw: 180.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (50.0, 50.0)), at: (0.0, 0.0, 0.0)),
+        // The house: a door gap in the south, a second one behind, in the back room.
+        (name: "wall-south-w", shape: Box(size: (5.0, 3.0, 0.3)), at: (-3.5, 0.0, 2.0), material: Grey),
+        (name: "wall-south-e", shape: Box(size: (5.0, 3.0, 0.3)), at: (3.5, 0.0, 2.0), material: Grey),
+        (name: "wall-west", shape: Box(size: (0.3, 3.0, 10.0)), at: (-6.0, 0.0, -3.0), material: Grey),
+        (name: "wall-east", shape: Box(size: (0.3, 3.0, 10.0)), at: (6.0, 0.0, -3.0), material: Grey),
+        (name: "wall-north-w", shape: Box(size: (9.5, 3.0, 0.3)), at: (-1.25, 0.0, -8.0), material: Grey),
+        (name: "wall-north-e", shape: Box(size: (0.8, 3.0, 0.3)), at: (5.6, 0.0, -8.0), material: Grey),
+        (name: "back-room", shape: Box(size: (0.3, 3.0, 6.0)), at: (2.0, 0.0, -5.0), material: Grey),
+        (name: "counter", shape: Box(size: (4.0, 1.0, 0.7)), at: (-2.0, 0.0, -2.0), material: Orange, surface: Some("wood")),
+        // Shade to wait in, between the guard and the way behind the house.
+        (name: "crates", shape: Box(size: (1.5, 1.8, 3.0)), at: (9.5, 0.0, 1.0), material: Orange),
+        (name: "lamp-post", shape: Cylinder(radius: 0.08, height: 3.1), at: (9.5, 0.0, 9.0), material: Dark, collide: false),
+        (name: "lamp-arm", shape: Box(size: (0.6, 0.06, 0.06)), at: (9.25, 3.0, 9.0), material: Dark, collide: false),
+        // The pen: open to the south.
+        (name: "pen-north", shape: Box(size: (6.0, 2.5, 0.3)), at: (17.0, 0.0, -9.0), material: Blue),
+        (name: "pen-west", shape: Box(size: (0.3, 2.5, 6.0)), at: (14.0, 0.0, -6.0), material: Blue),
+        (name: "pen-east", shape: Box(size: (0.3, 2.5, 6.0)), at: (20.0, 0.0, -6.0), material: Blue),
+    ],
+    actors: [
+        (id: "imperial guard", spawn: "guard", ai: true),
+        (id: "arrille", spawn: "trader", ai: true),
+        (id: "elone", spawn: "passer-by", ai: true),
+    ],
+    placed: [
+        (id: "light_de_streetlight_01", at: (9.0, 3.0, 9.0)),
+        // Under the trader's eyes; the sword is worth enough for an arrest (`crime.law.arrest_from`).
+        (name: "counter-sword", id: "iron claymore", at: (-2.8, 1.0, -2.0), yaw: 90.0, stands: true, kept: (owner: "trader")),
+        (name: "counter-cup", id: "misc_com_redware_cup", at: (-1.2, 1.0, -2.0), stands: true, kept: (owner: "trader")),
+        // Out of his sight.
+        (name: "strongbox", id: "com_chest_01", at: (4.8, 0.0, -5.0), yaw: -90.0, stands: true, kept: (owner: "trader", lock: 10)),
+        (name: "armour", id: "iron_cuirass", at: (3.2, 0.0, -6.8), stands: true, kept: (owner: "trader")),
+        // What a guard takes back goes in here.
+        (name: "evidence", id: "com_chest_01", at: (19.0, 0.0, -7.5), stands: true),
+    ],
+    law: (authority: "imperial", jail: "jail", evidence: "evidence"),
+)

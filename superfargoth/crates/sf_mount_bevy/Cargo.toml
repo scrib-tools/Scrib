@@ -1,0 +1,47 @@
+[package]
+name = "sf_mount_bevy"
+description = "Mounts in the running world: the body of an animal one rides, on the fixed tick, getting on and off, the rider carried on its back, and a plain stand-in"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_asset.workspace = true
+bevy_camera.workspace = true
+bevy_color = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_log.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_mesh.workspace = true
+bevy_pbr.workspace = true
+bevy_shape.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+sf_action.workspace = true
+# The rider: its command, its body carried on the mount's back.
+sf_action_bevy.workspace = true
+sf_controller.workspace = true
+sf_coords.workspace = true
+sf_interaction.workspace = true
+# Getting on is an approved use of the mount.
+sf_interaction_bevy.workspace = true
+sf_mount.workspace = true
+sf_records.workspace = true
+sf_tunables_bevy.workspace = true
+sf_world.workspace = true
+sf_world_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy = { workspace = true, features = ["3d"] }
+sf_ids.workspace = true
+sf_script_bevy.workspace = true
+smallvec.workspace = true
+
+[lints]
+workspace = true

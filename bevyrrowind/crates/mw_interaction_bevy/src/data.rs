@@ -160,7 +160,12 @@ pub(crate) fn vocabulary(world: &World) -> Vocabulary {
 /// The object-use table (`sf.interact.use` and its kinds, OU1) and the activities over it (`sf.interact.activity`) are rebuilt from the same db each time, over the
 /// same vocabulary, and logs its own skipped rows when it changed (`ObjectUseChanged`).
 pub fn rebuild(world: &mut World, db: &RecordDb) -> bool {
-    let base = world.get_resource::<PackVocabulary>().map(|v| v.0.clone()).unwrap_or_default();
+    let mut base = world.get_resource::<PackVocabulary>().map(|v| v.0.clone()).unwrap_or_default();
+    // What an object carries in the world that reacts is a tag of it (`sf_burning_things_bevy`): to ask for, not to set.
+    for (_, state) in db.iter::<sf_effects::StateData>() {
+        base.owned.insert(TagId::of(state.tag.as_str()));
+        base.tags.insert(state.tag.as_str().to_owned());
+    }
     let changed = rebuild_interaction_data(world, db, &base);
     crate::links::check_refs(world, db);
     if changed {
