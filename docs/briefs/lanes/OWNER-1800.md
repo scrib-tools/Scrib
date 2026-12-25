@@ -1,4 +1,4 @@
-# Owner's answers, 2026-12-25 from 18:00 (asked one by one; grows until about 19:00, read it again at each slice)
+# Owner's answers, 2026-12-25 from 18:00 (asked one by one; complete at 19:12)
 Their words win over the page and your spec; the spec's part "Owner" gets them. The number is the page's; build yours first, for the 21:30 batch (into `claude/after` whole and compiling by 20:10). What the option needs and is not done by then: say so in the handoff, do not half-merge.
 - 10 huggingface.co for the cloud sessions: YES.
 - 42 memory run, about 20 minutes, only when they do not play: YES.
@@ -24,3 +24,7 @@ Their words win over the page and your spec; the spec's part "Owner" gets them. 
 - 35 bridges in made-up worlds: C (by road and river: planks for a path, stone for a big road over a wide river); railings only where a fall would hurt.
 - 44 houses in made-up worlds: POSTPONED: "don't spend any tokens in this, it's just placeholder". STOP the work now; the grey blocks stay, spec and page stay as they are. When it is taken up one day: you can go in, no loading screen.
 - 33 mod parts: C (one row per mod that opens and shows its parts); RAR: TRY THE YOUNG READER (its licence must fit deny.toml; a file it cannot read is named in plain words, never half unpacked); a mod for the old script extender: OFF until the player confirms, after the warning.
+- 40 typing with a controller: A (keyboard on the screen, ON now); letter order is a choice in Options: QWERTY, AZERTY, ABC.
+- 28 people of the starter game: A now (plain figure), C (adjustable human) later.
+- 7 eyes of the new humans: a little brighter, so they read from across a room.
+- 1 golden frames: "Closest" (and its black and white form) MAY go into the public project; our own drawing only, no file of Morrowind's.
