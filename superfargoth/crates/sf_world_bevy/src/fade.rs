@@ -199,6 +199,26 @@ impl FadeTransition {
         Self { phase: FadePhase::Out { t: 0.0, travel: None }, ..Self::default() }
     }
 
+    /// At full black since `waited` seconds, on the way to `to`. For tests of what a long hold shows, in apps without its systems.
+    #[must_use]
+    pub fn held(traveler: Entity, to: Location, waited: f32) -> Self {
+        let phase = FadePhase::Hold { waited, frames: 0, traveler, to, ready: None, cells_at: None, precompile: false };
+        Self { phase, ..Self::default() }
+    }
+
+    /// Where a journey leads that has held the screen black for `after` seconds or more: time to tell the player that it loads.
+    pub fn long_wait(&self, after: f32) -> Option<&Location> {
+        match &self.phase {
+            FadePhase::Hold { waited, to, .. } if *waited >= after => Some(to),
+            _ => None,
+        }
+    }
+
+    /// Nothing of the world is seen: full black, whatever lies on it.
+    pub fn is_black(&self) -> bool {
+        matches!(self.phase, FadePhase::Hold { .. } | FadePhase::Cut)
+    }
+
     /// Keeps the screen black one more frame (call each frame, before
     /// [`crate::StreamingSystems::Transition`], while something the arrival
     /// needs isn't ready: shadow maps, GPU caches). Honoured only during the

@@ -18,6 +18,13 @@ pub const PRECOMPILE_MAX_S: Def<f32> = def!(float "stream.warmup.precompile_max_
     .help("Longest the first loading screen waits for the pipeline catalog; what is left compiles in the background")
     .source(Source::Measured("docs/ledger/perf.md 2026-12-06 BG-230: ~350 pipelines at 9-14 compiles/s cold = 25-40 s on the 4060 laptop; 3x margin"));
 
+/// `stream.fade.words_after_s`: how long a journey may hold the screen black before the player is told that it loads.
+pub const WORDS_AFTER_S: Def<f32> = def!(float "stream.fade.words_after_s" = 1.0)
+    .range(0.0, 60.0)
+    .unit(Unit::Seconds)
+    .help("How long the screen stays black between two places before the loading words and the bar show; short holds show none")
+    .source(Source::Guess);
+
 /// `stream.warmup.play_in_flight`: background (catalog) pipeline compiles in flight at once after
 /// the reveal, on Bevy's async-compute threads.
 pub const PLAY_IN_FLIGHT: Def<u32> = def!(count "stream.warmup.play_in_flight" = 1)

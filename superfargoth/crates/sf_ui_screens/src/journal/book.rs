@@ -32,9 +32,9 @@ const MARGIN: Val = Val::Percent(2.5); // tunables: const (layout)
 /// The screen's book, in shares of the screen's height, and never wider than the screen.
 const BOOK_WIDTH: Val = Val::Vh(122.0); // tunables: const (layout)
 const BOOK_MAX_WIDTH: Val = Val::Vw(96.0); // tunables: const (layout)
-/// Around the screen's book; the lower one is the room of the line of buttons.
+/// Around the screen's book; the lower one is the room of the line of buttons, which grows with the text.
 const EDGE: Val = Val::Vh(3.0); // tunables: const (layout)
-const BELOW: Val = Val::Px(64.0); // tunables: const (layout)
+const BELOW: Val = text_px(64.0); // tunables: const (layout)
 /// One line of buttons.
 const FOOT_PX: f32 = 36.0; // tunables: const (layout)
 /// The two bodies are as wide, but each edge is rounded by itself: lines are cut for a width both have.
