@@ -9856,7 +9856,6 @@ dependencies = [
  "sf_anim",
  "sf_base",
  "sf_character",
- "sf_damage",
  "sf_model",
  "sf_records",
  "sf_tunables",
