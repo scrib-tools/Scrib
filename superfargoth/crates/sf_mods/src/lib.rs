@@ -26,7 +26,7 @@ mod repo;
 mod report;
 
 pub use adapter::{ContentAdapter, ModFiles, RecordCx, RecordFileError};
-pub use archive::{is_any_archive, is_archive, unpack};
+pub use archive::{is_archive, unpack};
 pub use hot::HotReloadPlan;
 pub use list::{AddedMods, ModChanges, ModList, ModRow, add_archives, add_mods, is_numbered};
 pub use load::{LoadTimings, LoadedMod, LoadedProfile, ScriptPlan, load_profile};

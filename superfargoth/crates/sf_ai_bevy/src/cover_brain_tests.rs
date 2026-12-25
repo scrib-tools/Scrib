@@ -180,6 +180,35 @@ fn the_real_brain_goes_behind_the_wall_and_shoots_from_beside_it() {
     assert!(rounds >= 3, "{rounds} times out and back in 30 s");
 }
 
+/// At its place it comes to rest: once there, it leaves neither its hide nor the place beside it before it means to.
+#[test]
+fn an_archer_stands_still_where_it_hides_and_where_it_shoots_from() {
+    let (mut app, _) = yard(&[block(9.0, 8.0, 11.5, 8.4, 2.5)]);
+    let e = archer(&mut app, 2, Vec3::new(7.0, 0.0, 12.0));
+    let (mut was, mut there, mut stays, mut off) = (None, false, 0, 0.0_f32);
+    watch(&mut app, &[e], 1800, |app, _, n| {
+        if n.phase != was {
+            (was, there) = (n.phase, false);
+        }
+        let Some(place) = app.world().get::<AiCover>(e).and_then(AiCover::place) else { return };
+        let goal = match n.phase {
+            Some(CoverPhase::Hidden) => place.hide,
+            Some(CoverPhase::Out) => place.out,
+            _ => return,
+        };
+        let d = feet(app, e).with_y(0.0).distance(WorldPos::ORIGIN.delta_f32(goal).with_y(0.0));
+        if !there && d <= 0.2 {
+            (there, stays) = (true, stays + 1);
+        }
+        if there {
+            off = off.max(d);
+        }
+    });
+    println!("{stays} stays, at most {off} m off");
+    assert!(stays >= 4, "{stays} times at its place in 30 s");
+    assert!(off <= 0.35, "{off} m away from a place it had reached");
+}
+
 /// Two walls, four archers, two tokens: each gets its turn, and no two have the same place.
 #[test]
 fn four_archers_share_the_walls_and_the_tokens() {
