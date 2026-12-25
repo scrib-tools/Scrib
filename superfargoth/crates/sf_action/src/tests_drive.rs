@@ -67,7 +67,7 @@ impl Sim {
             grounded: self.grounded,
             vertical_speed: self.v.y,
             planar_speed: Vec2::new(self.v.x, self.v.z).length(),
-            wall: (at(self.wall, self.pos.z) && self.pos.x < 0.5 && !self.grounded).then_some(WallSense { normal: Vec3::X, distance: 0.3 }),
+            wall: (at(self.wall, self.pos.z) && self.pos.x < 0.5 && !self.grounded).then_some(WallSense { normal: Vec3::X, distance: self.pos.x + 0.65 }),
             low_ceiling: at(self.beam, self.pos.z),
             ..Sense::default()
         };
