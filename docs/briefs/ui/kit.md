@@ -34,17 +34,31 @@ the main menu `modern`, whose automatic background never enlarges the small vide
 - **The modern main menu:** a long line about the last save ran under its picture on windows up to 1600 px wide; it wraps before it now. The price, **new on the clip test's list**
   (`ui_theme_sizes_tests.rs` `check`): with text at 150 % and six entries of forty letters that all have a second line, the top runs off the screen. The game has one such line.
 
+**New, 2026-12-25 08:15:**
+- **The main menu is whole without a picture**: the game's name, large (`--text-name` 88 px), from the content's Fluent file (`main-menu-title` in `base/l10n`; a mod's file
+  changes it), in the modern look only; the classic one has it in its picture. A sharp picture or video of a mod still stands behind it.
+- **The hard edge in its ground is gone**: the scrim's fade was one straight line that began at 69vh; it goes out in steps now (`--menu-scrim-1` to `-3`). Measured in the
+  picture: no two neighbouring pixels of an empty row differ by more than 1 of 255.
+- **One box for every question** (`role::QUESTION`, `.sf-question` in `kit.css`: 24 px, 28rem, solid; asked by `pause` and `options`). The rules for it in `pause.css` and
+  `options.css` can go; `options.css` has another black (0, 0, 0).
+
+**New, 2026-12-25 09:35:**
+- **The first start's page stands still at whole lines** (`setup_screen.rs`, `WholeLines`): the folder list ended in half a row on 1280x720 and at 150 % text.
+- **The old look shows the chosen row and the open page** (`.sf-row.selected`, `.sf-tab.selected` in `morrowind/theme.css`); the focus keeps its own colour on them.
+- **A tooltip is solid** (`--quiet-solid`, also the question's ground).
+- **Every button of the quiet look says that it has no mark at rest** (`.sf-button` in `quiet/theme.css`), as bevy_flair asks: its warnings "Cannot set property ... to None" are
+  gone (setup screens: 11 before, 0 after). `gaps` had seen a bar stay on rows the focus had left; **not reproduced in a test here**, also not with a focus of one frame.
+- `main menu classic`, long: the cut version line is meant (OpenMW's box of 280x50, on the clip test's list).
+
 ## Next, in this order
-1. **#42: read its CI run** 51689617692 (9c630c435, started 07:00 Bangkok), repair what it names in one push without the mark. No READY before 13:30.
-   Its `policy` job was red by the content census (`feel.rs`): repaired, pushed with the mark so that its test jobs go on. The next push without the mark, once they have ended, shows it green.
-   `claude/ui` moves every few minutes: merge and push at once, test after; two pushes were lost to that.
-   Then the main menu's ground: a hard vertical edge left of the middle, seen in the game too (`pictures.md`; the gradient of `.modern .sf-main-menu-scrim`). Not looked into.
+1. #42's full check of a04fe9170 (run 51703002842) is **green, all five jobs**. The next one: one push without the mark when `claude/ui` is quiet. No READY before the coordination says so (about 13:30).
+   `claude/ui` moves every few minutes: merge and push at once, test after.
 2. A row with a small picture at its start (`list_screen.rs` `picture_row` is one: move it into the kit); a large picture beside a title (asked by `magic`).
 3. The footers of the bag, the worn view and the crate draw their own hints: these cannot be clicked. `LegendKey` on a hint's root does it.
    In the crate Esc still stands far from Enter: the five hints are spread over the width (`items`).
 4. The lanes' own workarounds for `kit::row` (`flex_grow: 1`, `flex_basis: 0` in `dialogue.rs`, `rest_screen.rs`, `list_screen.rs`) can go: the kit has it.
 5. A shadow or a plate for text over the open world, as a token (asked by `hud`).
-6. Seen in the pictures: Load has a Back button beside the line of keys (`solid`), Options one at the upper right (`life`); setup buttons log a flair warning about a gradient set to None.
+6. Seen in the pictures: Load has a Back button beside the line of keys (`solid`), Options one at the upper right (`life`).
 
 The cloud can draw: `apt-get update`, then `apt-get install mesa-vulkan-drivers libwayland-dev libasound2-dev libudev-dev libxkbcommon-dev` (the last four also to compile at
 all). The picture command: `docs/briefs/ui/pictures.md`.
@@ -53,8 +67,7 @@ all). The picture command: `docs/briefs/ui/pictures.md`.
 See the line in each `docs/briefs/ui/<part>.md`. Done: the line of keys for mouse and keys (`books`, `magic`, `options`, `services`), the question as a shared part (`pause`).
 
 ## State
-In `claude/ui` (2026-12-25, 06:45), with `main` and every lane's part up to 9a9dc5058 merged in. Green in the cloud on that merge: `sf_ui_screens` whole (416) and its clippy;
-`mw_boot_bevy` `ui_theme`, `setup` (39); `mw_exterior_bevy` `main_menu`, `menu_saves`, `pause_menu` (50). Later merges up to 9c630c435: `sf_ui_screens` whole and the two HUD tests of `mw_mods`.
-Not run here: `mw_devtools_bevy`'s catalog check with the two `ui.screen.*` tunables, `cargo hakari`, the game. The setup screen, the lists and the crate were looked at in
-pictures; the main menu's wrapped line only by its test.
-**Nobody has seen or heard any of it in the game.** Never merge while a build runs: one lint run mixed two trees and reported errors that were none.
+In `claude/ui` since 2026-12-25, 09:55 (Bangkok), with a full check of #42 started on that push. Green in the cloud: `sf_ui_screens` whole (433), `mw_boot_bevy` `ui_theme` (37),
+`mw_exterior_bevy` `menu` (66), clippy on the first two, the censuses.
+The clip test's list has one new line: a game's name of forty letters goes over the top on 1280x720, or in larger text; a short name is whole at every size.
+Not run here: `cargo hakari`, the game. **Nobody has seen or heard any of it in the game.** Never merge while a build runs: one lint run mixed two trees and reported errors that were none.

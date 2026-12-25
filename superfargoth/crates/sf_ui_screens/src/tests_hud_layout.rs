@@ -337,6 +337,11 @@ fn a_subtitle_never_lies_on_the_list_of_verbs() {
     app.world_mut().get_mut::<Node>(list).unwrap().display = Display::None;
     frames(&mut app, 3);
     assert_eq!(drawn(&mut app, "hud.subtitles"), clear);
+    // Another opens where the line was raised to: it gives way, down to its own place, which is free.
+    let mut node = app.world_mut().get_mut::<Node>(list).unwrap();
+    (node.display, node.top, node.height) = (Display::Flex, px(clear.min.y - 60.0), px(100));
+    frames(&mut app, 3);
+    assert_eq!(drawn(&mut app, "hud.subtitles"), rest);
 }
 
 /// The texts under `node`, in order.
