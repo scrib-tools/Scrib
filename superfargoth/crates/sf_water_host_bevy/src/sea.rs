@@ -14,7 +14,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::{error, info};
 use bevy_time::{Fixed, Time};
 use bevy_transform::components::Transform;
-use sf_water::{Cascades, OpticsMap, SeaWind, ShoreField, ShoreSettings, ShoreWaves, SpectrumParams, TWIN_RESOLUTION, WaterBody, WaterSource, WaveTwin, WetMask, WindInput, WorldspaceWater};
+use sf_water::{Cascades, OpticsMap, SeaWind, ShoreField, ShoreSettings, ShoreWaves, SpectrumParams, WaterBody, WaterSource, WaveTwin, WetMask, WindInput, WorldspaceWater};
 use sf_water_bevy::{OceanSpectrum, OceanSurface, WaterRegionsInput, WaterShoreInput, WaterSurfFoam, WaterWind};
 use sf_world::Worldspace;
 use sf_world_bevy::WorldspaceRegistry;
@@ -39,7 +39,7 @@ impl Sea {
     #[must_use]
     pub fn water(&self, bodies: Vec<WaterBody>) -> WorldspaceWater {
         let mut water = WorldspaceWater::new(bodies);
-        water.set_waves(Some(WaveTwin::new(&self.params, &self.cascades, self.seed, 1, TWIN_RESOLUTION)));
+        water.set_waves(Some(WaveTwin::new(&self.params, &self.cascades, self.seed, 1, self.cascades.twin_resolution())));
         water.set_shore_waves(Some(self.shore_waves()));
         water
     }
@@ -171,7 +171,7 @@ fn step_sea(place: Res<SeaPlace>, time: Res<Time<Fixed>>, spectrum: Res<OceanSpe
         sync.spectrum = s.clone();
         sync.settings = settings;
         if let Some(ws) = water.world.get_mut(sea) {
-            ws.set_waves(Some(WaveTwin::blended(&from, &s.params, &s.cascades, s.seed, 1, TWIN_RESOLUTION)));
+            ws.set_waves(Some(WaveTwin::blended(&from, &s.params, &s.cascades, s.seed, 1, s.cascades.twin_resolution())));
         }
     }
     let w = spectrum.weight(t);
