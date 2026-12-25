@@ -7,23 +7,22 @@
 //! import each other (app-split.md cycle 4).
 
 pub mod console;
-pub mod features_panel;
-pub mod features_panel_model;
 pub mod live_ab;
 pub mod live_switches;
 pub mod part_switches;
 pub mod perf;
-pub mod perf_panel;
-pub mod perf_panel_model;
 pub mod pipeline_watch;
 pub mod ready;
 pub mod scene_ab;
-pub mod switch_probe;
-pub mod switch_probe_model;
 #[cfg(test)]
 mod look_reach_tests;
+#[cfg(test)]
+mod panel_host_tests;
 #[cfg(test)]
 mod terrain_blend_kit_tests;
 pub mod camera_pose;
 #[cfg(feature = "remote")]
 pub mod remote;
+
+// The panels are the engine's; the old paths keep working.
+pub use sf_devpanel_bevy::{features_panel, perf_panel, switch_probe};

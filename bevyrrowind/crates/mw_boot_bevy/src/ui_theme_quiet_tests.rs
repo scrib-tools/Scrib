@@ -134,6 +134,81 @@ fn quiet_shows_the_focus_by_colour_and_shape() {
     }
 }
 
+/// A row that is chosen while it has the focus, left, and then no longer chosen: no mark stays on it. In both looks the chosen one is told from the others.
+#[test]
+fn no_mark_stays_on_a_row_the_focus_and_the_choice_have_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let loaded = loaded(dir.path());
+    for theme in ["quiet", "morrowind"] {
+        let mut app = app(&loaded, Some(theme));
+        let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
+        let kinds = ["sf-list-row sf-row", "sf-options-tab sf-tab", "sf-setup-button sf-framed"];
+        let buttons = kinds.map(|c| part(&mut app, root, c, true));
+        let default = TextColor::default().0;
+        until(&mut app, "the sheet", |app| buttons.iter().all(|b| text_color(app, *b) != default));
+        app.world_mut().resource_mut::<InputFocusVisible>().0 = true;
+        // What is seen: a gradient that draws nothing is none.
+        let look = |app: &App, e: Entity| {
+            let gradient = app.world().get::<BackgroundGradient>(e).map(|g| format!("{:?}", g.0)).filter(|g| g.contains("alpha: 1.0"));
+            (text_color(app, e), gradient)
+        };
+        let settle = |app: &mut App| (0..4).for_each(|_| app.update());
+        let focus = |app: &mut App, on: Option<Entity>| {
+            let mut focus = app.world_mut().resource_mut::<InputFocus>();
+            match on {
+                Some(e) => focus.set(e, FocusCause::Navigated),
+                None => focus.clear(),
+            }
+        };
+        settle(&mut app);
+        for (kind, button) in kinds.into_iter().zip(buttons) {
+            let plain = look(&app, button);
+            focus(&mut app, Some(button));
+            settle(&mut app);
+            app.world_mut().entity_mut(button).insert(UiClass::new(format!("{kind} selected")));
+            settle(&mut app);
+            focus(&mut app, None);
+            settle(&mut app);
+            if !kind.contains("framed") {
+                assert_ne!(look(&app, button), plain, "{theme}, {kind}: the chosen one");
+            }
+            app.world_mut().entity_mut(button).insert(UiClass::new(kind));
+            settle(&mut app);
+            assert_eq!(look(&app, button), plain, "{theme}, {kind}: left, and another chosen");
+            // Chosen and let go again while the focus stays.
+            focus(&mut app, Some(button));
+            settle(&mut app);
+            let lit = look(&app, button);
+            app.world_mut().entity_mut(button).insert(UiClass::new(format!("{kind} selected")));
+            settle(&mut app);
+            app.world_mut().entity_mut(button).insert(UiClass::new(kind));
+            settle(&mut app);
+            assert_eq!(look(&app, button), lit, "{theme}, {kind}: still the focus");
+            focus(&mut app, None);
+            settle(&mut app);
+            assert_eq!(look(&app, button), plain, "{theme}, {kind}: left at last");
+            // Drawn with the focus already on it, as the first row of a screen that opens.
+            let first = part(&mut app, root, kind, true);
+            focus(&mut app, Some(first));
+            settle(&mut app);
+            assert_ne!(look(&app, first), plain, "{theme}, {kind}: the first focus");
+            focus(&mut app, None);
+            settle(&mut app);
+            assert_eq!(look(&app, first), plain, "{theme}, {kind}: the first focus left it");
+            // The focus only passes over it, on the first frame it is drawn or later.
+            for wait in 0..4 {
+                let passed = part(&mut app, root, kind, true);
+                (0..wait).for_each(|_| app.update());
+                focus(&mut app, Some(passed));
+                app.update();
+                focus(&mut app, None);
+                settle(&mut app);
+                assert_eq!(look(&app, passed), plain, "{theme}, {kind}: the focus passed over it after {wait} frames");
+            }
+        }
+    }
+}
+
 /// The loading screen is drawn by `quiet`, without the splash, and stays the framework's in the default look.
 #[test]
 fn only_quiet_draws_the_loading_screen() {

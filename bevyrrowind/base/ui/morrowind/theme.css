@@ -444,6 +444,8 @@
     color: var(--mw-negative);
 }
 
+.sf-row.selected,
+.sf-tab.selected,
 .sf-chargen-tab.selected,
 .sf-chargen-option.picked,
 .sf-chargen-choice.picked,
@@ -454,6 +456,12 @@
 .sf-journal-filter.selected,
 .sf-journal-row.selected {
     color: var(--mw-normal-pressed);
+}
+
+/* The focus looks the same wherever it stands, also on the chosen row. */
+.sf-row:focus-visible,
+.sf-tab:focus-visible {
+    color: var(--mw-normal-over);
 }
 
 .sf-journal-tab.disabled {
