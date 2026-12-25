@@ -3063,7 +3063,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -8813,8 +8813,13 @@ dependencies = [
  "sf_lod_bevy",
  "sf_model",
  "sf_model_bevy",
+ "sf_surface",
+ "sf_surface_bevy",
  "sf_terrain_bevy",
  "sf_tunables_bevy",
+ "sf_weather",
+ "sf_weather_bevy",
+ "sf_wind_bevy",
  "sf_world",
  "wesl",
  "wgpu",
@@ -10765,6 +10770,7 @@ dependencies = [
  "sf_sky",
  "sf_tunables",
  "sf_tunables_bevy",
+ "sf_upscale_bevy",
  "sf_view_bevy",
  "sf_world",
  "sf_world_bevy",
@@ -11176,6 +11182,40 @@ dependencies = [
  "sf_ui_css",
  "sf_ui_inventory",
  "tempfile",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_upscale"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "futures-lite",
+ "half",
+ "naga",
+ "sp-fidelity",
+ "thiserror 2.0.21",
+ "wgpu",
+ "wgpu-naga-bridge",
+]
+
+[[package]]
+name = "sf_upscale_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_core_pipeline",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_render",
+ "bevy_shader",
+ "bevy_tasks",
+ "bevy_time",
+ "log",
+ "sf_upscale",
  "workspace-hack",
 ]
 
@@ -11661,6 +11701,12 @@ checksum = "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead"
 dependencies = [
  "serde",
 ]
+
+[[package]]
+name = "sp-fidelity"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "676fc092ad34ce67ce5d48f85a979cf3d04676992976ef808e6762a86e5a1450"
 
 [[package]]
 name = "spade"
@@ -13471,6 +13517,7 @@ dependencies = [
  "variadics_please",
  "wgpu",
  "wgpu-core",
+ "wgpu-core-deps-windows-linux-android",
  "wgpu-hal",
  "wgpu-types",
  "windows",

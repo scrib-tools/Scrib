@@ -343,6 +343,7 @@ CB-WORDS | awaiting owner | [combat](visual-checks/combat.md) | Spells made of w
 CB-25 | awaiting owner | [combat](visual-checks/combat.md) | A target spell in flight: model, light, glare, facing, hit on a target and a wall (scene level-spell-range, 2026-12-22)
 CB-26 | awaiting owner | [combat](visual-checks/combat.md) | Bow, crossbow, throwing knives: the flight, where it lands, click against hold, the reload, the empty hand (scene level-archery, 2026-12-22)
 CB-28 | awaiting owner | [combat](visual-checks/combat.md) | An enemy who shoots: seeing the draw in time, its aim, its body, what it does close by (scene level-archer, 2026-12-22)
+UP-1 | awaiting owner | [rendering](visual-checks/rendering.md) | FSR for every graphics card next to DLSS and TAA: fences, wires, leaves, a runner, particles (scene level-upscale, 2026-12-25)
 FX-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Every particle effect from the files on its own stand: what it reads as, size, light, how it ends (scene level-particles, 2026-12-22)
 FX-2 | awaiting owner | [rendering](visual-checks/rendering.md) | Torches, a fire, chimney smoke: the old way and on the graphics card, by a switch (scene level-fire, 2026-12-24)
 CLO-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Cloth in the wind: flag, banner, tent wall, sail, lamp behind cloth, a sheltered flag (scene level-cloth-lab, 2026-12-24)

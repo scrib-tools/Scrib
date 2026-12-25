@@ -96,10 +96,10 @@ pub struct LevelHost<'w, 's> {
     streamed: Option<ResMut<'w, PhysicsStreaming>>,
 }
 
-/// Which placement the loose object `index` of a level is, when no hook says so: what sticks in it rides that.
+/// Which placement the loose object `index` of the level in `ws` is, when no hook says so: what sticks in it rides that.
 #[must_use]
-pub fn prop_id(level: &str, index: usize) -> PlacementId {
-    PlacementId::from_key("level", format!("{level}/prop/{index}").as_bytes())
+pub fn prop_id(ws: &WorldspaceId, index: usize) -> PlacementId {
+    PlacementId::from_key("level", format!("{ws}/prop/{index}").as_bytes())
 }
 
 /// What drawing takes: the assets, the grid and one material for each colour.
@@ -167,7 +167,7 @@ impl LevelHost<'_, '_> {
                 let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Box(*size * 0.5), Layer::PROP);
                 let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc }.with_surface(surface_of(object, names)));
                 if let Some(streamed) = self.streamed.as_deref_mut() {
-                    streamed.insert_placed(ws, point.as_ref().map_or_else(|| prop_id(&level.name, index), |p| p.placement), id);
+                    streamed.insert_placed(ws, point.as_ref().map_or_else(|| prop_id(ws, index), |p| p.placement), id);
                 }
                 let (cell, mut transform) = to_grid(center);
                 transform.rotation = object.rotation();

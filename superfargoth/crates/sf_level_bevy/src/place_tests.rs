@@ -94,7 +94,7 @@ fn physics_knows_each_hook_and_each_loose_thing_by_its_placement() {
     assert!(loose.point.is_none(), "no hook says which placement it is");
     let streamed = world.resource::<PhysicsStreaming>();
     assert_eq!(streamed.body(&ws(), gate.point.as_ref().expect("a point").placement), gate.body);
-    assert_eq!(streamed.body(&ws(), prop_id("yard", 2)), loose.body);
+    assert_eq!(streamed.body(&ws(), prop_id(&ws(), 2)), loose.body);
 }
 
 #[test]

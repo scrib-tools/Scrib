@@ -1,12 +1,13 @@
 //! Temporal resolve on the raster path ([`UpscalingSetting`] →
 //! [`ActiveUpscaling`]): Bevy's TAA at native resolution, or DLSS Super
 //! Resolution (cargo feature `dlss`, NVIDIA RTX), which falls back to TAA
-//! where it isn't available. `Upscaling::Off` keeps MSAA (the Low preset).
+//! where it isn't available, or FSR 3.1 (`sf_upscale_bevy`, every GPU) where
+//! [`UpscalerChoice`] lets it. `Upscaling::Off` keeps MSAA (the Low preset).
 //! On the ray-traced path DLSS Ray Reconstruction (`path.rs`) denoises and
 //! upscales instead, at the same quality.
 //!
-//! Both need jittered rendering, a depth prepass and motion vectors
-//! (`TemporalAntiAliasing` and `Dlss` require `TemporalJitter`, `MipBias`,
+//! All need jittered rendering, a depth prepass and motion vectors
+//! (`TemporalAntiAliasing`, `Dlss` and `FsrUpscaling` require `TemporalJitter`, `MipBias`,
 //! `DepthPrepass`, `MotionVectorPrepass`) and MSAA off. Turning one on
 //! snapshots what the camera had; going back to `Off` (a settings change)
 //! restores that. The motion vector prepass also gives every opaque prepass
@@ -16,6 +17,7 @@
 
 use bevy_anti_alias::taa::TemporalAntiAliasing;
 use bevy_app::{App, Update};
+use bevy_camera::Camera;
 use bevy_core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass};
 use bevy_ecs::prelude::*;
 use bevy_light::ShadowFilteringMethod;
@@ -23,12 +25,21 @@ use bevy_render::camera::{MipBias, TemporalJitter};
 use bevy_render::view::Msaa;
 
 use crate::{ActiveRenderPath, RenderPathCamera, SkySystems};
-use sf_sky::{RenderPath, Upscaling};
+use sf_sky::{RenderPath, Upscaler, Upscalers, Upscaling};
+use sf_upscale_bevy::{FsrSupport, FsrUpscaling, FsrUpscalingPlugin};
 
 /// The upscaling the player asked for (a graphics setting; change it at
 /// runtime to switch).
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UpscalingSetting(pub Upscaling);
+
+/// Which upscaler serves the qualities of [`UpscalingSetting`] (tunable `render.upscaler`), live.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UpscalerChoice(pub Upscaler);
+
+/// How much FSR sharpens, 0 to 1 (tunable `render.fsr.sharpness`), live.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct FsrSharpness(pub f32);
 
 /// The network DLSS Super Resolution runs (tunable `render.dlss.model`), as NVIDIA's preset number; 0 = its own choice
 /// for the mode. Changing it rebuilds the DLSS context, live.
@@ -56,8 +67,8 @@ impl DlssModel {
 }
 
 /// The temporal resolve actually running on the raster path:
-/// [`UpscalingSetting`] where this build and GPU support it (DLSS falls back
-/// to TAA). On the ray-traced path it reports what the denoiser uses.
+/// [`UpscalingSetting`] by the upscaler this build and GPU support (else
+/// TAA). On the ray-traced path it reports what the denoiser uses.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ActiveUpscaling(pub Upscaling);
 
@@ -76,10 +87,31 @@ pub struct UpscalingSupport {
     pub dlss_super_resolution: bool,
     /// DLSS Ray Reconstruction (the ray-traced path's denoiser).
     pub dlss_ray_reconstruction: bool,
+    /// FSR 3.1; goes back to false when it fails while it runs.
+    pub fsr: bool,
+}
+
+impl UpscalingSupport {
+    /// What the raster path can choose from.
+    fn raster(self) -> Upscalers {
+        Upscalers { dlss: self.dlss_super_resolution, fsr: self.fsr }
+    }
+
+    /// What the ray-traced path can: only DLSS denoises.
+    fn ray_traced(self) -> Upscalers {
+        Upscalers { dlss: self.dlss_ray_reconstruction, fsr: false }
+    }
 }
 
 pub(crate) fn build(app: &mut App) {
+    app.add_plugins(FsrUpscalingPlugin);
+    init(app);
+}
+
+pub(crate) fn init(app: &mut App) {
     app.init_resource::<UpscalingSetting>()
+        .init_resource::<UpscalerChoice>()
+        .init_resource::<FsrSharpness>()
         .init_resource::<DlssModel>()
         .init_resource::<ActiveUpscaling>()
         .init_resource::<UpscalingSupport>()
@@ -121,13 +153,18 @@ pub(crate) fn finish(app: &mut App) {
         let support = UpscalingSupport {
             dlss_super_resolution: world.contains_resource::<DlssSuperResolutionSupported>(),
             dlss_ray_reconstruction: world.contains_resource::<DlssRayReconstructionSupported>(),
+            ..Default::default()
         };
         log::info!("upscaling support: {support:?}");
         app.insert_resource(support);
     }
+    let fsr = app.world().get_resource::<FsrSupport>().is_some_and(FsrSupport::available);
+    app.world_mut().resource_mut::<UpscalingSupport>().fsr = fsr;
     let support = *app.world().resource::<UpscalingSupport>();
     let requested = app.world().resource::<UpscalingSetting>().0;
-    if requested.resolve(support.dlss_super_resolution) != requested {
+    let choice = app.world().resource::<UpscalerChoice>().0;
+    let runs = requested.resolve(choice, support.raster());
+    if runs != requested && choice != Upscaler::Fsr {
         #[cfg(feature = "dlss")]
         let reason = if dlss_wgpu::plugin_available() {
             "on this GPU or driver"
@@ -136,7 +173,7 @@ pub(crate) fn finish(app: &mut App) {
         };
         #[cfg(not(feature = "dlss"))]
         let reason = "in this build (no `dlss` feature)";
-        log::warn!("DLSS unavailable {reason}; TAA instead");
+        log::warn!("DLSS unavailable {reason}; {} instead", runs.label());
     }
 }
 
@@ -159,8 +196,8 @@ type DlssState = ();
 #[allow(clippy::type_complexity, clippy::needless_pass_by_value)]
 fn apply(
     mut commands: Commands,
-    (setting, model): (Res<UpscalingSetting>, Res<DlssModel>),
-    support: Res<UpscalingSupport>,
+    (setting, choice, model, sharpness): (Res<UpscalingSetting>, Res<UpscalerChoice>, Res<DlssModel>, Res<FsrSharpness>),
+    (mut support, fsr_support): (ResMut<UpscalingSupport>, Option<Res<FsrSupport>>),
     path: Res<ActiveRenderPath>,
     mut active: ResMut<ActiveUpscaling>,
     mut history: ResMut<TemporalHistory>,
@@ -169,6 +206,7 @@ fn apply(
             Entity,
             Option<&mut TemporalAntiAliasing>,
             DlssState,
+            (Option<&mut FsrUpscaling>, Option<&Camera>),
             Option<&UpscaleSnapshot>,
             Option<&Msaa>,
             (Has<DepthPrepass>, Has<MotionVectorPrepass>),
@@ -178,14 +216,19 @@ fn apply(
     >,
 ) {
     let raster = path.0 == RenderPath::Raster;
-    let resolved = setting.0.resolve(if raster { support.dlss_super_resolution } else { support.dlss_ray_reconstruction });
+    if let Some(fsr) = fsr_support.map(|s| s.available())
+        && support.fsr != fsr
+    {
+        support.fsr = fsr;
+    }
+    let resolved = setting.0.resolve(choice.0, if raster { support.raster() } else { support.ray_traced() });
     if active.0 != resolved {
         log::info!("upscaling: {} -> {}", active.0.label(), resolved.label());
         active.0 = resolved;
     }
     let temporal = raster && resolved.is_temporal();
     let want_taa = raster && resolved == Upscaling::Taa;
-    for (entity, taa, dlss_state, snapshot, msaa, (depth, motion_vectors), (jitter, mip_bias)) in &mut cameras {
+    for (entity, taa, dlss_state, (fsr, camera), snapshot, msaa, (depth, motion_vectors), (jitter, mip_bias)) in &mut cameras {
         let mut e = commands.entity(entity);
         if temporal && snapshot.is_none() {
             e.insert(UpscaleSnapshot { msaa: msaa.copied().unwrap_or_default(), depth, motion_vectors, jitter, mip_bias });
@@ -208,6 +251,24 @@ fn apply(
         dlss::sync(&mut e, dlss_state, raster, resolved, (setting.0, model.preset()), history.reset);
         #[cfg(not(feature = "dlss"))]
         let ((), _) = (dlss_state, &model);
+        let output = camera.and_then(Camera::physical_target_size).map(|size| size.to_array());
+        let wanted = match (resolved, output) {
+            (Upscaling::Fsr(quality), Some(output)) if raster => Some((quality.ratio(output), sharpness.0)),
+            _ => None,
+        };
+        match (wanted, fsr) {
+            (Some((ratio, sharpness)), Some(mut fsr)) => {
+                let now = FsrUpscaling { ratio, sharpness, reset: fsr.reset || history.reset, ..*fsr };
+                fsr.set_if_neq(now);
+            }
+            (Some((ratio, sharpness)), None) => {
+                e.insert((FsrUpscaling::new(ratio, sharpness), Msaa::Off));
+            }
+            (None, Some(_)) => {
+                e.remove::<FsrUpscaling>();
+            }
+            (None, None) => {}
+        }
         // Back to native MSAA raster: undo what the temporal resolve added.
         // On the ray-traced path Solari owns the camera; the snapshot waits
         // for the way back.
@@ -266,7 +327,7 @@ pub(crate) mod dlss {
     pub(crate) fn ray_reconstruction_mode(setting: Upscaling) -> DlssPerfQualityMode {
         match setting {
             Upscaling::Off | Upscaling::Taa => DlssPerfQualityMode::Auto,
-            Upscaling::Dlss(q) => mode(q),
+            Upscaling::Dlss(q) | Upscaling::Fsr(q) => mode(q),
         }
     }
 
@@ -326,8 +387,60 @@ mod tests {
         app.insert_resource(UpscalingSetting(setting))
             .insert_resource(ActiveRenderPath(RenderPath::Raster))
             .configure_sets(Update, (SkySystems::RenderPath, crate::path::PathSystems));
-        build(&mut app);
+        init(&mut app);
         app
+    }
+
+    /// A camera with a picture of 2560x1440, on a machine without DLSS where FSR runs.
+    fn fsr_app(upscaler: Upscaler) -> (App, Entity) {
+        use bevy_camera::{ComputedCameraValues, RenderTargetInfo};
+        let mut app = app(Upscaling::Dlss(sf_sky::UpscaleQuality::Quality));
+        app.insert_resource(UpscalerChoice(upscaler)).insert_resource(UpscalingSupport { fsr: true, ..Default::default() });
+        let target_info = Some(RenderTargetInfo { physical_size: bevy_math::UVec2::new(2560, 1440), scale_factor: 1.0 });
+        let camera = Camera { computed: ComputedCameraValues { target_info, ..Default::default() }, ..Default::default() };
+        let camera = app.world_mut().spawn((RenderPathCamera, camera, Msaa::Sample4)).id();
+        app.update();
+        (app, camera)
+    }
+
+    #[test]
+    fn fsr_runs_only_where_it_is_asked_for() {
+        let (app, camera) = fsr_app(Upscaler::default());
+        assert!(app.world().get::<FsrUpscaling>(camera).is_none(), "off until the owner has seen it");
+        assert!(app.world().get::<TemporalAntiAliasing>(camera).is_some());
+    }
+
+    /// The setting's quality and sharpness reach the camera live, a cut does, and `Off` gives the camera back.
+    #[test]
+    fn fsr_follows_its_settings_and_gives_the_camera_back() {
+        let (mut app, camera) = fsr_app(Upscaler::Auto);
+        let fsr = |app: &App| app.world().get::<FsrUpscaling>(camera).copied();
+        assert_eq!(fsr(&app), Some(FsrUpscaling::new(1.5, 0.0)));
+        assert_eq!(app.world().get::<Msaa>(camera), Some(&Msaa::Off));
+        assert_eq!(app.world().resource::<ActiveUpscaling>().0.label(), "fsr quality");
+        app.insert_resource(UpscalingSetting(Upscaling::Dlss(sf_sky::UpscaleQuality::Auto)))
+            .insert_resource(FsrSharpness(0.5))
+            .insert_resource(TemporalHistory { reset: true });
+        app.update();
+        assert_eq!(fsr(&app), Some(FsrUpscaling { reset: true, ..FsrUpscaling::new(2.0, 0.5) }));
+        app.insert_resource(UpscalingSetting(Upscaling::Off));
+        app.update();
+        let world = app.world();
+        assert!(world.get::<FsrUpscaling>(camera).is_none() && world.get::<TemporalJitter>(camera).is_none());
+        assert!(world.get::<MotionVectorPrepass>(camera).is_none() && world.get::<DepthPrepass>(camera).is_none());
+        assert_eq!(world.get::<Msaa>(camera), Some(&Msaa::Sample4));
+    }
+
+    #[test]
+    fn where_fsr_fails_taa_takes_over() {
+        let (mut app, camera) = fsr_app(Upscaler::Fsr);
+        // Its support resource says false from the first failure on.
+        app.init_resource::<FsrSupport>();
+        app.update();
+        assert!(!app.world().resource::<UpscalingSupport>().fsr);
+        assert!(app.world().get::<FsrUpscaling>(camera).is_none());
+        assert!(app.world().get::<TemporalAntiAliasing>(camera).is_some());
+        assert_eq!(app.world().get::<Msaa>(camera), Some(&Msaa::Off));
     }
 
     #[cfg(not(feature = "dlss"))]

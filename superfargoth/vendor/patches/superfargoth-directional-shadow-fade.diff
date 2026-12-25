@@ -121,6 +121,16 @@ index 13933f69..0365efa3 100644
          }
  
          direct_light += light_contrib * shadow;
+@@ -767,6 +767,9 @@ fn apply_pbr_lighting(
+         if (transmitted_lit && (in.flags & (MESH_FLAGS_SHADOW_RECEIVER_BIT | MESH_FLAGS_TRANSMITTED_SHADOW_RECEIVER_BIT)) == (MESH_FLAGS_SHADOW_RECEIVER_BIT | MESH_FLAGS_TRANSMITTED_SHADOW_RECEIVER_BIT)
+                 && (view_bindings::lights.directional_lights[i].flags & mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u) {
+             transmitted_shadow = shadows::fetch_directional_shadow(i, diffuse_transmissive_lobe_world_position, -in.world_normal, view_z, in.frag_coord.xy);
++            // superfargoth patch (own, CW-8: directional shadow fade): the material's own term shades the light through
++            // it too (tree pictures).
++            transmitted_shadow *= mix(1.0, in.directional_shadow_factor, view_bindings::lights.directional_lights[i].shadow_fade);
+         }
+ 
+         transmitted_light += transmitted_light_contrib * transmitted_shadow;
 diff --git a/superfargoth/vendor/bevy_pbr/src/render/shadows.wesl b/superfargoth/vendor/bevy_pbr/src/render/shadows.wesl
 index 97da2619..011ca2c1 100644
 --- a/superfargoth/vendor/bevy_pbr/src/render/shadows.wesl

@@ -457,6 +457,15 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 
 ## Particle effects (superfargoth `particles.md`)
 
+### UP-1: FSR next to DLSS and TAA (upscaler.md U5, 2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-upscale` (10:00, clear, camera `front`; the scene asks for `render.upscaler=fsr` at Quality,
+  the game keeps `dlss`). Needs a build with `--features dlss` to compare with DLSS; without it that choice is TAA.
+- Do: Insert: Upscaler `dlss` / `fsr`, Quality (`taa` = no upscaler), FSR sharpens; cameras `fence`, `leaves`, `cables`, `particles`.
+- Questions: (1) Standing still, are fences, wires and cables calm and whole with fsr, about as with dlss? (2) Walking sideways, and at the
+  runner: no trail that disturbs? (3) Leaves and particles without smearing? (4) Sharp enough, and at which value?
+- Log: `upscaling: ... -> fsr quality`, `FSR: [w, h] to [w, h]`, no `FSR is off:`. Cost: console, camera still: `ab render.upscaler dlss,fsr`.
+- Reachable (headless): `mw_exterior_bevy` `level/upscale_lab_tests.rs`. Not proven: the look, and a real graphics card. Status: awaiting owner.
+
 ### CLO-1: Cloth in the wind (2026-12-24)
 
 - **Open:** `bevyrrowind scene level-cloth-lab` (18:30, clear). Cameras: overview, flag, banner, tent wall, sail, lamp, corner. Panel (Insert): on / off,
