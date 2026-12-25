@@ -870,14 +870,25 @@ pub fn behind_fades(app: &mut App) {
 const NO_PLACE: &str = "the place is not in the loaded content";
 /// The [`SaveGate`] blocker until streaming knows whether the active place is there (the fade can give up before a slow disk answers).
 const PLACE_UNKNOWN: &str = "the place is being looked up";
+/// The [`SaveGate`] blocker while a door or a trip led into such a place and the player is being brought back: a save waits, so that quitting
+/// meanwhile still keeps what was played.
+const COMING_BACK: &str = "the player is being brought back";
 
 /// No save of any kind in a place the content does not have (BG-561): the player falls there, and quick, timed and exit
 /// saves of the fall would push the good ones out.
-fn gate_place(streaming: Option<Res<Streaming>>, active: Option<Res<ActiveWorldspace>>, mut gate: ResMut<SaveGate>, mut held: Local<Option<&'static str>>) {
+fn gate_place(
+    streaming: Option<Res<Streaming>>,
+    active: Option<Res<ActiveWorldspace>>,
+    spot: Option<Res<mw_player_bevy::ArrivalSpot>>,
+    fade: Option<Res<FadeTransition>>,
+    mut gate: ResMut<SaveGate>,
+    mut held: Local<Option<&'static str>>,
+) {
     let now = streaming.zip(active).and_then(|(s, a)| {
         let ws = a.0.as_ref()?;
         if s.is_unavailable(ws) {
-            Some(NO_PLACE)
+            let back = spot.is_some_and(|s| s.has_way_back()) || fade.is_some_and(|f| f.travel_ahead());
+            Some(if back { COMING_BACK } else { NO_PLACE })
         } else {
             (!s.has_directory(ws)).then_some(PLACE_UNKNOWN)
         }
@@ -888,9 +899,10 @@ fn gate_place(streaming: Option<Res<Streaming>>, active: Option<Res<ActiveWorlds
     *held = now;
     gate.allow(NO_PLACE);
     gate.unblock(PLACE_UNKNOWN);
+    gate.unblock(COMING_BACK);
     match now {
         Some(NO_PLACE) => gate.refuse(NO_PLACE),
-        Some(unknown) => gate.block(unknown),
+        Some(wait) => gate.block(wait),
         None => {}
     }
 }
