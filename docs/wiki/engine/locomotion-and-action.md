@@ -112,6 +112,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   away (`PutAway`) and equip the melee weapon of the roll through `EquippedHeld`; none: bare hands. Room and arrows: back again.
 - **Combat at rest**: with nobody fighting, locked, shooting or struck only `gate` and `step` of `sf_combat_bevy` run; one condition per
   group (`sf_combat_bevy/src/rest.rs`). A new input of a resting system belongs in its group's condition.
+- **Live combat numbers** (`sf_combat_bevy/src/tuning.rs`): in `PreUpdate`, after the bindings, the registered `combat.*` tunables reach
+  `NpcTuning`, `CombatData::lean`, `FlinchFeel`, `ThudFeel`, `BlowSounds`, `LockConfig`, `CombatDifficulty` and `EnemyBarsTuning`, when the
+  store changes and when one of these comes later than it (one replaced by `insert_resource` waits for the next change). A game registers the ones it obeys; a resource with none registered stays as
+  the game set it. `CombatTuning` and the rules' numbers are the game's own (`mw_player_bevy/src/combat.rs` `read_tunables`).
 - **Combat sits on top**: `sf_combat(_bevy)` runs `Gate`, then action `Step` and mover, then combat `Step`
   (`sf_combat_bevy/src/lib.rs:1-25`); the sweep tests the sheet's blade segment (socket space; the sword's runs along
   `Weapon Bone` -Z, BG-124) at 5 sub-steps or more a tick, one per blade radius of its ends' path (`sf_combat/src/shape.rs`

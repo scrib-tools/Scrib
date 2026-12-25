@@ -15,8 +15,6 @@ use sf_combat_bevy::{CombatSystems, Combatant, HitLanded};
 use sf_coords::WorldPos;
 use sf_ids::{ActorKey, PlayerKey};
 use sf_physics_bevy::Physics;
-use sf_tunables::Def;
-use sf_tunables_bevy::{TunableSystems, Tunables, TunablesAppExt};
 
 use crate::Creature;
 
@@ -36,24 +34,10 @@ pub(crate) struct Post {
 
 pub(crate) fn add(app: &mut App, book: TacticsBook) {
     app.add_plugins((NpcFightPlugin, AiSightPlugin::<Physics>::default(), AiConcernPlugin::<Physics>::default())).insert_resource(book);
-    for def in sf_combat::ALL_TUNABLES.iter().filter(|d| d.name().starts_with("combat.npc.")) {
-        app.register_tunables(&[*def]);
-    }
     app.configure_sets(FixedUpdate, AiPerceptionSystems::Sight.after(CombatSystems::Apply))
-        .add_systems(PreUpdate, tune.after(TunableSystems::Bind))
         .add_systems(FixedUpdate, feel_blows.after(CombatSystems::Apply).before(AiPerceptionSystems::Damage))
         .add_systems(FixedUpdate, hate.after(AiPerceptionSystems::Damage).before(AiCombatSystems))
         .add_systems(FixedUpdate, go_back.after(AiFighterSystems));
-}
-
-/// The engine's numbers for how one fights (`combat.npc.*`), from the store.
-fn tune(tunables: Res<Tunables>, mut tuning: ResMut<NpcTuning>, mut seen: Local<Option<u64>>) {
-    if seen.replace(tunables.revision()) == Some(tunables.revision()) {
-        return;
-    }
-    let read = |d: &Def<f32>| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id));
-    let count = |d: &Def<u32>| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id));
-    tuning.set_if_neq(NpcTuning { seed: tuning.seed, ..NpcTuning::from_values(read, count) });
 }
 
 /// What others see of the player.

@@ -183,3 +183,34 @@ fn a_windup_too_short_to_see_is_told_and_stops_nothing() {
     let game = SamplePlugin::new(content).expect("it starts");
     assert!(matches!(game.warnings(), [one] if one.contains("tactics/brute.ron") && one.contains("move swipe winds up 0.050 s")), "{:?}", game.warnings());
 }
+
+/// A creature below the swing: a sheet that says how its fighter leans reaches it, unless a file says that nobody leans.
+#[test]
+fn a_sheet_that_leans_reaches_a_low_one() {
+    let left = |lean: bool, on: bool| {
+        let mut content = with_a_creature("post");
+        let low = r#"[define(kind: "sample.creature", id: "test/keg", value: (height: 0.5, radius: 0.2, fight: (moveset: "post", health: 5.0, stamina: 1.0, attack: 0.0)))]"#;
+        let source = content.records.add_source("low", &[]);
+        apply_record_file(&mut content.records, source, low, RecordFormat::Ron).expect("the record parses");
+        if lean {
+            let sheet = content.moves.sheets.get_mut("combat/stick.ron").expect("the player's sheet");
+            *sheet = sheet.replacen("rig: \"none\",", "rig: \"none\", lean: (pivot: 0.55, down: 50.0, up: 25.0, seek: 2.4, cone: 60.0),", 1);
+            assert!(sheet.contains("lean: ("));
+        }
+        if !on {
+            let mut record = content.tunables[0].clone();
+            record.0 = "combat.lean.enabled".to_owned();
+            record.1.value = sf_tunables::presets::RecordValue::Text("false".to_owned());
+            content.tunables.push(record);
+        }
+        let mut run = Run::new(content);
+        run.frames(120);
+        let keg = run.creature(Vec3::new(0.0, 0.0, 6.0));
+        assert!(run.until(&[KeyCode::KeyW, WALK], 240, |r| r.feet().distance(r.at(keg)) < 1.0), "it stops at {}", run.feet());
+        run.swing();
+        run.health(keg)
+    };
+    assert!(left(false, true) > 0.0, "upright the stick goes over it");
+    assert!(left(true, true) <= 0.0, "leaning it does not reach");
+    assert!(left(true, false) > 0.0, "nobody leans, and it is hit");
+}

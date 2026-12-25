@@ -28,6 +28,7 @@ use sf_level::Material;
 use sf_interaction_bevy::InteractionUser;
 use sf_physics_bevy::{CharacterCapsule, Physics};
 use sf_records::{RecordDb, RecordId};
+use sf_tunables_bevy::TunablesAppExt;
 use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 
@@ -210,6 +211,9 @@ impl Fights {
 
     /// Needs the engine's action plugin.
     pub(crate) fn add(self, app: &mut App) {
+        for def in sf_combat::ALL_TUNABLES.iter().filter(|d| obeyed(d.name())) {
+            app.register_tunables(&[*def]);
+        }
         foes::add(app, self.book);
         app.add_plugins((SfCombatPlugin::<StandardCombat>::default(), SfDeathPlugin))
             .init_resource::<StandardCombat>()
@@ -221,6 +225,15 @@ impl Fights {
             .add_systems(FixedUpdate, (fall.after(CombatSystems::Apply), let_go.after(ActionSystems::Command).before(CombatSystems::Gate)))
             .add_systems(Update, (wield, sway, hold_back, show_health.before(ScreenSystems::Sync)));
     }
+}
+
+/// Whether a tunable of the engine's combat changes something here, where nobody shoots and nothing is locked on: how a creature picks
+/// its moves, the bar over who is fought, what a gamepad feels, the lean of a sheet that has one. The engine's plugins follow the values.
+fn obeyed(name: &str) -> bool {
+    const SHOTS: [&str; 2] = ["combat.npc.aim.", "combat.npc.tokens.ranged"];
+    const GROUPS: [&str; 6] = ["combat.npc.", "combat.hud.", "combat.feel.rumble.enabled", "combat.feel.thud.", "combat.lean.enabled", "combat.lean.rate_deg_s"];
+    let of = |names: &[&str]| names.iter().any(|n| name.starts_with(n));
+    of(&GROUPS) && !of(&SHOTS)
 }
 
 /// `fight` on a body of this size, with the moves it names.
