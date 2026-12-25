@@ -454,4 +454,6 @@ fn hash_files(dir: &Path, names: Vec<String>) -> Result<(BTreeMap<String, String
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_damage;
+#[cfg(test)]
 mod tests_sculpt;
