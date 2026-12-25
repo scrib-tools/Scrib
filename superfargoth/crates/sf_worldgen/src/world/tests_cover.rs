@@ -69,7 +69,7 @@ fn grass_follows_the_rock_and_leaves_water_roads_and_cliffs_bare() {
     assert!((bank - 1.0).abs() < 1e-3, "{bank} m from the bank");
     // Where the ground grows something without a road, the road alone clears it.
     let x = (-40..40).map(|i| f64::from(i) * 16.0).find(|&x| total(&sample(&f, x, -304.0)) > 0.5).expect("green ground beside the road");
-    assert_eq!(total(&sample(&f, x, -302.5)), 0.0, "road edge and its bare metre");
+    assert!(total(&sample(&f, x, -302.5)) <= 0.0, "road edge and its bare metre");
 }
 
 /// The scatter's own density: the first row's plant on its rock, the other elsewhere, none where it is steep or wet.
