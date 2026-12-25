@@ -24,14 +24,14 @@ use sf_sky_bevy::sf_ids::clock::{GameInstant, MS_PER_HOUR};
 use sf_tunables_bevy::Tunables;
 use sf_ui::UiRegistry;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiRegistryRes};
-use sf_world::{PlacementId, WorldspaceId};
+use sf_world::{Partition, PlacementId, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 use tes3::esp::{Creature, LeveledCreature, Region};
 
 use crate::inventory::ItemRecords;
 use crate::place::PlayerCell;
 use crate::rest::{RestEnded, RestOpen, RestPending, apply_pending_rest};
-use crate::visitors::{ComingToFight, ENABLED, WARN_FROM, WARN_HOURS};
+use crate::visitors::{ComingToFight, ENABLED, WADE_M, WARN_FROM, WARN_HOURS, WaterOver};
 
 const WILD: &str = r#"[
   define(kind: "sf.rpg.visitor", id: "wild", value: (chance: 100.0, when: ["world.inside = 0"], away: (6.0, 10.0), hostile: true)),
@@ -150,6 +150,38 @@ fn one_more_visitor_is_a_file_and_two_stand_beside_each_other() {
     assert_eq!((passed, there.len()), (1, 2), "{there:?}");
     assert!(there.iter().all(|(_, who, away)| who == "zorp" && (3.0..=5.1).contains(away)), "{there:?}");
     assert!(app.world().resource::<ComingToFight>().0.is_empty(), "they do not come to fight");
+}
+
+/// Water all round: nobody comes through what is deeper than the setting, and the sleep is not broken off.
+#[test]
+fn nobody_comes_through_deep_water() {
+    for (wade, comes) in [(None, 0), (Some("2.0"), 1)] {
+        let mut app = app(&[WILD], true, true, false);
+        app.insert_resource(WaterOver(|_, ws, _| (ws.as_str() == "moor").then_some(1.5)));
+        if let Some(wade) = wade {
+            let mut tunables = app.world_mut().resource_mut::<Tunables>();
+            let id = tunables.id(WADE_M.name()).expect("registered by the host");
+            tunables.set_text(id, wade).unwrap();
+            app.update();
+        }
+        let (passed, there) = rest(&mut app, RestKind::Sleep);
+        assert_eq!((passed, there.len()), (if comes == 0 { 8 } else { 1 }, comes), "{wade:?}: {there:?}");
+    }
+}
+
+/// Whoever was left alone is there when the place is loaded soon after, and gone a day later.
+#[test]
+fn a_visitor_left_alone_is_gone_a_day_later() {
+    let mut app = app(&[WILD], true, true, false);
+    let (_, there) = rest(&mut app, RestKind::Sleep);
+    let [(id, ..)] = there.as_slice() else { panic!("{there:?}") };
+    let came = app.world().resource::<GameClock>().now.0;
+    let rules = sf_world_bevy::OverlayReset::default();
+    let mut overlay = app.world().resource::<WorldOverlay>().0.write().unwrap();
+    for (hours, still) in [(5, true), (25, false)] {
+        let _ = overlay.reconcile(&WorldspaceId::new("moor"), Partition::Single, bevy_math::IVec3::ZERO, &[], came + hours * MS_PER_HOUR, |_, d| rules.for_cell(&WorldspaceId::new("moor"), bevy_math::IVec3::ZERO).window(d));
+        assert_eq!(overlay.is_spawned(*id), still, "{hours} h after");
+    }
 }
 
 /// The game's own file: its lists and conditions are read, and the test level's visitors come there by night.
