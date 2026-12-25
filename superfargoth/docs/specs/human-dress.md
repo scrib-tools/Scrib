@@ -6,7 +6,8 @@ Hair, clothes and armour follow a person of any shape ([parametric-human.md](par
 ## Owner
 - 2026-12-25: "we'll provide humanoit - like solution"; one body for all peoples and sizes. The words fix the direction.
 - Coordination's order of the same day: the human wears hair, clothes and armour that follow every body shape; no soft bodies; robes stay out of the wind.
-- What a player sees of it (armour on a heavy body): page `docs/reviews/sheet-human-dress-2026-12-25.html` (repo root), **not answered yet**. Built until then: what every option needs.
+- Page `docs/reviews/sheet-human-dress-2026-12-25.html` (repo root), answered 2026-12-25, 15:19: armour **B** (made to measure, stays flat), "ideally hair should appear under but we don't have
+  a hair system yet". So a helmet sits on the head, and hair shows wherever the helmet does not cover it.
 
 ## Industry comparison
 Opened 2026-12-25:
@@ -32,7 +33,7 @@ Opened 2026-12-25:
 ## Design
 All of it off the frame. **Once per garment** (`bind`), on the model's template:
 1. Vertices at one place are one *point* (a texture seam must not open).
-2. Each point: the nearest place on the body parts the garment names (`over`), and its offset from there. Joint weights by `transfer_weights`; a plate has one joint.
+2. Each point: the nearest place on the body parts the garment names (`over`), and its offset from there. Joint weights: near the skin and facing as it does, those of that place; else `transfer_weights`; a plate has one joint.
 3. Skin wholly under it, with a margin to its open edges and one ring of faces spared: `cut`. Cloth that hangs farther off than `cover` hides nothing: one looks under a skirt.
 
 **Once per person** (`wear`), garments from the inside out:
@@ -42,8 +43,12 @@ All of it off the frame. **Once per garment** (`bind`), on the model's template:
 4. *Guard*, against the skin and every garment under it at once: every point keeps the height over the skin it had, at least `gap`, at most `keep`; a skin vertex that comes through between the points lifts the
    triangle. One garment after the other did not work: lifted off the shirt, a cuirass sank back into the body.
 5. Normals turn with the surface; hard edges stay hard.
+6. *Flatten*: a garment has a `kind`, another names kinds in `flattens` (a helmet: hair). Such a thing does not lift what lies over it. Where it is covered it is not drawn, near the
+   open edge it goes just under the steel, and what hangs out stays as it was.
 
-**From another body** (`lay`, **not built**): a garment made for a game's old body is carried bone by bone onto the template first (turned, as long as the bone, as wide as the limb), then guarded.
+**From another body** (`lay`, `fit/lay.rs`): a garment made for a game's old body is carried bone by bone onto the template, then bound like any other. For the bones both skeletons have:
+turned as the bone turned, as long as the bone (at the end of a chain: as far as its skin reaches), and across from the middle and spread of the old limb's skin to the new one's,
+measured by area. A point mixes its bones' changes by its weights; points at one place stay together. Limits: `lay` in `wardrobe.ron`.
 
 **Parts of the body** (`base/framework/human/parts.ron`): the real model has no group for torso, arms or legs, so a part is the skin whose strongest joint is on the part's
 list, without the groups it leaves out. A group of that name in the model comes first. Any model with these joint names gets them (`HumanModel::add_parts`).
@@ -60,7 +65,10 @@ Scene `level-human` (check HUM-2): `worn` in the level's `humans`, a switch for 
 skin outside its garment 0, garment points inside the skin 0. With a bent elbow and knee the count is 0 **around those two joints only**: at hip and shoulder the
 made-up limbs stick in the trunk, so nothing can be counted there. Coarse cloth over fine skin does come through when a limb bends; the test uses cloth as fine as the skin.
 
+`lay_tests.rs`: clothes of the made-up human as an old body would have them (arms level, a fifth wider, a sixth shorter, one spine joint fewer) come back to within 2 cm (boots 2.5: a foot's bone runs aslant),
+then the counts above.
+
 ## Open
 - Never run on the real model: its time, its armpits and fingers.
-- `lay`, and with it Morrowind's shirt and cuirass. Helmets and hair: the page's second question.
+- Morrowind's shirt and cuirass: a garment as a file, its picture (`Garment` has only a colour), the tool that reads them. `lay` has only seen made-up bodies.
 - Each garment is a draw of its own.

@@ -16,6 +16,7 @@ pub mod fit;
 mod look;
 pub mod measures;
 mod model;
+mod numbers;
 mod parts;
 pub mod races;
 mod rig;
@@ -30,6 +31,8 @@ mod rig_tests;
 mod rig_twist_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_damage;
 
 pub use deltas::Deltas;
 pub use evaluate::{EvaluatedHuman, evaluate};

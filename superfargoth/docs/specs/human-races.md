@@ -48,6 +48,17 @@ the spread of tones is read off the heads.
 ## The record (`sf.human.race`, id `<people>.<build>`)
 `shape` (slider: weight), `spread` (slider: one standard deviation), `skin` (`tone` linear, `spread`, `regions`: factors). One more people needs: a file. The id's words are the game's own; nothing in the engine knows "male".
 
+## A person of a people in a scene
+`Human.member` (`sf_human_bevy`) names a people and the person's number; nothing else is needed for size, build and skin.
+- **Build:** the race's `drawn(seed)` plus the person's own weights, so a slider at 0 leaves the person as they are; then `limit`, as for everyone. All off the frame, in the build that is there already.
+- **Skin:** the person's tone is the material's colour, the regions are vertex colours of the same mesh (`tint`). A colour of a vertex cannot be above 1, so the material holds the tone of the lightest region and the
+  others are darker shares of it. No second picture and no second mesh. Someone without a people has no vertex colours and the shared material, as before.
+- **Which surfaces:** those that `human.ron` calls `toned`. Eyes and clothes are not.
+- One material for each tone, dropped with the last person who has it.
+- A people that is not there: said once, the person is drawn as the model is.
+- The library takes the races from the game's records, again after a reload: a saved file changes who stands there.
+- Scene `level-human-races` (check HUM-3): two made-up peoples, three persons of each, on the plain figure; the panel picks people and person of the first.
+
 ## Sliders this adds
 Eight sliders cannot follow ten girths. `human.ron` gets the page `proportions`: length of the arms, girth of neck, chest, waist, arms, thighs, calves; each holds the other lengths and girths.
 

@@ -144,7 +144,7 @@ fn meet(
                 let point = one.position.offset(Vec3::Y * (SHOULDER_AT * one.height) - way * one.radius);
                 brushed.write(Brushed { entity: one.entity, by: other.entity, push: way * t.push, point });
                 if one.pushed && feet > 0.0 {
-                    shoves.write(Shove { entity: one.entity, push: way * feet });
+                    shoves.write(Shove { entity: one.entity, push: way * feet, at: Some(point) });
                 }
             }
         }

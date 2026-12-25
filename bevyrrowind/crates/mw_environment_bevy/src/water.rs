@@ -790,21 +790,23 @@ mod tests {
     /// BG-325: `water.whitecaps*` and `water.choppiness` reach `WhitecapSettings`, live both ways.
     #[test]
     fn whitecap_tunables_bind_live() {
+        use sf_water_bevy::crest_light::CrestLightSettings;
         use sf_water_bevy::far_waves::FarWaveSettings;
         use sf_water_bevy::long_swell::LongSwellSettings;
         use sf_water_bevy::sea_join::SeaJoinSettings;
         use sf_water_bevy::whitecaps::WhitecapSettings;
         let mut app = App::new();
-        app.add_plugins(TunablesPlugin).init_resource::<WhitecapSettings>().init_resource::<FarWaveSettings>().init_resource::<LongSwellSettings>().init_resource::<SeaJoinSettings>();
+        app.add_plugins(TunablesPlugin).init_resource::<WhitecapSettings>().init_resource::<FarWaveSettings>().init_resource::<CrestLightSettings>().init_resource::<LongSwellSettings>().init_resource::<SeaJoinSettings>();
         super::bind_whitecaps(&mut app);
         app.update();
         assert_eq!(*app.world().resource::<WhitecapSettings>(), WhitecapSettings::default(), "defaults bound");
-        for (name, value) in [("water.whitecaps", "off"), ("water.whitecaps.threshold", "0.5"), ("water.whitecaps.gain", "8"), ("water.whitecaps.decay_s", "4"), ("water.choppiness", "1"), ("water.sea_far_waves", "off"), ("water.sea_long_swell", "off"), ("water.sea_even_join", "off"), ("water.sea_outer_surf", "0.5")] {
+        for (name, value) in [("water.whitecaps", "off"), ("water.whitecaps.threshold", "0.5"), ("water.whitecaps.gain", "8"), ("water.whitecaps.decay_s", "4"), ("water.choppiness", "1"), ("water.sea_far_waves", "off"), ("water.crest_light", "off"), ("water.crest_light.strength", "3"), ("water.crest_light.falloff", "8"), ("water.sea_long_swell", "off"), ("water.sea_even_join", "off"), ("water.sea_outer_surf", "0.5")] {
             app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
         }
         app.update();
         assert_eq!(*app.world().resource::<WhitecapSettings>(), WhitecapSettings { on: false, threshold: 0.5, gain: 8.0, decay_s: 4.0, choppiness: 1.0 });
         assert_eq!(*app.world().resource::<FarWaveSettings>(), FarWaveSettings { on: false });
+        assert_eq!(*app.world().resource::<CrestLightSettings>(), CrestLightSettings { on: false, strength: 3.0, falloff: 8.0 });
         assert_eq!(*app.world().resource::<LongSwellSettings>(), LongSwellSettings { on: false });
         assert_eq!(*app.world().resource::<SeaJoinSettings>(), SeaJoinSettings { even: false, outer_surf: 0.5 });
     }
@@ -838,6 +840,7 @@ mod tests {
             ("water.reactive.foam", "1"),
             ("water.reactive.foam_start_mps", "1.5"),
             ("water.reactive.foam_full_mps", "5"),
+            ("water.reactive.foam_current", "3"),
             ("water.reactive.clear_m", "3"),
             ("water.reactive.held_lift", "0.5"),
         ] {
@@ -848,7 +851,7 @@ mod tests {
         assert!(!s.on);
         assert_eq!((s.strength, s.lasts_s, s.wave_m, s.splash, s.max_height_m, s.texel_m, s.across), (0.5, 4.0, 3.0, 1.5, 0.2, 0.25, 128));
         assert_eq!((s.rim_m, s.smooth, s.bodies, s.rest_mps, s.settle_s, s.max_ticks), (2.0, 0.02, 8, 0.1, 0.7, 2));
-        assert_eq!((s.foam, s.foam_start_mps, s.foam_full_mps, s.clear_m, s.held_lift), (1.0, 1.5, 5.0, 3.0, 0.5));
+        assert_eq!((s.foam, s.foam_start_mps, s.foam_full_mps, s.foam_current, s.clear_m, s.held_lift), (1.0, 1.5, 5.0, 3.0, 3.0, 0.5));
     }
 
     /// RF-6 step c: `water.fall.{foam,plunge,pulse_s,near}` reach `WaterFootSettings`, live.

@@ -1,12 +1,13 @@
 # After version 1: sun glare over silhouettes (row `sun-glare`, lane playtest; branch `claude/after-sun-glare`)
 
-**For the owner to try:** scene `level-sun-glare`, switch "Glare over silhouettes" on its panel (Insert): light from the low sun spills over the
-dark tree and the roof's ridge; a wall that hides the sun has none.
+**For the owner to try:** Options, Graphics, Extras: "Sun glare" and "Sun glare strength", then look toward a low sun. 100 % is today's look, 0 % none, 200 % twice as
+bright. Also on the panel of scene `level-sun-glare` ("Glow round the sun").
 
-**Researched** (25 December, second pass): spec `superfargoth/docs/specs/sun-glare.md`, page for the owner `docs/reviews/sheet-sun-glare-2026-12-25.html` (hazy lens as
-built, like the eye, like Morrowind; two questions, no answer yet). Changed after it: the sun's disk is measured at 32 places, was 7.
+**The owner answered** (25 December, about 18:35): today's look stays, its strength is an option, option A (light spilling over trees and roofs) is not taken. Done: the two
+rows. A stays built and off (`sky.sun_glare.enabled`), only in its test scene; GLARE-1 needs no look any more.
+**To confirm:** the slider was read as the strength of today's glow in the sky, not of option A's spill.
 
-State 2026-12-25: **built, off in the game** (`sky.sun_glare.enabled`). Nobody has looked at it, no milliseconds, CI never ran.
+Spec `superfargoth/docs/specs/sun-glare.md`. State: nobody has looked at the slider on a real card; CI never ran.
 
 ## What works
 - Candidate 2 of the Renzora survey, ported (MIT OR Apache-2.0, `THIRD_PARTY_NOTICES.md`): `sf_sky::glare` (settings, maths),
@@ -30,11 +31,11 @@ None with MSAA, in a sub-viewport or an orthographic camera. Deep in leaves, wit
 Its order against the heat haze's pass is not fixed: both are after the upscaler and before bloom.
 
 ## Next
-The owner's answer to the page and the look (GLARE-1), then its cost: console, camera still, `ab sky.sun_glare.enabled false,true`.
+Nothing. If the owner wants the spill after all: its cost, console, camera still, `ab sky.sun_glare.enabled false,true`.
 
 ## Lines for the coordinator
-ROADMAP: sun glare over silhouettes `[~]`, built, off, GLARE-1 awaiting owner. CHANGELOG: the low sun bleeds over trees, roofs and ridges, off
-(`sky.sun_glare.enabled`); level `level-sun-glare`. `docs/bugs.md`: `sf_ui_screens` `tests_hud_layout::an_opacity_multiplies_what_the_writers_say_and_never_adds_up`
+ROADMAP: sun glare over silhouettes: not taken by the owner, stays off; GLARE-1 dropped. CHANGELOG: Options, Graphics: "Sun glare" on / off and its strength
+(`sky.sun_glow.*`). `docs/bugs.md`: `sf_ui_screens` `tests_hud_layout::an_opacity_multiplies_what_the_writers_say_and_never_adds_up`
 is unsteady under load (parts in another order; red once of two whole runs on 25 December, green six times alone).
 
 MERGED: `claude/after-sun-glare` into `claude/after`; `claude/ui-pictures` into `claude/ui` (last picture round, e80c35a4c).

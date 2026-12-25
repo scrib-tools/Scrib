@@ -47,3 +47,6 @@ Lines to add. CHANGELOG: "The ready-made human: a body and face by named weights
 25th, 17:35 Bangkok: every test of `sf_human`, `sf_human_bevy` and `mw_fx_bevy` and the scene's (`mw_exterior_bevy` `level::human`, with the real clips) passed; clippy of the four crates too. CI never ran.
 
 MERGED: claude/after-human-core into claude/after.
+
+25th, 19:16 Bangkok, on 900416189 (Linux): clippy of `sf_human` with `convert`, all 18 tests of `sf_human_bevy`. All of `mw_boot_bevy` (the setup screen with BG-590 and BG-593 in it): 92 passed, 6 failed,
+all six `sizes_tests::*_small*`, one fault: the page "creation shape" cuts a choice's value. `claude/after-pad-all` holds the repair (`chargen_rows.rs`, 919095708), not in `claude/after` at that time.

@@ -26,6 +26,7 @@ pub struct FaceRule {
     /// Two places are a pair when the cosine between their normals is at least this.
     pub agree: f32,
     pub steps: Vec<Step>,
+    pub fitted: FittedRule,
     /// Without points: the sizes to start from, times the one that makes both heads equally wide.
     pub sizes: Vec<f32>,
     /// No number goes past this, in standard deviations.
@@ -36,6 +37,19 @@ pub struct FaceRule {
     pub views: Vec<ViewRule>,
     /// Width and height of a view.
     pub pixels: u32,
+}
+
+/// How a [`super::FittedHead`] is followed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FittedRule {
+    /// The model's group whose vertices such a head has, in the same order.
+    pub group: String,
+    /// How far its skin may be off (one standard deviation).
+    pub sigma: f32,
+    /// All its skin together counts as so many places seen apart from one another.
+    pub places: f32,
+    /// Rounds of the solve.
+    pub times: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

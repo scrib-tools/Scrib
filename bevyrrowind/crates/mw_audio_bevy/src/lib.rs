@@ -25,10 +25,12 @@
 //!   bus (speech ducks music), with the [`voices::LipSync`] loudness on the speaker. Without this
 //!   plugin no line is voiced, so no NPC greets (`OpenMW`: a greeting whose `say` fails goes
 //!   straight to Done).
+//! - Events: a locked door, a try at a lock, an opened chest, a raised skill (`events.rs`).
 //! - Boots: an NPC's footsteps follow the boots it wears (`mw_actors` auto-equip, weight class).
 
 mod clip_sounds;
 mod cue_records;
+mod events;
 mod impacts;
 mod music;
 mod script_sound;
@@ -101,6 +103,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Arc<Vfs>) {
         cue_records::add(app, db);
         impacts::add(app, db);
         steps::add(app, db);
+        events::add(app, db);
         music::add(app, db, vfs);
         script_sound::add(app, db, vfs);
     }
@@ -289,11 +292,17 @@ fn swing_door_sounds(
         let Some(door) = placements.get(sf_script::Handle(change.placement.0)) else { continue };
         let Some(sounds) = audio.doors.get(&RecordId::new(&door.record)) else { continue };
         let Some(cue) = (if change.open { &sounds.open } else { &sounds.close }).clone() else { continue };
-        let (Ok(cam), Some(player)) = (cams.single(), placements.player.as_ref()) else { continue };
-        #[allow(clippy::cast_possible_truncation)]
-        let offset = Vec3::from_array(std::array::from_fn(|i| (door.position[i] - player.position[i]) as f32));
-        play.write(PlaySound { cue, at: SoundAt::Point(cam.translation() + offset) });
+        let Some(at) = cams.single().ok().and_then(|cam| point_of(&placements, cam, change.placement)) else { continue };
+        play.write(PlaySound { cue, at: SoundAt::Point(at) });
     }
+}
+
+/// Where a loaded placement is beside the player's camera `cam`.
+fn point_of(placements: &sf_script_bevy::ScriptPlacements, cam: &GlobalTransform, thing: PlacementId) -> Option<Vec3> {
+    let (thing, player) = (placements.get(sf_script::Handle(thing.0))?, placements.player.as_ref()?);
+    #[allow(clippy::cast_possible_truncation)]
+    let offset = Vec3::from_array(std::array::from_fn(|i| (thing.position[i] - player.position[i]) as f32));
+    Some(cam.translation() + offset)
 }
 
 /// NPC voices (`mw_audio::voice`): who wants to speak, the line's voice on the speaker, its
@@ -669,6 +678,8 @@ mod impacts_tests;
 mod script_sound_tests;
 #[cfg(test)]
 mod door_tests;
+#[cfg(test)]
+mod events_tests;
 
 #[cfg(all(test, feature = "dev"))]
 mod tests {

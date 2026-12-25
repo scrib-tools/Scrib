@@ -977,6 +977,49 @@ fn view_copies_draw_the_view_model_material_derived_from_their_parts() {
     assert!(derived.by_source_handles().all(|h| materials.get(h).is_some_and(|m| m.extension == ViewModel { fov_scale: 1.5, depth: 0.6 })));
 }
 
+/// A part that wears a look of `sf_skin_bevy` has no stock material then: its view copy, made while it is dressed or there before,
+/// still draws the view model of the material the part came with.
+#[test]
+fn a_view_copy_of_a_dressed_part_draws_the_parts_own_material() {
+    use crate::{RoleLayers, ViewCopyMaterial, ViewModelMaterial, ViewModelPlugin};
+    use sf_skin_bevy::{BodyPart as Look, BodySettings, Undressed};
+    let mut app = app();
+    app.init_asset::<Image>().add_plugins((ViewModelPlugin, sf_tunables_bevy::TunablesPlugin, sf_skin_bevy::SkinPlugin));
+    let state = CharacterState { worn: None, held: Some(vec![held("torch", "hand_l", true)]), person: None };
+    let player = Character::Record { kind: "player".into(), id: RecordId::new("player"), state };
+    let a = app.world_mut().spawn((player, RoleLayers::first_person(true))).id();
+    run_until(&mut app, |w| w.get::<CharacterBody>(a).is_some() && w.get::<HeldProps>(a).is_some_and(|h| !h.props.is_empty()));
+    app.update();
+    let parts: Vec<Entity> = view_copies(&mut app).iter().map(|c| c.1).collect();
+    let own: Vec<_> = parts.iter().map(|&p| app.world().get::<MeshMaterial3d<StandardMaterial>>(p).expect("its material").0.clone()).collect();
+    for &part in &parts {
+        app.world_mut().entity_mut(part).insert(Look("skin".to_owned()));
+    }
+    app.world_mut().resource_mut::<BodySettings>().enabled = true;
+    let check = |app: &mut App| {
+        let copies = view_copies(app);
+        assert_eq!(copies.len(), 2, "an arm and a held copy");
+        let w = app.world();
+        for (copy, part, _) in copies {
+            assert!(w.get::<Undressed>(part).is_some(), "the part wears its look");
+            let source = &own[parts.iter().position(|&p| p == part).expect("a part")];
+            assert_eq!(w.get::<ViewCopyMaterial>(copy).map(|m| &m.0), Some(source));
+            assert!(w.get::<MeshMaterial3d<ViewModelMaterial>>(copy).is_some() && w.get::<Look>(copy).is_none());
+        }
+    };
+    app.update();
+    app.update();
+    check(&mut app);
+    // The copies go and come while the parts are dressed.
+    app.world_mut().entity_mut(a).insert(RoleLayers::world());
+    app.update();
+    assert!(view_copies(&mut app).is_empty());
+    app.world_mut().entity_mut(a).insert(RoleLayers::first_person(true));
+    app.update();
+    app.update();
+    check(&mut app);
+}
+
 /// Perf slice P5 (`vendor/bevy_pbr` skin.rs, `superfargoth patch (own, P5: shared skin joint blocks)`): a
 /// character's meshes (one per material, same palette) share one joint block in the skin buffer.
 #[test]
