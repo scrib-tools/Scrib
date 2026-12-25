@@ -17,7 +17,7 @@ only as a choice, no sinking yet.
 ## Tests (Linux, 25 December; CI never ran)
 On the merge with `claude/after`: `sf_ship`, `sf_ship_bevy` and the sample's `ship::` and `playtest::` by name; clippy of the three crates just before that merge.
 Wheel only: 1.9 m/s after 10 s from anchor, stopped 20 s after letting go. Ladders: overboard, up, down again, on both sides of a ship on the swell.
-The sample's whole suite was not seen through to its end in one run. Not run: `mw_*` tests (none changed), `cargo deny`, `cargo hakari` (`sf_ship_bevy` got
+The sample's other tests, one merge earlier: 191 green, one red (`playtest::it_runs_the_same_in_another_process`, its program was rebuilt meanwhile), green since. Not run: `mw_*` tests (none changed), `cargo deny`, `cargo hakari` (`sf_ship_bevy` got
 `sf_tunables`, `sf_tunables_bevy`). Nobody has seen any of it.
 
 ## Known, not done
