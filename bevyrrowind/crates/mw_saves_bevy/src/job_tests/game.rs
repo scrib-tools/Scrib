@@ -12,7 +12,7 @@ use bevy::text::TextPlugin;
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::UiPlugin;
 use mw_game_core::player::{HOST_KEY, PlayerMode};
-use mw_rpg_bevy::dialogue::{RegionCell, Rpg, ScriptRegion};
+use mw_rpg_bevy::dialogue::{GlobalScripts, RegionCell, Rpg, ScriptRegion};
 use mw_rpg_bevy::inventory::GOLD;
 use mw_rpg_bevy::item_use::UseItemRequest;
 use mw_rpg_bevy::reading::READING;
@@ -25,13 +25,13 @@ use sf_rpg::PlayerId;
 use sf_rpg_ui::DialogueRequest;
 use sf_save_bevy::{LoadDone, LoadRequest, SaveConfig, SaveDone, SaveRequest, SfSavePlugin};
 use sf_sky_bevy::GameClock;
-use sf_ui_bevy::{ReaderAction, ReaderEvent, RichReader, ScreenStackRes};
+use sf_ui_bevy::{MessageBoxAnswer, MessageBoxConfig, MessageBoxes, ReaderAction, ReaderEvent, RichReader, ScreenStackRes};
 use sf_ui_screens::{DialogueRequestEvent, DialogueScreen};
 use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef};
 use sf_world_bevy::{ActivateCx, PlacementSpawner, PlacementSpawners, SpawnCx, WorldOverlay};
 use tes3::esp::{
-    Book, Cell, Dialogue, DialogueInfo, DialogueType2, Filter, FilterComparison, FilterType, FilterValue, MiscItem, Npc, QuestState,
-    Reference, Script,
+    Book, Cell, Dialogue, DialogueInfo, DialogueType2, Filter, FilterComparison, FilterType, FilterValue, GlobalValue, GlobalVariable,
+    MiscItem, Npc, QuestState, Reference, Script, StartScript,
 };
 
 /// The plugin the made-up records come from.
@@ -73,8 +73,7 @@ impl Content {
     /// A thing lying in the cell, with its script's body.
     pub(super) fn thing(&mut self, id: &str, script: &str) {
         let script = self.script(id, script);
-        self.db.define(self.src, RecordId::new(id), MiscItem { id: id.into(), script, ..MiscItem::default() }).unwrap();
-        self.placed.push((id.into(), PlacementClass::Dynamic));
+        self.thing_with(id, Some(script));
     }
 
     /// A note lying in the cell, with its script's body.
@@ -84,7 +83,32 @@ impl Content {
         self.placed.push((id.into(), PlacementClass::Dynamic));
     }
 
-    fn script(&mut self, of: &str, body: &str) -> String {
+    /// A thing lying in the cell without a script, or with that one ([`Self::script`]).
+    pub(super) fn thing_with(&mut self, id: &str, script: Option<String>) {
+        self.item_with(id, script);
+        self.placed.push((id.into(), PlacementClass::Dynamic));
+    }
+
+    /// A thing that lies nowhere, without a script, or with that one.
+    pub(super) fn item_with(&mut self, id: &str, script: Option<String>) {
+        let script = script.unwrap_or_default();
+        self.db.define(self.src, RecordId::new(id), MiscItem { id: id.into(), script, ..MiscItem::default() }).unwrap();
+    }
+
+    /// A script that runs from the start of the game, by its body.
+    pub(super) fn at_the_start(&mut self, of: &str, body: &str) {
+        let script = self.script(of, body);
+        self.db.define(self.src, RecordId::new(of), StartScript { id: of.into(), script, ..StartScript::default() }).unwrap();
+    }
+
+    /// A number all scripts share.
+    pub(super) fn number(&mut self, id: &str) {
+        let number = GlobalVariable { id: id.into(), value: GlobalValue::Short(0), ..GlobalVariable::default() };
+        self.db.define(self.src, RecordId::new(id), number).unwrap();
+    }
+
+    /// A script record; its id.
+    pub(super) fn script(&mut self, of: &str, body: &str) -> String {
         let id = format!("{of}_script");
         let text = format!("Begin {id}\n{body}\nEnd\n");
         self.db.define(self.src, RecordId::new(&id), Script { id: id.clone(), text, ..Script::default() }).unwrap();
@@ -375,6 +399,27 @@ impl<'a> Game<'a> {
         assert!(!self.is_open(READING), "the page is closed");
     }
 
+    /// The box on screen, with its text and its buttons, if there is one.
+    pub(super) fn asked(&self) -> Option<(String, Vec<String>)> {
+        let world = self.app.world();
+        let boxes = &world.resource::<MessageBoxes>().0;
+        assert_eq!(self.is_open(world.resource::<MessageBoxConfig>().screen.as_str()), !boxes.is_empty(), "a box that is up has the keys");
+        boxes.current().map(|b| (b.text.clone(), b.buttons.clone()))
+    }
+
+    /// A button of the box on screen, not heard before the next frame.
+    pub(super) fn choose(&mut self, index: usize) {
+        let choice = self.app.world_mut().resource_mut::<MessageBoxes>().0.choose(index).expect("a box with that button");
+        self.app.world_mut().write_message(MessageBoxAnswer(choice));
+    }
+
+    /// The player walks to where no script of the cell runs, or back into the cell.
+    pub(super) fn walk(&mut self, away: bool) {
+        let to = if away { 50 } else { 0 };
+        self.app.world_mut().resource_mut::<ScriptRegion>().centre = Some(RegionCell::Exterior(to, 0));
+        self.wait();
+    }
+
     // --- Saves -------------------------------------------------------------------------------------------------------
 
     /// A quick save; its file.
@@ -416,6 +461,16 @@ impl<'a> Game<'a> {
     /// The quest the player follows.
     pub(super) fn followed(&self) -> Option<&str> {
         self.rpg().quests.tracked().map(RecordId::as_str)
+    }
+
+    /// A number of the scripts.
+    pub(super) fn number(&self, id: &str) -> f32 {
+        self.rpg().state.globals.get(&RecordId::new(id)).copied().unwrap_or(0.0)
+    }
+
+    /// The scripts that slept through the last tick.
+    pub(super) fn asleep(&self) -> usize {
+        self.app.world().resource::<GlobalScripts>().rested()
     }
 
     fn rpg(&self) -> &Rpg {

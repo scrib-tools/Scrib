@@ -17,6 +17,7 @@ use bevy_input_focus::InputFocus;
 use sf_rpg::service::{
     Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry,
     ServiceEventKind, ServiceKind, ServiceRequest, SessionId, Side, TradeConfig, TradeLine,
+    TradeRefusal,
 };
 use sf_rpg::{ActorKey, Attrs, RecordId, StackId};
 use sf_rpg_ui::{ServiceListView, TradePane, TradeView};
@@ -333,6 +334,41 @@ fn trade_screen_shows_the_quoted_bar_and_cancels_on_back() {
         vec![ServiceIntent::Request(ServiceRequest::Cancel { session: SESSION })]
     );
     assert!(!ui.is_open("container"));
+}
+
+/// A refusal stands while only prices move, and goes when something else is staged.
+#[test]
+fn a_refusal_outlasts_a_price_but_not_a_line() {
+    let (mut ui, root) = open_trade();
+    let stack = shown(&mut ui, root, TradePane::Provider)[0];
+    let tell = |ui: &mut Ui, event: ServiceEventKind| {
+        assert!(ui.world_mut().get_mut::<TradeScreen>(root).unwrap().view.apply_event(&event));
+        ui.frames(2);
+        ui.text_of(trade_parts(ui, root).note())
+    };
+    let quoted = |count: u32, price: i64| ServiceEventKind::TradeQuoted {
+        session: SESSION,
+        lines: vec![TradeLine {
+            side: Side::Buy,
+            source: demo::CHEST,
+            stack,
+            item: RecordId::new("thing"),
+            attrs: Attrs::new(),
+            count,
+            price,
+        }],
+        merchant_offer: -price,
+        balance: -price,
+    };
+    let refusal = ServiceLabels::default().haggle_refused;
+    tell(&mut ui, quoted(1, 10));
+    let refused = ServiceEventKind::TradeRefused {
+        session: SESSION,
+        reason: TradeRefusal::HaggleFailed { effects: Vec::new() },
+    };
+    assert_eq!(tell(&mut ui, refused), refusal);
+    assert_eq!(tell(&mut ui, quoted(1, 12)), refusal, "only the price moved");
+    assert_ne!(tell(&mut ui, quoted(2, 24)), refusal, "one more is staged");
 }
 
 #[test]

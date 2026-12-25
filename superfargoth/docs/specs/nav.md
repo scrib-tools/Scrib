@@ -92,7 +92,10 @@ adapter's `AreaTable` (`sf.nav.area`), `PolyFlags` (WALK, SWIM, DOOR, JUMP, AVOI
 - **Agent classes**: content data, one navmesh per (worldspace, class). As built (`sf_nav::agents`): one `sf.nav.agent`
   record per agent, its id the name: `class` (its number, `0..8`, part of the tile keys), `radius`, `height`,
   `max_climb`, `max_slope_deg` (left out: the mover's), `can_swim`, `links` (has the moves for them), `cell_size`,
-  `cell_height`, `tile_cells`. A changed record re-bakes its own tiles only. `BuildConfig::validate` is the check: a
+  `cell_height`, `tile_cells`, `detail_spacing` and `detail_error` (the detail mesh's sample distance and height error in
+  meters; 0.9 and 0.2 for a body that climbs 0.4, decided by the agents, owner to confirm: feet stand on physics, only a
+  bodiless actor, path ends and debug lines are at this height; Recast holds 127 points a polygon, past that a polygon may
+  be further off). A changed record re-bakes its own tiles only. `BuildConfig::validate` is the check: a
   record that fails it, or uses a number an earlier one has, is refused by name (a failure in the bake's report, a warning
   in the game) and the others stand; no agent at all is a named failure too. Voxel cost scales with `1 / cs²` and
   `cs ≈ radius / 2`: a 1 m radius costs ~10 % of a 0.3 m one, a small one ~4×. The ring keeps every agent's tiles
@@ -167,6 +170,12 @@ markers (seamless §4.2; it replaces OpenMW's scattered `positionFor` calls).
   are recorded as dynamic dependencies. A mod that moves one wall changes only the tiles whose inputs it touched.
 - Step **`nav.links`** per worldspace (off-mesh links, door approach points) and **`nav.routes`** per worldspace (the
   route graph from the adapter's `RouteSource`; "Route graph"; the `nav.coarse` HPA* stub it replaces was deleted 2026-12-23, nothing read it).
+- **No seabed** (2026-12-24; decided by the agents, owner to confirm; OpenMW keeps it): an adapter may leave out ground that a
+  body can neither stand on nor reach. Under a flat swim surface that is every ground triangle with all corners more than
+  the agent's height below it. No margin: ground from there up to the surface has no headroom, so nothing connects across
+  it while the highest step is lower than the body. Keep the vertices (heights count from the lowest one), ask "is there
+  anything here" before leaving out, keep objects.
+- **A tile of another size is refused** by `add_tile` whatever the bake says of itself: its number names another place.
 - Parallel per tile (`sf_bake` execution); empty tiles (open sea, void) produce no object of their own (zero bytes:
   every empty tile shares the store's one empty object).
 - **Where** (NV4a): `sf_nav_bake`, a Bevy-free crate on `sf_bake` + `sf_nav`, backend-agnostic (the host passes a
@@ -175,6 +184,13 @@ markers (seamless §4.2; it replaces OpenMW's scattered `positionFor` calls).
   without the bake. Re-bake granularity is the adapter's read granularity: a moved wall re-bakes the tiles whose
   reads (e.g. a cell's placement list) changed. Finer early cutoff (a stored per-tile input product) was rejected: it
   would store the triangle soup, ~3× the navmesh on disk.
+- **The start first** (`sf_nav_bake::area`; 2026-12-24, decided by the agents, owner to confirm): with
+  `ai.nav.bake.start_first` (default off: one part, all tiles) a host makes the links, the lists a tile is built from, the
+  routes and only the tiles near its start places, then lets the game start (bake.md "What bakes when") and makes the
+  others after. Near: within `ai.nav.bake.start_m` (256 m, the ring's load radius) outdoors, the whole room indoors.
+  Also before the point: every tile an earlier bake left whose inputs are unchanged (`Baker::cached`, nothing is built),
+  so a whole bake stays whole, and none that would hide a mod's change is listed. The finished bake is the same
+  either way. A tile asked for in between is built in play ("Runtime rebuild"). No start place: no tile first, no failure.
 - **Gate**: a cold bake of every navmesh for the first pack, every agent, stays within the "few minutes" rule on the
   High reference; measured in NV4; over it, coarsen exterior humanoid tiles.
 
@@ -221,19 +237,34 @@ The baked tiles are the base layer; the host changes them at runtime, cheapest m
   count: below). Tunables (Guess): `ai.nav.rebuild.workers` 1 (1-8), `workers_loading` 4 (1-32, scheduler burst mode, no
   rests), `busy_ms_per_s` 500 (10-1000: a build can't be sliced, so the thread rests after it), `max_swaps` 4 a frame
   (1-32, not in burst mode). `prefetch_m`, `min_interval_ms` and `cache_mib` are not declared: nothing reads them.
+  *Switch and faults (2026-12-24; decided by the agents, owner to confirm).* `ai.nav.rebuild.enabled` (on): off, missing tiles
+  are holes at once (one under way is kept in the live store, not added); on again, all of them are queued. `NoTile::Later` is a
+  fault that may pass (a file of the bake or the live store's folder didn't open): the tile goes back to the frame, which queues it
+  again only while the ring wants it, and every thread rests `ai.nav.rebuild.retry_s` (2 s, 0.1-60), also behind a cover; faults
+  of jobs under way together count once; after `ai.nav.rebuild.retries` (10, 0-1000) in a row nothing is built this run. A
+  failed build is rested from as a good one. A damaged worldspace is said once and builds nothing; the others do. A live-store
+  file that is cut, garbled or gone is dropped and its tile made again (`TileBuilder::tile`, `Store::discard`).
+  *Waiting at an arrival (2026-12-24; decided by the agents, owner to confirm).* `sf_nav_bevy/src/arrival.rs`: while a
+  `RevealGate` holds (loading screen, door or save fade) the hold `"nav"` is pending until every tile within
+  `ai.nav.arrival.wait_m` (64 m, at most the ring's load radius) of the fade's target, else of `PlayerPlace`, is settled;
+  empty, unbaked and failed count as settled. At most `ai.nav.arrival.max_wait_s` (5 s) after cells and textures are ready,
+  then one warning and the picture; 0 in either = never. Missing tiles are built at the loading pace as long as
+  the cover is up, also when it waits for something else or gave up on tiles. Over a complete
+  bake it waits for the reads of those tiles, the first the ring asks for, 8 at a time, and for adding them in what the cells
+  leave of the activate budget, one a frame at least. Without a cover the system does not run.
   *As built (3c, 2026-12-23; the game uses it).* `mw_walkers_bevy::nav_tiles::GameTiles` is the game's `LiveTiles`. `exists`
   reads one small product per worldspace (`mw.nav.space`, remembered) and asks `sf_nav_bake::region_has_tile`; it never
   opens the builder, because every room's ring has holes outside the room. The first `make` opens it; if that fails,
   one line and the holes stay. `mw_bake::nav::live::can_build` is asked at start (one small file, `mw.nav.agents`): an
   older bake or another navmesh version gives one line and no builder; another tile size than the records' (looked at
-  before the version) a warning and no navmesh: the bake's tiles would lie at other places of the ring's grid. Open: the
+  before the version) a warning and no navmesh for that agent alone: its tiles would lie at other places of the ring's grid. Open: the
   live store has no size limit.
   *Waiting for a build (2026-12-23).* A reply that failed or fell short lists the tiles round its end and the goal's, with
   what the ring knew of each (`PathReply::near_end`). One of them `Building` makes it "not yet":
   `NavCorridor::awaits_tiles()`, with `failed` left unset, so everyone who gives up on `failed` waits by itself; whoever
   gives up on `falls_short` asks `awaits_tiles` (activities, chases); an executor's `MoveTo` (wander, schedule, directive)
-  is told `NavMoveState::Waiting` while it stands there (`stands_for_tiles`; not on the way, where something else holds it
-  up), which stops its stuck timer. Hosts with runners of their own ask the same `sf_ai_bevy::nav_move_state`. A tile that came in while the search ran counts as
+  is told `NavMoveState::Waiting` while it stands there (`stands_for_tiles`: within `ai.nav.corridor.wait_queue_m`, 4 m, of
+  the end, since others may stand before it; not farther back, where something else holds it up), which stops its stuck timer. Hosts with runners of their own ask the same `sf_ai_bevy::nav_move_state`. A tile that came in while the search ran counts as
   `Building` in the reply (`NavCoverage::came_in`); a request taken back in flight compares the last answer anew. A change of a listed tile asks again, at once
   for one that was being built, else at the end of the path; a change elsewhere (the only way round may lead over it) asks
   again on the walker's own tick of every `ai.nav.corridor.far_retry_s` (10 s, Guess, 1-600; the tick from its key, so a

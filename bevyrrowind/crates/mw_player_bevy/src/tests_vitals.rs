@@ -238,6 +238,51 @@ fn a_sparring_hit_lowers_the_players_sheet_health_by_the_rules_amount() {
     assert_eq!(app.world().get::<Combatant>(player).unwrap().fighter.vitals.health.cur, after, "combat reads it back");
 }
 
+/// `god` in the game: with the player's health kept, a sparring dummy's killing hit, a killing fall and a script's loss leave
+/// it, and nobody dies; let go, each of the last two kills, and so does the hit.
+#[test]
+fn a_kept_health_outlives_a_hit_a_fall_and_a_script() {
+    for keeps in [true, false] {
+        let (mut app, player, character) = armed_with_stats();
+        app.init_resource::<Fallen>().add_systems(Update, |mut died: MessageReader<sf_combat_bevy::CombatantDied>, mut n: ResMut<Fallen>| n.0 += died.read().count());
+        app.world_mut().write_message(sf_stats_bevy::KeepHealth { owner: PLAYER, on: keeps });
+        let set = |app: &mut App, value| {
+            app.world_mut().write_message(StatCommand::new(PLAYER, CauseKind::Debug, vec![StatOp::PoolSetCurrent { pool: HEALTH, value }]));
+            frames(app, 3);
+            app.world_mut().resource_mut::<Fallen>().0 = 0;
+        };
+        let state = |app: &App| {
+            let c = app.world().get::<Combatant>(player).unwrap();
+            (pool_of(app, character, HEALTH).0, c.fighter.vitals.health.cur, app.world().resource::<Fallen>().0)
+        };
+        // What `mw_rpg_bevy::fall` and a script's `ModCurrentHealth` write.
+        for kind in [CauseKind::Rules, CauseKind::Script] {
+            set(&mut app, 5.0);
+            app.world_mut().write_message(StatCommand::new(PLAYER, kind, vec![StatOp::PoolAdjust { pool: HEALTH, delta: -999.0, below_zero: false, above_max: false }]));
+            frames(&mut app, 3);
+            assert_eq!(state(&app), if keeps { (5.0, 5.0, 0) } else { (0.0, 0.0, 1) }, "{kind:?}, kept: {keeps}");
+        }
+        set(&mut app, 5.0);
+        dummy::systems::<Statics>(&mut app);
+        tests_sparring::slash_tracks(&mut app);
+        tests_sparring::light1_only(&mut app, 10.0);
+        let root = app.world_mut().spawn_empty().id();
+        let feet = app.world().get::<ActionBody>(player).unwrap().loco.position;
+        dummy::spawn_kind(&mut app.world_mut().commands(), 0, dummy::DummyKind::Sparring, (feet.offset(Vec3::new(0.0, 0.0, 1.2)), std::f32::consts::PI), root);
+        app.world_mut().flush();
+        app.init_resource::<Landed>().add_systems(Update, |mut hits: MessageReader<sf_combat_bevy::HitLanded>, mut n: ResMut<Landed>| n.0 += hits.read().count());
+        frames(&mut app, 150);
+        assert_eq!(app.world().resource::<Landed>().0, 1, "one hit, kept: {keeps}");
+        // The arena refills a player that died.
+        let full = PLAYER_POOLS[0];
+        assert_eq!(state(&app), if keeps { (5.0, 5.0, 0) } else { (full, full, 1) }, "a hit, kept: {keeps}");
+    }
+}
+
+/// Every `HitLanded`.
+#[derive(Resource, Default)]
+struct Landed(usize);
+
 /// C3a-mw: a combatant with an outfit and a sheet gets its Morrowind poise pool and behaviour, and the
 /// movesets take the Morrowind poise numbers. The test table has no Strength/Endurance: a heavy cuirass
 /// gives base 40 + 0.3 x 60 = 58, full; bare, the maximum drops to 40 and the current value with it.

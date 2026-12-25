@@ -1,8 +1,23 @@
 # Closed windows cost nothing (optimization pass, `mw_rpg_bevy`'s `Update`)
 
-From reading the code at 09caaf534: nothing built, tested or counted. Order: `PERF.md` on `claude/orders`, point 2. Wiki: `docs/wiki/engine/rpg-and-scripting.md`.
+Plan from reading the code at 09caaf534; what is built is in the next section. Order: `PERF.md` on `claude/orders`, point 2. Wiki: `docs/wiki/engine/rpg-and-scripting.md`.
 Goal: one condition per group instead of an early return in each system. Count the systems that run in an idle frame before and after.
 Order of work: recharge, alchemy, self-repair, trade with service list, the shared answers, the dialogue chain last.
+
+## Built (2026-12-24)
+Recharge, alchemy, self-repair, trade, service list, spellmaking, level up, rest, reading: sets in `window_work.rs` (`WindowWork`), conditions
+`at_work` (also `asked`, `answered`) beside each window. Systems of the crate that run in an idle frame of `Update`, whole crate headless: 140 before,
+135 recharge, 129 alchemy, 124 self-repair, 119 trade and list, 113 spellmaking, 111 level up, 107 rest, 104 reading.
+`dialogue/closed_windows_tests.rs` counts them and pins the frame of opening, answer and closing; a new window adds its set and its number of systems
+to `members`.
+
+- Rest and reading have two sets each, since the screens' input lies between asking and answering. The pause menu and the bag write their
+  request after Input: it is read a frame later, as before (a test holds it).
+- `teach` (`FixedUpdate`) runs while a `BookOpened` is in its buffer, not on a reader: it leaves the message unread while no player stands.
+  40 systems of `FixedUpdate` ran in 100 idle frames before, 39 after, the framework's counted in.
+
+**Left:** the shared answers, then the dialogue chain, as below. Leave: `level_up::{track_ready, cue}` (the HUD mark), `apply_pending_rest` (exclusive; runs
+only without a `FadeTransition`, so not in the game), `spellmaking::offer` (it carries a switch into `Rpg`).
 
 ## Bevy 0.20
 - `and_then` / `or_else` short-circuit, `and_eager` / `or_eager` do not. `run_if` on a tuple is evaluated once, just before its first system.
@@ -20,16 +35,24 @@ Order of work: recharge, alchemy, self-repair, trade with service list, the shar
 | Service list | its list or screen | `ServiceEventMessage` | `(list_events, close_list)`, may share trade's condition; bodies not read |
 | Spellmaking | `Rpg::making` or its screen | `SpellmakingRequest`, `ServiceEventMessage` | several order points; a test holds the order of `open` |
 | Level up | a `LevelUpScreen` | `LevelUpScreenEvent`, `LevelUpChosen` | `(host_level_up, apply_choice)`; `track_ready` and `cue` drive the HUD mark: leave them |
-| Rest | a `RestScreen` | `RestScreenEvent` | `(hours_line, host_rest)`; `ask_rest` also looks at `rpg.script_uses.rest`; `apply_pending_rest` is exclusive: `RestPending` |
-| Reading | an `OpenText` | `UseApproved`, `ReadOpen` | |
+| Rest | a `RestScreen` | `RestScreenEvent` | `(hours_line, host_rest)`; what asks: `RestRequested`, `UseScreenAsked`, `RestOpen`, `rpg.script_uses.rest` |
+| Reading | never by itself | `UseApproved`, `ReadOpen`; `ReaderEvent` for the answer | an open page that says nothing needs nothing |
 | Dialogue chain (`dialogue.rs`) | `ActiveTalk`, or it was there at the last look | `DialogueRequestEvent` | below |
 
-Shared answers: `forward` of alchemy, self-repair and spellmaking, `magic_window::pick`, `host_rest`, `host_reading`, `host_list`, `host_trade` only read what a
+Shared answers: `forward` of alchemy, self-repair and spellmaking, `magic_window::pick`, `host_list`, `host_trade` (`host_rest` and `host_reading` are done) only read what a
 screen's Input wrote. One set, configured once: a screen on a layer other than the HUD, or `stack.0.version()` moved since the last look.
 `follow` and `refresh` do not belong in it: a window pushed later in the frame would be filled one frame late. `host_trade` also requotes.
 
 ## Traps
-- `forward` runs after Input, not after `apply_item_use`: in the main group its condition could be evaluated before `AlchemyOpen` or `RepairOpen` is written.
+- The condition reads **every** message type any system of the group reads, on every look, without a short circuit (`came(..) | came(..)`): a skipped system
+  keeps its old place, and a message up to two frames old would reach the window that opens next.
+- A condition that replaces a `ready` chain returns false **before** it reads while a resource is missing, or the messages handled today are lost.
+- A condition is asked just before the group's first system: what is written later in the frame, between two members, is seen a frame later. So `forward` of
+  alchemy and self-repair now runs after the group's first system (`use_station`, `open_session`), not only after Input.
+- A `Local` that remembers "it was open" (`spellmaking_screen::follow`) needs one more run after the end, also when the session began in the last frame:
+  the condition keeps its own last answer, not the state it saw.
+- `ScheduleGraph::systems_in_set` (`schedule.graph()`) lists a set's systems; without Bevy's `debug` feature systems have no names.
+- `SoulSettings` and `AlchemySettings` follow their tunables: a test switches the tunable, not the resource.
 - `apply_requests` without a session must still consume its requests, or a stale `Close` hits the next session.
 - `follow` closes a screen without a session and drops a session without its screen: always "session or screen".
 - Dialogue chain, keep running: `sync_clock`, `sync_ai_runs`, `sync_overlay`, `script_lines::sync`, `count_deaths`, `show_events`, `send_stat_commands`, `send_ai_pushes`,

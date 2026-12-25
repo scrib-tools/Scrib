@@ -56,7 +56,7 @@ Each player character carries its own toggles (co-op: one player's assists never
 | `slow_windups` | an NPC move whose token target (C6a) is this player runs its startup at `min(profile.startup_rate, assist.windup_rate)` | `combat.assist.windup_rate` (ratio, 0.5-1, Guess 0.7) |
 | `wide_parry` | this player's guard: `parry_ticks × assist.parry_scale` (rounded, the item's window stays the base, decision 3) | `combat.assist.parry_scale` (ratio, 1-3, Guess 1.5) |
 | `wide_dodge` | this player's perfect-dodge window (C26) × `assist.perfect_dodge_scale` | `combat.assist.perfect_dodge_scale` (ratio, 1-3, Guess 1.5) |
-| `early_buffer` | a press up to `assist.buffer_early_s` before an `accept(class)` window opens is latched when it opens (default model: earlier presses are dropped, action.md "two-stage buffer") | `combat.assist.buffer_early_s` (s, 0-0.3, Guess 0.15) |
+| `early_buffer` | a press up to `assist.buffer_early_s` before an `accept(class)` window opens is latched when it opens (default model: earlier presses are dropped, action.md "two-stage buffer"); `combat.assist.early_buffer.enabled` (off) gives it to every player whatever the option says, for test scenes | `combat.assist.buffer_early_s` (s, 0-0.3, Guess 0.15) |
 
 The windup slow is keyed on the move's target, known at its press (the token request names it), so it is deterministic
 and the same on every peer. Parry and perfect-dodge widening only exist once C2d / C26 are built (gated); C28 provides

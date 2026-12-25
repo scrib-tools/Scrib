@@ -77,7 +77,7 @@ and unmeasured); terrain far map (live switch hides); carried-light and near-mov
   writes a settings resource read every frame. Several only clear shader bits (terrain_*, terrain_far_shadows, surface).
 - **Console specials** (`console.rs:592`): `ssao`, `contactshadows` (write tunables at `SetBy::Console`), `gi`, `ambient`,
   `viewmodel`, walk ladder.
-- **Tunables** (`sf_tunables`, `docs/tunables-index.md`): layers default < `Preset` < `Mod` < `CommandLine` (`--set`,
+- **Tunables** (`sf_tunables`; list: `bevyrrowind tunables --md`): layers default < `Preset` < `Mod` < `CommandLine` (`--set`,
   `--off`, env aliases) < `Console`; `reset <name>` drops a layer. Lifetimes `live`, `recompile` (pipeline re-specialise
   hitch), `respawn` (new spawns only), `restart`, `bake`.
 - **Preset groups**: `sf.graphics_preset` drives `sg.view_distance, shadows, lighting, post, textures, effects, water, sky`
