@@ -1,5 +1,7 @@
 //! A herd that lives: its plan carried out over the ground, member by member. The caller steps it on its fixed tick.
 
+use std::sync::OnceLock;
+
 use glam::DVec2;
 
 use crate::kinds::Kind;
@@ -131,7 +133,7 @@ pub struct Herd {
     /// Hours until it is hungry.
     full_h: f64,
     /// The way to drink from home, searched once.
-    water: Option<Option<DVec2>>,
+    water: OnceLock<Option<DVec2>>,
     /// Hours since it drank.
     dry_h: f64,
     /// Seconds: to the next decision, at the water, until the next walk.
@@ -189,7 +191,7 @@ impl Herd {
             champion: 0,
             meal: None,
             full_h: 0.0,
-            water: None,
+            water: OnceLock::new(),
             dry_h,
             think: 0.0,
             drinking: 0.0,
@@ -336,7 +338,7 @@ impl Herd {
         let hungry = self.full_h <= 0.0 && self.meal.is_none();
         let prey = nearest(&kind.hunts).filter(|p| hungry && p.0 < kind.notice_m && in_leash(&p.1)).map(|p| p.1);
         let thirsty = self.dry_h >= kind.thirst_h;
-        let water = if thirsty { *self.water.get_or_insert_with(|| land.water_near(self.home.at, kind.roam_m)) } else { None };
+        let water = if thirsty { *self.water.get_or_init(|| land.water_near(self.home.at, kind.roam_m)) } else { None };
         let needs = Needs {
             afraid: feared.is_some(),
             provoked: foe.is_some(),

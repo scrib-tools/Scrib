@@ -23,7 +23,8 @@ Look for: walk up to a large brown one: it rears, and charges only if you stay; 
 Members of a herd set out one after the other (`wildlife.straggle_s`); stands of up to 60 s, were 20 (0 A.D.). Fright, hunt and water still move all at once. The crates, the level and the switch name the spec.
 
 ## What ran
-@@RAN@@
+On Linux, 25th evening: all tests of `sf_wildlife` (13), `sf_wildlife_bevy` (9), `mw_saves_bevy` (107), the sample's `pool` (11), `mw_exterior_bevy` `level::wildlife` (5; not the crate's other tests); clippy with all targets of these crates and `sf_combat_bevy`; the game compiles; the design, tunables, content and wiki checks.
+**Not run:** the scene in a window, hakari, `cargo deny`, CI. No test saves and loads `sf/wildlife` through a real save file.
 
 ## What it does not do
 - The warning is only seen: no sound, no sign for one behind your back. The first thing to add before it goes near the game.

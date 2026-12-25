@@ -127,6 +127,11 @@ pub struct Bite {
     pub flees_below: f64,
 }
 
+/// Above 0 and below `most`; a NaN is not.
+fn within(v: f64, most: f64) -> bool {
+    v > 0.0 && v < most
+}
+
 impl Kind {
     #[must_use]
     pub fn awake_at(&self, hour: f64) -> bool {
@@ -159,10 +164,10 @@ impl Kind {
         } else if !(self.hunts.is_empty() && self.guards.is_empty()) {
             return Err("it hunts or guards and has no bite".into());
         }
-        if !self.guards.is_empty() && !(self.guard_m > 0.0 && self.guard_m < self.safe_m) {
+        if !self.guards.is_empty() && !within(self.guard_m, self.safe_m) {
             return Err("guard_m must be above 0 and less than safe_m".into());
         }
-        if !self.hunts.is_empty() && !(self.hunger_h.is_finite() && self.hunger_h > 0.0) {
+        if !self.hunts.is_empty() && !within(self.hunger_h, f64::INFINITY) {
             return Err("it hunts: hunger_h must be above 0".into());
         }
         if let Some(t) = self.guards.iter().find(|t| self.fears.contains(t)) {

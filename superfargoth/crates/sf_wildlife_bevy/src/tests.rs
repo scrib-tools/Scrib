@@ -305,7 +305,7 @@ fn a_blow_strikes_once_and_kills_and_a_shot_only_the_first() {
     blow(&mut app, person, 1, 4.0, BlowWay::Flight);
     run(&mut app, 0.05);
     let now = health(&app);
-    assert_eq!(now.iter().sum::<f64>(), 36.0, "one of them, once: {now:?}");
+    assert!((now.iter().sum::<f64>() - 36.0).abs() < 1e-9, "one of them, once: {now:?}");
     blow(&mut app, person, 2, 50.0, BlowWay::Swing);
     run(&mut app, 0.1);
     assert!(stats(&app).dead >= 1);

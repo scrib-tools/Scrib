@@ -24,7 +24,9 @@ impl Losses {
     /// Forgets whoever has grown back.
     pub fn grow(&mut self, now: u64, regrow: u64) {
         for herds in self.0.values_mut() {
-            herds.values_mut().for_each(|l| l.retain(|at| now.saturating_sub(*at) < regrow));
+            for l in herds.values_mut() {
+                l.retain(|at| now.saturating_sub(*at) < regrow);
+            }
             herds.retain(|_, l| !l.is_empty());
         }
         self.0.retain(|_, w| !w.is_empty());

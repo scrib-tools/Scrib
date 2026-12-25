@@ -111,6 +111,9 @@ pub(crate) fn bites(
     }
 }
 
+/// A blow, and the animals (herd, member) it has struck.
+type Met = (BlowId, Vec<(u64, usize)>);
+
 /// How far the way `from + 0..1 * way` stays off the upright middle line of an animal, `height` m tall at `foot`; m.
 fn gap(from: WorldPos, way: Vec3, foot: WorldPos, height: f32) -> f32 {
     let to = from.delta_f32(foot);
@@ -128,7 +131,7 @@ pub(crate) fn blows(
     (wildlife, settings): (Res<Wildlife>, Res<WildlifeSettings>),
     clock: Option<Res<GameClock>>,
     (mut herds, mut losses): (ResMut<Herds>, ResMut<WildlifeLosses>),
-    mut done: Local<Vec<(BlowId, Vec<(u64, usize)>)>>,
+    mut done: Local<Vec<Met>>,
 ) {
     let now = instant(clock.as_deref());
     for b in blows.read() {
