@@ -37,21 +37,18 @@ Next, in this order:
 | touch | `journal topics` | The list of topics ends in half a line in every state, after the keys at its upper edge |
 | menu | `setup folder`, `setup refused`, 1280x720 and 150 % | The list of folders ends in half a line |
 | menu | `main menu classic`, long | The version line is cut |
-| climb | `mw_boot_bevy`, tests of `ui_theme` | Not a picture: four clip tests of `compose` are reported red by `life` (`options.md`), not run again here |
 | items | `inventory`, `inventory count` | The name runs into the count ("trinket 7" and "2"); a long name is cut |
 | items | `carry`, `wear`, `container` | The large number ("6") is in another typeface than everything around it |
 | tools | `hud edit`, text at 150 % | "Toasts" is higher than its box |
 
-**The old look (`--theme morrowind`, still a choice in Options), all 98 screens at 68d102c87.** What is above shows there too; besides:
+**The old look (`--theme morrowind`, still a choice in Options), all 98 screens at 68d102c87; `hud`, `keybinds`, `pause` and `list` again at fd8925491.** What is above shows there too; besides:
 | Lane | Screen | Fault |
 |---|---|---|
 | menu | `list`, `sheet`, `load`, `creation window lists`, `options` | **Nothing shows which row is chosen or which page is open.** `.sf-row.selected` and `.sf-tab.selected` have a rule only in `themes/quiet/kit.css`:47, :56, none in `morrowind/theme.css` |
-| life | `keybinds question`, `press`, `reset all` | The rows' words show through the question ("Backspace" in the sentence) |
 | solid | `pause question` | The words touch the frame of the box |
-| tools | `hud`, `hud edit` | 2560x1440: the subtitle lies on the list of verbs; the chosen verb is not marked; the lines at the upper right are gold on a bright sky and cannot be read |
 
 Gone since 8a8f7fd9e: lists that end in half a line in `load`, `options`, `trade`, `list`, `craft`, `keybinds`, `sheet`, and no sign that they go on; the HUD's list under the notice;
-the first start off the grid; the quit question without room; the map's second line of keys; the main menu's hard edge and missing name (68d102c87); the old spellmaking window (bedd99a25); the half line in `creation options` with long names (97a12d7a0).
+the first start off the grid; the quit question without room; the map's second line of keys; the main menu's hard edge and missing name (68d102c87); the old spellmaking window (bedd99a25); the half line in `creation options` with long names (97a12d7a0); the four red clip tests of `compose` (fd8925491: `ui_theme` 36 pass); in the old look the rows behind the questions of the key bindings, and the HUD's subtitle, chosen verb and lines on a bright sky.
 
 Found by the pictures and repaired here (8a8f7fd9e, in `claude/ui`): choosing a list row with a remark at the right (magic: a power without effect) ended the program.
 The page at 9a9dc5058 lacked 34 screens because of it; replaced.
