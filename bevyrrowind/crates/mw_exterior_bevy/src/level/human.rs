@@ -74,7 +74,7 @@ fn spawn(mut commands: Commands, mut registry: ResMut<WorldspaceRegistry>, peopl
         let (cell, at) = to_grid(WorldPos::from_f64(place.at.as_dvec3()));
         let mut person = commands.spawn((
             Name::new(format!("human {}", place.model)),
-            Human { model: place.model.clone(), shape: HumanShape(place.shape.clone()), expressions: HumanShape(place.face.clone()) },
+            Human { model: place.model.clone(), shape: HumanShape(place.shape.clone()), expressions: HumanShape(place.face.clone()), ..Human::default() },
             cell,
             at.with_rotation(Quat::from_rotation_y(place.yaw.to_radians())),
             RenderLayers::layer(entry.layer),
