@@ -8,6 +8,7 @@
 //! - **Lamps** (`lamp` of the state): the state is the light. Whichever of the two changed, the other follows; put back to the start or
 //!   switched on, the state follows the lamp. Switched off, a lamp is only a lamp.
 //! - **Breaking** (`spills` of the state): what is destroyed while the state runs gives those tags to whoever is near.
+//! - **Made of** (`stand.rs`): while the reactions are on, an object nobody made a carrier gets one by its def (`sf.effects.thing`).
 //!
 //! Nothing runs while no message came and no lamp changed.
 
@@ -19,15 +20,18 @@ use glam::Vec3;
 use sf_coords::WorldPos;
 use sf_interaction::TagId;
 use sf_interaction_bevy::{
-    DebrisSystems, DestroySystems, Destroyed, InteractionStateTags, InteractionSystems, LightChanged, LightRest, Lights, OutcomeRequested, PropDamage,
+    DebrisSystems, DestroySystems, Destroyed, IndexChange, InteractionStateTags, InteractionSystems, LightChanged, LightRest, Lights, OutcomeRequested, PropDamage,
     SetLight,
 };
 use sf_reactions_bevy::{Carrying, ReactionSettings, ReactionSystems, Reacts, StatesChanged, Stimulus, Tell, Told, WorldRulesRes, Worn};
 use sf_world::PlacementId;
-use sf_world_bevy::WorldPosOf;
+use sf_world_bevy::{WorldPosOf, WorldspaceRegistry};
 
+mod stand;
 #[cfg(test)]
 mod tests;
+
+pub use stand::{Bodies, Body, forget_world};
 
 /// The placed object this carrier is.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +49,8 @@ struct Things(BTreeMap<PlacementId, Entity>);
 /// Runs in `FixedUpdate`.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BurningThings {
+    /// Objects of the index get their carrier.
+    Stand,
     /// Verbs reach their object, before the reactions.
     Meet,
     /// What broke gets out what ran on it, while it still stands.
@@ -60,6 +66,9 @@ pub struct BurningThingsPlugin;
 impl Plugin for BurningThingsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Things>()
+            .init_resource::<stand::Listed>()
+            .init_resource::<WorldspaceRegistry>()
+            .add_message::<IndexChange>()
             .init_resource::<InteractionStateTags>()
             .init_resource::<Lights>()
             // A host whose reactions come later, or not at all.
@@ -80,6 +89,7 @@ impl Plugin for BurningThingsPlugin {
             .configure_sets(
                 FixedUpdate,
                 (
+                    BurningThings::Stand.before(BurningThings::Meet),
                     BurningThings::Meet.before(ReactionSystems),
                     BurningThings::Spill.after(DestroySystems::Release).before(DebrisSystems::Spawn),
                     BurningThings::Follow.after(ReactionSystems).after(InteractionSystems::Apply),
@@ -88,6 +98,7 @@ impl Plugin for BurningThingsPlugin {
             .add_systems(
                 FixedUpdate,
                 (
+                    (stand::list.run_if(on_message::<IndexChange>), stand::stand.run_if(stand::news)).chain().in_set(BurningThings::Stand),
                     meet.in_set(BurningThings::Meet).run_if(on_message::<OutcomeRequested>),
                     spill.in_set(BurningThings::Spill).run_if(on_message::<Destroyed>),
                     (tags.run_if(on_message::<StatesChanged>), wear.run_if(on_message::<Worn>), lamps.run_if(lamps_asked)).chain().in_set(BurningThings::Follow),
@@ -156,8 +167,8 @@ fn wear(mut worn: MessageReader<Worn>, rules: Res<WorldRulesRes>, things: Query<
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn lamps_asked(settings: Res<ReactionSettings>, lights: Res<Lights>, changed: Res<Messages<StatesChanged>>) -> bool {
-    settings.enabled && (lights.is_changed() || !changed.is_empty())
+fn lamps_asked(settings: Res<ReactionSettings>, lights: Res<Lights>, things: Res<Things>, changed: Res<Messages<StatesChanged>>) -> bool {
+    settings.enabled && (lights.is_changed() || things.is_changed() || !changed.is_empty())
 }
 
 /// A lamp and its state say the same: the one that did not change follows.

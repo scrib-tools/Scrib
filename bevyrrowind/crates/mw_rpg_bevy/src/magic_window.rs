@@ -337,7 +337,7 @@ impl Page<'_> {
     /// What the player calls the spell `id`.
     pub(crate) fn name(&self, id: &RecordId) -> String {
         let name = self.db.get::<Spell>(id).map(|s| s.name.clone()).filter(|n| !n.is_empty());
-        name.or_else(|| title(self.db, id).map(|t| text(self.db, self.l, t, &[]))).unwrap_or_else(|| id.to_string())
+        name.or_else(|| title(self.db, self.l, id)).unwrap_or_else(|| id.to_string())
     }
 
     fn row(&self, def: &SourceDef, plan: Option<CastPlan>, chosen: bool) -> ListRow {

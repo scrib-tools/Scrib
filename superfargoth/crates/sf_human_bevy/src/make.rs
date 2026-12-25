@@ -4,12 +4,15 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bevy_asset::RenderAssetUsages;
+use bevy_ecs::entity::Entity;
 use bevy_math::Vec3;
 use bevy_mesh::Mesh;
 use bevy_mesh::skinning::SkinnedMeshInverseBindposes;
+use sf_anim::{Proportions, Skeleton, TwistShare};
+use sf_character::RigMap;
 use sf_character_bevy::{assembled_mesh_to_mesh, outfit_inverse_bindposes};
 use sf_human::fit::wear;
-use sf_human::{HumanModel, HumanShape, SurfaceLook, evaluate, figure_wearing};
+use sf_human::{HumanModel, HumanShape, SurfaceLook, evaluate, figure_rigged, figure_wearing, rig};
 
 use crate::HumanLibrary;
 
@@ -19,14 +22,42 @@ pub(crate) struct Wish {
     pub model: String,
     pub shape: HumanShape,
     pub worn: Vec<String>,
+    /// None: it stands.
+    pub on: Option<Bones>,
     /// Of the library.
     pub version: u32,
+}
+
+/// The skeleton a person is moved by. The same one while nothing of it was replaced.
+#[derive(Clone, Debug)]
+pub(crate) struct Bones {
+    pub skeleton: Arc<Skeleton>,
+    pub map: Arc<RigMap>,
+    /// Bones that were spawned anew are other bones.
+    pub first: Option<Entity>,
+}
+
+impl PartialEq for Bones {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.skeleton, &other.skeleton) && Arc::ptr_eq(&self.map, &other.map) && self.first == other.first
+    }
+}
+
+/// How a person hangs on a skeleton ([`sf_human::HumanRig`]).
+pub(crate) struct Hung {
+    pub scale: f32,
+    pub proportions: Arc<Proportions>,
+    /// What moves each joint of the meshes: a joint of the skeleton, or one of `twists`.
+    pub palette: Vec<String>,
+    pub twists: Vec<(String, TwistShare)>,
 }
 
 /// A person, not yet in the scene.
 pub(crate) struct Made {
     pub wish: Wish,
     pub model: Arc<HumanModel>,
+    /// None: it stands on its own joints, wished so or because it does not fit the skeleton.
+    pub hung: Option<Hung>,
     /// Each joint's place from its parent's.
     pub joints: Vec<Vec3>,
     pub bindposes: SkinnedMeshInverseBindposes,
@@ -58,7 +89,24 @@ pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
         }
     }
     let worn = wear(&model, &person, &bound, &library.wardrobe().fit).map_err(|e| e.to_string())?;
-    let figure = figure_wearing(&model, &person, library.look(), &worn).map_err(|e| e.to_string())?;
+    let fitted = wish.on.as_ref().and_then(|on| match rig(&model, &person, library.joints(), &on.skeleton, &on.map) {
+        Ok(rig) => Some(rig),
+        Err(e) => {
+            told.push(format!("human model {:?} stands, it cannot be moved: {e}", model.name));
+            None
+        }
+    });
+    let figure = match &fitted {
+        Some(rig) => figure_rigged(&model, &person, library.look(), &worn, rig),
+        None => figure_wearing(&model, &person, library.look(), &worn),
+    }
+    .map_err(|e| e.to_string())?;
+    let hung = fitted.map(|rig| Hung {
+        scale: rig.scale,
+        proportions: Arc::new(rig.proportions),
+        palette: figure.outfit.joints.iter().map(|j| j.name.clone()).collect(),
+        twists: if model.twists.is_some() { rig.twisted.map(|t| t.joints).unwrap_or_default() } else { Vec::new() },
+    });
     let bindposes = outfit_inverse_bindposes(&figure.outfit).map_err(|e| e.to_string())?;
     let parts = figure
         .outfit
@@ -75,5 +123,5 @@ pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
     told.extend(person.ignored.iter().map(|n| format!("human model {:?} has no shape {n:?}, or its weight is no number", model.name)));
     told.extend(figure.ignored.iter().map(|n| format!("human model {:?} has no expression {n:?} that could stay live", model.name)));
     let joints = person.local_joints(&model).into_iter().map(Vec3::from).collect();
-    Ok(Made { wish, joints, bindposes, parts, told, ms: start.elapsed().as_secs_f32() * 1e3, model })
+    Ok(Made { wish, hung, joints, bindposes, parts, told, ms: start.elapsed().as_secs_f32() * 1e3, model })
 }
