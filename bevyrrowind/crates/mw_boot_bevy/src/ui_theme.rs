@@ -111,7 +111,6 @@ pub fn source(ini: Option<&MorrowindIni>) -> MemSource {
     MemSource::new("builtin:mw_ui_theme")
         .with(STYLESHEET, sheet)
         .with(crate::ui_frames::FRAMES_CSS, "/* Menu frames: generated at start (mw_boot_bevy::ui_frames). */\n")
-        .with(crate::ui_frames::GOLDEN_CSS, "/* Menu frames: generated at start (mw_boot_bevy::ui_frames). */\n")
         .with(FONT, include_bytes!("../ui/morrowind/fonts/MysticCards.ttf").as_slice())
         .with(FONT_LICENSE, include_str!("../ui/morrowind/fonts/MysticCardsFontLicense.txt"))
 }

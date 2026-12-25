@@ -37,7 +37,10 @@ cards of 2026-12-24 give way to pictures of a simulated fire.
 - **Colour**: `color` where the flame is weak, `core` where it is strong; `cover` times G is what it hides.
 - **Lit from where the light stands**: `Lights::key` sums sun, moon and lamps to one way and its share of all light; the rest comes from all round. Only sheets with `lit` carry it.
 - A card starts at a frame of its own and half of them are mirrored, so few cards in a loop of 2 s do not read as one.
-- Left: mip levels (a far flame may shimmer), a sheet for the candle, more than one light at a time, the look and the cost.
+- **Smaller copies** (mip levels, `levels.rs`), made as the sheet arrives, each frame halved on its own and ways and sides weighed by what is seen; read by how many
+  texels a pixel covers. PNG has no levels, and a tool's plain averages would mix neighbours and slow the edges.
+- **The candle** is drawn, not simulated (`kind: wick`): at that calm our grid gave a spike, and a drop that sways is what a wick's flame is.
+- Left: more than one light at a time, the look and the cost.
 
 ## File
 (D) Own RON, record kind `sf.fx.effect` (readable, patchable), a file each in `records/fx/` (`sf_mods/src/adapter.rs:149`).
