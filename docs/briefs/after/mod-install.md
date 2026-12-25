@@ -1,13 +1,16 @@
 # Handoff: mods as they are downloaded (`mod-install`, lane `mods`)
 
 **To try:** drop a mod's `.zip`, `.7z` or folder on the start page (or put it into the mods folder, or "Add mods" and paste its path). It appears in the list, new and on.
-A download with parts (`00 Core`, `01 ...`) gives one row per part: the first on, the others off. No test scene: the start page is the place.
+A download with parts (`00 Core`, `01 ...`) gives one row per part: the first on, the others off; choices in folders inside folders too (`02 Options/01 Snow`). No test scene: the start page is the place.
 
 **What to look for:** Tamriel Rebuilt: a row for `TR_Mainland.esm (00 Core)`, on, with "Not used: scripts for MWSE ..." under it; the other parts off. Ashfall: on, with
 the same warning. Graphic Herbalism is a 7z.
 
 Spec: `superfargoth/docs/specs/mod-install.md`. Page, waiting for its answer: `docs/reviews/sheet-mod-install-2026-12-25.html` (parts as rows, a question or a row
 that opens; RAR; mods that lean on MWSE). Only what all three options need is built.
+
+**New, second run:** choices inside folders; `.omwaddon` is loaded (beside an `.esp` it starts off); a needed file that is not installed is named:
+"Missing: OAAB_Data.esm. Add the mod it belongs to." To look at: Beautiful Cities (its `Patches` and `02 Options`), Ashfall without OAAB_Data.
 
 **How it works.** `sf_mods/src/archive.rs` unpacks, `list.rs` `add_mods` / `add_archives` bring in, `ModManifest::choice` marks a part, `IssueKind::NotUsed` says what
 does nothing here. Morrowind's side: `mw_mods/src/folder.rs` `parts`, `unused`; `MwAdapter::part_mods`.

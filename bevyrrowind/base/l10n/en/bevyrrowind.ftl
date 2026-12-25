@@ -1315,6 +1315,7 @@ start-up = Up
 start-down = Down
 start-mod-new = New
 start-mod-missing = Not in the folder
+start-mod-absent = Missing: { $mods }. Add the mod it belongs to.
 start-mod-needs = Needs: { $mods }
 start-mod-refuses = Conflicts with: { $mods }
 start-mod-version = Version { $version }

@@ -304,6 +304,7 @@ stock_words!(StartLabels {
     down: "start-down",
     mod_new: "start-mod-new",
     mod_missing: "start-mod-missing",
+    mod_absent: "start-mod-absent",
     mod_needs: "start-mod-needs",
     mod_refuses: "start-mod-refuses",
     mod_version: "start-mod-version",
