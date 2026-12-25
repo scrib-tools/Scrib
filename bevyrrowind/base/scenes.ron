@@ -1760,7 +1760,17 @@
             hour: 10.0,
             description: "The open sea (whitecaps): deep water to the horizon, no shore, 12 m/s wind, clear weather at 10:00, whitecaps on at the start. Panel: Go to camera, whitecaps on/off, threshold, choppiness, waves far out on/off, the sea's wind (cameras low 3 m, high 12 m)",
             look_for: "white caps on the crests where the swell folds, fading behind them; more with more wind; gone with the toggle off",
-            flags: ["--weather", "clear", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.whitecaps=true", "--set", "water.sea_far_waves=true", "--set", "water.sea_long_swell=true", "--set", "water.sea_fetch_m=300000", "--set", "water.foam.style=cut"],
+            flags: ["--weather", "clear", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.whitecaps=true", "--set", "water.sea_far_waves=true", "--set", "water.sea_long_swell=true", "--set", "water.crest_light=true", "--set", "water.sea_fetch_m=300000", "--set", "water.foam.style=cut"],
+            checks: ["WA-47"],
+        ),
+        (
+            name: "level-open-sea-evening",
+            level: "open-sea",
+            camera: "low",
+            hour: 17.5,
+            description: "The open sea with a low sun behind the waves (17:30, 20 m/s wind): the light through the crests, on at the start. Panel: Light in the crests on/off, how strongly, how near the sun",
+            look_for: "looking toward the sun, crests glow green-blue; turned away from it they do not; gone with the toggle off",
+            flags: ["--weather", "clear", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.whitecaps=true", "--set", "water.sea_far_waves=true", "--set", "water.sea_long_swell=true", "--set", "water.crest_light=true", "--set", "water.sea_fetch_m=300000", "--set", "water.sea_wind_mps=20", "--set", "water.foam.style=cut"],
             checks: ["WA-47"],
         ),
         // ---- life lab (levels/life-lab.ron, MQ19 capability scene) ----

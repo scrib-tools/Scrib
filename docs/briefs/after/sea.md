@@ -1,5 +1,5 @@
 # After version 1: a stormy sea (row `sea`, lane playtest)
-**Researched** (25 December, 14:30): spec `superfargoth/docs/specs/storm-sea.md`, page for the owner `docs/reviews/sheet-storm-sea-2026-12-25.html` (real sea, lit crests with soft foam, storybook; three questions, no answer yet). Rare's talk was read by the project on 18 December; its host is blocked from the cloud machines, so nobody reread it. No code changed for it yet.
+**Researched** (25 December, 14:30): spec `superfargoth/docs/specs/storm-sea.md`, page for the owner `docs/reviews/sheet-storm-sea-2026-12-25.html` (real sea, lit crests with soft foam, storybook; three questions, answered 25 December: all as recommended, look B). Rare's talk was read by the project on 18 December; its host is blocked from the cloud machines, so nobody reread it. No code changed for it yet.
 **In `claude/after` since 25 December.** To see it: `scene level-open-sea`, "Waves far out" and "Room for a storm": do big waves reach the horizon? `scene level-swash`, camera "above", "Sea keeps its height around the square": is there no dip and no edge where the beach's own water begins?
 On the merge: clippy of the whole workspace, `sf_water`, `sf_shore`, `sf_water_host_bevy` whole, the named water and shore tests of the other five crates: green. CI, `cargo deny` and `hakari` never ran. Diagnosis and the six slices: `docs/reviews/storm-sea-diagnosis-2026-12-21.md`, section 5. Numbers of each slice: end of `docs/ledger/water.md`.
 
@@ -33,15 +33,17 @@ Slice 6, the test of BG-351 (`sf_shore_bevy` `sea_drive_tests`): five sets of ph
 
 On Linux: `apt-get install mesa-vulkan-drivers libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev pkg-config`.
 
-## Next: slice 7, the light through the crests (every option of the page needs it)
-- The spec's table and its slice 7 say what and why. Today `body *= 1.0 + 0.4 * saturate(in.height)` in `shaders/water_material.wesl`: full at 1 m of height, blind to the sun.
-- Port Crest's (MIT, `03cad683`, `OceanEmission.hlsl`, lines after "Approximate subsurface scattering"): toward the sun, by the fold (already in the
-  whitecap map, second channel), less when looking down. Height against the sea's own height, not metres. Sun and shadow as the caustics find
-  them there: `key_light_index`, `key_light_visibility`.
-- Switch `water.crest_light`: a free lane is `WaterParams::far_waves` (y, z, w are unused); bind in `sf_water_host_bevy/src/tunables.rs`, a row in
-  `open-sea.kit.ron`, `false` in the game's `tunables.ron`, `--set` in the scene. Tests: as the spec's last lines of "Slices" say.
-- Then slices 8 (foam that spreads) and 9 (spray), by the owner's answer.
+## Slice 7, the light through the crests (lane people, 25 December evening)
+Built, off in the game. To see it: `scene level-open-sea-evening` (17:30, 20 m/s), panel "Light in the crests": looking toward the sun, do the crests glow green-blue, like
+water and not like glass? Turned away, are they dark? Nobody has seen it. Not checked: that camera `low` looks at the sun at 17:30 (else turn), the cost (one shadow read
+per pixel of a lit crest, nothing elsewhere), crests far off, where the mips take the pinch out.
+
+## Next (the owner's answer of 15:19: look B, 5 m, spray)
+1. Slice 8, foam that spreads: `water_whitecaps.wesl` keeps the foam in `held` (a buffer read and written in place); a blur needs last frame's foam apart from this one's, so
+   a second buffer or last frame's image. Switch `water.whitecaps.spread`; `FoldUniform` has room. No flicker with a paused clock (`dt` 0 must not blur).
+2. A thunderstorm of about 5 m out at sea: the game's `water.sea_fetch_m` (data), with `water.sea_long_swell` on. Print `Hs` for the storm's wind before choosing.
+3. Slice 9, spray off the crests as `sf_fx` particles.
 
 ## Lines to add
-CHANGELOG (BG-325, storm sea): `Foam on the open sea no longer vanishes past the shore square with the Swash look.` `Waves stand out to 900 m (water.sea_far_waves, off).` `A storm sea has room for its long waves (water.sea_long_swell, off).` `The sea keeps its height around the simulated shore and breaks white before it (water.sea_even_join, water.sea_outer_surf, off).`
+CHANGELOG (BG-325, storm sea): `The sun shines through the sea's crests (water.crest_light, off).` `Foam on the open sea no longer vanishes past the shore square with the Swash look.` `Waves stand out to 900 m (water.sea_far_waves, off).` `A storm sea has room for its long waves (water.sea_long_swell, off).` `The sea keeps its height around the simulated shore and breaks white before it (water.sea_even_join, water.sea_outer_surf, off).`
 ROADMAP: storm sea slices 2 to 5 built, not seen. `visual-checks`: WA-47 also "Waves far out", "Room for a storm"; WA-43 also the two rows of slice 5.
