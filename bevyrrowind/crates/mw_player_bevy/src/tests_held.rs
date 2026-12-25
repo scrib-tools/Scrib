@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use mw_walkers_bevy::held_host::{HeldHost, UseSpace};
+use sf_people_bevy::held_host::{HeldHost, UseSpace};
 use sf_anim::fixtures::{biped, gait};
 use sf_anim::{Clip, ClipRules, CookSettings, cook_clip};
 use sf_anim_bevy::{AnimAsset, Animator};

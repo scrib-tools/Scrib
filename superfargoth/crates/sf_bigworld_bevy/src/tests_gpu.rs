@@ -63,7 +63,14 @@ fn half(bits: u16) -> f32 {
 
 /// The app over `land` with its trees, seen from `eye`; the far forest is still off.
 fn app(land: Land, density_per_ha: f32, eye: Vec3, at: Vec3) -> App {
+    app_with(land, density_per_ha, eye, at, |_| ())
+}
+
+/// [`app`] with the plugins `more` adds.
+fn app_with(land: Land, density_per_ha: f32, eye: Vec3, at: Vec3, more: impl FnOnce(&mut App)) -> App {
     let land = Arc::new(land);
+    // Steady and from the left; the trees stand still in it unless a test asks.
+    let wind = sf_wind_bevy::sf_wind::Wind { velocity: Vec2::new(10.0, 0.0), gustiness: 0.0, ..default() };
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -73,11 +80,13 @@ fn app(land: Land, density_per_ha: f32, eye: Vec3, at: Vec3) -> App {
             .disable::<PipelinedRenderingPlugin>(),
     )
     .add_plugins((TunablesPlugin, TerrainPlugin::default(), CanopyPlugin, NearTreesPlugin, TreeImpostorsPlugin))
+    .add_plugins(sf_wind_bevy::WindPlugin { wind, settings: sf_wind_bevy::sf_wind::WindSettings { swirl: 0.0, ..default() } })
     .insert_resource(RenderErrorHandler(|error, _, _| panic!("render error: {error:?}")))
     .insert_resource(TerrainWorld::new(land.clone()))
     .insert_resource(CanopyForest { source: Arc::new(Woods { land, density_per_ha }), species: Woods::species(), models: Vec::new() })
     .insert_resource(TerrainDebug { probe_albedo: true, ..default() })
     .init_resource::<Pixels>();
+    more(&mut app);
     app.finish();
     app.cleanup();
     let mut image = Image::new_target_texture(SIDE, SIDE, TextureFormat::Rgba16Float, None);
@@ -126,6 +135,9 @@ fn picture(app: &mut App, canopy: bool) -> Picture {
             && (!canopy || world.resource::<CanopyStats>().complete)
             && (!world.resource::<NearTreesSettings>().enabled || world.resource::<NearTreesStats>().complete)
             && (!world.resource::<TreeImpostorsSettings>().enabled || world.resource::<TreeImpostorsStats>().complete)
+            && (!world.resource::<TreeImpostorsSettings>().enabled
+                || !world.resource::<TreeImpostorsSettings>().crown_shade
+                || world.resource::<TreeImpostors>().cards.as_ref().is_some_and(|c| c.shade))
             && app.sub_app(RenderApp).world().resource::<PipelineCache>().waiting_pipelines().next().is_none();
         still = if ready { still + 1 } else { 0 };
         if still > 6 {
@@ -507,7 +519,7 @@ fn a_cooked_tree_is_drawn_near_and_far_with_its_holes() {
             parts.into_model(&mut meshes, |m| {
                 let [r, g, b, a] = m.base_color;
                 let leaves = m.base_color_texture.is_some();
-                materials.add(StandardMaterial {
+                let made = materials.add(StandardMaterial {
                     base_color: Color::linear_rgba(r, g, b, a),
                     base_color_texture: leaves.then(|| image.clone()),
                     alpha_mode: if leaves { AlphaMode::Mask(0.5) } else { AlphaMode::Opaque },
@@ -515,7 +527,8 @@ fn a_cooked_tree_is_drawn_near_and_far_with_its_holes() {
                     double_sided: true,
                     unlit: true,
                     ..default()
-                })
+                });
+                (made, leaves)
             })
         });
         let source = Arc::new(OneTile(Woods { land: Arc::new(land()), density_per_ha: 60.0 }, TileKey::new(0, -1)));
@@ -558,6 +571,228 @@ fn a_cooked_tree_is_drawn_near_and_far_with_its_holes() {
     assert!(fine < 0.85 * whole, "holes: {fine} of {whole}");
     // Cards of thin parts are known to half a texel of their picture and half a pixel.
     assert!((cards / fine - 1.0).abs() < 0.25, "{cards} against {fine}");
+}
+
+/// A tree of 40 leaf cards 1.6 m wide in a ball around 7 m, over a trunk of four sides. `round`: the leaves' normals point away
+/// from the ball's middle, as shipped foliage has them; else they are the cards' own.
+fn bushy(round: bool) -> CookedModel {
+    let middle = Vec3::Y * 7.0;
+    let card = |at: Vec3, out: Vec3, half: Vec2, round: bool| {
+        let right = out.cross(Vec3::Y).normalize_or(Vec3::X);
+        let up = right.cross(out);
+        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].map(|[u, v]: [f32; 2]| {
+            let p = at + right * (2.0 * u - 1.0) * half.x + up * (2.0 * v - 1.0) * half.y;
+            let normal = if round { (p - middle).normalize() } else { right.cross(up) };
+            Vertex { position: p.to_array(), normal: normal.to_array(), uv: [u, v], color: [255; 4] }
+        })
+    };
+    let part = |material, cards: &[[Vertex; 4]]| {
+        let index: Vec<u32> = (0_u32..).step_by(4).zip(cards).flat_map(|(b, _)| [0, 1, 2, 0, 2, 3].map(|i| b + i)).collect();
+        CookedSubmesh::encode(material, cards.as_flattened(), &index).expect("encodes")
+    };
+    #[allow(clippy::cast_precision_loss, reason = "below 40")]
+    let leaves: Vec<_> = (0..40)
+        .map(|i| {
+            // Evenly over a ball, each card turned its own way.
+            let (y, turn) = (1.0 - (2.0 * i as f32 + 1.0) / 40.0, i as f32 * 2.4);
+            let out = Vec3::new((1.0 - y * y).sqrt() * turn.cos(), y, (1.0 - y * y).sqrt() * turn.sin());
+            let faces = Vec3::new((i as f32 * 1.7).sin(), 0.6 * (i as f32 * 0.9).cos(), (i as f32 * 1.7).cos()).normalize();
+            card(middle + out * 2.2, if faces.dot(out) < 0.0 { -faces } else { faces }, Vec2::splat(0.8), round)
+        })
+        .collect();
+    let trunk: Vec<_> = [Vec3::X, Vec3::Z, Vec3::NEG_X, Vec3::NEG_Z].map(|out| card(out * 0.3 + Vec3::Y * 2.5, out, Vec2::new(0.3, 2.5), false)).into();
+    let look = |name: &str, base_color, alpha, texture: Option<&str>| sf_model::Material {
+        name: name.into(),
+        base_color,
+        alpha,
+        base_color_texture: texture.map(Into::into),
+        double_sided: texture.is_some(),
+        ..sf_model::Material::default()
+    };
+    CookedModel {
+        bounds: sf_model::Aabb { min: [-4.0, 0.0, -4.0], max: [4.0, 11.0, 4.0] },
+        has_normals: true,
+        has_uvs: true,
+        has_colors: false,
+        materials: vec![look("trunk", [0.3, 0.1, 0.05, 1.0], sf_model::AlphaMode::Opaque, None), look("leaves", [1.0; 4], sf_model::AlphaMode::Mask(0.5), Some("leaves"))],
+        lods: vec![CookedLod { error: 0.0, submeshes: vec![part(0, &trunk), part(1, &leaves)] }],
+    }
+}
+
+/// [`bushy`] with its materials as assets of `app`, and what it measures.
+fn bushy_model(app: &mut App, round: bool) -> (sf_bigworld::CanopySpecies, crate::TreeModel) {
+    let texture = sf_lod::TextureImage {
+        width: 64,
+        height: 64,
+        rgba: (0..64 * 64_u32).flat_map(|i| [60, 130, 40, if (i % 64 / 8 + i / 64 / 8) % 3 == 0 { 0 } else { 255 }]).collect(),
+    };
+    let parts = TreeParts::from_cooked("bushy", &bushy(round), (0.0, None), |_| Some(texture.clone())).expect("a tree");
+    let measured = parts.measured;
+    let size = Extent3d { width: 64, height: 64, depth_or_array_layers: 1 };
+    let image = Image::new(size, TextureDimension::D2, texture.rgba.clone(), TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
+    let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
+    let model = app.world_mut().resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
+        let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
+        parts.into_model(&mut meshes, |m| {
+            let [r, g, b, a] = m.base_color;
+            let leaves = m.base_color_texture.is_some();
+            let made = materials.add(StandardMaterial {
+                base_color: Color::linear_rgba(r, g, b, a),
+                base_color_texture: leaves.then(|| image.clone()),
+                alpha_mode: if leaves { AlphaMode::Mask(0.5) } else { AlphaMode::Opaque },
+                cull_mode: if m.double_sided { None } else { Some(bevy::render::render_resource::Face::Back) },
+                double_sided: m.double_sided,
+                perceptual_roughness: if leaves { 0.7 } else { 0.9 },
+                reflectance: 0.3,
+                diffuse_transmission: if leaves { 0.5 } else { 0.0 },
+                thickness: if leaves { 0.05 } else { 0.0 },
+                ..default()
+            });
+            (made, leaves)
+        })
+    });
+    (measured, model)
+}
+
+/// The light of the same made-up trees as meshes and as cards, for suns all around: with `bigworld.impostor.mesh_light` the cards are
+/// as bright as the meshes, and with `crown_shade` still so once the sun casts shadows.
+#[test]
+#[ignore = "needs a GPU adapter"]
+#[allow(clippy::cast_precision_loss, reason = "counts of pixels")]
+fn cards_answer_the_sun_as_the_meshes_do() {
+    let (eye, at) = (Vec3::new(128.0, 40.0, 60.0), Vec3::new(128.0, 5.0, -66.0));
+    let land = || Land::new(0.0, (DVec2::new(9000.0, 9000.0), 10.0));
+    // Where the light comes from; the camera looks along -Z.
+    let suns = [
+        ("behind the eye", Vec3::new(0.0, 0.5, 1.0)),
+        ("against the eye", Vec3::new(0.0, 0.5, -1.0)),
+        ("low against it", Vec3::new(0.2, 0.15, -1.0)),
+        ("from the right", Vec3::new(1.0, 0.4, 0.0)),
+        ("from the left", Vec3::new(-1.0, 0.4, 0.0)),
+        ("from above", Vec3::new(0.1, 1.0, 0.0)),
+    ];
+    let mut off = Vec::new();
+    // The wood stands thick, then so thin that a tree has only its own shade.
+    for (round, shadows, density) in [(false, false, 60.0), (true, false, 60.0), (false, true, 60.0), (true, true, 60.0), (false, true, 6.0), (true, true, 6.0)] {
+        let mut app = app(land(), density, eye, at);
+        for mut lens in app.world_mut().query_filtered::<&mut Projection, With<TerrainCamera>>().iter_mut(app.world_mut()) {
+            if let Projection::Perspective(p) = &mut *lens {
+                p.fov = 0.4;
+            }
+        }
+        for mut sun in app.world_mut().query::<&mut DirectionalLight>().iter_mut(app.world_mut()) {
+            sun.shadow_maps_enabled = shadows;
+        }
+        let (measured, model) = bushy_model(&mut app, round);
+        let kinds = Woods::species().len();
+        let source = Arc::new(OneTile(Woods { land: Arc::new(land()), density_per_ha: density }, TileKey::new(0, -1)));
+        app.insert_resource(CanopyForest { source, species: vec![measured; kinds], models: vec![Some(Arc::new(model)); kinds] });
+        set(&mut app, "bigworld.mesh.switch_px", "20");
+        let bare = picture(&mut app, false);
+        let every = |app: &mut App, unlit: bool| {
+            for (_, m) in app.world_mut().resource_mut::<Assets<StandardMaterial>>().iter_mut() {
+                m.unlit = unlit;
+            }
+            if let Some(cards) = app.world_mut().resource_mut::<TreeImpostors>().cards.as_mut() {
+                cards.params.atlas.w = u32::from(unlit);
+            }
+        };
+        // Mean luminance over the pixels that are the trees' without light, for every sun.
+        let mut arm = |mesh: bool, mesh_light: bool, shade: bool| -> Vec<f32> {
+            set(&mut app, "bigworld.mesh.enabled", if mesh { "true" } else { "false" });
+            set(&mut app, "bigworld.impostor.enabled", if mesh { "false" } else { "true" });
+            set(&mut app, "bigworld.impostor.mesh_light", if mesh_light { "true" } else { "false" });
+            set(&mut app, "bigworld.impostor.crown_shade", if shade { "true" } else { "false" });
+            picture(&mut app, false);
+            every(&mut app, true);
+            let shown = picture(&mut app, false);
+            let trees: Vec<usize> = (0..shown.len()).filter(|i| (0..3).any(|c| (shown[*i][c] - bare[*i][c]).abs() > 0.02)).collect();
+            assert!(trees.len() > 60, "{} pixels", trees.len());
+            every(&mut app, false);
+            let light = |from: Vec3| {
+                for mut at in app.world_mut().query_filtered::<&mut Transform, With<DirectionalLight>>().iter_mut(app.world_mut()) {
+                    *at = Transform::from_translation(from).looking_at(Vec3::ZERO, Vec3::Y);
+                }
+                let lit = picture(&mut app, false);
+                trees.iter().map(|i| Vec3::new(0.2126, 0.7152, 0.0722).dot(Vec3::from_slice(&lit[*i][..3]))).sum::<f32>() / trees.len() as f32
+            };
+            suns.map(|(_, from)| from).map(light).to_vec()
+        };
+        let (meshes, plain, cards) = (arm(true, false, false), arm(false, false, false), arm(false, true, false));
+        let shaded = arm(false, true, true);
+        for (i, (name, _)) in suns.iter().enumerate() {
+            let [m, p, c, s] = [&meshes, &plain, &cards, &shaded].map(|a| a[i]);
+            println!("LIGHT {density}/ha round {round}, shadows {shadows}, sun {name}: meshes {m:.4}, cards {:.2}, with crown_shade {:.2}, without mesh_light {:.2}", c / m, s / m, p / m);
+        }
+        for ((name, _), (m, c)) in suns.iter().zip(meshes.iter().zip(&shaded)) {
+            // A cone of the right mean is not the leaves' own spread: cards that stand upright are off most, by 0.2, under a high sun.
+            if (c / m - 1.0).abs() > 0.25 {
+                off.push(format!("{density}/ha, round {round}, shadows {shadows}, sun {name}: {c} against {m}"));
+            }
+        }
+    }
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// Rain wets the near trees and, with `bigworld.impostor.wet`, their pictures: what is left of the dry light is the same share in both.
+/// Without the switch the pictures stay as they were.
+#[test]
+#[ignore = "needs a GPU adapter"]
+#[allow(clippy::cast_precision_loss, reason = "counts of pixels")]
+fn rain_darkens_a_mesh_and_its_card_alike() {
+    use sf_surface_bevy::{SurfaceWeatherCamera, SurfaceWeatherPlugin};
+    use sf_weather_bevy::{WeatherSite, WorldSurface};
+    let climate = sf_weather::ClimateIx(0);
+    let (eye, at) = (Vec3::new(128.0, 40.0, 60.0), Vec3::new(128.0, 5.0, -66.0));
+    let land = || Land::new(0.0, (DVec2::new(9000.0, 9000.0), 10.0));
+    let mut app = app_with(land(), 60.0, eye, at, |app| {
+        app.add_plugins(SurfaceWeatherPlugin).init_resource::<WorldSurface>();
+    });
+    app.insert_resource(WeatherSite { climates: [(climate, 1.0)].into_iter().collect(), altitude: 0.0 });
+    let camera = app.world_mut().query_filtered::<Entity, With<TerrainCamera>>().single(app.world()).expect("one");
+    app.world_mut().entity_mut(camera).insert(SurfaceWeatherCamera);
+    for mut lens in app.world_mut().query_filtered::<&mut Projection, With<TerrainCamera>>().iter_mut(app.world_mut()) {
+        if let Projection::Perspective(p) = &mut *lens {
+            p.fov = 0.4;
+        }
+    }
+    for mut sun in app.world_mut().query::<&mut DirectionalLight>().iter_mut(app.world_mut()) {
+        sun.shadow_maps_enabled = false;
+    }
+    let (measured, model) = bushy_model(&mut app, true);
+    let kinds = Woods::species().len();
+    let source = Arc::new(OneTile(Woods { land: Arc::new(land()), density_per_ha: 60.0 }, TileKey::new(0, -1)));
+    app.insert_resource(CanopyForest { source, species: vec![measured; kinds], models: vec![Some(Arc::new(model)); kinds] });
+    set(&mut app, "bigworld.mesh.switch_px", "20");
+    set(&mut app, "bigworld.impostor.mesh_light", "true");
+    let rain = |app: &mut App, wet: f32| {
+        let mut surface = app.world_mut().resource_mut::<WorldSurface>();
+        surface.state.set_climate(climate, sf_surface::Channel::Wet, wet);
+        surface.touch();
+        picture(app, false)
+    };
+    let bare = [0.0, 0.5, 1.0].map(|w| rain(&mut app, w));
+    // Mean luminance of the trees' pixels: dry, damp, soaked.
+    let mut arm = |mesh: bool, wet: bool| -> [f32; 3] {
+        set(&mut app, "bigworld.mesh.enabled", if mesh { "true" } else { "false" });
+        set(&mut app, "bigworld.impostor.enabled", if mesh { "false" } else { "true" });
+        set(&mut app, "bigworld.impostor.wet", if wet { "true" } else { "false" });
+        let lit = [0.0, 0.5, 1.0].map(|w| rain(&mut app, w));
+        // What differs from the bare ground in every state is a tree.
+        let tree = |i: usize| (0..3).all(|w| (0..3).any(|c| (lit[w][i][c] - bare[w][i][c]).abs() > 0.02 * bare[w][i][c]));
+        let trees: Vec<usize> = (0..bare[0].len()).filter(|i| tree(*i)).collect();
+        assert!(trees.len() > 60, "{} pixels", trees.len());
+        lit.map(|p| trees.iter().map(|i| Vec3::new(0.2126, 0.7152, 0.0722).dot(Vec3::from_slice(&p[*i][..3]))).sum::<f32>() / trees.len() as f32)
+    };
+    let (mesh, dry, wet) = (arm(true, false), arm(false, false), arm(false, true));
+    println!("RAIN dry, damp, soaked: meshes {mesh:?}, cards {wet:?}, cards without the switch {dry:?}");
+    for i in 1..3 {
+        let [m, w, d] = [mesh, wet, dry].map(|a| a[i] / a[0]);
+        println!("RAIN left of the dry light: meshes {m:.3}, cards {w:.3}, without the switch {d:.3}");
+        assert!(m < 0.97, "rain wets the meshes: {m}");
+        assert!((d - 1.0).abs() < 0.01, "off, the pictures stay dry: {d}");
+        assert!((w - m).abs() < 0.1, "cards {w} against meshes {m}");
+    }
 }
 
 /// A wood on level ground from a hill, through all three tiers: neither change-over shows more ground than the tiers beside it.
@@ -621,4 +856,87 @@ fn wood_from(eye: Vec3, at: Vec3, far: bool) {
     println!("cover: before {before:.2?}, past {past:.2?}, there without the next tier {alone:.2?} (mean, least row, rows)");
     assert!(before.2 > 20 && past.2 > 10 && before.0 > 0.2 && past.1 > before.0 - 0.2, "{before:?} {past:?}");
     assert!(alone.0 < 0.3, "the next tier is what covers the ground there: {alone:?}");
+    if far {
+        return;
+    }
+    // Trees and cards that leave and come in over half the meshes' reach: together they cover what they did, the meshes alone thin
+    // out to nothing at the end.
+    set(&mut app, "bigworld.fade_band", "0.5");
+    let under = cover(&picture(&mut app, false));
+    set(&mut app, "bigworld.mesh.fade_out", "true");
+    // The new batches' pipelines first; the cards' colours without light once more.
+    picture(&mut app, false);
+    let crossed = cover(&picture(&mut app, false));
+    set(&mut app, "bigworld.impostor.enabled", "false");
+    let thinned = cover(&picture(&mut app, false));
+    for (d, y) in rows.iter().step_by(4) {
+        println!("{d:.0} m: meshes {:.2}, on their way out {:.2}, card under mesh {:.2}, both dithered {:.2}", meshes[*y], thinned[*y], under[*y], crossed[*y]);
+    }
+    // A crown hides the ground far behind its foot, so the rows that show the band lie beyond it.
+    let near = |c: &[f32]| mean(c, 0.0, 0.65 * mesh_end).0;
+    let band = |c: &[f32]| mean(c, 1.3 * mesh_end, 2.7 * mesh_end).0;
+    let (before, under, both, thin, alone) = (near(&under), band(&under), band(&crossed), band(&thinned), band(&meshes));
+    println!("in the band: card under mesh {under:.3}, both dithered {both:.3}, meshes alone {alone:.3}, dithered alone {thin:.3}; before it {before:.3} and {:.3}", near(&crossed));
+    assert!((near(&crossed) - before).abs() < 0.02, "before the band nothing changes");
+    assert!(both > 0.97 * under, "no holes: {both} against {under}");
+    assert!(thin < 0.7 * alone && thin > 0.2 * alone, "the meshes thin out: {thin} of {alone}");
+}
+
+/// One tree upright in the middle of its tile.
+struct OneTree;
+
+impl InstanceSource for OneTree {
+    fn tile(&self, key: TileKey, tile_m: f32, out: &mut Vec<Instance>) {
+        if key == TileKey::new(0, -1) {
+            out.push(Instance { pos: [0.5 * tile_m, 0.0, 0.5 * tile_m], yaw: 1.0, up: [0.0, 1.0, 0.0], scale: 1.0, species: 0, seed: 1, flags: 0 });
+        }
+    }
+    fn max_scale(&self) -> f32 {
+        1.0
+    }
+}
+
+/// A steady strong wind from the left: the tree leans to the right as a mesh and as a card, its top by the same pixels, and its
+/// foot stays. The passes with motion vectors and the sun's shadow maps draw it (a pipeline or a binding that fails panics).
+#[test]
+#[ignore = "needs a GPU adapter"]
+#[allow(clippy::cast_precision_loss, reason = "counts of pixels")]
+fn the_wind_leans_a_mesh_and_its_card_alike() {
+    let (eye, at) = (Vec3::new(128.0, 6.0, -90.0), Vec3::new(128.0, 6.0, -128.0));
+    let mut app = app(Land::new(0.0, (DVec2::new(9000.0, 9000.0), 10.0)), 0.0, eye, at);
+    let camera = app.world_mut().query_filtered::<Entity, With<TerrainCamera>>().single(app.world()).expect("one");
+    let lens = Projection::Perspective(PerspectiveProjection { fov: 0.4, near: 0.1, far: 60_000.0, ..default() });
+    app.world_mut().entity_mut(camera).insert((lens, bevy::core_pipeline::prepass::MotionVectorPrepass));
+    let (measured, model) = bushy_model(&mut app, true);
+    let kinds = Woods::species().len();
+    app.insert_resource(CanopyForest { source: Arc::new(OneTree), species: vec![measured; kinds], models: vec![Some(Arc::new(model)); kinds] });
+    let bare = picture(&mut app, false);
+    // Only the lean stands still.
+    for name in ["sway", "branch", "leaf"] {
+        set(&mut app, &format!("bigworld.wind.{name}"), "0");
+    }
+    set(&mut app, "bigworld.wind.lean", "0.01");
+    // Of the tree's highest and lowest five rows, the middle of their pixels.
+    let mut ends = |mesh: bool, wind: bool| -> [f32; 2] {
+        set(&mut app, "bigworld.mesh.enabled", if mesh { "true" } else { "false" });
+        set(&mut app, "bigworld.impostor.enabled", if mesh { "false" } else { "true" });
+        set(&mut app, "bigworld.wind.enabled", if wind { "true" } else { "false" });
+        picture(&mut app, false);
+        let shown = picture(&mut app, false);
+        let side = SIDE as usize;
+        let row = |y: usize| (0..side).filter(|x| (0..3).any(|c| (shown[y * side + x][c] / bare[y * side + x][c] - 1.0).abs() > 0.1)).map(|x| x as f32).collect::<Vec<f32>>();
+        // Above the horizon's line of the ground's own shade: the camera looks level, so the lower half has the tree's shadow.
+        let rows: Vec<Vec<f32>> = (0..side).map(row).filter(|r| !r.is_empty()).collect();
+        assert!(rows.len() > 60, "mesh {mesh}, wind {wind}: {} rows", rows.len());
+        let mean = |rows: &[Vec<f32>]| rows.concat().iter().sum::<f32>() / rows.concat().len() as f32;
+        let from = |share: usize| mean(&rows[rows.len() * share / 100..][..5]);
+        println!("WIND mesh {mesh}, wind {wind}: {} rows, top {:.1}, low {:.1}", rows.len(), from(0), from(80));
+        [from(0), from(80)]
+    };
+    let [mesh, card] = [true, false].map(|m| {
+        let (calm, blown) = (ends(m, false), ends(m, true));
+        [blown[0] - calm[0], blown[1] - calm[1]]
+    });
+    assert!(mesh[0] > 4.0 && (mesh[0] - card[0]).abs() < 2.0, "{mesh:?} {card:?}");
+    assert!(mesh[1].abs() < 0.3 * mesh[0] && card[1].abs() < 0.3 * mesh[0], "{mesh:?} {card:?}");
 }

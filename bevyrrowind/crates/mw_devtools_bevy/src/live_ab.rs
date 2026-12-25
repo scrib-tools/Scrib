@@ -68,13 +68,7 @@ pub(crate) fn host_panels(app: &mut App) {
     app.register_required_components::<mw_game_core::exterior::ExteriorCamera, sf_devpanel_bevy::MeasuredCamera>();
     app.insert_resource(sf_devpanel_bevy::RunPlace {
         scene: |_| mw_game_core::scenes::active().map(|s| s.name.clone()),
-        upscaler: |w| {
-            w.get_resource::<ActiveUpscaling>().map(|a| match a.0 {
-                Upscaling::Off => "MSAA".to_owned(),
-                Upscaling::Taa => "TAA".to_owned(),
-                Upscaling::Dlss(q) => format!("DLSS {}", q.name()),
-            })
-        },
+        upscaler: |w| w.get_resource::<ActiveUpscaling>().map(|a| a.0.to_string()),
     });
     // An open panel pauses the player's controls through `PlayerMode::paused`.
     app.insert_resource(sf_scenekit_bevy::ControlsPause {

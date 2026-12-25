@@ -117,7 +117,7 @@ define(kind: "sf.interact.activity", id: "t.peer", value: (
   long. Of several, one is drawn by weight, never the same twice in a row; one this body has is enough for the activity to be
   playable. Over any other base it fails. `length_s`: how long a stand-in of it lasts.
 - **A base's own loop** (`parts.loop`) plays while the body stands at its spot, the `play`s in its place; its `enter` and `exit` do not.
-- **One path with the everyday gestures** (`mw_walkers_bevy/src/standing.rs`): the graph's full-body slot, the person's pace, the gestures'
+- **One path with the everyday gestures** (`sf_people_bevy/src/standing.rs`): the graph's full-body slot, the person's pace, the gestures'
   blend, the feet kept. A greeting ends the clip, then the body turns back. While a hand holds a light up no clip plays, the body stands.
 - **`landmark`**: the nearest lit one (today only lights are landmarks), around the actor or in the area of a `Do`. Several people have
   the same one, `interact.activity.apart_m` between them, each with a clear line to it (no hearth through a wall).
@@ -286,7 +286,7 @@ the game. A chair or a prop has a home: where it belongs, whatever an interrupte
 | Measured slide | `PropMotion::Slide { axis, distance }`, `track_offset` | **done**: `StartUse::travel`, default the data's; the scoot's measuring is left |
 | Seated hand use | `pick_up` / `put_down` are `layer: full`, the seat's own montage slot; `npc_hold` aligns the feet | seated variants on `UPPER`; no align while `has_body()` |
 | Hand claims | `Op::HandClaim` built, no host | the activity host asks and releases (ACT5) |
-| Directive | **done (ACT2)**, `mw_walkers_bevy/src/activity.rs` | serves `Custom(id)` when the record is an activity; no new saved kind. The directive's end is the normal end; a pre-empted one stays on the stack and starts afresh; a role nobody fills is looked for again for `find_wait_s` (a prop still loading or settling), then the directive is cancelled |
+| Directive | **done (ACT2)**, `sf_people_bevy/src/activity.rs` | serves `Custom(id)` when the record is an activity; no new saved kind. The directive's end is the normal end; a pre-empted one stays on the stack and starts afresh; a role nobody fills is looked for again for `find_wait_s` (a prop still loading or settling), then the directive is cancelled |
 | Roles claimed at the start | the claim table gives a body one slot, when it goes there | **done (ACT2)**: `in` claims the slot; until then roles are reserved among activities only. `Custom` has no place: the slot is sought around the actor, `interact.activity.find_m` (Guess 8 m) |
 | `take` and `put_back` in a slot, uses of the slot, undos | no path yet | refused with the reason until ACT4 / ACT5; a prop still held in a slot when the activity ends is dropped, not put back |
 | Generic | `slot_use`, `npc_hold`, `held_host`, `lead_in` are in the game crate | the runner and the record are framework (`sf_interaction`); the hosts move with the one-path slice, not here |

@@ -133,12 +133,11 @@ fn the_difficulty_steps_come_from_the_games_file() {
 /// Wired, not only declared: a live `combat.assist.windup_rate` reaches what the options hand the fight.
 #[test]
 fn an_override_of_the_slower_windups_reaches_the_options_bridge() {
-    use sf_combat_bevy::settings::CombatDifficulty;
+    use sf_combat_bevy::settings::{CombatDifficulty, CombatSettingsPlugin};
     use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
     let mut app = bevy_app::App::new();
-    app.add_plugins(TunablesPlugin).init_resource::<crate::combat::CombatTuning>().init_resource::<CombatDifficulty>();
+    app.add_plugins((TunablesPlugin, CombatSettingsPlugin));
     crate::combat::register_tunables(&mut app);
-    app.add_systems(bevy_app::Update, crate::combat::read_tunables);
     app.update();
     let rate = |app: &bevy_app::App| app.world().resource::<CombatDifficulty>().assist.windup_rate;
     assert!((rate(&app) - 0.7).abs() < 1e-6, "as declared");
