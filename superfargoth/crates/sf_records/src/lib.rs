@@ -562,3 +562,6 @@ mod tests;
 mod tests_layer;
 #[cfg(test)]
 mod tests_native;
+
+#[cfg(test)]
+mod tests_damage;

@@ -1,0 +1,61 @@
+// spec: superfargoth/docs/specs/brush.md
+// Synthetic test level: people who run into each other. Front, from left to right: somebody walks, runs and sprints past one who stands
+// a little in the way; on the right two pass shoulder to shoulder. Behind: ten people stand close, one walks through them again and
+// again. All go back to their places. Walk and sprint into them yourself.
+// Meters, y up, x east, z south; yaw 0 faces -z. Open with `bevyrrowind scene level-brush-lab`.
+(
+    name: "brush-lab",
+    description: "People brush past and run into each other, from a walk on the left to a sprint, and one through a crowd",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "row", eye: (0.0, 3.0, 7.0), target: (0.0, 0.9, -4.0)),
+        (name: "crowd", eye: (0.0, 3.0, -13.5), target: (0.0, 0.9, -19.5)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 6.0)),
+        (name: "s1", at: (-5.85, 0.0, -4.0)),
+        (name: "w1", at: (-6.0, 0.0, 2.0)),
+        (name: "s2", at: (-1.85, 0.0, -4.0)),
+        (name: "w2", at: (-2.0, 0.0, 2.0)),
+        (name: "s3", at: (2.15, 0.0, -4.0)),
+        (name: "w3", at: (2.0, 0.0, 2.0)),
+        (name: "p1", at: (6.0, 0.0, 2.0)),
+        (name: "p2", at: (6.45, 0.0, -10.0)),
+        (name: "k1", at: (-1.6, 0.0, -19.0)),
+        (name: "k2", at: (-1.6, 0.0, -20.0)),
+        (name: "k3", at: (-0.8, 0.0, -19.0)),
+        (name: "k4", at: (-0.8, 0.0, -20.0)),
+        (name: "k5", at: (0.0, 0.0, -19.0)),
+        (name: "k6", at: (0.0, 0.0, -20.0)),
+        (name: "k7", at: (0.8, 0.0, -19.0)),
+        (name: "k8", at: (0.8, 0.0, -20.0)),
+        (name: "k9", at: (1.6, 0.0, -19.0)),
+        (name: "k10", at: (1.6, 0.0, -20.0)),
+        (name: "t1", at: (-5.0, 0.0, -19.6)),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (60.0, 80.0))),
+    ],
+    actors: [
+        (id: "fargoth", spawn: "s1", path: Some((points: [(-5.85, 0.0, -4.0), (-5.85, 0.0, -4.4)], mode: PingPong, speed: 0.6, wait: 5.0))),
+        (id: "elone", spawn: "w1", path: Some((points: [(-6.0, 0.0, 2.0), (-6.0, 0.0, -10.0)], mode: PingPong, speed: 1.4, wait: 2.0))),
+        (id: "elone", spawn: "s2", path: Some((points: [(-1.85, 0.0, -4.0), (-1.85, 0.0, -4.4)], mode: PingPong, speed: 0.6, wait: 5.0))),
+        (id: "llathyno hlaalu", spawn: "w2", path: Some((points: [(-2.0, 0.0, 2.0), (-2.0, 0.0, -10.0)], mode: PingPong, speed: 3.5, run: true, wait: 2.0))),
+        (id: "llathyno hlaalu", spawn: "s3", path: Some((points: [(2.15, 0.0, -4.0), (2.15, 0.0, -4.4)], mode: PingPong, speed: 0.6, wait: 5.0))),
+        (id: "fargoth", spawn: "w3", path: Some((points: [(2.0, 0.0, 2.0), (2.0, 0.0, -10.0)], mode: PingPong, speed: 6.5, run: true, wait: 2.0))),
+        (id: "fargoth", spawn: "p1", path: Some((points: [(6.0, 0.0, 2.0), (6.0, 0.0, -10.0)], mode: PingPong, speed: 1.4, wait: 2.0))),
+        (id: "elone", spawn: "p2", path: Some((points: [(6.45, 0.0, -10.0), (6.45, 0.0, 2.0)], mode: PingPong, speed: 1.4, wait: 2.0))),
+        (id: "elone", spawn: "k1", path: Some((points: [(-1.6, 0.0, -19.0), (-1.6, 0.0, -19.4)], mode: PingPong, speed: 0.6, wait: 5.0))),
+        (id: "llathyno hlaalu", spawn: "k2", path: Some((points: [(-1.6, 0.0, -20.0), (-1.6, 0.0, -20.4)], mode: PingPong, speed: 0.6, wait: 5.0))),
+        (id: "fargoth", spawn: "k3", path: Some((points: [(-0.8, 0.0, -19.0), (-0.8, 0.0, -19.4)], mode: PingPong, speed: 0.6, wait: 5.0))),
+        (id: "elone", spawn: "k4", path: Some((points: [(-0.8, 0.0, -20.0), (-0.8, 0.0, -20.4)], mode: PingPong, speed: 0.6, wait: 5.0))),
+        (id: "llathyno hlaalu", spawn: "k5", path: Some((points: [(0.0, 0.0, -19.0), (0.0, 0.0, -19.4)], mode: PingPong, speed: 0.6, wait: 5.0))),
+        (id: "fargoth", spawn: "k6", path: Some((points: [(0.0, 0.0, -20.0), (0.0, 0.0, -20.4)], mode: PingPong, speed: 0.6, wait: 5.0))),
+        (id: "elone", spawn: "k7", path: Some((points: [(0.8, 0.0, -19.0), (0.8, 0.0, -19.4)], mode: PingPong, speed: 0.6, wait: 5.0))),
+        (id: "llathyno hlaalu", spawn: "k8", path: Some((points: [(0.8, 0.0, -20.0), (0.8, 0.0, -20.4)], mode: PingPong, speed: 0.6, wait: 5.0))),
+        (id: "fargoth", spawn: "k9", path: Some((points: [(1.6, 0.0, -19.0), (1.6, 0.0, -19.4)], mode: PingPong, speed: 0.6, wait: 5.0))),
+        (id: "elone", spawn: "k10", path: Some((points: [(1.6, 0.0, -20.0), (1.6, 0.0, -20.4)], mode: PingPong, speed: 0.6, wait: 5.0))),
+        (id: "elone", spawn: "t1", path: Some((points: [(-5.0, 0.0, -19.6), (5.0, 0.0, -19.6)], mode: PingPong, speed: 1.4, wait: 2.0))),
+    ],
+)

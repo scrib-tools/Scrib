@@ -1,12 +1,12 @@
 //! The files reach the library and the library the pool: no window, no renderer, no Morrowind install.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bevy_app::TaskPoolPlugin;
 use bevy_asset::{AssetApp, AssetPlugin};
 use bevy_camera::Camera3d;
-use bevy_image::Image;
+use bevy_image::{CompressedImageFormats, Image, ImageLoader};
 use bevy_mesh::Mesh;
 use bevy_shader::Shader;
 use bevy_time::TimePlugin;
@@ -25,11 +25,18 @@ use super::*;
 
 const EYE: WorldPos = WorldPos::ORIGIN;
 
-/// The game's plugin over `db`, with an eye in a world.
+/// The folder the pictures of effects are named in (`framework/fx/...`).
+fn pictures() -> PathBuf {
+    mw_base::GAME.dir().unwrap().join("../../superfargoth/base")
+}
+
+/// The game's plugin over `db`, with an eye in a world. The pictures are read: an effect whose picture failed does not start again.
 fn game(db: Option<Arc<RecordDb>>) -> App {
     let mut app = App::new();
-    app.add_plugins((TaskPoolPlugin::default(), TimePlugin, AssetPlugin::default(), sf_world_bevy::big_space::plugin::BigSpaceMinimalPlugins, TunablesPlugin))
+    let files = AssetPlugin { file_path: pictures().to_string_lossy().into_owned(), ..Default::default() };
+    app.add_plugins((TaskPoolPlugin::default(), TimePlugin, files, sf_world_bevy::big_space::plugin::BigSpaceMinimalPlugins, TunablesPlugin))
         .init_asset::<Image>()
+        .register_asset_loader(ImageLoader::new(CompressedImageFormats::NONE))
         .init_asset::<Mesh>()
         .init_asset::<Shader>()
         .add_plugins(GameFxPlugin(db));
@@ -89,6 +96,9 @@ fn every_shipped_file_is_a_playable_effect() {
         assert!(applied.errors.is_empty(), "{file}: {:?}", applied.errors);
         let effects: Vec<(RecordId, usize)> = db.iter::<EffectDef>().map(|(id, def)| {
             assert_eq!(def.check(), Ok(()), "{file}: {}", id.as_str());
+            for picture in def.emitters.iter().filter_map(|e| e.texture.as_ref()) {
+                assert!(pictures().join(picture).is_file(), "{file}: there is no picture {picture}");
+            }
             (id.clone(), def.emitters.len())
         }).collect();
         assert!(!effects.is_empty(), "{file} holds no effect");
@@ -218,4 +228,21 @@ fn every_effect_a_shipped_splash_names_is_shipped() {
             assert!(effect.ends(), "{}: {} never ends", id.as_str(), step.effect.as_str());
         }
     }
+}
+
+/// What a kind of tree sheds is a file: taken at the start and at a reload, one that names no effect is refused.
+#[test]
+fn what_a_tree_sheds_is_a_file() {
+    use sf_fx_bevy::sf_fx::{SHED_KIND, Sheds};
+    let file = |effect: &str, per_s: f32| {
+        let puff = self::effect("1.0, 2.0");
+        with(&format!("{}, define(kind: \"{SHED_KIND}\", id: \"made_up_tree\", value: (effect: \"{effect}\", per_s: {per_s:?}))]", puff.strip_suffix(']').expect("a list")))
+    };
+    let per_s = |app: &App| app.world().resource::<Sheds>().get(&RecordId::new("made_up_tree")).map(|k| (k.shed.per_s, k.rate_per_s));
+    let mut app = game(Some(Arc::new(file("made_up_puff", 2.0))));
+    assert_eq!(per_s(&app), Some((2.0, 10.0)));
+    reloaded(&mut app, file("made_up_puff", 3.0), Vec::new());
+    assert_eq!(per_s(&app), Some((3.0, 10.0)));
+    reloaded(&mut app, file("no_such_effect", 4.0), Vec::new());
+    assert_eq!(per_s(&app), Some((3.0, 10.0)), "the last good one stays");
 }

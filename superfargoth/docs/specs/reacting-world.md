@@ -1,6 +1,6 @@
 # The world reacts: states on things, ground and bodies (`sf_effects::world`, `sf_reactions_bevy`)
 
-Status 2026-12-25: built, off in the game (`magic.world.enabled`), on in scene `level-world-reacts`; nobody has looked yet. The research
+Status 2026-12-25: option A chosen by the owner and built, off in the game (`magic.world.enabled`), on in scene `level-world-reacts`; nobody has looked yet. The research
 below was done **after** the building, and changed it in one place (water). Joined to used objects by [fire-and-things.md](fire-and-things.md).
 
 ## Industry comparison
@@ -30,9 +30,11 @@ Before, only a level's puddle did that. **What it confirmed:** states and reacti
 
 ## Owner
 
-Page: `docs/reviews/sheet-world-reacts-2026-12-25.html` (A, B or C; waits for the answer). Their words so far, 2026-12-23
-(sheet of magic, noted in `items.md`): "Magic changes the world (wet, burning, frozen, pushed; people react). A **later stage** with
-its own research pass, shared with water and weather"; "In co-op, spells combine through that world state. Friendly fire is an option."
+Page: `docs/reviews/sheet-world-reacts-2026-12-25.html`. **Answer, 2026-12-25 15:19: "A first, we'll do B later. Fire can burn us and
+our friends. We should have burning grass early though. Freezing water (lakes) is for later".** So friends burn too, always, not as
+a setting that starts off as the page suggested.
+Before, 2026-12-23 (sheet of magic, noted in `items.md`): "Magic changes the world (wet, burning, frozen, pushed; people react). A **later
+stage** with its own research pass, shared with water and weather"; "In co-op, spells combine through that world state. Friendly fire is an option."
 
 ## Design (as built)
 
@@ -45,7 +47,31 @@ its own research pass, shared with water and weather"; "In co-op, spells combine
 - **Slippery ground:** `MoverParams::grip`: velocity half-lives / grip, no rate-capped steering; the body still turns at its own pace.
 - **Slowing** is the state's own field, `pace` (`MoverParams::pace`: a share of the asked velocity), not an effect's: no stat has to exist for it.
 
-## Next, after the owner's answer
+## Burning grass (IN40; designed 2026-12-25, not built)
 
-1. A: only looks and numbers. B: burning people run for water and light what they touch, wind drives fire. C: things no longer pass fire on.
-2. Whatever the answer: friendly fire as an option, lightning in water, states in saves, a look for ice and burnt surfaces.
+**Industry comparison** (opened 2026-12-25, commits as in the table above). Brogue CE `Globals.c` `tileCatalog`: grass is a layer of its own over
+the ground with a chance to catch fire (grass 15, dead grass 40, hay 50) and is used up by the fire (`TM_VANISHES_UPON_PROMOTION`). Luanti `fire/init.lua`: a flame
+removes the flammable node beside it, plants are in the group `flammable`. Cataclysm: DDA `map_field.cpp`: wind keeps fire from
+spreading against itself, unless it is weak or the place is sheltered. **Ours:** used up as in all three; grows back (a time in the record); no chance, as above; wind later.
+
+**Reuse check:** patches, states and reactions of this page carry it; `sf_groundcover` knows what grows where. Read in the code, not run:
+
+- **Ground that burns** (`sf_reactions_bevy`): a host's hook answers for a point: height of the ground and tags of what grows there (`material.grass`).
+  Today what a state gives off makes no patch (`step`: `bare` needs `from.is_none()`). New: where tags arrive and would do something else to ground *with* those tags than
+  without, the cells in reach become patches on a fixed lattice, one per cell and worldspace, own list beside `Awake::patches`. A water bolt then puts burning cells out through the reactions that exist.
+- **Ceiling:** tunables for the cell's side and the most cells. Full: nothing new catches and no cell is dropped, so a fire on a meadow ends by itself. To start with (guesses): 1.5 m, 150 cells
+  (a circle of about 10 m), burning 3 s, passing on after 1.5 s.
+- **Records:** `burning_grass` (tag `state.burning`, gives off `spread.fire`, leaves `scorched_grass`), `scorched_grass` (tag `state.burnt`, ends: the patch goes, the grass is back). Bodies in reach catch
+  fire by the reaction that exists, whoever's side they are on.
+- **Plants with a model** (`sf_groundcover_bevy/src/residency.rs`): a tile keeps its instances on the CPU, so `write_block` can write zeros for those inside a
+  scorched cell and the real slots when it ends; only touched tiles are written again, none is scattered anew (that would blink).
+- **Blades** (`blades.rs`): a field has a density image of 0.5 m cells. **Open:** whether `bevy_grass` takes a changed image without starting the field again (`edit.rs`, "density_map changes"). Generated worlds grow blades only.
+- **What grows here for the game:** `Scatterer::density_at` over `GroundcoverSource::ground`, summed over the species.
+- **Scene:** a level with `land` and `ground_layer: Some("ai_grass_02")`, as `foot-shapes.ron` has; that Morrowind's grass grows on such a level is a guess until tried. Each burning cell is one emitter: count them against `fx.max_instances`.
+- **Not in it:** scorched ground has no look of its own; wind; saves; towns.
+
+## Next
+
+1. Burning grass, as above, in this order: cells with their tests on made-up ground; plants with a model; scene and switch; blades.
+2. Later, by the owner's word: B (burning people run for water and light what they touch, wind drives fire), lakes that freeze.
+3. Lightning in water, states in saves, a look for ice and burnt surfaces.

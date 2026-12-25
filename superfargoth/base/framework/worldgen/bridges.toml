@@ -1,0 +1,41 @@
+# What carries a generated world's roads over water (sf_worldgen::bridges; spec superfargoth/docs/specs/worldgen-bridges.md).
+# The first kind that fits a crossing is taken: `classes` (highway, main, local, track, trail; none: every road) and
+# `max_water_m`, the longest stretch of water under it. Metres. Every number is a Guess: nobody has judged the look yet.
+format = 1
+# Dry ground a deck reaches onto at each end.
+abutment_m = 1.5
+# Where two decks would lie in each other, one is built if the other's ends are this near to its ends on both banks: the
+# greater road's, then the wider, then the shorter. 0: always both.
+share_m = 12
+
+[[kind]]
+name = "planks"
+classes = ["track", "trail"]
+max_water_m = 5
+clear_m = 0.35
+thickness_m = 0.12
+margin_m = 0.35
+board_m = 1.5
+post_every_m = 3.0
+post_m = 0.16
+post_foot_m = 0.4
+rail_from_m = 1.8
+rail_height_m = 1.0
+grade_max = 0.35
+deck_color = [0.45, 0.38, 0.29]
+wood_color = [0.32, 0.25, 0.18]
+
+[[kind]]
+name = "timber"
+clear_m = 0.7
+thickness_m = 0.2
+margin_m = 0.3
+board_m = 2.0
+post_every_m = 4.0
+post_m = 0.28
+post_foot_m = 0.6
+rail_from_m = 1.0
+rail_height_m = 1.05
+grade_max = 0.3
+deck_color = [0.43, 0.36, 0.27]
+wood_color = [0.29, 0.23, 0.17]
