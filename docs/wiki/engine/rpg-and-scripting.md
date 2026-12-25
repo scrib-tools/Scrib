@@ -342,7 +342,8 @@ No `--off` part. Unknown MWScript functions are reported once per session by `Mw
 Global and object (local) scripts run on `FixedUpdate` (`dialogue/global_scripts.rs`); unbound functions are reported
 once and read 0. Deaths (DQ-12): `mw_walkers_bevy/src/deaths.rs` sends `sf_character_bevy::death::CharacterDied` once per
 kept death, `count_deaths` (`dialogue.rs`) fills `RpgState::deaths`, read by the `Dead` filter, `GetDeadCount` and
-`OnDeath` (1 on its first read, then 0), saved as `mw/deaths`; `OnMurder` and `OnKnockout` are not bound. Moment and
+`OnDeath` (1 on its first read, then 0), saved as `mw/deaths`; `OnMurder` and `OnKnockout` are not bound. `TalkedToPc` reads `RpgState::talked` (`mw/talked`): 0 through
+the first talk, 1 from its end or a second greeting on. Moment and
 place (`mw_script` `WorldRead`): `MenuMode` (a talk or message box; pausing screens stop the scripts), `GetSecondsPassed` (the fixed step), `CellChanged`,
 `GetPCCell`, `GetDistance` (actors where they stand now, `set_actor_places`). Step limit is the tunable's default, not the store's. The guards' `PayFine`/`PayFineThief`/`GoToJail`
 and `ShowMap` leave the RPG host as messages (`dialogue/crime_hooks.rs`, DQ-15b: `MwCrimeScriptCall`, `JailDue` once
