@@ -225,12 +225,15 @@ impl<G: GroundProbe + Resource> Plugin for SfReactionsPlugin<G> {
     }
 }
 
+/// What was written to the reactions.
+type Asked<'w> = (Res<'w, Messages<Stimulus>>, Res<'w, Messages<StartOver>>, Res<'w, Messages<Told>>);
+
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn anything_to_do(
     (settings, rules, active): (Res<ReactionSettings>, Res<WorldRulesRes>, Res<ActiveWorldspace>),
     awake: Res<Awake>,
     rain: Res<Rain>,
-    (stimuli, over, told_one): (Res<Messages<Stimulus>>, Res<Messages<StartOver>>, Res<Messages<Told>>),
+    (stimuli, over, told_one): Asked,
 ) -> bool {
     let told = settings.is_changed() || rules.is_changed() || !over.is_empty();
     told || settings.enabled && (active.is_changed() || !awake.carriers.is_empty() || awake.ground || rain.0 > 0.0 || !stimuli.is_empty() || !told_one.is_empty())
