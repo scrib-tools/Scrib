@@ -258,7 +258,7 @@ pub(crate) fn describe(i: &PlayerIdentity) -> String {
     let sex = if i.female { "female" } else { "male" };
     let or_none = |id: &Option<RecordId>| id.as_ref().map_or_else(|| "none".to_owned(), |id| id.as_str().to_owned());
     let (sign, head, hair) = (or_none(&i.birthsign), or_none(&i.head), or_none(&i.hair));
-    let shape: String = i.shape.0.iter().map(|(name, w)| format!(", {name} {w}")).collect();
+    let shape = i.shape.0.iter().fold(String::new(), |all, (name, w)| all + &format!(", {name} {w}"));
     format!("{}: {sex} {} {}, born under {sign}, head {head}, hair {hair}{shape}", i.name, i.race.as_str(), i.class.as_str())
 }
 
