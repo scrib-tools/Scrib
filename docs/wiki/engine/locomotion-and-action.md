@@ -129,10 +129,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `sweep_steps`, cap 64). Hurt volumes are per limb where the rig has a cooked ragdoll (character-shapes S1/S2/S5,
   2026-12-01): `sf_combat::HurtSet` (the ragdoll's capsules, `ShapeSet::from_ragdoll`) posed from the playing slot's
   baked joint tracks at the defender's clock (`sf_anim::JointTracks`, built at load; Loco: the drawn one-hand idle's
-  first frame), behind an upright bounding capsule (broad phase); else the mover capsule x0.8 + head. With `combat.lean.enabled` (on) a
+  first frame), behind an upright bounding capsule (broad phase, holds every limb, a low far one too); else the mover capsule x0.8 + head. With `combat.lean.enabled` (on) a
   moveset with a `lean:` bends blade and body toward a lower or higher target (`sf_combat/src/lean.rs`, `step.rs` `solve_lean`: the
   smallest bend whose blade goes its own radius deep into the target's limbs, where the target will be by then at its present
-  speed (stopped where the two bodies touch), solved until the first hit window opens, then held; no lock or soft aim: the nearest body within `seek` and `cone`, a
+  speed (stopped where the two bodies touch; the striker's own lunge counted), solved until the first hit window opens, then held; no lock or soft aim: the nearest body within `seek` and `cone`, a
   foe before a bystander). With `combat.lean.view_pitch.enabled` a command that
   points its swing (`Command::swing_pitch`, written in first person only) bends it to the look's pitch instead, followed through the
   windows, never held; spec combat.md "Blows up and down". `level-sparring` has a target 0.75 m above and one below to try both on. The blade is
