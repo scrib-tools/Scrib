@@ -19,6 +19,7 @@
 //!   ([`AiChase::found_no_way`], which [`crate::combat`] scores the target by), goes `ai.combat.unreachable_back_m` away from the
 //!   target, or as far as it can, and stands facing it. There it asks again after `ai.combat.reposition_wait_s` or when the
 //!   target moved, and stands on until a path leads there. It keeps looking meanwhile: a clear look ends all this at once.
+//! - **In cover** ([`crate::cover`]) a fighter goes and stands where that says; the chase begins anew when it leaves.
 //! - **Off** (`ai.nav.link.fighters`), or the fight over: the corridor's goal goes and the fight steers alone. Whoever owns
 //!   the body ends a crossing it waits for.
 
@@ -42,6 +43,7 @@ use sf_world::Location;
 
 use crate::AiActor;
 use crate::combat::{AiCombat, AiCombatConfig, ticks};
+use crate::cover::AiCover;
 use crate::fighter::engage_fighters;
 use crate::flight::AiFlight;
 use crate::link_cross::{LentBody, LinkCrossSettings, rests};
@@ -409,13 +411,17 @@ pub struct Ways<'w> {
 }
 
 impl Ways<'_> {
-    fn ready(&self) -> bool {
+    pub(crate) fn ready(&self) -> bool {
         self.time.is_some() && self.settings.is_some() && self.meshes.is_some() && self.queries.is_some()
+    }
+
+    pub(crate) fn mesh(&self) -> Option<&dyn NavBackend> {
+        self.meshes.as_ref().map(|m| &*m.0)
     }
 
     /// Steps a fighter's corridor by a tick: the velocity it asks for, over the body's full speed. The corridor brakes for
     /// that speed, and is a walker's own again after the tick.
-    fn step(&mut self, nav: &mut NavCorridor, (character, body): (&ActionCharacter, &ActionBody)) -> Option<Vec3> {
+    pub(crate) fn step(&mut self, nav: &mut NavCorridor, (character, body): (&ActionCharacter, &ActionBody)) -> Option<Vec3> {
         let (Some(time), Some(settings), Some(meshes), Some(queries)) = (&self.time, &self.settings, &self.meshes, &mut self.queries) else {
             return None;
         };
@@ -437,7 +443,7 @@ type Chasers = (
     Option<(&'static ActionCharacter, &'static ActionBody)>,
     Option<&'static FighterIntent>,
     Option<&'static NpcBrain>,
-    (Has<LentBody>, Has<NavBody>, Option<&'static AiFlight>),
+    (Has<LentBody>, Has<NavBody>, Option<&'static AiFlight>, Option<&'static AiCover>),
     Has<Operated>,
 );
 
@@ -466,9 +472,9 @@ pub fn chase_targets(
         targets.extend(npcs.iter().map(|(a, b)| (PerceptTarget::Actor(a.0), seen(b))));
         targets.extend(perceivable.iter().map(|(p, b)| (p.target, seen(b))));
     }
-    for (entity, mut nav, chase, fight, acts, intent, brain, (lent, walked, flight), operated) in &mut chasers {
-        // Lent, walked by its routine or running away: another owner steps its corridor.
-        let own = !lent && !walked && flight.is_none_or(|f| f.over);
+    for (entity, mut nav, chase, fight, acts, intent, brain, (lent, walked, flight, cover), operated) in &mut chasers {
+        // Lent, walked by its routine, running away or in cover: another owner steps its corridor.
+        let own = !lent && !walked && flight.is_none_or(|f| f.over) && !cover.is_some_and(AiCover::steers);
         let (Some(fight), Some(body), true) = (fight, acts, on && own) else {
             if let Some(mut chase) = chase {
                 if chase.leads {

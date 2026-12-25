@@ -3,7 +3,7 @@ Kit(
   title: "Knockdown lab",
   sections: [
     ( name: "People who are down", rows: [
-      Toggle( id: "on", label: "Harder blows keep people down longer", tunable: "body.down.enabled" ),
+      Toggle( id: "on", label: "People get up at once, from the side they lie on", tunable: "body.down.enabled" ),
       Slider( id: "least", label: "Shortest time down", tunable: "body.down.least_s", min: 0, max: 10, step: 0.1, unit: "s" ),
       Slider( id: "per", label: "More time for a harder blow", tunable: "body.down.per_100ns_s", min: 0, max: 10, step: 0.1, unit: "s" ),
       Slider( id: "most", label: "Longest time down", tunable: "body.down.most_s", min: 0, max: 30, step: 0.5, unit: "s" ),
@@ -11,10 +11,10 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "PH-DOWN", look_for: "the front row for the way they get up, the middle row for how long they lie, the animals behind; switch on, then off", questions: [
+    ( id: "PH-DOWN", look_for: "the front row for the way they get up, the middle row for how soon they are up, the animals behind; switch on, then off", questions: [
       "Does everybody in the front row get up from the side they lie on, without being flipped over?",
-      "Do those on the right of the middle row stay down longer?",
-      "Do the times feel right for a fight?",
+      "Is everybody up again at once, however hard the blow was?",
+      "Does it look quick rather than hurried?",
     ]),
   ],
 )

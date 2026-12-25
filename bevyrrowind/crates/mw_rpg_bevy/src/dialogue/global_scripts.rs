@@ -616,6 +616,10 @@ impl GlobalScripts {
             self.version += 1;
         }
         rpg.script_locals.objects.set_places(self.centre.as_ref(), self.player, &mut self.moved);
+        {
+            let overlay = rpg.content.overlay.0.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.locals.set_removed(overlay.removed().map(|p| p.0));
+        }
         for report in self.locals.sync(&self.set, self.centre.as_ref()) {
             warn!("local scripts: restore {report}");
         }
@@ -783,6 +787,7 @@ fn only_queued(op: &ResultEffect) -> bool {
             | ResultEffect::ShowRestMenu { .. }
             | ResultEffect::ForceGreeting { .. }
             | ResultEffect::SetEnabled { .. }
+            | ResultEffect::Place { .. }
             | ResultEffect::MoveObject { .. }
             | ResultEffect::Spell { .. }
     )

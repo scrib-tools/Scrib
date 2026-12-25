@@ -315,7 +315,7 @@ One more benchmark, box, lamp, door, item, meter, container, loot list, person, 
 7. **Dying and coming back** (built, awaiting the owner's look).
 8. **Save and load** (built, awaiting the owner's look).
 9. **A small job** with a reward (built, awaiting the owner's look): Ben wants the brute beaten and pays with a medal.
-   **The locked yard** (built, awaiting the owner's look): Finn, his sister, the thief with the key ([sample-quest.md](sample-quest.md)).
+   **The locked yard** (built, awaiting the owner's look): Finn, his sister, the thief with the key, and what one tells Finn at the end ([sample-quest.md](sample-quest.md)).
 10. **Menu.** 10a (built, awaiting the owner's look): main menu, pause, list of saves. 10b (built,
     awaiting the owner's look): options and keys, from both menus, kept between runs.
 11. **Starter guide** (built, awaiting the owner's look): [starter-guide.md](../starter-guide.md), from an empty folder to a room with

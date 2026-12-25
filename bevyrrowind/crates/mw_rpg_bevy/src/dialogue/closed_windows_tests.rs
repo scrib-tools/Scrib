@@ -126,7 +126,7 @@ fn members(app: &App) -> Vec<(WindowWork, Vec<SystemKey>)> {
         (WindowWork::SpellRequests, 3),
         (WindowWork::Spellmaking, 3),
         (WindowWork::LevelUp, 2),
-        (WindowWork::RestAsk, 2),
+        (WindowWork::RestAsk, 3),
         (WindowWork::Rest, 2),
         (WindowWork::ReadAsk, 2),
         (WindowWork::Reading, 1),
@@ -434,5 +434,5 @@ fn the_listeners_of_a_quiet_game_rest() {
     let awake = [ran_in(&mut app, FixedUpdate, 1).len(), ran_in(&mut app, Update, 1).len()];
     println!("systems that ran in an idle frame, FixedUpdate and Update: {resting:?} resting, {awake:?} with the switch off");
     let fewer = [awake[0] - resting[0], awake[1] - resting[1]];
-    assert_eq!(fewer, [6, 5], "in the fixed step and in the frame");
+    assert_eq!(fewer, [7, 5], "in the fixed step and in the frame");
 }

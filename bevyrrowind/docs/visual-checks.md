@@ -120,6 +120,7 @@ WA-26 | passed 2026-12-15 | [terrain-water](visual-checks/terrain-water.md) | Ca
 WA-25 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Caustics drawn on half their planes a frame (U5-P): `scene wa-caustics`, docks at noon, from above then 1 m under; live toggle Ctrl+F3 Water "Caustics: every plane every frame" (2026-12-06)
 UI-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | UI fix pass 1: message box cursor, dialogue keyword hover/plain names; `view "Seyda Neen" --open-ui message` (2026-11-29)
 UI-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Inventory: icons at once, equip/take off by click, equipped frame, F draws the equipped dagger; `view "Seyda Neen" --open-ui inventory` (2026-11-29)
+AU-11 | awaiting owner | [audio](visual-checks/audio.md) | Locks, traps, chests and a raised skill are heard (scene level-break-in, with sound)
 AU-10 | awaiting owner | [audio](visual-checks/audio.md) | Feet sound by the ground, landings and swimming are heard (scene level-step-sounds, with sound)
 AU-9 | awaiting owner | [audio](visual-checks/audio.md) | Thrown, knocked and dropped things sound when they hit something, each kind its own way (scene level-impact-sounds, with sound)
 AU-8 | awaiting owner | [audio](visual-checks/audio.md) | What a script plays is heard: a line from its speaker, a track over the fight's music (scene level-fight-music, with sound)
@@ -286,7 +287,7 @@ IN-REST-2 | awaiting owner | [interaction](visual-checks/interaction.md) | The p
 IN-VILLAGE | awaiting owner | [interaction](visual-checks/interaction.md) | The village `level-village`: 18 people live their day by themselves (Alt+5 day speed, Alt+6 morning, Alt+7 evening, Alt+8 night, Alt+9 who does what)
 PH-STUMBLE | awaiting owner | [physics](visual-checks/physics.md) | Stumble lab `level-stumble-lab`: people pushed harder from left to right stand, step, stumble, fall
 PH-BRUSH | awaiting owner | [physics](visual-checks/physics.md) | Brush lab `level-brush-lab`: people who touch give way with the shoulder, a step or a fall, from a walk to a sprint; one walks through a crowd
-PH-DOWN | awaiting owner | [physics](visual-checks/physics.md) | Knockdown lab `level-knockdown-lab`: people get up from the side they lie on and stay down longer after a harder blow
+PH-DOWN | awaiting owner | [physics](visual-checks/physics.md) | Knockdown lab `level-knockdown-lab`: people get up at once, from the side they lie on
 IN-TOUCH | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: a bell, a supply crate, a basin, a cookpot, a shrine, a button for the bell, a lever for a gate and a stuck lever, each used through its prompt, each doing what its record says (IN49b, IN34)
 IN-GESTURE | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: the hand or a clip at each use, both views, weapon away and drawn (IN49)
 IN-SCREEN | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: a mat that opens the rest screen, a brewing table that opens brewing or says why not (IN49)
@@ -343,6 +344,7 @@ RG-1 | awaiting owner | [streaming](visual-checks/streaming.md) | Nothing pops i
 DR-5 | confirmed with follow-up (owner 2026-11-17: door in/out fine; F3 drop not read) | [streaming](visual-checks/streaming.md) | Interiors park the exterior (`set stream.interior.disable_exterior on`): door in and out unchanged, F3 entities/main ms drop indoors
 NS-3 | confirmed with follow-up (owner 2026-11-17: moonrise, per-moon glows; open: glow behind the disk, black inner circle on Masser) | [weather-sky](visual-checks/weather-sky.md) | Masser and Secunda
 SW-9 | awaiting owner | [weather-sky](visual-checks/weather-sky.md) | Prints with the shape of the foot: `scene level-foot-shapes`, five rows (boot, bare foot, paw, claw, hoof) and three people walking; panel (Insert) switch, camera per row, clearness, size, snow (2026-12-25)
+SW-10 | awaiting owner | [weather-sky](visual-checks/weather-sky.md) | Moss: `scene level-moss`, the same stones, wall and posts on damp (left) and dry ground (right); panel (Insert) switch, cameras, amount, shady side, gaps, patches, roll a stone past (2026-12-25)
 SW-8 | confirmed with follow-up (owner 2026-11-17: trail fixed after the viewport fix; crouch/NPC/1P not reported; small creatures leave no trace) | [weather-sky](visual-checks/weather-sky.md) | Legs and bodies carve deep snow (depth view from below): Skaal Village `surface set snow 1`, wade, crouch, NPC passing, first person
 RO-22 | awaiting owner | [rendering](visual-checks/rendering.md) | Near/far handoff band: no gaps or doubles with GPU-culled statics, A/B `--off cpuculltag` (perf-push P3, 2026-11-12)
 CB-24 | awaiting owner | [combat](visual-checks/combat.md) | Player death: the lethal hit, the third-person death view, the death screen and its load (scene level-sparring, 2026-12-18)
@@ -353,6 +355,7 @@ SPM-1 | awaiting owner | [crafting](visual-checks/crafting.md) | Having a spell 
 WR-1 | awaiting owner | [combat](visual-checks/combat.md) | Gear that breaks in a fight: sword, shield and armour come off with a message and cannot be put on again (scene level-gear-wear, 2026-12-22)
 CB-29 | awaiting owner | [combat](visual-checks/combat.md) | Blows at a target 0.75 m higher and one 0.75 m lower, with the lean on and off; in first person the blow goes up and down with the look; the wider turn; the early click; light hits that show on the struck body; both views (scene level-sparring, 2026-12-24)
 CB-WORDS | awaiting owner | [combat](visual-checks/combat.md) | Spells made of words: three ways of casting, a ward that answers, a broken cast (scene level-spell-words, 2026-12-23)
+CB-SHAPES | awaiting owner | [combat](visual-checks/combat.md) | Spells that strike a whole shape at once: round you, a breath, a ray, a point you aim at (scene level-spell-shapes, 2026-12-25)
 IN-FIRE | awaiting owner | [combat](visual-checks/combat.md) | Fire on things that can be used: crates set alight that fall apart, lamps, a fire pit (scene level-fire-things, 2026-12-25)
 CB-REACTS | awaiting owner | [combat](visual-checks/combat.md) | The world reacts to magic: crates that burn and spread, water, ice, a puddle, rain (scene level-world-reacts, 2026-12-25)
 CB-25 | awaiting owner | [combat](visual-checks/combat.md) | A target spell in flight: model, light, glare, facing, hit on a target and a wall (scene level-spell-range, 2026-12-22)
