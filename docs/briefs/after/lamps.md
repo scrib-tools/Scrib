@@ -1,7 +1,8 @@
 # Lamp shadows only where one sees them: state (branch `claude/after-lamps`, lane gaps)
 
-**The row:** `NEXT.md` "lamps" on `claude/orders`. CI never ran. Merges clean with main 01880ee3e; with `origin/ci/batch18` 250c1871c 1 conflict,
-`Cargo.lock` (the new crate): take batch 18's file and let cargo add `sf_lamp_place_bevy`.
+**The row:** `NEXT.md` "lamps" on `claude/orders`. CI never ran.
+**`main` with batch 18 (238dcb31e) is merged in** (2026-12-25; one conflict, `Cargo.lock`, cleared). Green on it: all of `sf_sky`, `sf_lamp_place_bevy`; `shadow`, `lamp`, `level::`, `render::`, `catalog` of `sf_sky_bevy`,
+`mw_exterior_bevy`, `mw_environment_bevy`, `mw_devtools_bevy`; clippy of all but the last; the three censuses. A trial merge with `claude/ui` ae91bbeca and later has no conflict (not compiled).
 
 **Slice 1 built, off** (`shadow.lamp.day_gate.by_sight`; spec `superfargoth/docs/specs/local-shadows.md` 3.8): the day gate existed and is on, but it took every lamp for a
 white one and left the sky's light out, so strong warm lamps kept shadow maps at noon (BG-120). By sight it counts both and ranks lamps by how far their shadows are seen. Night
