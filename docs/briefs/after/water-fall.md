@@ -12,7 +12,9 @@ the spring to the sea, white water over the stones, a pool under the fall to div
 - Nobody has seen it; no graphics card here, no milliseconds. The scene turns on foam and reacting water with flags; the game's defaults are unchanged.
 
 ## Tests (Linux, 25 December; CI never ran)
-`sf_level` whole (53), `mw_exterior_bevy` `level::` (314), before the last merge of `claude/after`; clippy after it (see the merge commit).
+`sf_level` whole, `mw_exterior_bevy` `level::` (314) before the merges of `claude/after`; after them `sf_level` whole, the scene's two tests and clippy of
+`sf_level`, `sf_level_bevy`, `mw_exterior_bevy`, `sf_sample` with all targets. Not run: `cargo deny`, `cargo hakari` (no manifest changed).
+`tunables-catalog --check` fails on `character.human.enabled` (`sf_human`, not this lane's).
 
 ## Known
 - If a level's river runs on below sea level past its drain and round its sides, the solver fills the whole sea floor and seems to hang: the drain
@@ -30,3 +32,5 @@ the spring to the sea, white water over the stones, a pool under the fall to div
 
 ## Lines for the shared files
 - CHANGELOG: Falls and rapids are words on a river's course in a level file; scene `level-source-sea`, spring to sea (WA-50).
+
+MERGED: `claude/after-water-fall`. The next run of lane `water` begins with row `water-below` or `water-seam`, on its own new branch.
