@@ -329,16 +329,17 @@ toggle comes first if question 5 is no); moss, lichen and cover colours (RG-9h, 
 5. Do the source game's rock models and the generated rocks sit together without one kind looking out of place?
 
 ### WG-G1: a world from one recipe, on foot (built 2026-12-22; specs `worldgen.md` WG-G1, `worldgen-scatter.md` "As built")
-Status: **awaiting owner.** Nobody has seen it run. Rocks need `bevyrrowind bake`'s rock libraries, the viewer the Morrowind install.
+Status: **awaiting owner.** Rocks need `bevyrrowind bake`'s rock libraries, the viewer the Morrowind install.
 Bake: `cargo run --release -p sf_worldgen --bin scrib-worldgen -- world superfargoth/base/framework/worldgen/worlds/skerry_sound.world.toml --out target/worldgen/skerry_sound`
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene world-walk` (10:00, clear, on foot; Insert: density, one switch per layer; F11 flies).
 The dry one: the same with `redstep_tableland`, then `... view "world:target/worldgen/redstep_tableland" --hour 10`.
-Stand-ins: every plant (trunk and crown, `look` in the species file). Log: `worldgen scatter: seed ..., start ...`, no shader errors.
+Stand-ins: a plant without a row in `scatter_models.toml` (`look` in the species file). Log: `worldgen scatter: seed ..., start ...`, no shader errors.
 Reachable: `world_walk.rs` `a_baked_folder_streams_its_scatter_and_starts_on_the_ground`, `tests_world_scatter.rs` (start, walkable patch, counts).
 1. Do the trees stand together as woods with edges and clearings, not spread evenly?
 2. Do rocks lie where they belong (more under cliffs), in clearly different sizes?
 3. Is everything on the ground: nothing floating, buried or in the water?
 4. Would you walk on to see what is behind the next ridge?
+2026-12-25: baked again (34 s), opened and walked by script (`sitting.py world`); every plant of Skerry Sound is a model of the game now.
 Since 2026-12-24 (bake Skerry Sound again first): rock groups in clear sizes, rounded kinds at the shore, big rocks on far slopes, one leading
 tree per habitat, the game's own models where `scatter_models.toml` names them. Log: `the budget keeps rocks .. of .. (.. near)`.
 5. Do rocks read as groups, a big one with smaller ones at its foot?

@@ -41,7 +41,7 @@ Confirm finishes from any tab. A default there is a proposal, not an answer. Oth
 - `MwStats::player_spells(birthsign)` with `skill_spells`: start spells by skill, race powers, birthsign spells.
 - `sf_rpg::chargen`: `ChargenFlow` / `ChargenChoices`; the flow `new_game` in `bevyrrowind/base/records/chargen.ron`, whose
   defaults are the quick start (a Dark Elf spellsword under The Lady). Its `grants` (`item`, `best_of` a stat) are what every new
-  character starts with: the weapon of the best weapon skill, in the hand (`mw_rpg_bevy/src/chargen.rs` `give_start`, New Game only).
+  character starts with (`mw_rpg_bevy/src/chargen.rs` `give_start`, New Game only); Morrowind's flow gives nothing since 2026-12-25 (owner).
   `sf.chargen.option` and its grants: slice 4.
 - `new_player` (`mw_rpg_bevy/src/stats.rs`) takes the `PlayerIdentity` (`chargen.rs`), saved with the character;
   `apply_identity` replaces the living player. Without one (older save, no flow): the `player` record.

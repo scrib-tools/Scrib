@@ -6,6 +6,15 @@ use std::io;
 
 use crate::{Digest, Manifest, Store};
 
+/// The fingerprint of no profile: a bake of it began, or its products are looked over.
+pub(crate) fn unfinished() -> Digest {
+    Digest::of(b"sf_bake: not finished")
+}
+
+fn without(fingerprint: &Digest) -> Digest {
+    Digest::of(&[b"sf_bake: but for what was left ".as_slice(), &fingerprint.0].concat())
+}
+
 impl Store {
     /// Saves `made`, the products so far, as `profile`'s manifest before the steps in `later` ran. Returns how many products
     /// of those steps it took over from the manifest it replaces.
@@ -20,12 +29,26 @@ impl Store {
     /// earlier bake may well be the same as this one's. The finish must be gone already ([`Store::forget_finish`]).
     pub fn save_early(&self, profile: &str, made: &Manifest, later: &[&str]) -> io::Result<usize> {
         let old = self.load_manifest(profile)?;
-        self.save_profile_fingerprint(profile, &Digest::of(b"sf_bake: not finished"))?;
+        self.save_profile_fingerprint(profile, &unfinished())?;
         let open: Vec<&str> = later.iter().copied().filter(|s| !made.products.keys().any(|k| k.step == *s)).collect();
         let mut early = made.clone();
         early.products.extend(old.products.into_iter().filter(|(k, d)| open.contains(&k.step.as_str()) && self.contains(d)));
         self.save_manifest(profile, &early)?;
         Ok(early.products.len() - made.products.len())
+    }
+
+    /// The end of a bake that was told to go without the steps `left`: saves `made` as [`Self::save_early`] does, so their old products
+    /// stay listed. In place of the profile fingerprint `fingerprint` stands one no profile has, which only [`Self::ended_without`] knows.
+    pub fn save_without(&self, profile: &str, made: &Manifest, left: &[&str], fingerprint: &Digest) -> io::Result<usize> {
+        let kept = self.save_early(profile, made, left)?;
+        self.save_profile_fingerprint(profile, &without(fingerprint))?;
+        Ok(kept)
+    }
+
+    /// Whether `profile`'s last bake came to its end for `fingerprint`, but for what it was told to leave ([`Self::save_without`]).
+    #[must_use]
+    pub fn ended_without(&self, profile: &str, fingerprint: &Digest) -> bool {
+        self.profile_fingerprint(profile) == Some(without(fingerprint))
     }
 }
 

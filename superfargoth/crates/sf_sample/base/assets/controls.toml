@@ -8,6 +8,7 @@ move = { gamepad = ["stick:Left"] }
 look = { kbm = ["mouse_motion"], gamepad = ["stick:Right"] }
 zoom = { kbm = ["mouse_wheel"] }
 jump = { kbm = ["key:Space"], gamepad = ["pad:South"] }
+dive = { kbm = ["key:ControlLeft"], gamepad = ["pad:LeftTrigger"] }
 sprint = { kbm = ["key:ShiftLeft"], gamepad = ["pad:East"] }
 use = { kbm = ["key:KeyE"], gamepad = ["pad:West"] }
 use_second = { kbm = ["key:KeyQ"], gamepad = ["pad:DPadRight"] }

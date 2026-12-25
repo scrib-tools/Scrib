@@ -77,7 +77,7 @@ frame's order. `Rate` or `PerMetre` at `World` without a key: refused, logged. `
   New on a seat: `steady()` births with an age, the life weighted by its length. Gone: its mask bit, the particles die.
   Gets what plays leave of the budget.
 
-Tunables (`Group::Effects`, Live, `Guess`): `fx.enabled` true (master; owner 2026-12-24), `fx.hits.enabled` true, `fx.spells` / `fx.water` / `fx.uses` `.enabled` false, `fx.amount` 1, `fx.distance_scale` 1,
+Tunables (`Group::Effects`, Live, `Guess`): `fx.enabled` true (master; owner 2026-12-24), `fx.hits.enabled` true, `fx.spells` / `fx.water` / `fx.wading` / `fx.uses` `.enabled` false, `fx.amount` 1, `fx.distance_scale` 1,
 `fx.max_instances` 64, `fx.max_particles` 20000, `fx.anchor_reach_m` 500, `fx.sky_fill` 0.25, `fx.share_m` 12.
 
 ## Who asks
@@ -93,7 +93,8 @@ Kinds in `sf_fx`; no own record = id `default`.
   its material's name (`BlowLanded`), and not as a wall as well.
 - **`sf.fx.water`** (built, `mw_environment_bevy/src/water_fx.rs`), id `default`: `splash: [(from_j, effect)]`, `max_size`; ½mv², highest
   step. Size `(E/from_j)^¼`: the hollow costs π/4·ρgR⁴. Things: `EnteredWater`, once per floater, all its mass; people:
-  the dry-to-wet edge, the last dry fall. Speed: the lesser of its own and that against the surface.
+  the dry-to-wet edge, the last dry fall. Speed: the lesser of its own and that against the surface. Its `wade`: legs that go through water
+  (`sf_water_fx_bevy/src/wading.rs`, fed by `mw_environment_bevy/src/wading.rs`).
 
 ## Rain on the ground (built 2026-12-24, off; nobody has seen it)
 

@@ -29,6 +29,10 @@
     background-color: rgb(200, 60, 50);
 }
 
+.sf-hud-bar.breath .sf-bar-fill {
+    background-color: rgb(60, 190, 190);
+}
+
 /* The level stands still behind the main menu; it is not to be seen. */
 #sf-main-menu {
     background-color: rgb(35, 35, 40);

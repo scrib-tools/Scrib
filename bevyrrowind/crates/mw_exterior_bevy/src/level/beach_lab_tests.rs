@@ -30,7 +30,7 @@ fn the_beach_labs_sea_has_a_swell_an_open_shore_and_dry_sand() {
     water.set_waves(Some(WaveTwin::new(&params, &cascades, mw_environment_bevy::water::SEED, 1, TWIN_RESOLUTION)));
     water.set_shore_waves(Some(ShoreWaves::new(&params, &cascades, &settings)));
     water.set_shore(Some(Arc::new(field)));
-    water.set_bed(Some(Arc::new(crate::level::standing::LandBed(level.clone()))));
+    water.set_bed(Some(Arc::new(sf_water_host_bevy::level::LandBed(level.clone()))));
     let mut world = WaterWorld::new();
     world.insert(id.clone(), water);
     let at = |x: f32, z: f32| WorldPos::new(IVec3::ZERO, Vec3::new(x, 0.0, z));

@@ -18,7 +18,7 @@ use sf_tunables_bevy::{SetBy, Tunables, TunablesPlugin};
 use sf_water::WaterWorld;
 use sf_world_bevy::ActiveWorldspace;
 
-use super::{SwimSpeedSettings, add};
+use super::{add, swift_swim};
 use crate::water::Water;
 
 const HZ: f64 = 64.0;
@@ -67,7 +67,7 @@ fn spawn(app: &mut App) -> bevy_ecs::entity::Entity {
 
 /// Casts Swift Swim `magnitude` for `duration` s on actor 1.
 fn cast(app: &mut App, magnitude: f32, duration: f32) {
-    let key = SwimSpeedSettings::default().swift_swim;
+    let key = swift_swim();
     let entry = EffectEntry { effect: key, arg: None, range: Range::OnSelf, area: 0.0, duration, magnitude: (magnitude, magnitude) };
     let op = EffectOp::Inflict {
         source: SourceRef { record: "test_potion".into(), item: None },
@@ -99,7 +99,7 @@ fn swift_swim_raises_the_stroke_and_ends_with_the_effect() {
     assert!((share(&app, e) - base).abs() < 1e-6, "no effect: the base share");
     cast(&mut app, 50.0, 1.0);
     updates(&mut app, 8);
-    let key = SwimSpeedSettings::default().swift_swim;
+    let key = swift_swim();
     assert!(app.world().get::<Effects>(e).expect("effects").active.magnitude(&key, None) > 0.0, "the effect runs");
     assert!((share(&app, e) - 1.5 * base).abs() < 1e-6, "magnitude 50: 1.5 x the base, got {}", share(&app, e));
     updates(&mut app, 2 * 64);

@@ -8,7 +8,8 @@
 //!
 //! A value with commas is written `a|b` instead of `a,b`. The phase length is `diag.ab.phase_s`, the
 //! settle `diag.switch.settle_s`, the noise line `diag.switch.noise_ms`, the camera limits
-//! `diag.switch.still_m` / `still_deg`.
+//! `diag.switch.still_m` / `still_deg`; `diag.ab.moving` lets the camera move (a fight, a walk), and
+//! the result then says so.
 //!
 //! How it runs: the command only checks and queues; the run starts on the first frame after the
 //! console is closed (an open console draws its overlay and frees the cursor: those frames are not
@@ -65,8 +66,13 @@ pub const WAIT_S: Def<f32> = def!(float "diag.ab.wait_s" = 30.0)
     .help("Console ab / sweep: seconds a queued run waits for the console to close and the first frame sample before it gives up")
     .source(Source::Guess);
 
+/// `diag.ab.moving`: a run goes on while the camera moves.
+pub const MOVING: Def<bool> = def!(bool "diag.ab.moving" = false)
+    .help("Console ab / sweep: measure while the camera moves (a fight, a walk); the result says how far it went. Off: a camera that moves ends the run")
+    .source(Source::Guess);
+
 /// This module's tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&PHASE_S, &WAIT_S];
+pub const TUNABLES: &[&dyn AnyDef] = &[&PHASE_S, &WAIT_S, &MOVING];
 
 /// Where the ledger line goes.
 #[derive(Clone, Debug, Default)]
@@ -233,7 +239,8 @@ pub fn begin(world: &mut World, tunables: &sf_tunables::Tunables, kind: Kind, na
     let phase_s = f64::from(read(&PHASE_S)?);
     let settle_s = f64::from(read(&switch_probe::SETTLE_S)?);
     let noise_ms = f64::from(read(&switch_probe::NOISE_MS)?);
-    let still = Still { m: read(&switch_probe::STILL_M)?, deg: read(&switch_probe::STILL_DEG)? };
+    let free = tunables.id_of(&MOVING).map(|i| tunables.read(i)).map_err(|e| format!("{who}: {e}"))?;
+    let still = Still { m: read(&switch_probe::STILL_M)?, deg: read(&switch_probe::STILL_DEG)?, free };
     let plan = match kind {
         Kind::Ab => {
             let [a, b] = values else {
@@ -253,7 +260,7 @@ pub fn begin(world: &mut World, tunables: &sf_tunables::Tunables, kind: Kind, na
     let plan_text = plan.describe();
     world.resource_mut::<ConsoleAb>().active =
         Some(Active { id, values: parsed, restore, stage: Stage::Waiting(0.0), run: Run::new(plan, still) });
-    Ok(format!("{plan_text}: starts when the console is closed, {total:.0} s; stand still, keep the window focused; `{who} stop` cancels"))
+    Ok(format!("{plan_text}: starts when the console is closed, {total:.0} s; {}, keep the window focused; `{who} stop` cancels", if free { "the camera may move" } else { "stand still" }))
 }
 
 /// Puts the console layer back as it was before the run.
@@ -278,7 +285,8 @@ fn finish_active(world: &mut World, active: &Active, outcome: &Outcome) -> Vec<S
         Outcome::Aborted(why) => vec![format!("{}: {}", plan.describe(), why.text())],
     };
     if let Outcome::Done(m) = outcome {
-        let meta = collect_meta(world);
+        let meta = Meta { moving: active.run.moving_note(), ..collect_meta(world) };
+        lines.extend(meta.moving.clone());
         lines.push(write_ledger(&world.resource::<ConsoleAb>().ledger.clone(), &m.ledger_line(&meta)));
     }
     log_lines(world, &lines);
@@ -341,6 +349,7 @@ fn collect_meta(world: &mut World) -> Meta {
         upscaler: place.and_then(|p| (p.upscaler)(world)),
         build: crate::build_label(),
         on_battery: if cfg!(test) { None } else { crate::machine::read_on_battery() },
+        moving: None,
     }
 }
 
