@@ -2042,6 +2042,15 @@
             checks: ["IN-THROW"],
         ),
         (
+            name: "level-stumble-lab",
+            level: "stumble-lab",
+            hour: 12.0,
+            flags: ["--weather", "clear", "--set", "body.stumble.enabled=true"],
+            description: "Stumble lab: five people in a row, each pushed every 4 s, harder from left to right: stand, step, stumble, fall (cameras row, side)",
+            look_for: "the left one only gives way, the next take steps, the right one falls and gets up",
+            checks: ["PH-STUMBLE"],
+        ),
+        (
             name: "level-shapes-bench",
             level: "shapes-bench",
             hour: 12.0,
