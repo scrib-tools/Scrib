@@ -13,14 +13,14 @@ CI never ran on it. Nobody has seen the picture of either game with it.
 **To try it:** `cargo run -p sf_sample -- bevyrrowind/base/levels/water-lab.ron` and `cargo run -p sf_sample pool`; in the game the scene `water-lab`, a flooded interior and the sea: nothing should differ.
 1. Is the pool drawn to its edges, from above and from below? 2. Does the picture under water change as you dive?
 
-**Tests (Linux):** `sf_sample` 130 (2 ignored), `sf_swim_bevy` 13, `sf_water_host_bevy` 3 pass; `mw_environment_bevy` 126 (18 ignored), `mw_exterior_bevy` 468 (38 ignored), `mw_devtools_bevy` 123 pass; clippy is clean
-on these six crates. Not run: `cargo deny`, the ignored tests (they need the install). Two tests of the game changed beyond paths: one inserts `HomeWorldspace`, one binds the falls' spray by itself, as `add` does. Censuses, wiki refs and hakari are clean. In a window on a
-software renderer `water-lab` ran 75 s without a shader error or a crash; nobody judged the picture.
+**Tests (Linux, on the merge of 25 December):** `sf_sample` 138, `mw_environment_bevy` 129, `mw_exterior_bevy` 484, `mw_devtools_bevy` 127, `sf_menu_bevy` 4, `sf_ui_screens` 351 pass, none fails; clippy is clean on
+these six; both censuses and the wiki refs too. Not run on the merge: other crates, `cargo hakari`, `cargo deny`, the ignored tests (they need the install), a window.
 
 **Merging (25 December):** `origin/main` 238dcb31e (batch 18) is merged in, and with it the lane's `after-level-host` and `after-menu-host`, which this branch holds. Carried over by hand into moved code:
 the game settings of swimming and breath stand below a mod's line (`set_game_settings`); a level's fixed objects carry `BodyVisual` for the console's click; "I am stuck" is a record of the pause
 menu (`pause.stuck`, `PauseChoice::EVERY`), grey in a fight, dead or held (`offer`); in the sample a piece put down keeps its meters (`Laid`). `claude/ui` changes `pause_menu.rs` and the sample's `menu.rs`
 again: merge `main` once more when the interface pass is in it.
+Clean with `origin/main` 238dcb31e. With `origin/claude/ui` 10 files conflict: `Cargo.lock`, `mw_exterior_bevy/src/loading_screen.rs`, `mw_exterior_bevy/src/pause_menu.rs`, `mw_player_bevy/Cargo.toml`, `docs/ledger/ui.md`, `sf_level_bevy/Cargo.toml`, `sf_level_bevy/src/lib.rs`, `sf_sample/src/menu.rs`, `sf_ui/src/registry.rs`, `tools/tunables-baseline.json`.
 
 ## Next
 2. **Sea:** `spawn_ocean`, `bed`, `bind_sea_wind`, `SeaSync`, `step_sea` (all in the game's `water.rs`). The spectrum and the body stay the game's (`WaterSource` is an engine trait). `bed` reads
