@@ -88,7 +88,7 @@ impl Yard {
 
     fn named(&mut self, name: &str) -> Entity {
         let world = self.app.world_mut();
-        world.query::<(Entity, &Name, &Reacts)>().iter(world).find(|(_, n, _)| n.as_str() == name).map(|(e, ..)| e).unwrap_or_else(|| panic!("no carrier {name}"))
+        world.query::<(Entity, &Name, &Reacts)>().iter(world).find(|(_, n, _)| n.as_str() == name).map_or_else(|| panic!("no carrier {name}"), |(e, ..)| e)
     }
 
     /// `who` is in the state.
@@ -130,7 +130,7 @@ impl Yard {
 
     fn cast_at_crate(&mut self, spell: &str, n: usize) {
         let e = self.named(&format!("crate-{n}"));
-        let at = self.app.world().get::<GlobalTransform>(e).map(|t| t.translation()).filter(|t| *t != Vec3::ZERO);
+        let at = self.app.world().get::<GlobalTransform>(e).map(GlobalTransform::translation).filter(|t| *t != Vec3::ZERO);
         let place = at.unwrap_or_else(|| self.app.world().get::<Transform>(e).unwrap().translation);
         self.cast(spell, Vec3::new(place.x, 0.5, place.z));
     }
