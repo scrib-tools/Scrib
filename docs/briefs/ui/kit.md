@@ -43,7 +43,7 @@ the main menu `modern`, whose automatic background never enlarges the small vide
   `options.css` can go; `options.css` has another black (0, 0, 0).
 
 ## Next, in this order
-1. **#42: read its full check, run 51703002842** (a04fe9170, started 08:38 Bangkok): repair what it names, in one push without the mark. No READY before 13:30.
+1. **#42: read its full check, run 51703002842** (a04fe9170, started 08:38 Bangkok; at 08:46 policy and clippy green, the three test jobs still running): repair what it names, in one push without the mark. No READY before 13:30.
    `claude/ui` moves every few minutes: merge and push at once, test after; two pushes were lost to that.
 2. A row with a small picture at its start (`list_screen.rs` `picture_row` is one: move it into the kit); a large picture beside a title (asked by `magic`).
 3. The footers of the bag, the worn view and the crate draw their own hints: these cannot be clicked. `LegendKey` on a hint's root does it.
@@ -59,7 +59,7 @@ all). The picture command: `docs/briefs/ui/pictures.md`.
 See the line in each `docs/briefs/ui/<part>.md`. Done: the line of keys for mouse and keys (`books`, `magic`, `options`, `services`), the question as a shared part (`pause`).
 
 ## State
-In `claude/ui` since a04fe9170 (2026-12-25, 08:38). Green in the cloud just before its last merge (books, HUD): `sf_ui_screens` whole (431), `mw_boot_bevy` `ui_theme` (36), `mw_exterior_bevy`
+In `claude/ui` since a04fe9170 (2026-12-25, 08:38). Green in the cloud on that hash: `sf_ui_screens` whole (432), `mw_boot_bevy` `ui_theme` (36), `mw_exterior_bevy`
 `menu` (66), clippy on the three, the censuses. The main menu was drawn in its ten states: no finding.
 The clip test's list has one new line: a game's name of forty letters goes over the top on 1280x720, or in larger text; a short name is whole at every size.
 Not run here: `cargo hakari`, the game. **Nobody has seen or heard any of it in the game.** Never merge while a build runs: one lint run mixed two trees and reported errors that were none.
