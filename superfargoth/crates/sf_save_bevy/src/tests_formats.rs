@@ -252,6 +252,21 @@ fn legacy_shapes_match_their_goldens() {
         ),
     );
     check_golden(
+        &format!("sf.{}.v1", sections::CRIME),
+        &shape::<sf_crime::save::legacy::v1::CrimeSave>(
+            None,
+            &[
+                &traced::<sf_crime::Owner>,
+                &traced::<sf_crime::OwnerKey>,
+                &traced::<sf_crime::Recognition>,
+                &traced::<sf_crime::ReportTarget>,
+                &traced::<sf_crime::ReportState>,
+                &traced::<sf_crime::CancelCause>,
+                &traced::<sf_crime::JailClock>,
+            ],
+        ),
+    );
+    check_golden(
         &format!("sf.{}.v1", sections::CHARACTER),
         &shape::<sections::character::legacy::v1::CharacterSave>(
             None,
