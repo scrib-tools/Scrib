@@ -146,7 +146,7 @@ pub struct Physics {
 /// Layers the characters' ground and wall casts see (physics.md
 /// "Controller"): statics, terrain and props; debris never blocks, and
 /// characters avoid each other through ORCA, not collision.
-pub const GROUND_LAYERS: Layer = Layer::STATIC.union(Layer::TERRAIN).union(Layer::PROP);
+pub const GROUND_LAYERS: Layer = Layer::WORLD.union(Layer::PROP);
 
 /// The controller's ground on physics ([`GROUND_LAYERS`] of the active
 /// world): the host's `SfControllerPlugin::<Physics>` probes it.
