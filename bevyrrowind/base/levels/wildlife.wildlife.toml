@@ -50,7 +50,7 @@ herd = [1, 2]
 awake = [6.0, 23.0]
 walk_mps = 1.6
 run_mps = 7.5
-notice_m = 24.0
+notice_m = 30.0
 safe_m = 50.0
 roam_m = 35.0
 leash_m = 55.0
@@ -71,5 +71,5 @@ count = 6
 
 [[herd]]
 kind = "ash stalker"
-at = [42.0, -32.0]
+at = [44.0, -20.0]
 count = 1

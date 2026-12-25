@@ -83,7 +83,8 @@ fn set(app: &mut App, name: &str, value: &str) {
 }
 
 fn run(app: &mut App, seconds: f32) {
-    for _ in 0..(seconds * 20.0).ceil() as u32 {
+    let ticks = Duration::from_secs_f32(seconds).as_millis().div_ceil(50);
+    for _ in 0..ticks {
         app.update();
     }
 }
