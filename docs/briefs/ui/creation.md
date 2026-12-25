@@ -131,6 +131,9 @@ For CHANGELOG, too: "The questions say which of ten they are, and Back returns t
 got shorter over the row. The picked row now comes into sight whole each time the list has another height, also after a look at another way (the list is made anew there). Test: `the_pick_stays_whole_when_the_list_gets_shorter`.
 Not seen in the game. The lists of `show: windows` have no such repair.
 
+**All of it is in `claude/ui` since 2026-12-25 08:00 (Bangkok), ae91bbeca.** Green on that merge: `sf_ui_screens` whole (428), `mw_rpg_bevy chargen` (60). One merge earlier also `mw_boot_bevy ui_theme` (36),
+clippy of `sf_ui_screens` and `mw_rpg_bevy`, content and tunables censuses. Next: only faults the trial builds name.
+
 Open, for others:
 - Not this lane's file: `bevyrrowind/docs/specs/chargen-classic.md` (row 3 "Ten questions", "a question has a Back ... to the class menu, which forgets the answers") is out of date:
   Back opens the question before, and only in the first leaves.
