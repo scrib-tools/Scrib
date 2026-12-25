@@ -39,7 +39,15 @@ Graph, events, sockets, foot placement and weapons stay as they are.
    the person's own hips, the lower of heel and ball at the clip's height; the hips sink when a leg is too short; legs by `solve_limb`; feet keep
    their turn. Hands follow the arms' turns. Two hands close together keep the distance they have in the clip (a long weapon).
 
+## Twist
+A turned wrist wrings a forearm that hangs on two joints. A model may bring finer ones (`HumanModel::twists`), each with a share of a driver's twist.
+- **Rule**, read in the makers' code ([`gnm_deformation_rig.py`](https://github.com/google/GNM/blob/69a73d4e70c0daacdb2af9e71cc8e52260868781/gnm/shape/gnm_deformation_rig.py),
+  `deformation_joint_transforms_world`): a finer joint moves with the joint it follows, turned about the limb at that joint by its share of the driver's twist;
+  one that follows its own driver has the whole twist already, so it takes `share - 1`. Forearm by the hand, shin by the foot, upper arm and thigh by themselves.
+- **Ours**: the limb's axis runs to the next joint of the *person*, not of the template, so the far end stays put on any body. Each finer joint is an entity
+  on the bone it follows, with a turn and nothing else (`sf_anim::TwistShare`, `sf_anim_bevy::spawn_twists`): no second skeleton, no clip knows of it.
+- `HumanRig::twisted` holds the palette for `TwistRig::skin` and the joints to add. Without it the plain skin works as before.
+
 ## Open
-- The 24 twist joints. Without them a turned wrist wrings the forearm. They need joints beside the skeleton, as cloth has.
 - Hands on a ledge or a lever: the graph's goal is for the game's own arms.
 - The finger numbers: `_1` to `_3` are taken for the three segments, `_4` for the tip. To check on the real file.

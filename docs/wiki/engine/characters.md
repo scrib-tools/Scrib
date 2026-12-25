@@ -34,6 +34,9 @@ second body.
   drawn by `ViewModelPlugin` (`view_model.rs`, FOV and depth slice in `sf_camera/src/view_model.rs`); it is
   `NotShadowCaster`, `NoRayTracing`. `sync_role_layers`, `follow_view_copies`: `lib.rs:473`.
 - **Held items**: rigid props on a socket joint (`held.rs`); lights carry `[W, S]` via `ShadowLayers`.
+- **Other proportions**: a ready-made human (`sf_human`) plays a game's clips on the game's own skeleton. `BodyProportions` changes each posed
+  frame's lengths, feet and hands; `BodyTwists` turns joints beside the skeleton by a share of a limb's twist
+  (`superfargoth/crates/sf_anim_bevy/src/proportions.rs`). Nobody has them yet; a character without them costs nothing.
 - **Cloth and morph**: `cloth.rs` writes cloth joints in `AnimSystems::Apply` (`lib.rs:466`); `morph.rs` drives
   expressions after Apply (`:471`).
 
