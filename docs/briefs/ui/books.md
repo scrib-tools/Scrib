@@ -20,9 +20,11 @@ The searches named no opened source for books or journals of other games: cdproj
 
 Second try, 25th 05:15: gamerguides.com and en.uesp.net are closed to this session as well.
 
-## State (25th, 08:00 Bangkok): in `claude/ui`, no row of this part is open
+## State (25th, 08:35 Bangkok): in `claude/ui` at f69a13dce, no row of this part is open
+- That hash: `sf_ui_bevy`, `sf_ui_css`, `sf_ui_screens` in full and their clippy, green. Not run: CI, the game itself.
 - Green on the merge of that hour: books, journal, line of keys, scroll mark, first-person scene, clip test. Not run: CI, the whole suites, the game itself.
-- The next run of this lane: `claude/after-particles` (its handoff there), from 16:00 only its way home (`AFTER-V1.md` 3).
+- The next run of this lane: `claude/after-particles`. First merge `origin/main` (batch 18): one conflict, `mw_assets/src/lib.rs`, keep both `mod` lines (trial
+  merge 25th 08:00). Against `claude/ui` seven files: `sf_fx/src/settings.rs`, `sf_fx_bevy/src/{lib,app_tests}.rs`, that one, three docs. From 16:00 only the way home (`AFTER-V1.md` 3).
 - The owner's point "the books' side panel goes": done, in `claude/ui`.
 - The demo table has `book`, `note`, `note long`, `journal quests`, `journal topics`: pictures and clip test show them. The clip test no longer counts the unseen start of
   the next page that the reader draws below a page (`ReaderTail`).
@@ -34,5 +36,8 @@ Second try, 25th 05:15: gamerguides.com and en.uesp.net are closed to this sessi
 - BG-569: `level-first-person` opens as the player on the ground, in first person (Tab switches). Its scene names no camera any more; the view is a new word
   of the level file, `player_view` (`sf_level_bevy/src/view.rs`), for any game and any level. `level-screen-edges` and `level-sneak-eye` still open as a flying
   view (F11), and could do the same with the same two lines.
+- Found in the pictures and mended: every page that ended inside a paragraph showed the next page's first line and one word more at its foot (it is drawn there unseen
+  to shape the last line, and the theme's ink made it seen). Now `ReaderTailSystems` takes the ink away again, for any theme. At 150 % it also lay under the number.
+- The arrows of the first and last page are dim, as they do nothing; the quest filter in use (Active, Finished, All) is underlined.
 - Next: (1) Pictures of the old look (`--theme morrowind`): its art needs the install, its paddings were taken from OpenMW's numbers and are unseen.
   (2) Titles as large as the kit's: one size is measured per page today (`SheetProbe`), so a book's own title is drawn as large as its text.

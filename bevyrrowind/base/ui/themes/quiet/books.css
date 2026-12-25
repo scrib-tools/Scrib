@@ -40,6 +40,13 @@
     background-image: linear-gradient(to right, var(--page-focus) 0px, var(--page-focus) 3px, transparent 3px, transparent 100%);
 }
 
+/* No page to turn to on that side. */
+.sf-reader-prev:disabled,
+.sf-reader-next:disabled,
+.sf-journal-open .sf-button:disabled {
+    color: var(--page-dead);
+}
+
 /* On the journal's paper: the same marks as on a dark ground, in the inks of the page. */
 .sf-journal-open .sf-journal-filter.selected,
 .sf-journal-open .sf-journal-letter.selected,
