@@ -57,7 +57,12 @@ Full screen, groups, one line per action, keyboard and mouse beside the pad; how
 
 ### Open
 - Long lists show that they go on: the kit's `scroll_mark` does it for every list; the tests `a_long_page_of_options_...` and `a_long_list_of_keys_shows_that_there_is_more`.
-- **No row of this lane is left in `UI-PASS.md`.** Next: read it again for faults named since; then `claude/after-setup` (from 16:00 Bangkok only merge and compile).
+- **Next, first of all** (orders, 07:12): Options, Graphics: the last visible row ("Ground relief") is cut in half; a list ends at a whole row. Not begun.
+  Key bindings has the same (picture `keybinds question`, `rest`). Both lists come from `kit::list`; `scroll_mark.rs` `sync` already measures every list.
+  Trap: more room above the buttons (24 px) leaves no list at 1280x720 with text and interface at 150 % (`tests_sizes`): tried, taken back.
+- After that: `claude/after-setup` (from 16:00 Bangkok only merge and compile).
+- Checked on 363db33bf (cloud): clippy of `sf_ui_screens`, `mw_boot_bevy` `ui_theme` (36), pictures without a finding; `mw_exterior_bevy` `prepare_again` (3) one commit
+  before. On the merge eb6fc50b0, now in `claude/ui`: `sf_ui_screens` (427) only.
 - No key cancels a capture; one waits 5 s (`CAPTURE_TIMEOUT`, `sf_ui/src/rebind.rs`). The words say so. A key for it is a new feature: the owner's.
 - The old look has no plates behind the slots and shows "Reset" in every row, also where there is nothing to reset (the quiet sheet makes it transparent).
 - "Mouse Middle" is `sf_ui`'s own name of the button, not a string of the game.
