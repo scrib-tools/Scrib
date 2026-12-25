@@ -202,7 +202,10 @@ beside them in other crates.
   nothing is uploaded; back on, every emitter starts prewarmed. `--off particles` still takes the emitters off their nodes (not built).
 - **FS-L8** (2026-12-25): `light.local.enabled` (`sf_sky_bevy::local_lights::SWITCH`): every point and spot light reads hidden, so clustering, shadow
   budget, lamp cache, GI list and flicker skip it; back on, each is as its host wants it now. Flames, glowing meshes and far light sprites stay.
-- Open: Hides switches to make skip (surface, night sky, terrain RO-16 set), FS-L4, L5, FS-C2 cost tags to GPU timers,
+- **FS-L4** (2026-12-25): `shadow.lamp.enabled` (`sf_sky_bevy::lamp_shadow_switch::SWITCH`): every lamp's shadow fades out as one that loses its slot,
+  then budget, bias, lamp cache and atlas policy sleep; `shadow.lamp.count` 0 (Low) sleeps too. Back on, all is drawn anew. The atlas textures stay
+  allocated. Still open: a switch for the redraw of what moves (`--off movershadows` reaches only the old cube maps, not local shadows v2).
+- Open: Hides switches to make skip (surface, night sky, terrain RO-16 set), L5, FS-C2 cost tags to GPU timers,
   FS-P presets, `set part.x` bypasses the refusal, `--off sky` leaves cloud/fog/night switches "available", groundcover
   and other pre-existing tunables missing from the perf CATALOG (needs a devtools dependency).
 

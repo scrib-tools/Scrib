@@ -64,6 +64,7 @@ use crate::lamp_cache::{
     cube_frusta_fov, shadowed_reach, tier_input, CarriedLight, LampCaptureWarmup, LampAdmission, LampFixture,
     LampShadowMobility, OriginShifts, Viewer,
 };
+use crate::lamp_shadow_switch::{LampShadowTurn, awake, fell_asleep};
 use crate::shadow_atlas::{LampShadowAtlas, LampShadowAtlasReports};
 use crate::shadow_budget::{budget_shadows, BudgetedShadow, ShadowMapCached, ShadowReach, ShadowSlot};
 
@@ -121,9 +122,10 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(
             PostUpdate,
             (
-                stand_down.before(LampAdmission).run_if(not(v2_active)),
+                stand_down.after(LampShadowTurn).before(LampAdmission).run_if(fell_asleep.or(awake.and(not(v2_active)))),
                 local_shadows
-                    .run_if(v2_active)
+                    .run_if(awake.and(v2_active))
+                    .after(LampShadowTurn)
                     .after(budget_shadows)
                     .after(LampAdmission)
                     .after(SimulationLightSystems::CheckLightVisibility)
@@ -723,7 +725,7 @@ fn atlas_map(plan: &LightPlan, plan_no: u64) -> AtlasPointShadowMap {
     }
 }
 
-/// v2 went off (or the atlas did): every holder back to the v1 path, the gauges zeroed once.
+/// v2 went off (or the atlas did, or lamp shadows as a whole): every holder back to the v1 path, the gauges zeroed once.
 fn stand_down(
     mut commands: Commands,
     mut state: ResMut<HostState>,

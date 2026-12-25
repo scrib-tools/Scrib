@@ -83,6 +83,7 @@ use sf_world_bevy::{
 use crate::shadow_atlas::{
     publish_atlas_gauges, LampShadowAtlas, LampShadowAtlasReports, LampShadowAtlasStats,
 };
+use crate::lamp_shadow_switch::{LampShadowTurn, awake, fell_asleep};
 use crate::shadow_budget::{budget_shadows, BudgetedShadow, PointShadowBudget, ShadowMapCached, ShadowReach, ShadowSlot};
 
 /// All six cube faces.
@@ -750,11 +751,12 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(
             PostUpdate,
             (
-                apply_lamp_bias.before(admit_lamps),
-                admit_lamps.in_set(LampAdmission).after(budget_shadows).after(TransformSystems::Propagate).before(VisibilitySystems::VisibilityPropagate),
+                forget_lamps.run_if(fell_asleep).after(LampShadowTurn),
+                apply_lamp_bias.run_if(awake).after(LampShadowTurn).before(admit_lamps),
+                admit_lamps.run_if(awake).in_set(LampAdmission).after(LampShadowTurn).after(budget_shadows).after(TransformSystems::Propagate).before(VisibilitySystems::VisibilityPropagate),
                 // Local shadows v2 drives the lamps (and drains the atlas feedback) instead.
                 track_lamps
-                    .run_if(not(crate::local_shadows::v2_active))
+                    .run_if(awake.and(not(crate::local_shadows::v2_active)))
                     .after(admit_lamps)
                     .after(SimulationLightSystems::CheckLightVisibility)
                     .after(GpuBatchedLightVisibility)
@@ -846,6 +848,12 @@ fn apply_lamp_bias(
             light.shadow_map_near_z = near_m;
         }
     }
+}
+
+/// Lamp shadows went off for good (`crate::lamp_shadow_switch`): no lamp is cached any more, so nothing is kept.
+fn forget_lamps(mut state: ResMut<LampCacheState>, mut store: ResMut<PointShadowCacheStore>) {
+    *state = LampCacheState { scans: state.scans, ..LampCacheState::default() };
+    store.set_if_neq(PointShadowCacheStore { layers: 0 });
 }
 
 /// Who is cached: admits still slot holders, releases lamps that lost their slot or moved, and

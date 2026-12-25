@@ -61,6 +61,7 @@ use sf_sky::SkyState;
 use sf_tunables::{AnyDef, Def, Group, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 
+use crate::lamp_shadow_switch::{LampShadowTurn, LampShadows, awake};
 use crate::{CurrentSky, SkyCamera, SkyRenderOptions};
 
 /// How many point lights cast shadows, and how they fade. A graphics
@@ -439,7 +440,7 @@ impl ShadowReach {
 }
 
 /// Writes `range` into the light only when it moved (keeps change detection quiet).
-fn set_range(light: &mut Mut<PointLight>, range: f32) {
+pub(crate) fn set_range(light: &mut Mut<PointLight>, range: f32) {
     if (light.range - range).abs() > 1e-4 {
         light.range = range;
     }
@@ -506,9 +507,12 @@ fn add(app: &mut App) {
             PostUpdate,
             (sync_map_size, budget_shadows, warn_casterless_shadows)
                 .chain()
+                .run_if(awake)
+                .after(LampShadowTurn)
                 .after(TransformSystems::Propagate)
                 .before(VisibilitySystems::VisibilityPropagate),
         );
+    crate::lamp_shadow_switch::add(app);
     crate::local_lights::add(app);
     crate::shadow_atlas::add(app);
     crate::lamp_cache::add(app);
@@ -646,7 +650,7 @@ impl JustLit {
 )]
 pub(crate) fn budget_shadows(
     mut commands: Commands,
-    budget: Res<PointShadowBudget>,
+    (budget, shadows): (Res<PointShadowBudget>, Res<LampShadows>),
     atlas: Option<Res<crate::shadow_atlas::LampShadowAtlas>>,
     time: Res<Time>,
     cameras: ViewerCameras,
@@ -682,7 +686,9 @@ pub(crate) fn budget_shadows(
     // The preset's count (`shadow.lamp.count`, 0: no point shadows), capped under the atlas by
     // what it was sized for (`shadow.lamp.atlas.max_lamps`). Before shadow fix F4 the atlas took
     // its own cap and ignored the preset's count.
-    let effective_max = atlas_cfg.map_or(budget.max, |cfg| budget.max.min(cfg.max_lamps as usize));
+    // Switched off (`shadow.lamp.enabled`) it is 0 too: the holders fade out, then the chain sleeps.
+    let count = if shadows.on { budget.max } else { 0 };
+    let effective_max = atlas_cfg.map_or(count, |cfg| count.min(cfg.max_lamps as usize));
     let handover_spares = atlas_cfg.map_or(0, |cfg| cfg.handover_spares as usize);
     let slot_capacity = effective_max.saturating_add(handover_spares);
     // A cached lamp's shadow does not rise until its faces are captured (CW-4). Under the atlas
