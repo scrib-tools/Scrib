@@ -10,6 +10,7 @@
 //! - **Characters** ([`Reacts::owner`]): a pulse is an [`EffectCommand`] on the owner, and the tags of the states that run
 //!   are in its [`Effects::tags`], so conditions can ask for them.
 //! - **Grip** ([`hold`]): a body on the ground within a slippery patch gets its [`MoverParams::grip`], and 1 again after.
+//! - **Pace** ([`hold`]): a body moves as fast as the states it carries let it ([`MoverParams::pace`]).
 //! - **Rain** ([`Rain`]): every `magic.world.rain_every_s`, `weather.rain` meets the carriers it would change, if nothing is over them.
 //! - **Seen**: a state's `fx` is a [`StandingFx`] on a child of the carrier.
 //! - **Off** (`magic.world.enabled`), new rules or [`StartOver`]: every carrier is as at the start, patches are gone. States are
@@ -18,6 +19,7 @@
 //! Only what is in the active worldspace meets anything. Nothing runs while nothing is awake, arrives or rains.
 //!
 //! [`MoverParams::grip`]: sf_controller::MoverParams::grip
+//! [`MoverParams::pace`]: sf_controller::MoverParams::pace
 
 use std::collections::{BTreeSet, VecDeque};
 use std::marker::PhantomData;
@@ -30,7 +32,7 @@ use bevy_math::{Quat, Vec3};
 use bevy_time::Time;
 use bevy_transform::components::Transform;
 use sf_action_bevy::ActionBody;
-use sf_controller::{GroundProbe, ProbeQuery, ground_at};
+use sf_controller::{GroundProbe, Locomotion, ProbeQuery, ground_at};
 use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
 use sf_effects::{ActorRef, GROUND, StateData, Tag, WorldRules, WorldStates, pulse_op};
@@ -132,7 +134,7 @@ pub struct Awake {
     slippery: Vec<Slippery>,
     /// Ground changed, came or went: `slippery` is to be read again.
     ground: bool,
-    /// Some body has less than full grip from here.
+    /// Some body has less than full grip or pace from here, or is about to.
     slips: bool,
     /// Until rain is looked at again, seconds.
     rain_in_s: f32,
@@ -443,6 +445,7 @@ fn step<G: GroundProbe + Resource>(
     for entity in changed {
         let Ok((_, reacts, mut carrying, patch)) = carriers.get_mut(entity) else { continue };
         awake.ground |= reacts.is_ground();
+        awake.slips |= rules.pace(&carrying.states) < 1.0;
         if patch && carrying.states.is_bare() {
             commands.entity(entity).try_despawn();
             continue;
@@ -495,31 +498,40 @@ fn tell(carrying: &mut Carrying, owner: Option<ActorRef>, tags: Vec<Tag>, index:
     carrying.told = tags;
 }
 
-/// Bodies on slippery ground get its grip, those that left it hold again.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
-fn hold(active: Res<ActiveWorldspace>, at: WorldPosOf, mut awake: ResMut<Awake>, mut bodies: Query<(Entity, Option<&mut Mover>, Option<&mut ActionBody>), Or<(With<Mover>, With<ActionBody>)>>) {
+/// A body as [`hold`] takes it.
+type Held = (Entity, Option<&'static Carrying>, Option<&'static mut Mover>, Option<&'static mut ActionBody>);
+
+/// Grip and pace of a body nothing holds back.
+// tunables: const (identity: no change)
+const FREE: (f32, f32) = (1.0, 1.0);
+
+/// Bodies on slippery ground get its grip, slowed ones their pace; the others move as ever.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn hold(active: Res<ActiveWorldspace>, at: WorldPosOf, rules: Res<WorldRulesRes>, mut awake: ResMut<Awake>, mut bodies: Query<Held, Or<(With<Mover>, With<ActionBody>)>>) {
     let mut slips = false;
-    for (entity, mover, action) in &mut bodies {
+    for (entity, carrying, mover, action) in &mut bodies {
         let here = active.0.as_ref().is_none_or(|a| at.worldspace(entity).is_none_or(|w| w == *a));
-        let grip = |feet: WorldPos, grounded: bool| {
+        let pace = carrying.map_or(1.0, |c| rules.0.pace(&c.states));
+        let grip = |loco: &Locomotion| {
             let on = |(at, radius, _): &&Slippery| {
-                let d = at.delta_f32(feet);
+                let d = at.delta_f32(loco.position);
                 d.x.hypot(d.z) <= *radius && d.y.abs() <= PATCH_HEIGHT_M
             };
-            if grounded && here { awake.slippery.iter().filter(on).map(|p| p.2).fold(1.0, f32::min) } else { 1.0 }
+            if here && loco.grounded.is_some() { awake.slippery.iter().filter(on).map(|p| p.2).fold(1.0, f32::min) } else { 1.0 }
         };
+        // Written only when it changes.
         if let Some(mut body) = mover {
-            let grip = grip(body.loco.position, body.loco.grounded.is_some());
-            slips |= grip < 1.0;
-            if (body.params.grip - grip).abs() > 0.0 {
-                body.params.grip = grip;
+            let to = (grip(&body.loco), pace);
+            slips |= to != FREE;
+            if (body.params.grip, body.params.pace) != to {
+                (body.params.grip, body.params.pace) = to;
             }
         }
         if let Some(mut body) = action {
-            let grip = grip(body.loco.position, body.loco.grounded.is_some());
-            slips |= grip < 1.0;
-            if (body.params.grip - grip).abs() > 0.0 {
-                body.params.grip = grip;
+            let to = (grip(&body.loco), pace);
+            slips |= to != FREE;
+            if (body.params.grip, body.params.pace) != to {
+                (body.params.grip, body.params.pace) = to;
             }
         }
     }

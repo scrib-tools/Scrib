@@ -23,10 +23,12 @@ const CONTENT: &str = r#"[
   define(kind: "sf.effects.state", id: "damp", value: (tag: "state.damp", lasts_s: 2.0, patch_m: 1.0)),
   define(kind: "sf.effects.state", id: "pond", value: (tag: "state.damp.deep", gives_off: (tags: ["water"], every_s: 0.25))),
   define(kind: "sf.effects.state", id: "glazed", value: (tag: "state.glazed", lasts_s: 2.0, patch_m: 1.5, grip: 0.2)),
+  define(kind: "sf.effects.state", id: "numb", value: (tag: "state.numb", lasts_s: 1.0, pace: 0.5)),
   define(kind: "sf.effects.reaction", id: "light", value: (on: ["heat"], has: ["fuel"], lacks: ["state"], gives: "glowing")),
   define(kind: "sf.effects.reaction", id: "singe", value: (on: ["heat"], has: ["body"], lacks: ["state"], gives: "ablaze")),
   define(kind: "sf.effects.reaction", id: "douse", value: (on: ["water", "weather.rain"], takes: ["state.glowing"], gives: "damp")),
   define(kind: "sf.effects.reaction", id: "glaze", value: (on: ["cold"], has: ["place.ground"], takes: ["state.damp"], gives: "glazed")),
+  define(kind: "sf.effects.reaction", id: "numb", value: (on: ["cold"], has: ["body"], gives: "numb")),
 ]"#;
 
 const DT: f64 = 1.0 / 60.0;
@@ -198,6 +200,20 @@ fn a_tunable_changes_what_a_strike_reaches_and_how_many_patches_stay() {
     strike(&mut app, "cold", 10.0);
     strike(&mut app, "cold", 20.0);
     assert_eq!(app.world().resource::<Awake>().patches(), 1);
+}
+
+#[test]
+fn a_state_with_a_pace_slows_its_body_until_it_ends_or_is_switched_off() {
+    let mut app = app(true);
+    let e = body(&mut app, 30.0);
+    let pace = |app: &App| app.world().get::<Mover>(e).unwrap().params.pace;
+    strike(&mut app, "cold", 30.0);
+    assert!((pace(&app) - 0.5).abs() < 1e-6, "{}", pace(&app));
+    wait(&mut app, 1.2);
+    assert!((pace(&app) - 1.0).abs() < 1e-6, "it is over");
+    strike(&mut app, "cold", 30.0);
+    set(&mut app, "magic.world.enabled", false);
+    assert!((pace(&app) - 1.0).abs() < 1e-6, "switched off");
 }
 
 /// When the one step last ran.

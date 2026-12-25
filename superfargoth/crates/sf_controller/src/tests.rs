@@ -160,6 +160,17 @@ fn stepping_on_ice_in_full_push_does_not_speed_past_the_goal() {
 }
 
 #[test]
+fn a_body_held_back_moves_at_a_share_of_the_asked_velocity() {
+    let world = World::new();
+    let speed = |pace: f32| {
+        let mut loco = Locomotion::new(p(0.0, 0.0, 0.0), 0.0);
+        walk(&world, &mut loco, toward(Vec3::Z * 4.0), &MoverParams { pace, ..MoverParams::default() }, 240, |_| {});
+        loco.motion.velocity.length()
+    };
+    assert!((speed(1.0) - 4.0).abs() < 0.05 && (speed(0.5) - 2.0).abs() < 0.05, "{} {}", speed(1.0), speed(0.5));
+}
+
+#[test]
 fn full_grip_is_the_old_motion() {
     for turn in [None, Some(TurnRates::uniform(9.0))] {
         let springs = SpringParams { halflife_brake: Some(0.05), turn, ..SpringParams::default() };

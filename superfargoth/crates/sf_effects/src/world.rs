@@ -30,7 +30,7 @@ pub const GROUND: &str = "place.ground";
 const PULSE_SALT: u64 = 0x5053_454c;
 
 fn firm() -> f32 {
-    1.0 // tunables: const (a record field's default: a state that says nothing does not make slippery)
+    1.0 // tunables: const (a record field's default: a state that says nothing does not make slippery or slow)
 }
 
 /// A state something can be in.
@@ -52,6 +52,9 @@ pub struct StateData {
     /// How well feet hold on it, over 0 and up to 1: 1 as ever, less is slippery.
     #[serde(default = "firm")]
     pub grip: f32,
+    /// How fast a character that carries it moves, over 0 and up to 1: 1 as ever, less is slower.
+    #[serde(default = "firm")]
+    pub pace: f32,
     /// The particle effect that plays on the carrier.
     #[serde(default)]
     pub fx: Option<String>,
@@ -337,6 +340,12 @@ impl WorldRules {
         carrier.running().map(|s| self.states[s].data.grip).fold(firm(), f32::min)
     }
 
+    /// How fast a character moves that carries it: the least of its states.
+    #[must_use]
+    pub fn pace(&self, carrier: &WorldStates) -> f32 {
+        carrier.running().map(|s| self.states[s].data.pace).fold(firm(), f32::min)
+    }
+
     fn answers(&self, reaction: &Reaction, carrier: &WorldStates, tags: &[Tag]) -> bool {
         let r = &reaction.data;
         r.on.iter().any(|on| tags.iter().any(|t| on.covers(t))) && r.has.iter().all(|t| self.has(carrier, t)) && !r.lacks.iter().any(|t| self.has(carrier, t))
@@ -380,7 +389,9 @@ fn check_state(data: &StateData, spell: &impl Fn(&RecordId) -> bool) -> Result<(
     for (field, v) in [("lasts_s", data.lasts_s), ("fx_m", data.fx_m), ("fx_up", data.fx_up), ("patch_m", data.patch_m)] {
         number(field, v, v >= 0.0, "0 or more")?;
     }
-    number("grip", data.grip, data.grip > 0.0 && data.grip <= 1.0, "over 0 and up to 1")?;
+    for (field, v) in [("grip", data.grip), ("pace", data.pace)] {
+        number(field, v, v > 0.0 && v <= 1.0, "over 0 and up to 1")?;
+    }
     if data.leaves.is_some() && data.lasts_s <= 0.0 {
         return Err("leaves: never comes, as the state lasts for good; give it `lasts_s`".to_owned());
     }

@@ -87,6 +87,9 @@ pub struct MoverParams {
     /// How well the feet hold the ground (0..=1): 1 is firm; less is slippery, the velocity half-lives grow by
     /// `1 / grip` and a turn drifts ([`MoverParams::footing`]). Hosts write it per body, from what it stands on.
     pub grip: f32,
+    /// Share of the intent's velocity it moves at (0..=1), whatever its mode: 1 is as asked. Hosts write it per body, for
+    /// what holds it back.
+    pub pace: f32,
     /// Smoothing of the drawn height after a step up or down, seconds.
     pub halflife_height: f32,
     pub radius: f32,
@@ -133,6 +136,7 @@ impl Default for MoverParams {
         Self {
             springs: SpringParams::default(),
             grip: 1.0, // tunables: const (firm ground: no change; the host writes the rest)
+            pace: 1.0, // tunables: const (as asked: no change; the host writes the rest)
             halflife_height: 0.08,
             radius: 0.3,
             height: 1.8,
@@ -882,6 +886,9 @@ fn begin(it: &mut MoveInput<'_>, dt: f32) -> Pending {
             loco.motion.velocity.y = 0.0;
             loco.motion.acceleration.y = 0.0;
         }
+    }
+    if it.params.pace < 1.0 {
+        v_goal *= it.params.pace.max(0.0);
     }
     let vy0 = loco.motion.velocity.y;
     let springs = it.params.footing();
