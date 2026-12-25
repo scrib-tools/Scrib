@@ -25,6 +25,9 @@ use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 mod cloth;
+mod descent;
+#[cfg(test)]
+mod descent_tests;
 mod effects;
 mod heat;
 mod volumes;
@@ -44,6 +47,7 @@ mod scatter_tests;
 mod tests;
 
 pub use cloth::{LevelCloth, LevelShelter, LevelWind};
+pub use descent::{Descent, Stones};
 pub use effects::{EffectStands, StandingEffect};
 pub use heat::HeatPlace;
 pub use volumes::{LevelVolume, VolumeForm};

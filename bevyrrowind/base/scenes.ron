@@ -1631,6 +1631,16 @@
             checks: ["WA-29", "WA-37", "WA-36", "WA-35", "WA-34", "WA-33"],
         ),
         (
+            name: "level-source-sea",
+            level: "source-sea",
+            camera: "fall",
+            hour: 11.0,
+            description: "A river from its spring to the sea (water-falls-rapids.md): rapids over stones, a 9 m fall into a pool to dive in, a riffle, a mouth in the surf and a sea that gets 16 m deep; falls and rapids are words on the river's course (cameras overview, rapids, fall, under-fall, riffle, mouth, under, deep; Insert kit panel)",
+            look_for: "one water from the spring to the sea: white over the stones, falling at the cliff, no gap or step at the mouth; dive in the pool and in the sea and look up",
+            flags: ["--weather", "clear", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.reactive=true"],
+            checks: ["WA-50"],
+        ),
+        (
             name: "level-beach",
             level: "beach-lab",
             camera: "beach",
