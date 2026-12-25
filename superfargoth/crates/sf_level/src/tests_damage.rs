@@ -19,12 +19,12 @@ const GOOD: &str = r#"(
 
 fn read(bytes: &[u8]) -> Result<(), String> {
     let level = Level::parse(std::str::from_utf8(bytes).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    drop(level.bounds());
+    let _ = level.bounds();
     level.objects.iter().take(20).for_each(|o| drop(o.shape.mesh()));
     if let Some(land) = &level.land {
         drop(land.mesh());
         land.rocks.iter().for_each(|r| drop(land.rock_mesh(r)));
-        land.scatter.iter().for_each(|s| drop(s.pick(0.5)));
+        land.scatter.iter().for_each(|s| assert!(s.pick(0.5) < s.species.len()));
     }
     Ok(())
 }
