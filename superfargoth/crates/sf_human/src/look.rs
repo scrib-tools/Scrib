@@ -29,6 +29,13 @@ pub struct SurfaceLook {
     pub hidden: bool,
 }
 
+impl SurfaceLook {
+    /// Colour and roughness go from 0 to 1.
+    pub(crate) fn in_bounds(&self) -> bool {
+        self.color.iter().chain([&self.roughness]).all(|v| (0.0..=1.0).contains(v))
+    }
+}
+
 impl Default for SurfaceLook {
     /// A plain grey, for when there is no file.
     fn default() -> Self {
@@ -54,7 +61,7 @@ impl HumanLook {
         let look: Self = ron::from_str(text)?;
         let named = look.surfaces.iter().map(|(name, s)| (name.as_str(), s));
         for (name, s) in named.chain([("other", &look.other)]) {
-            if s.color.iter().chain([&s.roughness]).any(|v| !(0.0..=1.0).contains(v)) {
+            if !s.in_bounds() {
                 return Err(LookError::Number(name.to_owned()));
             }
         }
