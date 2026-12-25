@@ -486,7 +486,7 @@ fn the_stand_cap_keeps_the_lowest_ranks_per_tile_before_the_radius_and_budget() 
     let n_capped = w.rocks.len() + capped.iter().filter(|&&k| k).count();
     // Inside the radius (here the whole fixture) and with any budget, no tile above the cap.
     for b in [0.0, 500.0, n as f64] {
-        let cut = budget_cut_load(&w, &prm(b, 400.0, centre));
+        let cut = budget_cut_load(&w, &prm(b, 400.0, centre), None);
         assert!(cut.plants.iter().zip(&capped).all(|(k, c)| !k || *c), "a capped plant is never kept at budget {b}");
         assert_eq!(cut.plants, capped, "the radius covers the fixture: every survivor kept at budget {b}");
         assert_eq!(cut.inside.iter().sum::<usize>(), n_capped, "inside counts the survivors only");
@@ -495,7 +495,7 @@ fn the_stand_cap_keeps_the_lowest_ranks_per_tile_before_the_radius_and_budget() 
     // Without a focus: the budget cuts the survivors (their count is the set), and budgets nest.
     let mut previous: Option<FocusCut> = None;
     for b in [0.0, 300.0, 1000.0, (n_capped - 1) as f64, n_capped as f64, n as f64] {
-        let cut = budget_cut_load(&w, &prm(b, 400.0, None));
+        let cut = budget_cut_load(&w, &prm(b, 400.0, None), None);
         assert!(cut.plants.iter().zip(&capped).all(|(k, c)| !k || *c), "capped never kept at budget {b}");
         let kept = cut.rocks.iter().chain(&cut.plants).filter(|&&k| k).count();
         assert!((kept as f64 - b.min(n_capped as f64)).abs() <= 2.0, "kept {kept} at budget {b} of {n_capped}");
@@ -508,7 +508,191 @@ fn the_stand_cap_keeps_the_lowest_ranks_per_tile_before_the_radius_and_budget() 
     // A cap above every tile's density (1000/ha here) is the uncapped cut, with a focus or without.
     for b in [0.0, 700.0, n as f64] {
         for (focus, f) in [(None, None), (centre, Some(Focus { at: [100.0, 100.0], radius_m: 300.0 }))] {
-            assert_eq!(budget_cut_load(&w, &prm(b, 2000.0, focus)), budget_cut_focus(SEED, &w, b, 1.0, f), "cap 2000 at {b}");
+            assert_eq!(budget_cut_load(&w, &prm(b, 2000.0, focus), None), budget_cut_focus(SEED, &w, b, 1.0, f), "cap 2000 at {b}");
         }
     }
+}
+
+fn load_prm(budget: f64, focus: Option<[f64; 2]>) -> Params {
+    Params { seed: SEED, tile_m: 100.0, budget, size_priority: 1.0, full_radius_m: 40.0, focus, canopy_stems_per_ha_max: 400.0, ..Params::default() }
+}
+
+/// Counts of a cut (rocks, plants, rocks inside the radius) and a digest of the kept keys.
+fn cut_pin(w: &LayerWinners, cut: &FocusCut) -> (usize, usize, usize, u64) {
+    let mut n = [0; 2];
+    let mut h = 0u64;
+    for (c, _) in w.rocks.iter().zip(&cut.rocks).filter(|(_, k)| **k) {
+        n[0] += 1;
+        h = mix(h ^ (u64::from(c.key.parent) << 32 | u64::from(c.key.offspring)));
+    }
+    for (c, _) in w.plants.iter().zip(&cut.plants).filter(|(_, k)| **k) {
+        n[1] += 1;
+        h = mix(h ^ (u64::from(c.key.species) << 48 | (c.key.layer as u64) << 40 | u64::from(c.key.parent) << 8 | u64::from(c.key.offspring)));
+    }
+    (n[0], n[1], cut.inside[0], h)
+}
+
+/// The load cut of rocks without size tiers, rock by rock (recorded on the code of 2026-12-24, before groups were cut
+/// whole).
+#[test]
+fn a_cut_without_tiers_is_as_before_groups() {
+    let w = stand_fixture([600, 400, 100, 1000]);
+    let at = Some([100.0, 100.0]);
+    // Rows of plain sizes, and tiers in another context only.
+    let plain = GROUPS.split("[[rocks.field.tier]]").next().unwrap();
+    let plain = SpeciesFile::parse_toml(&format!("{plain}[rocks.field]\nsize_min_m = 0.3\nsize_max_m = 14\n")).unwrap();
+    assert!(plain.rocks[&RockContext::Field].tiers.is_empty() && !plain.rocks[&RockContext::Outcrop].tiers.is_empty());
+    let cut = |rocks: Option<(&SpeciesFile, &dyn RockGround)>| {
+        [(0.0, None), (300.0, None), (1000.0, None), (100.0, at), (1000.0, at), (1.0e8, at)]
+            .map(|(b, focus)| cut_pin(&w, &budget_cut_load(&w, &load_prm(b, focus), rocks)))
+    };
+    let got = cut(None);
+    let was = [
+        (0, 0, 0, 0),
+        (22, 277, 0, 3_625_461_290_675_625_840),
+        (74, 925, 0, 6_147_530_028_980_453_235),
+        (18, 299, 18, 17_239_205_102_344_694_136),
+        (70, 930, 18, 15_917_235_131_408_305_930),
+        (200, 2500, 18, 5_457_708_189_883_288_688),
+    ];
+    assert_eq!((got, cut(Some((&plain, &Halves)))), (was, was));
+}
+
+/// Outcrops with a leading tier the budget never cuts, field stones without one; two units of other sizes.
+const GROUPS: &str = r#"
+[columns]
+size_min_m = { unit = "m", min = 0.2, max = 40, source = "Guess" }
+size_max_m = { unit = "m", min = 0.2, max = 40, source = "Guess" }
+size_scale = { unit = "ratio", min = 0.3, max = 3, source = "Guess" }
+[rock_units.chalk]
+size_scale = 1.5
+[rock_units.marl]
+size_scale = 0.4
+[[rocks.outcrop.tier]]
+size_m = [6, 14]
+keep = true
+[[rocks.outcrop.tier]]
+size_m = [1.4, 2.6]
+[[rocks.outcrop.tier]]
+size_m = [0.3, 0.6]
+[[rocks.field.tier]]
+size_m = [1.2, 2]
+[[rocks.field.tier]]
+size_m = [0.3, 0.5]
+"#;
+
+/// Chalk west of x = 500 m, marl east of it.
+struct Halves;
+
+impl RockGround for Halves {
+    fn height_m(&self, _: f64, _: f64) -> f64 {
+        0.0
+    }
+    fn slope_aspect_deg(&self, _: f64, _: f64) -> (f64, f64) {
+        (0.0, 0.0)
+    }
+    fn cliff(&self, _: f64, _: f64) -> bool {
+        false
+    }
+    fn unit(&self, x: f64, _: f64) -> Option<&str> {
+        Some(if x < 500.0 { "chalk" } else { "marl" })
+    }
+}
+
+/// 60 outcrops and 60 field groups of 2 to 9 rocks on a square kilometre, and 1000 plants. Every fifth group lost its
+/// leading rock to the competition.
+fn grouped() -> LayerWinners {
+    let mut w = stand_fixture([0, 0, 0, 0]);
+    w.plants.truncate(1000);
+    w.rocks.clear();
+    for (context, sizes) in [(RockContext::Outcrop, [8.0, 2.0, 0.4]), (RockContext::Field, [1.5, 0.4, 0.4])] {
+        for g in 0..60u32 {
+            let h = mix(u64::from(g) << 8 | context as u64);
+            let source = [unit(h) * 1000.0, unit(mix(h)) * 1000.0];
+            let scale = if source[0] < 500.0 { 1.5 } else { 0.4 };
+            for o in u32::from(g % 5 == 0)..2 + g % 8 {
+                let key = RockKey { context, tile: (0, 0), parent: g, offspring: o };
+                let size_m = sizes[(o as usize).min(1 + g as usize % 2)] * scale * (1.0 + 0.01 * f64::from(g % 20));
+                let pos = [source[0] + 5.0 * f64::from(o), source[1]];
+                w.rocks.push(RockCandidate { key, pos, size_m, tiebreak: h, source, regime: None });
+            }
+        }
+    }
+    w
+}
+
+/// Rocks with size tiers: a group stays or goes whole, best leading rock first; a `keep` tier stays at any budget,
+/// taken off it first; larger budgets keep supersets; the order of the input does not matter.
+#[test]
+fn rock_groups_are_cut_whole_and_a_kept_tier_never() {
+    let file = SpeciesFile::parse_toml(GROUPS).unwrap();
+    let w = grouped();
+    let n = w.rocks.len() + w.plants.len();
+    let of = |c: &RockCandidate| (c.key.context, c.key.parent);
+    let kept_tier = |c: &RockCandidate| c.key.context == RockContext::Outcrop && c.key.offspring == 0;
+    let always = w.rocks.iter().filter(|c| kept_tier(c)).count();
+    assert!(w.rocks.iter().all(|c| tier_at(&file, &Halves, c).unwrap() == 0 || c.key.offspring > 0) && always == 48);
+    // The entry of each group, from its leading rock or the largest one left.
+    let mut entry = BTreeMap::new();
+    for c in &w.rocks {
+        let group: Vec<_> = w.rocks.iter().filter(|o| of(o) == of(c)).collect();
+        let largest = group.iter().map(|o| o.size_m).fold(0.0, f64::max);
+        let lead = group.iter().find(|o| o.key.offspring == 0).or_else(|| group.iter().find(|o| o.size_m >= largest)).unwrap();
+        entry.insert(of(c), budget_entry(rock_budget_rank(SEED, &lead.key), lead.size_m, 1.0));
+    }
+    for focus in [None, Some([300.0, 500.0]), Some([700.0, 500.0])] {
+        let near = |p: [f64; 2]| focus.is_some_and(|f: [f64; 2]| (p[0] - f[0]).hypot(p[1] - f[1]) <= 150.0);
+        let reached: Vec<_> = w.rocks.iter().filter(|c| near(c.pos)).map(of).collect();
+        let held = w.rocks.iter().filter(|c| kept_tier(c) || reached.contains(&of(c))).count()
+            + w.plants.iter().filter(|c| near(c.pos)).count();
+        let mut previous: Option<FocusCut> = None;
+        let mut partly = 0;
+        for b in (0..=n + 20).step_by(20).chain([1, always, held]).collect::<std::collections::BTreeSet<_>>() {
+            let prm = Params { full_radius_m: 150.0, ..load_prm(b as f64, focus) };
+            let cut = budget_cut_load(&w, &prm, Some((&file, &Halves)));
+            let mut whole: BTreeMap<_, Vec<bool>> = BTreeMap::new();
+            for (c, &k) in w.rocks.iter().zip(&cut.rocks) {
+                assert!(k || !kept_tier(c), "a kept tier's rock is cut at budget {b}");
+                assert!(k || !reached.contains(&of(c)), "a group in the radius is cut at budget {b}");
+                if !kept_tier(c) {
+                    whole.entry(of(c)).or_default().push(k);
+                }
+            }
+            assert!(whole.values().all(|g| g.iter().all(|k| *k == g[0])), "a torn group at budget {b}");
+            let (stay, go): (Vec<_>, Vec<_>) = whole.iter().filter(|(g, _)| !reached.contains(g)).partition(|(_, k)| k[0]);
+            let entries = |v: &[(&(RockContext, u32), &Vec<bool>)]| v.iter().map(|(g, _)| entry[*g]).collect::<Vec<f64>>();
+            let (last, next) = (entries(&stay).into_iter().fold(0.0, f64::max), entries(&go).into_iter().fold(f64::INFINITY, f64::min));
+            assert!(last < next, "best first at budget {b}: {last} {next}");
+            partly += usize::from(!stay.is_empty() && !go.is_empty());
+            // Held rocks and plants come off the budget first; past it nothing else stays.
+            let count = cut.rocks.iter().chain(&cut.plants).filter(|k| **k).count();
+            assert!(count >= held && count <= held.max(b) + 2, "{count} kept at budget {b}, {held} held");
+            assert!(b > held || count == held, "{count} kept at budget {b}, {held} held");
+            assert!(count + 9 + 2 >= b.min(n), "{count} kept at budget {b}: more than one group short");
+            let inside = w.rocks.iter().filter(|c| near(c.pos)).count();
+            assert_eq!(cut.inside[0], inside);
+            if let Some(p) = &previous {
+                let nests = p.rocks.iter().zip(&cut.rocks).chain(p.plants.iter().zip(&cut.plants)).all(|(a, b)| !a || *b);
+                assert!(nests, "budget {b} keeps a superset of the one below");
+            }
+            let mut turned = LayerWinners { rocks: w.rocks.clone(), plants: w.plants.clone() };
+            turned.rocks.reverse();
+            let mut back = budget_cut_load(&turned, &prm, Some((&file, &Halves))).rocks;
+            back.reverse();
+            assert_eq!(back, cut.rocks, "input order at budget {b}");
+            previous = Some(cut);
+        }
+        assert!(partly > 10, "{partly} budgets cut some groups and keep some");
+        assert!(previous.unwrap().rocks.iter().all(|k| *k), "a budget of everything keeps everything");
+    }
+}
+
+/// `keep` is written and read back, and names a file's bakes only where it is used.
+#[test]
+fn a_kept_tier_is_written_and_only_then_part_of_the_inputs() {
+    let f = SpeciesFile::parse_toml(GROUPS).unwrap();
+    let text = f.to_toml().unwrap();
+    assert!(f == SpeciesFile::parse_toml(&text).unwrap() && text.matches("keep = true").count() == 1, "{text}");
+    let plain = SpeciesFile::parse_toml(&GROUPS.replace("keep = true", "")).unwrap();
+    assert!(format!("{f:?}").contains("keep: true") && !format!("{plain:?}").contains("keep:"));
 }

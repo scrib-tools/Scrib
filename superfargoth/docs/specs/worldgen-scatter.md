@@ -89,7 +89,8 @@ first), canopy, understorey, ground flora. "Shared" = the rocks slice reuses it 
    by the same weight. **The weight enters once** (E2o; the standard inhomogeneous Neyman-Scott form: a covariate
    thins parents or offspring, never both, research `scatter-target-density-2026-11-27.md` Finding 2; E2n measured
    `E[su^2 D]` from three entries). Per layer:
-   - **Canopy: from the class target.** `w_s(x) = D(x) x share_s(x) x p_s(x)`, with `share_s = su_s / sum_c su_c` over
+   - **Canopy: from the class target.** `w_s(x) = D(x) x share_s(x) x p_s(x)`, with `share_s = v_s / sum_c v_c`,
+     `v = (rank x su)^dominance` (2026-12-24; both 1 by default: `su`), over
      the canopy species (1 with one species; the species split the class target by suitability), `p_s` the region
      prior clamped to `[0, region_prior_max]`, and `w = 0` in a mosaic clearing. Intensity before competition, stems
      per ha: `lambda_s(x) = T(c) x w_s(x) / m(c) x g(c)`, `c = class(x)`, `T` = `class.<name>.stems_per_ha`, `m(c)` the
@@ -309,11 +310,34 @@ that narrow range (`scatter.rs:597`): "all one size". The RG-2 library is not wi
 **Size law.** Truncated Pareto, `s = s_min (1 - u (1 - (s_min / s_max)^D))^(-1/D)` (WG-R §4.2), `N(>s) ~ s^-D`
 (Turcotte 1986, U; Ord 2021 prefers other laws: `size_law` is a column). Below ~0.3 m groundcover takes over.
 
+**Size tiers and unit scale (optional, 2026-12-24).** `[[rocks.<context>.tier]]`, largest first, replaces the row's
+sizes: a group is one leading rock of the first tier and Poisson(`count_mean`) stones of each smaller one, near edge
+`ring` x the leading radius from its edge, `downslope` of those above it moved below. The size law holds inside a tier;
+overlapping tiers are refused, a gap under 2x is noted in the bake's summary. A talus source sheds one group with one
+run-out; field groups keep `field_stone_per_ha`. The reach grows by the largest group. `[rock_units.X] size_scale`
+multiplies every size of the unit, so sizes of two units can fall into each other's gaps. Files without either bake
+byte for byte as before. All values are Guess; the look is not judged yet.
+
+**Rocks where they belong (optional, 2026-12-24).** `hat_slope_deg` on `[rocks.outcrop]` thins whole groups by the slope at
+their leading rock. An entry of a unit's list may carry `hat_water_distance_m`, `hat_slope_deg`, `hat_altitude_m`, which
+multiply its weight at the rock's own point (water: the nearer of the sea raster and the lakes and rivers), and
+`size_m = [min, max]`, the longest axis before the unit's `size_scale`, as the tiers' are, so a tier's numbers pick its
+rocks in every unit. Where no entry is left the hats are dropped, then `size_m` too: a rock never vanishes for them. The same
+class may stand twice for two places; a game's models of a class take over its place.
+
+**The budget cuts whole groups (2026-12-24, `scatter.rs` `budget_cut_load`).** In a context with size tiers a group stays
+or goes together. Its rank and size are its leading rock's (offspring 0; the largest one left where the competition took
+that), and groups are taken in that order up to the first one the rocks' share has no room for, so budgets still nest.
+A group that reaches into the full radius stays whole. `keep = true` on a tier: the budget never cuts its rocks. They come
+off the budget first, like those inside the radius; if these alone exceed it they all stay and nothing else outside does.
+A kept leading rock stands without its stones where its group is cut. Contexts without tiers are cut rock by rock, as
+before. `keep` acts at load but is part of the file's text, so changing it bakes again.
+
 **Competition and exclusion (shared).** Pass 6 with footprint `r = s / 2`, `R_ij = rock_k (r_i + r_j)`, `rock_k`
 0.9 (rocks may touch), priority (size, hash): the big block keeps its spot, debris fills round it. Pass
 8 as is (roads, sites, anchors, forced clearings, sea, lakes, rivers). **Rock over tree:** rocks are reserved first;
 their footprints are hard obstacles for later layers (pass 7; UE PCG Difference and Self Pruning, U). **Budget:** its
-own group and `t_g` (pass 10; WG-R §9.3), debris cut first; share by the v1 rule (`scatter.rs:436-468`), ~45 % in WG-X5.
+own group and `t_g` (pass 10; WG-R §9.3), debris cut first (with tiers: whole groups); share by the v1 rule (`scatter.rs:436-468`), ~45 % in WG-X5.
 
 **Tile independence.** As vegetation, with `H_rock = max(reach_max_m, 3 cluster_sigma_m) + (2k - 1) rock_k s_max`
 (D); offspring come from the parent's stream, scarp cells and units are pure functions of guide position. Bake
@@ -458,6 +482,15 @@ for WG-E1c3 and WG-V1b. Order a to h, then i, j, m; then the density fix o.1, o.
   the shown filter. A `[[species]]` row may carry `look` (shape and colours of its stand-in; none = its layer's);
   `scatter.start_clear_m` (load value) keeps the start free. Not wired: no spawner, no `view world:` content, no
   layer switches yet. One rock in ~1100 leaves the ground when sunk: the shown ground steps by a metre within cm.
+- **World walk, a game's own models** (2026-12-24, `world::models`, `sf_scatter_bevy::beside_models`): chosen at load, the product
+  is unchanged. A `ModelTable` gives a species weighted models (drawn by the plant's hash) and a rock class models that join
+  its lists as pack-model entries. Scale is uniform: size mark over the height the model stands over the ground, held inside
+  its scale range. An unknown model keeps the stand-in or the library rock. They draw as statics, in the layer's class.
+- **A leading species** (2026-12-24, `scatter.rs` `standing`, `scatter.dominance`, column `rank`): Design 4's share. A higher
+  dominance hands ground where hats overlap to the best suited species; `rank` settles it between equally suited ones. Shares
+  still sum to 1, so the class targets hold. At their defaults neither is in the inputs hash. In data, classes and hats set the
+  habitats and `rank` lets the shore tree lead by the water (`skerry_sound.species.toml`); clusters still spill a few metres
+  over a class border. Few strays (`background_fraction` 0.05) sharpen the limits.
 
 ## Tunables
 
@@ -486,6 +519,8 @@ Prefix `scatter.`; source Guess unless noted. Species columns go in the file's `
 | species `parent_per_ha` | 1/ha | 0-500 | 4 | Guess (lower layers only since E2o; canopy follows the class target) |
 | species `cluster_sigma_m` / `offspring_mean` | m / count | 2-40 / 1-60 | 12 / 12 | Guess (Thomas, U) |
 | species `background_fraction` | ratio | 0-0.5 | 0.2 | Guess |
+| `dominance` | ratio | 1-16 | 1 | Guess |
+| species `rank` (canopy) | ratio | 0-1 | 1 | Guess |
 | species `size_law`, `size_shape` | enum, ratio | 0.5-6 | reverse-J, 1.2 | Guess (Weibull, de Liocourt U) |
 | species `crown_a_m`, `crown_b` | m, ratio | 0-5, 0-0.5 | 0.75, 0.2 | Brack and Wood form (V snippet) |
 | species `crown_k` | ratio | 0.3-1.2 | 0.8 | Guess (zone of influence, U) |
@@ -502,6 +537,13 @@ Prefix `scatter.`; source Guess unless noted. Species columns go in the file's `
 | `rock.pack_model_share` | ratio | 0-1 | 0.5 | Guess; owner check WG-E3 (0 and 1 are the A/B arms); load value (`Params`, not hashed: live per load) |
 | row `size_min_m`, `size_max_m`; `sink_small`, `sink_large` | m; ratio | 0.2-40; 0-0.6 | talus 0.4-12, outcrop 1-20, field 0.3-2; 0.35, 0.15 | Guess |
 | unit `field_stone_per_ha` / `rockfall` | 1/ha / ratio | 0-500 / 0-4 | 20 / 1 | Guess |
+| unit `size_scale` | ratio | 0.3-3 | 1 | Guess |
+| tier `count_mean` | count | 0-60 | 6 | Guess |
+| tier `ring` (near, far) | ratio | 0-8 | 0, 1 | Guess |
+| tier `downslope` | ratio | 0-1 | 0 | Guess |
+| tier `keep` | - | true, false | false | the file |
+| `[rocks.outcrop]` and entry `hat_*` | deg, m | the column's | open | the file |
+| entry `size_m` | m | the size columns' | any | the file |
 
 Removed with the v1 path (E2i.4; `census_step_m` returns at E2o with a new meaning, the class census): `clump_wavelength_m`, `clump_strength`, `occupancy_prior`, `occupancy_max`, `census_step_m`,
 slope classes (`slope_class_deg`, `slope_classes`), bands (`band_base_m`, `band_ratio`, `bands`).

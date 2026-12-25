@@ -89,6 +89,13 @@ impl ClipPart {
     }
 }
 
+/// `Group@offset35`: the one frame 35 % into the group, additive over the group's first (a reaction as an offset pose).
+pub fn offset_part(duration: f32, part: &str) -> Option<ClipPart> {
+    let percent: u8 = part.strip_prefix("offset")?.parse().ok().filter(|p| *p <= 100)?;
+    let at = duration * f32::from(percent) / 100.0;
+    Some(ClipPart { range: (at, at), base: Some(0.0) })
+}
+
 /// The sub-parts [`attack_part`] cuts from an attack section (`<section>.<sub>`).
 pub const ATTACK_SUBPARTS: [&str; 9] = ["strike", "small", "medium", "large", "antic", "over", "draw", "hold", "loose"];
 
@@ -183,6 +190,7 @@ impl AnimSet {
             None => None,
             Some(p @ ("head" | "tail")) => Some(ClipPart { range: g.loop_part(p).ok_or_else(|| format!("{group} has no loop {p}"))?, base: None }),
             Some(p) if p.contains('.') => Some(attack_part(g, p).ok_or_else(|| format!("{group} has no {p:?} attack part"))?),
+            Some(p) if let Some(offset) = offset_part(g.duration(), p) => Some(offset),
             Some(s) => {
                 let sec = g.section(s).ok_or_else(|| format!("{group} has no {s:?} section"))?;
                 Some(ClipPart { range: (sec.start, sec.stop), base: None })

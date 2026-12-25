@@ -207,6 +207,20 @@ jobs:
       - name: tunables census
         if: always()
         run: node tools/tunables-census.mjs --check
+      # Every declared tunable is in the game's catalog, so the person's tunables folder is complete.
+      - name: tunables catalog
+        if: always()
+        run: node tools/tunables-catalog.mjs --self-test && node tools/tunables-catalog.mjs --check
+      # A feature that is on in the game has a measured cost (frame-budget.md section 5). Reports without failing the job
+      # until version 1 is out (2026-12-25), so that branches begun before it can still merge; then drop continue-on-error.
+      - name: feature cost census
+        if: always()
+        continue-on-error: true
+        run: node tools/feature-cost-census.mjs --self-test && node tools/feature-cost-census.mjs --check
+      # The rules of the nightly bench, on a made-up launcher; the bench itself needs the laptop.
+      - name: nightly bench rules
+        if: always()
+        run: node bevyrrowind/tools/nightly_bench.mjs --self-test
       # A query of "the" camera must say which one: the picture studio has its own beside the game's.
       - name: camera census
         if: always()

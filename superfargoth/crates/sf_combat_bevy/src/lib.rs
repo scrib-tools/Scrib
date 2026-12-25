@@ -49,6 +49,7 @@ use sf_coords::WorldPos;
 pub mod bar_nodes;
 pub mod bars;
 pub mod feel;
+pub mod flinch;
 pub mod lock;
 pub mod marker;
 pub mod npc;
@@ -70,6 +71,8 @@ mod tests_bars;
 #[cfg(test)]
 mod tests_burst;
 #[cfg(test)]
+mod tests_flinch;
+#[cfg(test)]
 mod tests_lock;
 #[cfg(test)]
 mod tests_marker;
@@ -88,6 +91,7 @@ mod tests_settings;
 
 pub use bar_nodes::{BarKind, EnemyBarNode, EnemyBarStyle};
 pub use bars::{BossBar, BossBarView, CombatHudSettings, EnemyBars, EnemyBarsPlugin, EnemyBarsTuning, TargetBar};
+pub use flinch::{FlinchFeel, FlinchSystems, Flinching};
 pub use feel::{HitFeelCue, HitFeelSettings, HitMaterial, StruckMaterial, ThudFeel};
 pub use lock::{LockConfig, LockOnAction, LockOwner, SfLockOnPlugin, spawn_lock_action};
 pub use standard::StandardCombat;
@@ -143,13 +147,15 @@ impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
             .add_message::<LandShot>()
             .init_resource::<HitFeelSettings>()
             .init_resource::<ThudFeel>()
+            .init_resource::<FlinchFeel>()
             .add_message::<HitFeelCue>()
             .add_message::<bevy_input::gamepad::GamepadRumbleRequest>()
             .configure_sets(FixedUpdate, CombatSystems::Gate.after(ActionSystems::Command).before(ActionSystems::Step))
             .configure_sets(FixedUpdate, (CombatSystems::Stats, CombatSystems::Step, CombatSystems::Apply).chain().after(ActionSystems::Move))
             .add_systems(FixedUpdate, gate::<R>.in_set(CombatSystems::Gate))
             .add_systems(FixedUpdate, step::<R>.in_set(CombatSystems::Step))
-            .add_systems(FixedUpdate, (feel::hit_feel.run_if(rest::struck), feel::thuds.run_if(rest::rumbles)).in_set(CombatSystems::Apply));
+            .add_systems(FixedUpdate, (feel::hit_feel.run_if(rest::struck), feel::thuds.run_if(rest::rumbles), flinch::start.run_if(rest::struck)).in_set(CombatSystems::Apply))
+            .add_systems(bevy_app::Update, flinch::run.in_set(FlinchSystems).run_if(any_with_component::<Flinching>));
         // Only where Bevy's gizmo plugin runs (`GizmoConfigStore`): a headless app or test built
         // with `debug` (`--all-features`) has none, and `Gizmos` would fail validation.
         app.init_resource::<CombatGizmos>();
@@ -166,8 +172,8 @@ pub struct CombatData {
     pub sockets: SocketTracks,
     /// The active difficulty row (C28; set by the settings bridge, C28c). `None`: no damage scaling.
     pub difficulty: Option<sf_combat::difficulty::DifficultyRow>,
-    /// How fast fighters lean toward a lower or higher target, rad/s (`combat.lean.*`, copied in by the host); 0: never.
-    pub lean_rate: f32,
+    /// Whether and how fast fighters lean into their swings (`combat.lean.*`, copied in by the host); the default: never.
+    pub lean: sf_combat::LeanRules,
     /// The last step's events (tests, overlays); cleared each tick.
     pub events: Vec<CombatEvent>,
     /// Record the swept blades ([`CombatData::trails`]); the gizmo toggle sets it.
@@ -436,7 +442,7 @@ fn step<R: CombatRules + Resource>(
             let body = Body { pos: anchor.delta_f32(pos), yaw, prev_pos: anchor.delta_f32(prev_pos), prev_yaw };
             combatant.last = Some((pos, yaw));
             let (combatant, character) = (&mut **combatant, &mut **character);
-            Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body, player: *player }
+            Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body, swing_pitch: character.command.swing_pitch, player: *player }
         })
         .collect();
     let mut shooters: HashMap<_, Entity> = HashMap::new();
@@ -448,7 +454,7 @@ fn step<R: CombatRules + Resource>(
             Some(sf_combat::ShotContact { shot: l.shot.clone(), defender: units[i].fighter.id, point: anchor.delta_f32(l.at), direction: l.direction })
         })
         .collect();
-    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref(), lean_rate: data.lean_rate, shots: &shots, trace: data.trace };
+    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref(), lean: data.lean, shots: &shots, trace: data.trace };
     let mut out = CombatOutput::default();
     // What each fighter was doing as the blow came (a hit's log line): the step forces its reaction over it.
     let doing: Vec<_> = units.iter().map(|u| (u.fighter.id, (u.action.mov, u.output.clock.0, u.action.lock.is_some()))).collect();

@@ -13,19 +13,22 @@
 //!   left out. [`PresetBook`]: the merge checked against the registered tunables; it writes a level
 //!   at the `Preset` layer ([`PresetBook::apply`]), derives each driver's level from its members'
 //!   effective values ([`PresetBook::level_of`]) and keeps the driver showing it ([`PresetBook::sync`]).
+//! - **Load order decides between the two kinds** ([`Owner`]): a mod's value stays in effect over what an
+//!   earlier mod's preset record writes, at every level; of one mod's own two, the preset wins
+//!   ([`Tunables::set_ordered`]). It stands in for the preset's value, so the driver doesn't read custom.
 //!
 //! Why not `ui.setting_preset` (`sf_ui`): its values target the menu's settings store and are
 //! checked against `ui.setting` rows (a key that isn't a setting is dropped), while most members
 //! here are `Dev` tunables with no menu row; and it carries no per-value provenance. The shape
 //! (driver, levels, merge by driver) is the same, so a Graphics page can map onto it later.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AnyDef, ArgKind, Def, Group, Lifetime, Scope, SetBy, SetOutcome, Source, TunableId, Tunables,
+    AnyDef, ArgKind, Def, Group, Lifetime, Scope, SetBy, SetOutcome, Source, Tunable, TunableId, Tunables,
     Value, def,
 };
 
@@ -163,6 +166,10 @@ pub struct TunableRecord {
     /// Why this value (`industry: ...`, `measured: <ledger line>`, `owner: <date>`, `guess`).
     #[serde(default)]
     pub source: String,
+    /// The line it was read from (`tunables/shadows.toml:12`), named when the value is refused.
+    /// Never in a file, and gone once another mod patches the record.
+    #[serde(skip)]
+    pub at: String,
 }
 
 /// `sf.tunable_preset`: a driver's levels. Records naming the same driver merge in load order, a
@@ -198,29 +205,179 @@ impl PresetRecord {
     }
 }
 
+/// The mod a record comes from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Owner {
+    pub name: String,
+    /// Its place in the load order (a later mod's is higher). `None` (a plain name): not known, so its
+    /// values never win over a preset's, nor a mod's over its presets.
+    pub order: Option<u32>,
+}
+
+impl From<&str> for Owner {
+    fn from(name: &str) -> Self {
+        Self { name: name.to_owned(), order: None }
+    }
+}
+
+impl From<&Owner> for Owner {
+    fn from(owner: &Owner) -> Self {
+        owner.clone()
+    }
+}
+
+/// A mod's record that is not in effect, and why ([`Tunables::refused_records`]).
+#[derive(Clone, Debug)]
+pub(crate) struct HeldRecord {
+    record: TunableRecord,
+    owner: Owner,
+    why: String,
+}
+
+impl HeldRecord {
+    pub(crate) fn why(&self) -> &str {
+        &self.why
+    }
+
+    /// Its tunable is there now.
+    pub(crate) fn retry(self, store: &mut Tunables, id: TunableId) {
+        let name = store.var(id).name().to_owned();
+        let _held_again = apply_or_hold(store, &name, &self.record, &self.owner);
+    }
+}
+
 /// Writes `sf.tunable` records at the `Mod` layer, in order (`(tunable name, record, mod)`; a later
-/// one wins). Returns the refused ones (unknown name, a value the kind refuses).
-pub fn apply_mod_values<'a>(
+/// one wins). Returns the refused ones (unknown name, a value the kind refuses). The store keeps those:
+/// one whose tunable is registered later is in effect from then on.
+pub fn apply_mod_values<'a, O: Into<Owner>>(
     store: &mut Tunables,
-    records: impl IntoIterator<Item = (&'a str, &'a TunableRecord, &'a str)>,
+    records: impl IntoIterator<Item = (&'a str, &'a TunableRecord, O)>,
 ) -> Vec<String> {
-    let mut refused = Vec::new();
-    for (name, record, owner) in records {
-        let Some(id) = store.id(name) else {
-            refused.push(format!("{TUNABLE_KIND} {name} (mod {owner}): no such tunable"));
-            continue;
-        };
-        let note = format!("mod {owner}: {}", or_guess(&record.source));
-        let result = store
+    records.into_iter().filter_map(|(name, record, owner)| apply_or_hold(store, name, record, &owner.into()).err()).collect()
+}
+
+/// [`apply_mod_value`]; the store holds a refused record.
+fn apply_or_hold(store: &mut Tunables, name: &str, record: &TunableRecord, owner: &Owner) -> Result<SetOutcome, String> {
+    let result = apply_mod_value(store, name, record, owner);
+    let name = name.to_ascii_lowercase();
+    match &result {
+        Ok(_) => drop(store.held.remove(&name)),
+        Err(why) => drop(store.held.insert(name, HeldRecord { record: record.clone(), owner: owner.clone(), why: why.clone() })),
+    }
+    result
+}
+
+fn apply_mod_value(store: &mut Tunables, name: &str, record: &TunableRecord, owner: &Owner) -> Result<SetOutcome, String> {
+    let Owner { name: owner, order } = owner;
+    let note = format!("{NOTE_PREFIX}{owner}: {}", or_guess(&record.source));
+    let result = match store.id(name) {
+        None => Err("no such tunable".to_owned()),
+        Some(id) => store
             .var(id)
             .kind()
             .parse(&record.value.text())
-            .and_then(|v| store.set_noted(id, v, SetBy::Mod, Some(note)));
-        if let Err(e) = result {
-            refused.push(format!("{TUNABLE_KIND} {name} (mod {owner}): {e}"));
+            .and_then(|v| store.set_ordered(id, v, SetBy::Mod, Some(note), *order)),
+    };
+    result.map_err(|e| {
+        let at = if record.at.is_empty() { String::new() } else { format!("{}: ", record.at) };
+        format!("{at}{TUNABLE_KIND} {name} (mod {owner}): {e}")
+    })
+}
+
+/// How the note of a value a record wrote starts; the mod and its reason follow. A value code set on the
+/// `Mod` layer has another note or none.
+const NOTE_PREFIX: &str = "mod ";
+
+/// The mod whose record wrote `tunable`'s `Mod` value; `None` when other code did, or nothing.
+fn record_owner(tunable: &Tunable) -> Option<&str> {
+    Some(tunable.note(SetBy::Mod)?.strip_prefix(NOTE_PREFIX)?.split_once(": ")?.0)
+}
+
+/// One tunable a reload touched.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReloadedValue {
+    pub id: TunableId,
+    /// The value in effect before.
+    pub was: Value,
+    /// The stronger layer that stays in effect, so the edit shows nothing; `None`: the value changed.
+    pub outranked: Option<SetBy>,
+}
+
+/// What [`reload_mod_values`] did.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reloaded {
+    /// The `Mod` values that are new or gone.
+    pub values: Vec<ReloadedValue>,
+    /// As [`apply_mod_values`] returns them; each of these keeps the value it had.
+    pub refused: Vec<String>,
+}
+
+impl Reloaded {
+    /// One line per value for the log: what it is now and when it applies, or what holds it back.
+    pub fn lines(&self, store: &Tunables) -> Vec<String> {
+        let line = |v: &ReloadedValue| {
+            let t = store.var(v.id);
+            let name = t.name();
+            if let Some(by) = v.outranked {
+                let value = t.layer(SetBy::Mod).map_or_else(|| "removed".to_owned(), |m| format!("= {m}"));
+                return format!("{name} {value} has no effect: the {} sets it to {}", by.describe(), t.value());
+            }
+            let when = t.meta().lifetime.notice().map_or_else(String::new, |n| format!("; {n}"));
+            format!("{name} = {} (was {}){when}", t.value(), v.was)
+        };
+        self.values.iter().map(line).collect()
+    }
+}
+
+/// Brings the `Mod` layer up to date with the records as they are after an edit (`records`: all of
+/// them, as for [`apply_mod_values`]). Unlike a start it leaves the layer standing:
+///
+/// - a value a record wrote before and none does now is cleared, so the layer below shows. Kept when
+///   its mod is one of `broken`: a file of it could not be read, so the record may only seem gone;
+/// - a value other code wrote stays unless a record names that tunable;
+/// - a refused record leaves the last good value;
+/// - the records that wait for their tunable are these from now on.
+pub fn reload_mod_values<'a, O: Into<Owner>>(
+    store: &mut Tunables,
+    records: impl IntoIterator<Item = (&'a str, &'a TunableRecord, O)>,
+    broken: &[&str],
+) -> Reloaded {
+    let mut out = Reloaded::default();
+    let waited = std::mem::take(&mut store.held);
+    let mut named = BTreeSet::new();
+    let mut gone: BTreeSet<TunableId> = store
+        .iter()
+        .filter(|(_, t)| record_owner(t).is_some_and(|owner| !broken.contains(&owner)))
+        .map(|(id, _)| id)
+        .collect();
+    for (name, record, owner) in records {
+        named.insert(name.to_ascii_lowercase());
+        let before = store.id(name).map(|id| (id, store.var(id).value().clone(), store.var(id).layer(SetBy::Mod).cloned()));
+        let result = apply_or_hold(store, name, record, &owner.into());
+        let Some((id, was, layer)) = before else {
+            out.refused.extend(result.err());
+            continue;
+        };
+        gone.remove(&id);
+        match result {
+            Ok(SetOutcome::Changed) => out.values.push(ReloadedValue { id, was, outranked: None }),
+            Ok(SetOutcome::Outranked(by)) if store.var(id).layer(SetBy::Mod) != layer.as_ref() => {
+                out.values.push(ReloadedValue { id, was, outranked: Some(by) });
+            }
+            Ok(_) => {}
+            Err(e) => out.refused.push(e),
         }
     }
-    refused
+    store.held.extend(waited.into_iter().filter(|(name, held)| broken.contains(&held.owner.name.as_str()) && !named.contains(name)));
+    for id in gone {
+        let was = store.var(id).value().clone();
+        let changed = store.clear(id, SetBy::Mod);
+        let by = store.var(id).set_by();
+        if changed || by > SetBy::Mod {
+            out.values.push(ReloadedValue { id, was, outranked: (!changed).then_some(by) });
+        }
+    }
+    out
 }
 
 fn or_guess(source: &str) -> &str {
@@ -232,7 +389,7 @@ fn or_guess(source: &str) -> &str {
 pub struct MergedValue {
     pub value: RecordValue,
     pub source: String,
-    pub owner: String,
+    pub owner: Owner,
 }
 
 /// One driver's merged levels.
@@ -251,8 +408,8 @@ pub struct MergedPresets {
 impl MergedPresets {
     /// Merges `(record, mod)` pairs in load order; a record whose `when` the `capabilities` don't
     /// meet is left out.
-    pub fn merge<'a>(
-        records: impl IntoIterator<Item = (&'a PresetRecord, &'a str)>,
+    pub fn merge<'a, O: Into<Owner>>(
+        records: impl IntoIterator<Item = (&'a PresetRecord, O)>,
         capabilities: &[&str],
     ) -> Self {
         let mut out = Self::default();
@@ -260,6 +417,7 @@ impl MergedPresets {
             if !record.applies(capabilities) {
                 continue;
             }
+            let owner: Owner = owner.into();
             let i = if let Some(i) = out.drivers.iter().position(|d| d.driver == record.driver) {
                 i
             } else {
@@ -279,7 +437,7 @@ impl MergedPresets {
                         MergedValue {
                             value: value.clone(),
                             source: or_guess(source).to_owned(),
-                            owner: owner.to_owned(),
+                            owner: owner.clone(),
                         },
                     );
                 }
@@ -331,7 +489,7 @@ pub struct Member {
     /// Parsed by the member's kind.
     pub value: Value,
     pub source: String,
-    pub owner: String,
+    pub owner: Owner,
     /// The member is itself a driver: the value is its level.
     pub driver: bool,
 }
@@ -372,7 +530,7 @@ impl Driver {
 pub struct Applied {
     /// Members whose effective value changed.
     pub changed: Vec<TunableId>,
-    /// Members whose new `Preset` value sits under a stronger layer (still in effect).
+    /// Members whose new `Preset` value sits under a stronger layer or a later mod's value (still in effect).
     pub outranked: Vec<(TunableId, SetBy)>,
 }
 
@@ -449,13 +607,13 @@ impl PresetBook {
                 let mut level = Level { name: option.clone(), values: Vec::new() };
                 for (key, v) in values {
                     let Some(member) = store.id(key) else {
-                        issues.push(format!("preset {} {option}: no tunable {key} (mod {})", m.driver, v.owner));
+                        issues.push(format!("preset {} {option}: no tunable {key} (mod {})", m.driver, v.owner.name));
                         continue;
                     };
                     let value = match store.var(member).kind().parse(&v.value.text()) {
                         Ok(value) => value,
                         Err(e) => {
-                            issues.push(format!("preset {} {option}: {key}: {e} (mod {})", m.driver, v.owner));
+                            issues.push(format!("preset {} {option}: {key}: {e} (mod {})", m.driver, v.owner.name));
                             continue;
                         }
                     };
@@ -521,7 +679,7 @@ impl PresetBook {
 
     /// Writes `driver`'s `level` at the `Preset` layer: its values (a driver member sets that
     /// driver's level), clearing the `Preset` layer of members the level doesn't write. Stronger
-    /// layers stay in effect ([`Applied::outranked`]). [`CUSTOM`] writes nothing. Call
+    /// layers and later mods' values stay in effect ([`Applied::outranked`]). [`CUSTOM`] writes nothing. Call
     /// [`Self::sync`] after.
     pub fn apply(&self, store: &mut Tunables, driver: &str, level: &str) -> Result<Applied, String> {
         let mut applied = Applied::default();
@@ -559,10 +717,12 @@ impl PresetBook {
                 continue;
             }
             let note = format!("{driver} {level}; {}", m.source);
-            match store.set_noted(m.id, m.value.clone(), SetBy::Preset, Some(note))? {
-                SetOutcome::Changed => applied.changed.push(m.id),
-                SetOutcome::Outranked(by) => applied.outranked.push((m.id, by)),
-                SetOutcome::Unchanged => {}
+            if store.set_ordered(m.id, m.value.clone(), SetBy::Preset, Some(note), m.owner.order)?.changed() {
+                applied.changed.push(m.id);
+            }
+            let by = store.var(m.id).set_by();
+            if by != SetBy::Preset {
+                applied.outranked.push((m.id, by));
             }
         }
         // The driver shows the level it was asked for while its values hold ([`Self::level_of`]).
@@ -572,32 +732,37 @@ impl PresetBook {
 
     /// The level `driver` shows: the one it shows now (its `Preset` layer) while that level's
     /// values are all in effect (two levels may hold the same values: Low and Extremely low water),
-    /// else the first level, in option order, whose values are; `None`: custom.
+    /// else the first level, in option order, whose values are, one the `Preset` layer holds before
+    /// the others (a later mod's value can make levels alike); `None`: custom. A later mod's value counts
+    /// as the level's own.
     pub fn level_of(&self, store: &Tunables, driver: &str) -> Option<&str> {
         let d = self.driver(driver)?;
         let shown = store.var(d.id).layer(SetBy::Preset).and_then(Value::as_str);
-        if let Some(l) = shown.and_then(|s| d.level(s)).filter(|l| self.matches(store, l, 0)) {
+        let fits = |l: &&Level| self.matches(store, l, 0, &in_effect);
+        if let Some(l) = shown.and_then(|s| d.level(s)).filter(fits) {
             return Some(l.name.as_str());
         }
-        d.levels.iter().find(|l| self.matches(store, l, 0)).map(|l| l.name.as_str())
+        let as_written = |l: &&Level| fits(l) && self.matches(store, l, 0, &written);
+        d.levels.iter().find(as_written).or_else(|| d.levels.iter().find(fits)).map(|l| l.name.as_str())
     }
 
     /// Whether every value of `driver`'s `level` is in effect (a driver member: its level's values).
     pub fn is_in_effect(&self, store: &Tunables, driver: &str, level: &str) -> bool {
-        self.driver(driver).and_then(|d| d.level(level).map(|l| (d, l))).is_some_and(|(_, l)| self.matches(store, l, 0))
+        self.driver(driver).and_then(|d| d.level(level).map(|l| (d, l))).is_some_and(|(_, l)| self.matches(store, l, 0, &in_effect))
     }
 
-    fn matches(&self, store: &Tunables, l: &Level, depth: usize) -> bool {
+    /// Whether `holds` for every value of the level, through the drivers it sets.
+    fn matches(&self, store: &Tunables, l: &Level, depth: usize, holds: &dyn Fn(&Tunable, &Member) -> bool) -> bool {
         !l.values.is_empty()
             && l.values.iter().all(|m| {
                 if m.driver {
                     depth < MAX_DEPTH
                         && self.driver(&m.name).is_some_and(|md| {
                             md.level(m.value.as_str().unwrap_or_default())
-                                .is_some_and(|ml| self.matches(store, ml, depth + 1))
+                                .is_some_and(|ml| self.matches(store, ml, depth + 1, holds))
                         })
                 } else {
-                    values_match(store.get(m.id), &m.value)
+                    holds(store.var(m.id), m)
                 }
             })
     }
@@ -617,6 +782,46 @@ impl PresetBook {
             }
         }
         changed
+    }
+
+    /// Takes over from `old` after a preset record changed: every driver gets the level again that its
+    /// `Preset` values came from (also one that reads custom: what was set by hand stays above them), and
+    /// what `old` wrote for a tunable no preset has now is cleared.
+    pub fn replace(&self, store: &mut Tunables, old: &Self) -> Applied {
+        let levels: Vec<(&Driver, String)> =
+            old.drivers.iter().filter_map(|d| Some((d, old.written_level(store, d)?))).collect();
+        let mut applied = Applied::default();
+        for &id in old.drivers.iter().flat_map(|d| &d.members) {
+            let kept = self.is_driver(id) || self.drivers.iter().any(|d| d.members.contains(&id));
+            if !kept && store.clear(id, SetBy::Preset) {
+                applied.changed.push(id);
+            }
+        }
+        // Drivers of drivers come first and write their groups' levels.
+        let mut written: Vec<TunableId> = Vec::new();
+        for (d, level) in levels {
+            // A driver or a level that is gone leaves its values as they were.
+            let Some(l) = self.driver(&d.name).and_then(|d| d.level(&level)).filter(|_| !written.contains(&d.id)) else {
+                continue;
+            };
+            if self.apply_into(store, &d.name, &level, &mut applied, 0).is_ok() {
+                written.extend(l.values.iter().filter(|m| m.driver).map(|m| m.id));
+            }
+        }
+        self.sync(store);
+        applied
+    }
+
+    /// The level `d`'s `Preset` values were written from: by their notes, and for a driver of drivers by
+    /// the values its groups hold.
+    fn written_level(&self, store: &Tunables, d: &Driver) -> Option<String> {
+        let noted = d.members.iter().filter(|id| !self.is_driver(**id)).find_map(|id| {
+            let note = store.var(*id).note(SetBy::Preset)?.strip_prefix(d.name.as_str())?;
+            Some(note.strip_prefix(' ')?.split_once("; ")?.0)
+        });
+        let shown = store.var(d.id).layer(SetBy::Preset).and_then(Value::as_str).and_then(|s| d.level(s));
+        let held = || shown.into_iter().chain(&d.levels).find(|l| self.matches(store, l, 0, &written));
+        noted.or_else(|| held().map(|l| l.name.as_str())).map(str::to_owned)
     }
 
     /// Whether any driver's shown level differs from its derived one ([`Self::sync`] would write).
@@ -656,6 +861,16 @@ impl PresetBook {
         self.sync(store);
         out
     }
+}
+
+/// Whether `m`'s value, or the later mod's in its place, is the one in effect.
+fn in_effect(t: &Tunable, m: &Member) -> bool {
+    values_match(t.value(), t.mod_over(m.owner.order).unwrap_or(&m.value))
+}
+
+/// Whether the `Preset` layer holds `m`'s value, whatever is in effect.
+fn written(t: &Tunable, m: &Member) -> bool {
+    t.layer(SetBy::Preset) == Some(&m.value)
 }
 
 /// Equal values; floats within a relative 1e-6 (an `f32` round trip).

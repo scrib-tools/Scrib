@@ -315,7 +315,12 @@ impl Host for RunHost<'_> {
                 MessageArg::Word(s) => UiArg::Word(s.clone()),
             })
             .collect();
-        self.run.message_box(format, &args);
+        self.run.message_box(format, &args, None);
+    }
+
+    /// A result or a console line is over before anybody can choose.
+    fn button_pressed(&mut self) -> Option<i32> {
+        Some(-1)
     }
 
     fn play_sound(&mut self, sound: &Ident) {

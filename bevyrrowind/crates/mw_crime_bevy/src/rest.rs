@@ -47,10 +47,10 @@ pub(crate) fn frame_view_awake(
     uses.is_some_and(|u| !u.uses().is_empty()) || !(opened.is_empty() && due.is_empty() && windows.is_empty())
 }
 
-/// A sentence held or due; once more after it ended, so the next one begins.
+/// A sentence held or due; once more after that, so the next one begins and one that never came is given up.
 pub(crate) fn jail_awake(due: Res<Messages<JailDue>>, sentences: Res<CrimeSentences>, mut held: Local<bool>) -> bool {
-    let now = sentences.iter().next().is_some();
-    std::mem::replace(&mut *held, now) || now || !due.is_empty()
+    let now = sentences.iter().next().is_some() || !due.is_empty();
+    std::mem::replace(&mut *held, now) || now
 }
 
 /// The lock screen: a session of the player and once more after it ended, its events, a changed setting or view.

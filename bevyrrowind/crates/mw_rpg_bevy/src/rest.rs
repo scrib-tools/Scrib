@@ -47,6 +47,7 @@ use sf_world_bevy::{FadeCutHooks, FadeTransition, StartBlackout};
 
 use crate::dialogue::Rpg;
 use crate::use_outcome::{UseScreenAsked, add_screen};
+use crate::window_work::{WindowWork, came};
 
 /// The rest screen's id, and its name in a record's `opens`.
 pub const REST: &str = "rest";
@@ -150,11 +151,32 @@ pub fn add(app: &mut App) {
     app.add_systems(
         Update,
         (
-            (ask_rest, open_rest).chain().before(ScreenSystems::Spawn).run_if(resource_exists::<UiRegistryRes>),
-            (hours_line, host_rest).chain().after(ScreenSystems::Input).before(ScreenSystems::Sync),
+            (ask_rest, open_rest).chain().before(ScreenSystems::Spawn).in_set(WindowWork::RestAsk).run_if(asked),
+            (hours_line, host_rest).chain().after(ScreenSystems::Input).before(ScreenSystems::Sync).in_set(WindowWork::Rest).run_if(at_work),
             apply_pending_rest.run_if(not(resource_exists::<FadeTransition>)).after(host_rest),
         ),
     );
+}
+
+/// Whether something asked for a rest: a message, or a script ([`crate::window_work`]). Without the screens' registry every ask
+/// waits unread.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn asked(
+    registry: Option<Res<UiRegistryRes>>,
+    rpg: Option<Res<Rpg>>,
+    mut beds: MessageReader<RestRequested>,
+    mut objects: MessageReader<UseScreenAsked>,
+    mut asks: MessageReader<RestOpen>,
+) -> bool {
+    if registry.is_none() {
+        return false;
+    }
+    (came(&mut beds) | came(&mut objects) | came(&mut asks)) || rpg.is_some_and(|r| r.script_uses.rest.is_some())
+}
+
+/// Whether the screen is there, or its answer came.
+fn at_work(screens: Query<(), With<RestScreen>>, mut choices: MessageReader<RestScreenEvent>) -> bool {
+    came(&mut choices) || !screens.is_empty()
 }
 
 fn tr(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {
