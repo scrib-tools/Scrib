@@ -1,0 +1,25 @@
+// Leaves that come loose from a crown, rock and turn on their way down, lie about 8 seconds and fade (`sf.fx.shed` in
+// `../falling_leaves.ron` says which tree sheds them and how many; superfargoth/docs/specs/fall-leaves.md). The place, the crown's size and the ground
+// come from who asks. (`sf.fx.effect`; words in spark_burst.ron, `Tumble`, `sway`, `lies_s` in the wiki page "Particles".)
+// Falls at about gravity x 9.8 / drag: 1.2 m/s. The rates only share the leaves out: two green ones for a yellow one. Every value is a Guess
+// until the owner looked, but for the 8 seconds.
+[define(kind: "sf.fx.effect", id: "leaf_fall", value: (max_distance_m: 220, emitters: [
+  (
+    spawn: Rate(2), shape: Box(half: (1, 1, 1)), speed: (0.0, 0.3), life_s: (16, 20),
+    gravity: 0.37, drag: 3.0, wind: 0.7,
+    size_m: [(0.0, 0.08)], grow_s: 0.3, fade_s: 1.0,
+    color: [(0.0, (0.11, 0.17, 0.03, 1.0))],
+    facing: Tumble, tall: 1.3, start_deg: (0, 180), spin_deg_s: 110,
+    sway: Some((aside_m: 0.35, every_s: 1.9, tilt_deg: 40)), lies_s: (7, 9),
+    texture: Some("framework/fx/leaf.png"), light: Lit, capacity: 128,
+  ),
+  (
+    spawn: Rate(1), shape: Box(half: (1, 1, 1)), speed: (0.0, 0.3), life_s: (16, 20),
+    gravity: 0.33, drag: 3.0, wind: 0.8,
+    size_m: [(0.0, 0.07)], grow_s: 0.3, fade_s: 1.0,
+    color: [(0.0, (0.42, 0.23, 0.03, 1.0))],
+    facing: Tumble, tall: 1.3, start_deg: (0, 180), spin_deg_s: 160,
+    sway: Some((aside_m: 0.45, every_s: 1.6, tilt_deg: 50)), lies_s: (7, 9),
+    texture: Some("framework/fx/leaf.png"), light: Lit, capacity: 64,
+  ),
+]))]

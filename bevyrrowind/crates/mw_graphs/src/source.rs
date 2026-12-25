@@ -84,7 +84,7 @@ impl ClipPart {
                 additive: Some(AdditiveBase::Time(t)),
                 ..ClipRules::default()
             },
-            None => ClipRules { range: Some(self.range), looping: Looping::Once, root_motion: mw_anim::root_motion_rules(group, Some(part)), ..ClipRules::default() },
+            None => ClipRules { range: Some(self.range), looping: Looping::Once, root_motion: mw_anim::root_motion_rules(group, Some(part)), distance: mw_anim::distance_rules(group, part), ..ClipRules::default() },
         }
     }
 }

@@ -67,7 +67,7 @@ pub fn cover_layers(db: &RecordDb) -> Vec<(RecordId, SurfaceLayer)> {
 /// The adapter's pick: [`SNOW_LAYER`] and [`ASH_LAYER`] everywhere (a missing record draws no
 /// cover look on its channel).
 pub fn active_layers() -> ActiveLayers {
-    ActiveLayers { default: [Some(RecordId::new(SNOW_LAYER)), Some(RecordId::new(ASH_LAYER))], ..ActiveLayers::default() }
+    ActiveLayers { default: [Some(RecordId::new(SNOW_LAYER)), Some(RecordId::new(ASH_LAYER)), None], ..ActiveLayers::default() }
 }
 
 /// The first of `preferred` that is loaded, else [`keyword_ltex`].

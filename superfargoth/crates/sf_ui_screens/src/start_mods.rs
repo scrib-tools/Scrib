@@ -18,8 +18,10 @@ pub struct StartMod {
     pub new: bool,
     /// It is chosen and no longer in the folder.
     pub missing: bool,
-    /// Mods it needs that are off or not there.
+    /// Mods it needs that are off.
     pub needs: Vec<String>,
+    /// Mods it needs that are not there.
+    pub absent: Vec<String>,
     /// Mods that are on and that it does not run with.
     pub refuses: Vec<String>,
     /// Mods that win a file of it.
@@ -79,7 +81,7 @@ impl StartLabels {
         if !row.on {
             return String::new();
         }
-        let named = [named(&self.mod_needs, &row.needs), named(&self.mod_refuses, &row.refuses)];
+        let named = [named(&self.mod_absent, &row.absent), named(&self.mod_needs, &row.needs), named(&self.mod_refuses, &row.refuses)];
         named.into_iter().flatten().chain(row.errors.iter().chain(&row.unused).cloned()).collect::<Vec<_>>().join("\n")
     }
 
