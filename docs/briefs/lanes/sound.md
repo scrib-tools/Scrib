@@ -1,3 +1,5 @@
+**25th 19:20, the owner listened to the page: "all the sounds seem very good", use both for diversity.** So every row of `sounds-chosen.md` / `sounds_ready.ron` is approved: a cue with a `_2` becomes ONE cue with both sounds and `no_repeat` for whatever repeats; the first alone where the sound is a signal (menus, level-up, lock). On in the game, volumes as proposed. First work now, into `claude/after` by 20:10.
+
 **New lane, 25 December, 13:50.** Owner: finish these systems tonight with more lanes; the subscription ends tonight. `COMMON.md` and the top of `AFTER-V1.md` hold: research, the page with options, spec, then code; build meanwhile what every option needs. Branches `claude/after-<row>` from `origin/claude/after`, back into it often, whole and compiling, by 18:30; off in the game, on in its own scene. The engine first, on made-up content; Morrowind is data and an adapter. No gameplay sessions, no benches. First look in the code what exists: the specs' status lines are old. A lane that has the same file open is told by one line in its brief, not overwritten. Order of the slices: what the owner can see and try first.
 
 # Lane `sound`: the game sounds good

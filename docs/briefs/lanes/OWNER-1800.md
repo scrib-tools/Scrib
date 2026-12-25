@@ -28,3 +28,5 @@ Their words win over the page and your spec; the spec's part "Owner" gets them. 
 - 28 people of the starter game: A now (plain figure), C (adjustable human) later.
 - 7 eyes of the new humans: a little brighter, so they read from across a room.
 - 1 golden frames: "Closest" (and its black and white form) MAY go into the public project; our own drawing only, no file of Morrowind's.
+- 45 elves, orcs, cats, lizards (19:20): B, "best inspo here is Oblivion remastered": look first at how Oblivion Remastered does its elves, orcs, Khajiit and Argonians. Ears: not said, so the page's default (Morrowind's length, measured).
+- 12 sounds (19:20): "all the sounds seem very good. I think we can generally use both for diversity no? idk": YES to all rows; both sounds into one cue with `no_repeat` (`sf_audio/src/group.rs`) for everything that repeats (steps, blows, landings, water, doors, picking up); one fixed sound (the first) only where the sound is a signal: menus, level-up, a lock that opens.
