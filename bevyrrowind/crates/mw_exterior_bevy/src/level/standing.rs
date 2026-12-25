@@ -7,10 +7,9 @@ use std::sync::Arc;
 use bevy::math::{DVec2, DVec3};
 use bevy::prelude::*;
 use mw_environment_bevy::water::Water;
-use sf_coords::WorldPos;
 use sf_level::Level;
 use sf_tunables_bevy::Tunables;
-use sf_water::BedHeights;
+pub(crate) use sf_water_host_bevy::level::LandBed;
 use sf_water::solids::{SOLID_GAP_M, Solid, SolidTile, SolidTiles};
 use sf_world::WorldspaceId;
 
@@ -36,17 +35,6 @@ fn hand_over(standing: Res<Standing>, water: Option<ResMut<Water>>, tunables: Op
         if standing.0.land.is_some() {
             ws.set_bed(Some(Arc::new(LandBed(standing.0.clone()))));
         }
-    }
-}
-
-/// The level's land as the bed of its water.
-pub(crate) struct LandBed(pub(crate) Arc<Level>);
-
-impl BedHeights for LandBed {
-    #[allow(clippy::cast_possible_truncation)]
-    fn bed_height(&self, at: WorldPos) -> Option<f32> {
-        let p = at.to_f64();
-        Some(self.0.land.as_ref()?.ground(DVec2::new(p.x, p.z))? as f32)
     }
 }
 

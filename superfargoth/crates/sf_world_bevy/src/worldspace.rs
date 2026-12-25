@@ -14,13 +14,35 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use bevy_app::{App, Plugin, PostStartup, PostUpdate};
 use bevy_camera::visibility::{RenderLayers, Visibility};
 use bevy_ecs::prelude::*;
 use bevy_transform::components::{GlobalTransform, Transform};
+use big_space::plugin::{BigSpaceCorePlugin, BigSpaceMinimalPlugins, BigSpaceSystems, BigSpaceTimingStatsPlugin};
 use big_space::prelude::{BigSpace, CellCoord, FloatingOrigin};
+use big_space::stationary::BigSpaceStationaryPlugin;
 use sf_world::WorldspaceId;
 
 use crate::coords::world_grid;
+
+/// Worldspace roots without streaming: `big_space` (minimal, stationary and timing plugins, unless already added), the
+/// [`WorldspaceRegistry`] and the origins' upkeep. It replaces Bevy's `TransformPlugin`; what is under no root keeps Bevy's
+/// transforms. [`crate::WorldStreamingPlugin`] adds it.
+///
+/// A host whose cameras stay outside the roots leaves each origin on its proxy, at the root's middle: what is under the root
+/// then has absolute world transforms.
+pub struct WorldspacePlugin;
+
+impl Plugin for WorldspacePlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<BigSpaceCorePlugin>() {
+            app.add_plugins((BigSpaceMinimalPlugins, BigSpaceStationaryPlugin, BigSpaceTimingStatsPlugin));
+        }
+        app.init_resource::<WorldspaceRegistry>()
+            .add_systems(PostStartup, assign_origins.before(BigSpaceSystems::RecenterLargeTransforms))
+            .add_systems(PostUpdate, assign_origins.before(BigSpaceSystems::RecenterLargeTransforms));
+    }
+}
 
 /// Marks a worldspace's `BigSpace` root.
 #[derive(Component, Clone, Debug)]
@@ -244,7 +266,7 @@ fn proxy_bundle(root: Entity) -> impl Bundle {
 
 /// Gives each root's proxy the floating origin exactly when no other
 /// entity of that root holds one.
-pub(crate) fn assign_origins(
+fn assign_origins(
     mut commands: Commands,
     real: Query<&ChildOf, (With<FloatingOrigin>, Without<OriginProxy>)>,
     proxies: Query<(Entity, &ChildOf, Has<FloatingOrigin>), With<OriginProxy>>,

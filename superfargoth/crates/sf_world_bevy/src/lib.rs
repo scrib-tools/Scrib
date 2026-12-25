@@ -78,9 +78,9 @@ pub use stream::{
     ActiveWorldspace, AuthoredPoses, CellLoaded, CellUnloaded, DoorLinks, HiddenPlacements, PromoteToEntity, RayTracingVariants, Rehomed, SpawnWhenReady, SpawnedInto, StreamCell, StreamStats, Streaming,
     StreamingAnchor, StreamingConfig, WorldIndexSource, WorldOverlay, WorldspaceActivated, WorldspaceRecords,
 };
-pub use worldspace::{OriginProxy, WorldspaceEntry, WorldspaceLayers, WorldspaceRegistry, WorldspaceRoot, dynamic_layer};
+pub use worldspace::{OriginProxy, WorldspaceEntry, WorldspaceLayers, WorldspacePlugin, WorldspaceRegistry, WorldspaceRoot, dynamic_layer};
 
-use bevy_app::{App, Last, Plugin, PostStartup, PostUpdate, Update};
+use bevy_app::{App, Last, Plugin, PostUpdate, Update};
 use bevy_asset::{AssetApp, Assets};
 use bevy_image::Image;
 use bevy_ecs::prelude::*;
@@ -90,8 +90,6 @@ use bevy_render::render_asset::RenderAssetBytesPerFrame;
 use bevy_render::renderer::render_system;
 use bevy_render::texture::SharedImageSamplers;
 use bevy_render::{ExtractSchedule, Render, RenderApp, RenderSystems};
-use big_space::plugin::{BigSpaceCorePlugin, BigSpaceMinimalPlugins, BigSpaceSystems, BigSpaceTimingStatsPlugin};
-use big_space::stationary::BigSpaceStationaryPlugin;
 use big_space::timing::PropagationStats;
 use sf_diag_bevy::DiagCounters;
 
@@ -110,8 +108,28 @@ pub enum StreamingSystems {
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct TerrainBlend(pub sf_world::terrain_blend::TerrainBlendRules);
 
-/// Adds `big_space` (minimal + stationary + timing plugins, unless already
-/// added), the streaming runtime, the fade scaffold, the world-origin
+/// The reveal gate alone ([`RevealGate`], [`RevealCheck`]): for a game that streams nothing and still wants its first
+/// picture whole. [`WorldStreamingPlugin`] adds it.
+pub struct RevealGatePlugin;
+
+impl Plugin for RevealGatePlugin {
+    fn build(&self, app: &mut App) {
+        // The gate's render-world terms (pipeline-warmup.md §5.4), in every build.
+        if !app.is_plugin_added::<sf_diag_bevy::PendingDrawsPlugin>() {
+            app.add_plugins(sf_diag_bevy::PendingDrawsPlugin);
+        }
+        if !app.is_plugin_added::<sf_diag_bevy::PendingMaterialPlugin<bevy_pbr::StandardMaterial>>() {
+            app.add_plugins(sf_diag_bevy::PendingMaterialPlugin::<bevy_pbr::StandardMaterial>::default());
+        }
+        app.init_resource::<RevealGate>()
+            .init_resource::<RevealHolds>()
+            // The reveal lines (pipeline-warmup.md W0); logged by `sf_diag_bevy::RevealWatchPlugin`.
+            .add_message::<sf_diag_bevy::Reveal>()
+            .add_systems(Last, reveal::end_reveal_frame);
+    }
+}
+
+/// Adds [`WorldspacePlugin`] unless already added, the streaming runtime, the fade scaffold, the world-origin
 /// uniform, and (feature `debug`) the ring overlay.
 #[derive(Default)]
 pub struct WorldStreamingPlugin {
@@ -120,18 +138,14 @@ pub struct WorldStreamingPlugin {
 
 impl Plugin for WorldStreamingPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<BigSpaceCorePlugin>() {
-            app.add_plugins((BigSpaceMinimalPlugins, BigSpaceStationaryPlugin, BigSpaceTimingStatsPlugin));
+        if !app.is_plugin_added::<WorldspacePlugin>() {
+            app.add_plugins(WorldspacePlugin);
         }
         if !app.is_plugin_added::<sf_model_bevy::SfModelPlugin>() {
             app.add_plugins(sf_model_bevy::SfModelPlugin);
         }
-        // The reveal gate's render-world terms (pipeline-warmup.md §5.4), in every build.
-        if !app.is_plugin_added::<sf_diag_bevy::PendingDrawsPlugin>() {
-            app.add_plugins(sf_diag_bevy::PendingDrawsPlugin);
-        }
-        if !app.is_plugin_added::<sf_diag_bevy::PendingMaterialPlugin<bevy_pbr::StandardMaterial>>() {
-            app.add_plugins(sf_diag_bevy::PendingMaterialPlugin::<bevy_pbr::StandardMaterial>::default());
+        if !app.is_plugin_added::<RevealGatePlugin>() {
+            app.add_plugins(RevealGatePlugin);
         }
         // Wide pipeline-compile pool while a reveal holds (pipeline-warmup.md W2b).
         if !app.is_plugin_added::<PipelineCompilePoolPlugin>() {
@@ -152,8 +166,7 @@ impl Plugin for WorldStreamingPlugin {
                 .add_tunable(&sf_world::terrain_blend::TERRAIN_BLEND_MIN_HEIGHT_M)
                 .bind_resource(|b: &mut TerrainBlend, v| b.0.min_height_m = v);
         }
-        app.init_resource::<WorldspaceRegistry>()
-            .init_resource::<WorldspaceParking>()
+        app.init_resource::<WorldspaceParking>()
             .init_resource::<FarProxies>()
             .init_resource::<ActiveWorldspace>()
             .init_resource::<PlayerPlace>()
@@ -167,8 +180,6 @@ impl Plugin for WorldStreamingPlugin {
             .init_resource::<FadeTransition>()
             .init_resource::<FadeCutHooks>()
             .init_resource::<TerrainBlend>()
-            .init_resource::<RevealGate>()
-            .init_resource::<RevealHolds>()
             .init_resource::<CatalogWarmup>()
             .init_resource::<ResidentWarmup>()
             .init_resource::<BuiltinSpecimens>()
@@ -182,8 +193,6 @@ impl Plugin for WorldStreamingPlugin {
             .add_message::<StartTravel>()
             .add_message::<StartBlackout>()
             .add_message::<TravelArrived>()
-            // The reveal lines (pipeline-warmup.md W0); logged by `sf_diag_bevy::RevealWatchPlugin`.
-            .add_message::<sf_diag_bevy::Reveal>()
             .add_plugins((origin::WorldOriginPlugin, StaticCastersPlugin))
             .configure_sets(Update, (StreamingSystems::Drive, StreamingSystems::Transition).chain())
             .add_systems(Update, stream::drive_streaming.in_set(StreamingSystems::Drive))
@@ -208,14 +217,12 @@ impl Plugin for WorldStreamingPlugin {
             // before the hold reads it; the observer unparks on any spawn under a parked subtree.
             .add_systems(Update, park::park_worldspaces.after(StreamingSystems::Transition))
             .add_observer(park::wake_on_parent)
-            .add_systems(PostStartup, worldspace::assign_origins.before(BigSpaceSystems::RecenterLargeTransforms))
-            .add_systems(PostUpdate, worldspace::assign_origins.before(BigSpaceSystems::RecenterLargeTransforms))
             // After scene spawning (runtime-imported models), before visibility.
             .add_systems(
                 PostUpdate,
                 (apply_subtree_ranges, apply_subtree_layers).before(bevy_camera::visibility::VisibilitySystems::CalculateBounds),
             )
-            .add_systems(Last, (report_propagation, reveal::end_reveal_frame))
+            .add_systems(Last, report_propagation)
             // The reveal's shown set (pipeline-warmup.md W4b3): resident meshes near the focus.
             .configure_sets(PostUpdate, ResidentScan.after(bevy_transform::TransformSystems::Propagate))
             .add_systems(PostUpdate, resident_warm::begin_resident_frame.before(ResidentScan))

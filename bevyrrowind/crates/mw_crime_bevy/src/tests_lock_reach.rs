@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bevy_asset::{AssetServer, UntypedHandle};
 use bevy_math::{DVec3, IVec3, Quat, Vec3};
-use mw_game_core::player::{ButtonEdges, InteractButtons};
+use mw_interaction_bevy::{ButtonEdges, InteractButtons};
 use mw_interaction_bevy::FurnitureDefs;
 use mw_interaction_bevy::index::FurnitureHook;
 use mw_player_bevy::{Focus, FocusHit, FocusRay, FocusTarget, PromptExtras, activatable};

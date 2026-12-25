@@ -11,6 +11,7 @@
 //!   rebinds every UI context (menu open included).
 //! - **Keybinds** ([`keybinds`]): [`UiRebinder`] captures an input for a keymap slot from this
 //!   frame's keys, buttons and sticks; UI actions stay quiet while it runs.
+//! - **A game's own keys** ([`game_keys`]): opening a list, saving quickly, beside an open window.
 //! - **Navigation** ([`nav`]): Bevy's `AutoDirectionalNavigator`, kept to the input target's
 //!   screen by moving the `AutoDirectionalNavigation` marker onto its [`UiFocusable`]s only
 //!   (Bevy's navigation is layer-agnostic), held directions repeat; confirm triggers
@@ -24,6 +25,7 @@
 //! - **Pages** ([`page`]): any screen on a flat rectangle in the world, with the mouse on it.
 //! - **Settings** ([`settings`]): [`SettingChanged`] for every effective store change, and
 //!   `Machine` settings in a per-machine file ([`load_machine_settings`]).
+//! - **Tunable rows** ([`tunable_rows`]): a `ui.setting` row named after a tunable sets it.
 //! - **Profile** ([`profile`]): [`insert_from_profile`] builds registry, settings, strings and
 //!   bindings from an `sf_mods` profile; changes are saved back when the player leaves the menus.
 //!
@@ -42,6 +44,7 @@ pub mod actions;
 pub mod device;
 pub mod display;
 pub mod font_fallback;
+pub mod game_keys;
 pub mod hud_layout;
 pub mod interface_size;
 pub mod keybinds;
@@ -57,6 +60,7 @@ pub mod scroll;
 pub mod settings;
 pub mod text_measure;
 pub mod text_size;
+pub mod tunable_rows;
 
 #[cfg(test)]
 mod tests;
@@ -76,6 +80,8 @@ mod tests_settings;
 mod tests_text;
 #[cfg(test)]
 mod tests_text_size;
+#[cfg(test)]
+mod tests_tunable_rows;
 
 use bevy_app::{App, Last, Plugin, PostUpdate, PreUpdate, Update};
 use bevy_ecs::prelude::*;
@@ -92,10 +98,11 @@ use sf_ui::{
 
 pub use actions::UiActionTag;
 pub use actions::{
-    HUD_SCOPE, UiAction, UiBindings, UiKeymap, is_vertical_axis, keymap_bindings, press_condition,
+    HUD_SCOPE, UiAction, UiBindings, UiKeymap, bind_action, bind_inputs, is_vertical_axis, keymap_bindings, press_condition,
     ui_keymap,
 };
 pub use font_fallback::{FallbackFontPlugin, FallbackFonts};
+pub use game_keys::{GameKeys, Spare};
 pub use device::{Device, GamepadFamily, Glyph, InputMode, PadFamily, glyph};
 pub use keybinds::{UiRebindEvent, UiRebinder, ui_input_open};
 pub use nav::{NavRepeat, UiDefaultFocus, UiFocusable, UiNavEvent, UiOwnsFocus, held_direction};
@@ -129,6 +136,7 @@ pub use bevy_window::FileDragAndDrop;
 pub use hud_layout::{HudBoxes, HudLayout, HudLayoutPlugin, HudPart, HudPlaceSystems, HudShaped};
 pub use interface_size::InterfaceLimits;
 pub use text_size::UiTextSizeSystems;
+pub use tunable_rows::{IgnoreKeptOptions, TunableRowsPlugin, keep_tunable_rows};
 pub use text_measure::{
     DOC_LINE_BREAK, ImageResolver, MeasureCache, MeasureScale, ParleyMeasure, RichImages,
     RichTextMeasure, RichTextTheme, SheetFont, SheetFonts, SheetProbe, image_logical_size, justify,

@@ -1,9 +1,11 @@
-//! Objects to use: which of them the player faces, the key, and the prompt for the HUD. What a use does is the engine's
+//! Objects to use: which of them the player faces, the keys, and the prompt for the HUD. What a use does is the engine's
 //! (`sf_interaction_bevy`); which objects there are is the level's `interact` and `records/objects.ron`.
 
+use bevy::app::RunFixedMainLoop;
 use bevy::prelude::*;
+use bevy_enhanced_input::prelude::ContextActivity;
 use sf_action::ActionClass;
-use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, PlayerControls};
 use sf_controller::ProbeQuery;
 use sf_coords::WorldPos;
 use sf_ids::PlayerKey;
@@ -11,21 +13,23 @@ use sf_interaction_bevy::aim::{Facing, by_facing};
 use sf_interaction_bevy::sf_interaction::data::Vocabulary;
 use sf_interaction_bevy::sf_interaction::{Button, Frame, GestureInput, LightState, UserKey};
 use sf_interaction_bevy::{
-    ActivateCommand, ActivationSystems, Door, DoorRest, Doors, FocusCandidates, InteractInput, InteractionData, InteractionPlugin, InteractionSettings, InteractionSystems,
-    InteractionUser, LightRest, Lights, PlayerFocus, rebuild_interaction_data,
+    ActivateCommand, ActivationSystems, Door, DoorRest, Doors, FocusCandidates, FocusState, InteractInput, InteractionData, InteractionPlugin, InteractionSettings, InteractionSystems,
+    InteractionUser, LightRest, Lights, ObjectStatesRest, PlayerFocus, rebuild_interaction_data,
 };
+use sf_death_bevy::Dead;
 use sf_level::{Level, Shape};
-use sf_physics::{BodyId, Layer};
+use sf_physics::{BodyId, Layer, PhysicsWorld};
 use sf_physics_bevy::Physics;
+use sf_player_bevy::{InteractButtons, InteractLatch, InteractListOpen};
 use sf_records::RecordId;
 use sf_script_bevy::{PLAYER, ScriptsPlugin};
 use sf_ui_bevy::UiLocalizer;
-use sf_ui_screens::{HudView, ScreenSystems, UsePrompt};
+use sf_ui_screens::{HudView, ScreenSystems, SecondaryPrompt, UsePrompt};
 use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 
 use crate::items::{Belongings, Items, puts_down};
-use crate::{Content, Feel, controls};
+use crate::{Content, Feel, Player, controls};
 
 /// The state tag the engine keeps on a light that is on; records test it in `requires`.
 const LIT: &str = "lit"; // content: code (the engine's light state)
@@ -41,6 +45,8 @@ pub(crate) struct Usable {
     min: Vec3,
     max: Vec3,
     pub body: Option<BodyId>,
+    /// A prop, whose body moves: how far the body's middle is above its foot.
+    lift: Option<f32>,
     /// The item it is, if it is one.
     pub item: Option<RecordId>,
     /// What the prompt calls it: a key of `l10n/`, or the words themselves.
@@ -51,7 +57,13 @@ impl Usable {
     pub fn new(object: Option<usize>, placement: PlacementId, frame: Frame, shape: &Shape) -> Self {
         let vertices = shape.mesh().positions;
         let corner = |pick: fn(Vec3, Vec3) -> Vec3| vertices.iter().map(|p| Vec3::from(*p)).reduce(pick).unwrap_or_default();
-        Self { object, placement, frame, min: corner(Vec3::min), max: corner(Vec3::max), body: None, item: None, name: None }
+        Self { object, placement, frame, min: corner(Vec3::min), max: corner(Vec3::max), body: None, lift: None, item: None, name: None }
+    }
+
+    /// Where it is now.
+    fn place(&self, world: Option<&PhysicsWorld>) -> Frame {
+        let body = || Some((world?.pose(self.body?)?, self.lift?));
+        body().map_or(self.frame, |(pose, lift)| Frame { translation: WorldPos::ORIGIN.delta_f32(pose.pos) - pose.rotation * (Vec3::Y * lift), rotation: pose.rotation })
     }
 }
 
@@ -64,9 +76,10 @@ impl Usables {
         Self(named.zip(sf_level_bevy::points::points(level)).map(|((i, object), p)| Usable::new(Some(i), p.placement, p.object, &object.shape)).collect())
     }
 
-    pub fn set_body(&mut self, object: usize, body: BodyId) {
+    /// `lift`: of a prop ([`Usable`]).
+    pub fn set_body(&mut self, object: usize, body: BodyId, lift: Option<f32>) {
         if let Some(u) = self.0.iter_mut().find(|u| u.object == Some(object)) {
-            u.body = Some(body);
+            (u.body, u.lift) = (Some(body), lift);
         }
     }
 }
@@ -86,18 +99,38 @@ pub(crate) fn add(app: &mut App, content: &Content) {
     sf_level_bevy::points::add(app, &content.level);
     app.insert_resource(Usables::new(&content.level))
         .init_resource::<HudView>()
+        .init_resource::<InteractLatch>()
+        .add_systems(RunFixedMainLoop, latch.in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop))
         .add_systems(FixedUpdate, aim.after(ActionSystems::Move).before(InteractionSystems::Focus))
-        .add_systems(FixedUpdate, press.after(InteractionSystems::Focus).before(InteractionSystems::Activate))
+        .add_systems(FixedUpdate, (list_open, press).after(InteractionSystems::Focus).before(InteractionSystems::Activate))
         .add_systems(Update, prompt.after(ActivationSystems::Default).after(crate::items::lay).before(ScreenSystems::Sync));
 }
 
-/// Lights and doors as their records have them at the start.
-pub(crate) fn rest(lights: Res<Lights>, doors: Res<Doors>, mut lit: MessageWriter<LightRest>, mut shut: MessageWriter<DoorRest>) {
+/// Lights and doors as their records have them at the start, and no object in a state its uses gave it.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn rest(usables: Res<Usables>, mut states: MessageWriter<ObjectStatesRest>, lights: Res<Lights>, doors: Res<Doors>, mut lit: MessageWriter<LightRest>, mut shut: MessageWriter<DoorRest>) {
+    states.write_batch(usables.0.iter().map(|u| ObjectStatesRest { placement: u.placement, bytes: Vec::new() }));
     lit.write_batch(lights.iter().map(|(placement, l)| LightRest { placement, lit: LightState::initial(&l.light).lit }));
     shut.write_batch(doors.iter().map(|(placement, _)| DoorRest { placement, open: false, sign: 1 }));
 }
 
-/// What each player faces within reach, and their key: the engine's focus picks among them.
+/// The keys of this frame, for its fixed ticks; none while the player's body hears none.
+fn latch(
+    buttons: Res<InteractButtons>,
+    settings: Res<InteractionSettings>,
+    time: Res<Time>,
+    players: Query<&ContextActivity<PlayerControls>, (With<Player>, Without<Dead>)>,
+    mut latch: ResMut<InteractLatch>,
+) {
+    latch.gather(&buttons, players.iter().any(|a| **a), &settings.0, time.delta_secs());
+}
+
+/// The list's keys are live while it is open.
+fn list_open(focus: Res<PlayerFocus>, users: Query<&InteractionUser, With<Player>>, mut open: ResMut<InteractListOpen>) {
+    open.set_if_neq(InteractListOpen(users.iter().any(|u| focus.get(u.user).is_some_and(FocusState::list_open))));
+}
+
+/// What the player faces within reach, and the keys: the engine's focus picks among them.
 #[allow(clippy::too_many_arguments)] // system parameters
 fn aim(
     feel: Res<Feel>,
@@ -106,11 +139,13 @@ fn aim(
     doors: Res<Doors>,
     active: Res<ActiveWorldspace>,
     physics: Res<Physics>,
-    players: Query<(&ActionCharacter, &ActionBody, &InteractionUser)>,
+    players: Query<(&ActionCharacter, &ActionBody, &InteractionUser), With<Player>>,
+    mut latch: ResMut<InteractLatch>,
     mut candidates: MessageWriter<FocusCandidates>,
     mut keys: MessageWriter<InteractInput>,
 ) {
     let world = active.0.as_ref().and_then(|ws| physics.world(ws));
+    let keys_now = latch.take();
     for (character, body, user) in &players {
         let chest = body.loco.position.offset(Vec3::Y * (0.5 * feel.height));
         // Nothing solid but the object itself stands between.
@@ -128,25 +163,26 @@ fn aim(
             reach: feel.use_reach,
             angle: feel.use_angle.to_radians(),
         };
+        // The use key is one of the character's own actions, so whoever writes its commands (a playtest) uses things too.
         let command = &character.command;
-        let key = Button {
+        let use_btn = Button {
             down: command.held(ActionClass::Interact),
             pressed: command.buttons.pressed.contains(ActionClass::Interact),
             released: command.released(ActionClass::Interact),
         };
+        let input = GestureInput { use_btn, ..keys_now };
         let faced = usables.0.iter().filter_map(|u| {
-            // A door is where its leaf is.
-            let place = doors.get(u.placement).map_or(u.frame, Door::leaf);
+            // A door is where its leaf is, a prop where it was pushed.
+            let place = doors.get(u.placement).map_or_else(|| u.place(world), Door::leaf);
             by_facing(&who, &place, u.min, u.max).filter(|(_, at)| seen(u, *at)).map(|(s, _)| (u.placement, s))
         });
         candidates.write(FocusCandidates {
             player: user.user,
             candidates: faced.collect(),
-            held: key.down,
+            held: input.use_btn.down,
             priority: settings.0.priority_player,
             tags: user.tags.clone(),
         });
-        let input = GestureInput { use_btn: key, ..GestureInput::default() };
         keys.write(InteractInput { player: user.user, input, class_verb: None, class_second: None });
     }
 }
@@ -168,20 +204,30 @@ fn prompt(
 ) {
     let called = |name: &String| strings.0.text(name).unwrap_or_else(|| name.clone());
     let prompt = users.iter().find_map(|u| {
+        let mut more = UsePrompt::default();
         let (verb, target) = if puts_down(&focus, u, &has) {
             (strings.0.text("put-down")?, has.held().and_then(|s| items.0.get(&s.item)).map(|i| called(&i.name)))
         } else {
             let state = focus.get(u.user)?;
-            let choice = state.verbs().get(state.slots().primary?)?;
             let words = data.vocabulary();
-            let key = format!("verb-{}", words.verb_name(choice.verb)?);
-            let verb = strings.0.text(&key).or_else(|| words.label(choice.verb).map(str::to_owned))?;
+            let word = |i: usize| {
+                let verb = state.verbs().get(i)?.verb;
+                strings.0.text(&format!("verb-{}", words.verb_name(verb)?)).or_else(|| words.label(verb).map(str::to_owned))
+            };
+            let slots = state.slots();
+            let verb = word(slots.primary?)?;
+            more.secondary = slots.secondary.and_then(word).map(|verb| SecondaryPrompt { verb, action: controls::second_action(), commit: slots.secondary_commit });
+            more.commit_progress = state.commit_progress();
+            if state.list_open() {
+                more.rows = (0..state.verbs().len()).map(|i| word(i).unwrap_or_else(|| "?".into())).collect();
+                more.highlight = state.highlight();
+            }
             // Just taken away: the focus hears of it with the next tick.
             let target = usables.0.iter().find(|u| Some(u.placement) == state.target())?;
             (verb, target.name.as_ref().map(called))
         };
         // The action layer has no say here: a press always reaches `press`.
-        Some(UsePrompt { verb, target, ready: true, action: Some(controls::use_action()), ..UsePrompt::default() })
+        Some(UsePrompt { verb, target, ready: true, action: Some(controls::use_action()), ..more })
     });
     if hud.prompt != prompt {
         hud.prompt = prompt;

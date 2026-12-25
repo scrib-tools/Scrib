@@ -32,7 +32,7 @@
 //!   over the menu (`mw_saves_bevy::menu`; its Back pops it, back to the menu), whose Load
 //!   choices come back as `LoadChosen` while the front end holds `DeferLoads`. New game closes the
 //!   menu and play begins; Options opens the options screen on top as the pause menu does
-//!   ([`crate::pause_menu::open_options`]); Quit asks (the screen), then exits.
+//!   ([`open_options`]); Quit asks (the screen), then exits.
 //!   Labels come from the builtin mod's Fluent file (`main-menu-<id>`).
 //! - **Backdrop**: `menu_backdrop.rs`.
 
@@ -50,7 +50,8 @@ use crate::menu_saves::{MenuSaves, Offer, follow_saves};
 use crate::phase::LoadingSave;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_ui::MainMenuLook;
-use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot, UiSettingsStore};
+use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui_screens::open_options::open_options;
 use sf_ui_screens::{MainMenuEntry, MainMenuEvent, MainMenuImages, MainMenuModel, MainMenuScreen, SaveLoadMode, ScreenSystems};
 use sf_vfs::{Vfs, VfsPath};
 
@@ -309,9 +310,6 @@ fn host_main_menu(
     mut commands: Commands,
     mut choices: MessageReader<MainMenuEvent>,
     mut stack: ResMut<ScreenStackRes>,
-    registry: Res<UiRegistryRes>,
-    store: Option<Res<UiSettingsStore>>,
-    localizer: Option<Res<UiLocalizer>>,
     (mut verify, mut pending): (MessageWriter<VerifyRequest>, ResMut<ContinuePending>),
     mut phase: ResMut<NextState<AppPhase>>,
     stats: Option<Res<MwStats>>,
@@ -336,7 +334,7 @@ fn host_main_menu(
                 info!("main menu: load (the save list over the menu)");
                 open_saves.write(OpenSaveLoad(SaveLoadMode::Load));
             }
-            OPTIONS => crate::pause_menu::open_options(&mut commands, &mut stack, &registry, store.as_deref(), localizer.as_deref(), sf_ui::PHASE_FRONTEND),
+            OPTIONS => commands.run_system_cached_with(open_options, sf_ui::PHASE_FRONTEND),
             QUIT => {
                 info!("main menu: quit");
                 exit.write(AppExit::Success);

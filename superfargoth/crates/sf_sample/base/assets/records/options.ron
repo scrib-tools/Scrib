@@ -1,0 +1,22 @@
+// The rows of the options screen. A row's id is the name of a tunable, which it sets while one plays; one more option is one
+// more row and its words in l10n. `default` is only shown for what tunables.ron leaves alone: the row starts at the tunable's
+// value in force. A row whose tunable this game does not have is left out.
+[
+  define(kind: "ui.setting", id: "sample.camera.mouse_rad", value: (
+    label: "set-mouse", description: Some("set-mouse-desc"), page: Some("gameplay"), group: Some("camera"),
+    kind: Float(default: 0.0025, min: 0.0005, max: 0.01, step: Some(0.0005)),
+  )),
+  define(kind: "ui.setting", id: "sample.camera.stick_radps", value: (
+    label: "set-stick", description: Some("set-stick-desc"), page: Some("gameplay"), group: Some("camera"),
+    kind: Float(default: 2.6, min: 0.4, max: 8.0, step: Some(0.2)),
+  )),
+  define(kind: "ui.setting", id: "sample.camera.distance_m", value: (
+    label: "set-distance", description: Some("set-distance-desc"), page: Some("gameplay"), group: Some("camera"),
+    kind: Float(default: 3.5, min: 1.5, max: 8.0, step: Some(0.5)),
+  )),
+  // The engine's own (`sf_save_bevy`): there only where the game has a place for its saves.
+  define(kind: "ui.setting", id: "save.on_exit", value: (
+    label: "set-save-on-exit", description: Some("set-save-on-exit-desc"), page: Some("gameplay"), group: Some("saving"),
+    kind: Bool(default: true),
+  )),
+]

@@ -283,12 +283,12 @@ impl OptionRow {
                     ValueFormat::Percent => format!("{}%", (v * 100.0).round()),
                     ValueFormat::Raw if unit_range => format!("{}%", (v * 100.0).round()),
                     format => {
-                        // As many decimals as the step has (0.25: two), at most three.
-                        let decimals = [1.0, 10.0, 100.0]
+                        // As many decimals as the step has (0.25: two), at most five; three for a step like 1/3.
+                        let decimals = [1.0, 10.0, 100.0, 1e3, 1e4, 1e5]
                             .iter()
                             .position(|scale| {
                                 let scaled = step * scale;
-                                (scaled - scaled.round()).abs() < 1e-6
+                                scaled > 0.5 && (scaled - scaled.round()).abs() < 1e-6
                             })
                             .unwrap_or(3);
                         suffixed(format!("{v:.decimals$}"), format)

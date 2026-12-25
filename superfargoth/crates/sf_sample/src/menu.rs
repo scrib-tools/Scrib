@@ -1,4 +1,5 @@
-//! The main menu, the pause menu and the list of saves: the engine's screens (`sf_ui_screens`) and phases (`sf_app_bevy`). In
+//! The main menu, what is the sample's of the pause menu (its host is `sf_menu_bevy::pause`, its entries `records/ui.ron`) and the
+//! list of saves: the engine's screens (`sf_ui_screens`) and phases (`sf_app_bevy`). In
 //! `Frontend` the level stands still behind the menu and nothing can be saved; a new game or a finished load is `InGame`. A new
 //! game is the engine's baseline (`sf_save_bevy::baseline`): what the sections held at the start, applied as a load.
 
@@ -9,15 +10,18 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::{NextState, OnEnter, in_state};
+use sf_death_bevy::PlayerDeath;
+use sf_menu_bevy::pause::{PauseMenu, PauseMenuSystems};
 use sf_save_bevy::sf_save::{SaveReason, SlotEntry, list_worlds, newest_first};
 use sf_save_bevy::{
-    LeaveEvent, LeaveRequest, LeaveTo, LoadDone, LoadRequest, LoadSource, SaveConfig, SaveGate, SaveIdentity, SaveRequest, SaveSession, SaveStorage, VerifyDone, VerifyRequest,
-    abandon_session, apply_baseline, leaving_saves,
+    LoadDone, LoadRequest, LoadSource, SaveConfig, SaveGate, SaveIdentity, SaveRequest, SaveSession, SaveStorage, VerifyDone, VerifyRequest,
+    abandon_session, apply_baseline,
 };
-use sf_ui::{FluentArgs, Layer};
-use sf_ui_bevy::{ScreenStackRes, Toasts, UiAction, UiActionEvent, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui::{FluentArgs, Layer, PHASE_FRONTEND};
+use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui_screens::open_options::open_options;
 use sf_ui_screens::{
-    MainMenuEntry, MainMenuEvent, MainMenuModel, MainMenuScreen, PauseChoice, PauseEntry, PauseMenuEvent, PauseMenuModel, PauseMenuScreen, SaveEntryView, SaveLoadChoice,
+    MainMenuEntry, MainMenuEvent, MainMenuModel, MainMenuScreen, PauseChoice, PauseMenuEvent, PauseMenuScreen, SaveEntryView, SaveLoadChoice,
     SaveLoadEvent, SaveLoadMode, SaveLoadModel, SaveLoadScreen, ScreenLabels, ScreenSystems,
 };
 
@@ -28,13 +32,13 @@ use crate::{people, usable};
 
 /// The records of the screens this module fills.
 const MAIN: &str = "main_menu"; // content: code (the screen this module fills)
-const PAUSE: &str = "pause"; // content: code (the screen this module fills)
 const SAVES: &str = "saveload"; // content: code (the screen this module fills)
 
 /// The main menu's entries; their words are `menu-<entry>`.
 const CONTINUE: &str = "continue"; // content: code (the entry this module carries out)
 const NEW: &str = "new"; // content: code (as above)
 const LOAD: &str = "load"; // content: code (as above)
+const OPTIONS: &str = "options"; // content: code (as above)
 const QUIT: &str = "quit"; // content: code (as above)
 
 /// The newest save of any playthrough that loads.
@@ -46,16 +50,19 @@ const NO_GAME: &str = "no game is running";
 /// Needs the engine's screens and phases.
 pub(crate) fn add(app: &mut App) {
     // Without saves there is no main menu, but a pause.
-    app.add_message::<LoadRequest>().add_message::<SaveRequest>().add_message::<LeaveRequest>().add_message::<VerifyRequest>();
-    app.add_systems(Startup, words).add_systems(Update, (pause.run_if(alive), paused).chain().before(ScreenSystems::Spawn).run_if(in_state(AppPhase::InGame)));
+    app.add_message::<LoadRequest>().add_message::<SaveRequest>().add_message::<VerifyRequest>();
+    let menu = PauseMenu { hud: HUD, keep_hud: false, hud_layout: None };
+    sf_menu_bevy::pause::add(app, menu, may_pause, || false);
+    app.add_systems(Startup, words).add_systems(Update, (offered.in_set(PauseMenuSystems::Offer), paused.in_set(PauseMenuSystems::Answer)));
     if !app.world().contains_resource::<SaveSession>() {
         return;
     }
+    // Until one begins: the window can be closed behind the loading screen too, and nothing is saved then.
+    app.world_mut().resource_mut::<SaveGate>().end_game(NO_GAME);
     app.add_systems(OnEnter(AppPhase::Frontend), front_end)
         .add_systems(OnEnter(AppPhase::InGame), |mut gate: ResMut<SaveGate>| gate.start_game(NO_GAME))
         .add_systems(Update, (chosen, offer, begin).before(ScreenSystems::Spawn).run_if(in_state(AppPhase::Frontend)))
-        .add_systems(Update, (picked, leave).before(ScreenSystems::Spawn))
-        .add_systems(Update, questions.before(ScreenSystems::Spawn).run_if(any_with_component::<PauseMenuScreen>));
+        .add_systems(Update, picked.before(ScreenSystems::Spawn));
 }
 
 fn words(strings: Res<UiLocalizer>, mut labels: ResMut<ScreenLabels>) {
@@ -66,6 +73,7 @@ fn words(strings: Res<UiLocalizer>, mut labels: ResMut<ScreenLabels>) {
         (&mut l.resume, "pause-resume"),
         (&mut l.pause_save, "pause-save"),
         (&mut l.pause_load, "menu-load"),
+        (&mut l.options, "menu-options"),
         (&mut l.main_menu, "pause-main-menu"),
         (&mut l.quit, "menu-quit"),
         (&mut l.load_title, "menu-load"),
@@ -162,7 +170,7 @@ fn front_end(mut screens: Screens, mut gate: ResMut<SaveGate>, mut verify: Messa
 /// Continue is there with a save that loads, Load with any.
 fn offer(mut done: MessageReader<VerifyDone>, folder: Folder, mut menus: Query<&mut MainMenuScreen>) {
     let Some(loads) = done.read().filter(|d| d.source == NEWEST).last().map(|d| d.result.is_ok()) else { return };
-    let there = [(CONTINUE, loads), (NEW, true), (LOAD, !folder.saves().is_empty()), (QUIT, true)];
+    let there = [(CONTINUE, loads), (NEW, true), (LOAD, !folder.saves().is_empty()), (OPTIONS, true), (QUIT, true)];
     let entries = there.into_iter().filter(|(_, there)| *there).map(|(id, _)| MainMenuEntry::new(id, folder.words(&format!("menu-{id}"))));
     let model = MainMenuModel { title_text: folder.words("menu-title"), ..MainMenuModel::new(entries).with_quit(QUIT) };
     for mut menu in menus.iter_mut().filter(|m| m.model != model) {
@@ -177,6 +185,7 @@ fn chosen(mut choices: MessageReader<MainMenuEvent>, mut screens: Screens, folde
             CONTINUE => _ = loads.write(LoadRequest(NEWEST)),
             NEW => screens.commands.queue(new_game),
             LOAD => screens.open(SAVES, saves(&folder)),
+            OPTIONS => screens.commands.run_system_cached_with(open_options, PHASE_FRONTEND),
             QUIT => _ = exit.write(AppExit::Success),
             other => warn!("main menu: no entry {other}"),
         }
@@ -214,44 +223,26 @@ fn begin(mut done: MessageReader<LoadDone>, mut phase: ResMut<NextState<AppPhase
     }
 }
 
-/// The engine hands the key to the topmost screen: it is the HUD's while no window is open.
-fn pause(mut actions: MessageReader<UiActionEvent>, saves: Option<Res<SaveSession>>, mut screens: Screens) {
-    if !actions.read().any(|a| a.action == UiAction::OpenMenu && a.screen.as_str() == HUD) || screens.stack.0.top(Layer::Menu).is_some() {
-        return;
-    }
-    let all = [PauseChoice::Resume, PauseChoice::Save, PauseChoice::Load, PauseChoice::MainMenu, PauseChoice::Quit];
-    let needs_none = |c: &PauseChoice| matches!(c, PauseChoice::Resume | PauseChoice::Quit);
-    let entries = all.into_iter().filter(|c| saves.is_some() || needs_none(c)).map(PauseEntry::new).collect();
-    screens.open(PAUSE, PauseMenuScreen::new(PauseMenuModel { entries }));
+/// The dead cannot pause: their screen comes in a moment.
+fn may_pause(In(pressed): In<bool>, death: Res<PlayerDeath>) -> bool {
+    pressed && alive(death)
 }
 
-fn paused(
-    mut choices: MessageReader<PauseMenuEvent>,
-    saves_there: Option<Res<SaveSession>>,
-    mut commands: Commands,
-    mut save: MessageWriter<SaveRequest>,
-    mut leave: MessageWriter<LeaveRequest>,
-    mut exit: MessageWriter<AppExit>,
-) {
-    for event in choices.read() {
-        match event.choice {
-            PauseChoice::Save => _ = save.write(SaveRequest::slot(SaveReason::Manual)),
-            PauseChoice::Load => commands.run_system_cached(|mut screens: Screens, folder: Folder| screens.open(SAVES, saves(&folder))),
-            PauseChoice::MainMenu => _ = leave.write(LeaveRequest(LeaveTo::FrontEnd)),
-            PauseChoice::Quit if saves_there.is_some() => _ = leave.write(LeaveRequest(LeaveTo::Desktop)),
-            PauseChoice::Quit => _ = exit.write(AppExit::Success),
-            // Resume has closed the menu; the others are not listed.
-            _ => {}
+/// Without saves only what needs none.
+fn offered(saves: Option<Res<SaveSession>>, mut opened: Query<&mut PauseMenuScreen, Added<PauseMenuScreen>>) {
+    if saves.is_none() {
+        for mut menu in &mut opened {
+            menu.model.entries.retain(|e| !matches!(e.choice, PauseChoice::Save | PauseChoice::Load | PauseChoice::MainMenu));
         }
     }
 }
 
-/// The engine has saved the game that is left, or says why not.
-fn leave(mut events: MessageReader<LeaveEvent>, mut phase: ResMut<NextState<AppPhase>>, strings: Res<UiLocalizer>, mut toasts: ResMut<Toasts>) {
-    for event in events.read() {
-        match event {
-            LeaveEvent::Go { to: LeaveTo::FrontEnd, .. } => phase.set(AppPhase::Frontend),
-            LeaveEvent::Failed { .. } => _ = toasts.push(strings.0.text("leave-again").unwrap_or_default()),
+/// The entries that are not the engine's.
+fn paused(mut choices: MessageReader<PauseMenuEvent>, mut commands: Commands, mut save: MessageWriter<SaveRequest>) {
+    for event in choices.read() {
+        match event.choice {
+            PauseChoice::Save => _ = save.write(SaveRequest::slot(SaveReason::Manual)),
+            PauseChoice::Load => commands.run_system_cached(|mut screens: Screens, folder: Folder| screens.open(SAVES, saves(&folder))),
             _ => {}
         }
     }
@@ -279,15 +270,5 @@ fn picked(
             }
             _ => {}
         }
-    }
-}
-
-/// What leaving does with the game: it is saved (`save.on_exit`), or not.
-fn questions(world: &mut World) {
-    let key = if leaving_saves(world) { "pause-leave-saves" } else { "pause-leave-loses" };
-    let Some(words) = world.resource::<UiLocalizer>().0.text(key) else { return };
-    let mut labels = world.resource_mut::<ScreenLabels>();
-    if labels.confirm_quit != words {
-        (labels.confirm_main_menu, labels.confirm_quit) = (words.clone(), words);
     }
 }
