@@ -150,11 +150,17 @@ set-vsync-desc = Keeps the picture from tearing. Off reacts a little faster.
 
 ## The gameplay page (sf_combat_bevy settings.rs, C28c / C30a): difficulty, assists, the enemy bars.
 set-page-gameplay = Gameplay
-set-combat-difficulty = Difficulty
+set-combat-rules = Combat rules
+set-combat-rules-morrowind = Morrowind
+set-combat-rules-modern = Modern
+set-combat-rules-desc = Morrowind counts damage as the original did, but a blow that touches always lands; Modern counts it in a newer way.
+set-damage-slider = Damage difficulty
+set-damage-slider-desc = Higher: enemies hurt you more and you hurt them less.
+set-combat-difficulty = Enemy attacks
 set-combat-difficulty-story = Story
 set-combat-difficulty-normal = Normal
 set-combat-difficulty-hard = Hard
-set-combat-difficulty-desc = How hard enemies hit and how fast they strike.
+set-combat-difficulty-desc = How many enemies attack at once and how fast; with Modern combat rules also how much blows hurt.
 set-combat-assist-slow-windups = Slower enemy attacks
 set-combat-assist-slow-windups-desc = You get more time to see a blow coming.
 set-combat-assist-wide-parry = Easier parrying

@@ -6178,6 +6178,7 @@ dependencies = [
  "mw_game_core",
  "mw_graphs",
  "mw_interaction",
+ "mw_stats",
  "mw_testkit",
  "mw_walkers_bevy",
  "mw_world",
