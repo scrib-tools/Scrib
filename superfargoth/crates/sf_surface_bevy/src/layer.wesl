@@ -82,6 +82,9 @@ struct SurfaceUniform {
     /// y pixel size where the relief is too fine to draw its waterline (m), z the share of the wetness
     /// film terrain keeps above the water.
     puddle: vec4<f32>,
+    /// The fine ring of shaped prints (`prints.rs`), as `trail` and `trail_cells`; all 0: none near.
+    print: vec4<f32>,
+    print_cells: vec4<i32>,
 }
 
 const FLAG_WET: u32 = 1u;
@@ -648,6 +651,73 @@ struct SurfaceTrail {
     ring: f32,
 }
 
+/// The fine ring of shaped prints around a pixel (foot-shapes.md): R depression, G lip, B cover
+/// left at the bottom (m) at the pixel and one fine texel to each side, `ceiling` the coarse ring's
+/// B there (x at the pixel, then +X, -X, +Z, -Z), `weight` how far it takes the coarse print's
+/// place (0: not read).
+struct SurfacePrint {
+    c: vec3<f32>,
+    px: vec3<f32>,
+    nx: vec3<f32>,
+    pz: vec3<f32>,
+    nz: vec3<f32>,
+    ceiling: f32,
+    ceiling_x: vec2<f32>,
+    ceiling_z: vec2<f32>,
+    texel: f32,
+    weight: f32,
+}
+
+/// `sf_surface::print::ZONE_GAIN`.
+const PRINT_ZONE_GAIN: f32 = 4.0;
+/// `sf_surface::print::PRINT_OPAQUE_M`, `PRINT_MAX_SLOPE`.
+const PRINT_OPAQUE_M: f32 = 0.02;
+const PRINT_MAX_SLOPE: f32 = 2.0;
+
+/// The fine ring at `p`, faded out over the last metres before its edge and where a pixel is wider
+/// than its texels. `t` gets the ring depth where only the fine ring has a print.
+fn surface_print_of(prints: texture_2d<f32>, samp: sampler, u: SurfaceUniform, p: vec3<f32>, footprint: f32, t: ptr<function, SurfaceTrail>) -> SurfacePrint {
+    var f: SurfacePrint;
+    f.texel = 1.0 / max(u.print.z, 1e-6);
+    let l = surface_ring_lookup(u.print, u.print_cells, p.xz);
+    let near = l.z * (1.0 - smoothstep(f.texel, 4.0 * f.texel, footprint));
+    if near <= 0.0 {
+        return f;
+    }
+    let c = textureSampleLevel(prints, samp, l.xy, 0.0);
+    if c.w <= 0.0 {
+        return f;
+    }
+    f.weight = near * saturate(c.w * PRINT_ZONE_GAIN);
+    let uv = 1.0 / f32(u.print_cells.z);
+    f.c = c.xyz;
+    f.px = textureSampleLevel(prints, samp, l.xy + vec2(uv, 0.0), 0.0).xyz;
+    f.nx = textureSampleLevel(prints, samp, l.xy - vec2(uv, 0.0), 0.0).xyz;
+    f.pz = textureSampleLevel(prints, samp, l.xy + vec2(0.0, uv), 0.0).xyz;
+    f.nz = textureSampleLevel(prints, samp, l.xy - vec2(0.0, uv), 0.0).xyz;
+    (*t).ring = u.trail.w;
+    // The coarse ceiling one fine texel away, between its own texels.
+    let s = f.texel / (*t).texel;
+    f.ceiling = (*t).c.z;
+    f.ceiling_x = mix(vec2((*t).c.z), vec2((*t).px.z, (*t).nx.z), s);
+    f.ceiling_z = mix(vec2((*t).c.z), vec2((*t).pz.z, (*t).nz.z), s);
+    return f;
+}
+
+/// The height the shading cuts a cover by under a shaped print `v` (R, G, B) and the coarse ring's
+/// deformer code `b` (`sf_surface::print::print_cut`): as `surface_trail_cut`, but the pattern's
+/// cover stays at the bottom, under the foot too.
+fn surface_print_cut(v: vec3<f32>, b: f32, d: f32, ring: f32, amount: f32) -> f32 {
+    let left = clamp(v.z, 0.0, d);
+    let under = surface_trail_ceiling(vec3(0.0, 0.0, b), ring) + left - d * saturate(amount);
+    return max(min(surface_trail_height(v, d, ring), under), left - d);
+}
+
+/// How much of the cover shows where a shaped print cut it by `cut` (`sf_surface::print::print_amount`).
+fn surface_print_amount(cut: f32, d: f32, amount: f32) -> f32 {
+    return max(saturate(amount + cut / d), amount * saturate((d + cut) / PRINT_OPAQUE_M));
+}
+
 /// Texels from the ring's first corner at render XZ `xz` (0..edge inside the ring).
 fn surface_trail_texel(u: SurfaceUniform, xz: vec2<f32>) -> vec2<f32> {
     return (xz - u.trail.xy) * u.trail.z;
@@ -867,6 +937,7 @@ fn surface_apply_cover(
     cover: texture_2d_array<f32>,
     cover_sampler: sampler,
     t: SurfaceTrail,
+    f: SurfacePrint,
 ) -> f32 {
     let look = surface_cover_sample(cover, cover_sampler, layer, uv0, c, s);
     let h = surface_cover_height(s.height, look.height, drift);
@@ -880,7 +951,17 @@ fn surface_apply_cover(
         let sx = (surface_trail_cut(t.px, d, t.ring, amount) - surface_trail_cut(t.nx, d, t.ring, amount)) / (2.0 * t.texel);
         let sz = (surface_trail_cut(t.pz, d, t.ring, amount) - surface_trail_cut(t.nz, d, t.ring, amount)) / (2.0 * t.texel);
         let fade = 1.0 - smoothstep(t.texel, 4.0 * t.texel, s.footprint);
-        let tg = -vec3(sx, 0.0, sz) * (fade * coverage);
+        var slope = vec2(sx, sz) * fade;
+        // A shaped print near the camera takes the oval's place (foot-shapes.md).
+        if f.weight > 0.0 {
+            let cut = surface_print_cut(f.c, f.ceiling, d, t.ring, amount);
+            cut_amount = mix(cut_amount, surface_print_amount(cut, d, amount), f.weight);
+            let fx = surface_print_cut(f.px, f.ceiling_x.x, d, t.ring, amount) - surface_print_cut(f.nx, f.ceiling_x.y, d, t.ring, amount);
+            let fz = surface_print_cut(f.pz, f.ceiling_z.x, d, t.ring, amount) - surface_print_cut(f.nz, f.ceiling_z.y, d, t.ring, amount);
+            let fine = vec2(fx, fz) / (2.0 * f.texel);
+            slope = mix(slope, fine * min(1.0, PRINT_MAX_SLOPE / max(length(fine), 1e-6)), f.weight);
+        }
+        let tg = -vec3(slope.x, 0.0, slope.y) * coverage;
         trail_g = tg - n_geo * dot(n_geo, tg);
     }
     let b = surface_cover_blend(cut_amount, h, layer.w);
@@ -919,6 +1000,7 @@ fn apply_surface_layer(
     cover: texture_2d_array<f32>,
     cover_sampler: sampler,
     trail: texture_2d<f32>,
+    prints: texture_2d<f32>,
 ) -> f32 {
     let flags = u.misc.x;
     let debug = u.misc.y;
@@ -1042,15 +1124,19 @@ fn apply_surface_layer(
         // Trails (W6a) on terrain only (W6b displaces terrain only; the ring is 2D, so the host
         // stamps only feet that stand on terrain).
         var t: SurfaceTrail;
+        var f: SurfacePrint;
         if s.surface_class == CLASS_TERRAIN && u.trail.w > 0.0 {
             t = surface_trail_of(trail, samp, u, s.world_pos);
+            if u.print.z > 0.0 {
+                f = surface_print_of(prints, samp, u, s.world_pos, s.footprint, &t);
+            }
         }
         if snow > 0.0 {
-            let b = surface_apply_cover(pbr, &gradient, s, u.snow_layer, u.cover_uv.xy, COVER_SNOW, snow, drift, n_geo, cover, cover_sampler, t);
+            let b = surface_apply_cover(pbr, &gradient, s, u.snow_layer, u.cover_uv.xy, COVER_SNOW, snow, drift, n_geo, cover, cover_sampler, t, f);
             porosity = mix(porosity, 1.0, b);
         }
         if ash > 0.0 {
-            let b = surface_apply_cover(pbr, &gradient, s, u.ash_layer, u.cover_uv.zw, COVER_ASH, ash, drift, n_geo, cover, cover_sampler, t);
+            let b = surface_apply_cover(pbr, &gradient, s, u.ash_layer, u.cover_uv.zw, COVER_ASH, ash, drift, n_geo, cover, cover_sampler, t, f);
             porosity = mix(porosity, 1.0, b);
         }
     }

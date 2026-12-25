@@ -1,5 +1,5 @@
 //! Render world: the uniform buffer, the samplers, and the view component of the vendored
-//! `bevy_pbr` patch "SW" (`bevy_pbr::SurfaceWeatherView`, mesh-view bindings 43-53 and 57). Each frame
+//! `bevy_pbr` patch "SW" (`bevy_pbr::SurfaceWeatherView`, mesh-view bindings 43-53, 57 and 58). Each frame
 //! the cameras marked [`SurfaceWeatherCamera`] get the component on their render-world view
 //! (once the textures are on the GPU); views that lost the mark lose it, and with it the
 //! `SURFACE_WEATHER` shader def (interiors pay nothing). Same shape as `sf_gi_bevy`'s
@@ -22,8 +22,9 @@ use bevy_render::texture::GpuImage;
 use bevy_render::{Extract, Render, RenderSystems};
 
 use crate::exposure::ExposureGpu;
+use crate::prints::PrintGpu;
 use crate::sky_visibility::SkyGpu;
-use crate::uniform::{U_CANOPY, U_FAR_CANOPY, U_FAR_SHELTER, U_SHELTER, U_SKY};
+use crate::uniform::{U_CANOPY, U_FAR_CANOPY, U_FAR_SHELTER, U_PRINT, U_PRINT_CELLS, U_SHELTER, U_SKY};
 use crate::{SurfaceGpu, SurfaceSettings, SurfaceUniform, SurfaceWeatherCamera, U_SLOTS, cells, trail::TrailGpu};
 
 pub(crate) fn build(render_app: &mut SubApp) {
@@ -103,7 +104,7 @@ pub(crate) fn extract_view(
     settings: Extract<Res<SurfaceSettings>>,
     images: Res<RenderAssets<GpuImage>>,
     trail: Option<Res<TrailGpu>>,
-    (exposure, sky): (Option<Res<ExposureGpu>>, Option<Res<SkyGpu>>),
+    (exposure, sky, prints): (Option<Res<ExposureGpu>>, Option<Res<SkyGpu>>, Option<Res<PrintGpu>>),
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     mut state: Local<Option<ViewState>>,
@@ -125,12 +126,16 @@ pub(crate) fn extract_view(
     if !sky.as_deref().is_some_and(SkyGpu::active) {
         slots[U_SKY] = [0; 4];
     }
+    if !prints.as_deref().is_some_and(PrintGpu::ready) {
+        slots[U_PRINT] = [0; 4];
+        slots[U_PRINT_CELLS] = [0; 4];
+    }
     if state.written != Some(slots) {
         let bytes: Vec<u8> = slots.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
         queue.write_buffer(&state.uniform, 0, &bytes);
         state.written = Some(slots);
     }
-    let bindings = gpu.as_deref().zip(trail.as_deref()).zip(exposure.as_deref().zip(sky.as_deref())).and_then(|((gpu, trail), (exposure, sky))| {
+    let bindings = gpu.as_deref().zip(trail.as_deref().zip(prints.as_deref())).zip(exposure.as_deref().zip(sky.as_deref())).and_then(|((gpu, (trail, prints)), (exposure, sky))| {
         Some(SurfaceWeatherBindings {
             uniform: state.uniform.clone(),
             cells: view_of(&images, &gpu.cells)?,
@@ -144,6 +149,7 @@ pub(crate) fn extract_view(
             trail: trail.current_view().clone(),
             trail_previous: trail.previous_view().clone(),
             sky: sky.view().clone(),
+            prints: prints.view().clone(),
         })
     });
     let now: Vec<Entity> = match bindings {
