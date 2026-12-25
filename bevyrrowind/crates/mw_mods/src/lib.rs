@@ -166,6 +166,7 @@ fn base_kinds() -> RecordDb {
     sf_ui::backdrop::register_backdrop_kind(&mut db).expect("menu background kind registers once");
     mw_interaction::break_class::register_kinds(&mut db).expect("breakable kinds register once");
     sf_ui::register_hud_kinds(&mut db).expect("HUD kinds register once");
+    sf_ui::talk_layout::register_talk_layout_kind(&mut db).expect("talk layout kind registers once");
     sf_ui::register_look_kinds(&mut db).expect("theme and preset kinds register once");
     sf_ui::setup::register_setup_kind(&mut db).expect("setup step kind registers once");
     sf_ui::register_screen_kind(&mut db).expect("screen kind registers once");
@@ -769,6 +770,8 @@ impl ContentAdapter for MwAdapter {
         sf_ui::backdrop::register_backdrop_kind(db).expect("menu background kind registers once");
         // The HUD's parts and arrangements (`ui.hud_part`, `ui.hud_layout`; any mod may add or patch them, ui.md "HUD layout").
         sf_ui::register_hud_kinds(db).expect("HUD kinds register once");
+        // How a conversation stands on the screen (`ui.talk_layout`; any mod may add or patch them, talk-layout.md).
+        sf_ui::talk_layout::register_talk_layout_kind(db).expect("talk layout kind registers once");
         // Themes and layout presets of the UI (`ui.theme`, `ui.preset`; any mod may add or patch them, ui.md "Themes from mods").
         sf_ui::register_look_kinds(db).expect("theme and preset kinds register once");
         sf_ui::setup::register_setup_kind(db).expect("setup step kind registers once");

@@ -876,7 +876,7 @@ mod tests {
             assert!(strings.0.has(&row.label), "no string for {}", row.label);
         }
         assert_eq!(strings.0.format("keybind-gameplay-move_forward", None), "Forward");
-        assert_eq!(strings.0.format("keybind-gameplay-use", None), "Use");
+        assert_eq!(strings.0.format("keybind-gameplay-use", None), "Activate");
     }
 
     /// The key bindings screen's groups (`option_pages.ron`, id `keybinds`): every action stands in one, once, and each has a heading.
