@@ -248,8 +248,9 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 
 ### IN-NIGHT: something breaks off a night outside (`cargo dev scene level-night-camp`, 21:00, visitors switched on)
 - Kind: test scene (`levels/night-camp.ron`, kit `night-camp.kit.ron`), awaiting owner. Built: while the player sleeps somebody may come (`records/visitors.ron`): the sleep ends at that hour, a line says so, they stand 7 to 12 m off and attack. Off in the game (`rest.visitors.enabled`); the panel (Insert) has the switch and how often.
-- Do: pause menu, Rest or wait, rest eight hours. Fight or run. Again; then with the switch off.
-- Ask (yes/no): (1) Do you see what woke you, and have time to draw your weapon? (2) Is it clear that your sleep was broken off, and what time it is? (3) With the switch off, do you sleep until morning?
+- Since 2026-12-25 (owner: B): how often depends on the region (`areas` in the record), and the rest screen warns where a night is unsafe.
+- Do: pause menu, Rest or wait: read the note, rest eight hours. Fight or run. Again; then with the switch off (no warning either).
+- Ask (yes/no): (0) Does the rest screen tell you beforehand that it is not safe? (1) Do you see what woke you, and have time to draw your weapon? (2) Is it clear that your sleep was broken off, and what time it is? (3) With the switch off, do you sleep until morning?
 - Log: `visitors: ... after N h`.
 - Reachable (headless): `mw_rpg_bevy` `visitors_tests` (made-up creatures). Not tried: a real body from this placement, over an install.
 

@@ -2,7 +2,7 @@
 //! field ([`UiTypeText`]). It has its own copy of the text ([`sf_ui::typing::Typist`]); Done writes it into the field, which the screen
 //! below reads like typing, Back leaves the field alone. The letters are `ui.type_keys` records ([`TypeKeys`]).
 //!
-//! Parts: `sf-type` (the root), `-window`, `-text`, `-row`, `-key` (`.selected` while its page is on).
+//! Parts: `sf-type` (the root), `-window`, `-text`, `-row`, `-key` (`.letter`; a verb's is `.selected` while its page is on).
 
 use std::collections::BTreeMap;
 
@@ -76,6 +76,11 @@ pub struct TypeScreen {
 }
 
 impl TypeScreen {
+    /// `keys`: usable; `most` characters, `None`: no end.
+    pub(crate) fn new(field: Entity, keys: TypeKeysDef, text: String, most: Option<usize>) -> Self {
+        Self { field, typist: Typist::new(keys, text, most) }
+    }
+
     #[must_use]
     pub const fn typist(&self) -> &Typist {
         &self.typist
@@ -108,7 +113,7 @@ pub struct TypeScreenParts {
     seen: Option<Typist>,
 }
 
-/// The least width of a letter's key.
+/// The least width of a key.
 const KEY_WIDTH: f32 = 44.0; // tunables: const (UI layout)
 
 /// A field asks for letters → the screen over it. No record or no letters: the field is activated, as without a keyboard.
@@ -129,8 +134,8 @@ pub(crate) fn open_type_screen(
             commands.trigger(Activate { entity: field });
             continue;
         };
-        let typist = Typist::new(keys.clone(), text.value().to_string(), text.max_characters);
-        commands.spawn((UiScreenRoot(TYPE_SCREEN.into()), TypeScreen { field, typist }));
+        let screen = TypeScreen::new(field, keys.clone(), text.value().to_string(), text.max_characters);
+        commands.spawn((UiScreenRoot(TYPE_SCREEN.into()), screen));
     }
 }
 
@@ -155,7 +160,10 @@ pub(crate) fn spawn_type_screen(mut commands: Commands, colors: Res<ScreenColors
         let text = c.spawn((label("sf-type-text", "", &colors), ChildOf(window))).id();
         let mut keys = Vec::new();
         for (row, len) in screen.typist.shape().into_iter().enumerate() {
-            let line = Node { column_gap: text_px(GAP[0]), justify_content: JustifyContent::Center, flex_wrap: FlexWrap::Wrap, ..Node::default() };
+            // Only the words may need a second line.
+            let verbs = screen.typist.verb(TypeSpot { row, at: 0 }).is_some();
+            let flex_wrap = if verbs { FlexWrap::Wrap } else { FlexWrap::NoWrap };
+            let line = Node { column_gap: text_px(GAP[0]), justify_content: JustifyContent::Center, flex_wrap, ..Node::default() };
             let line = c.spawn((part("sf-type-row"), line, ChildOf(window))).id();
             for at in 0..len {
                 let spot = TypeSpot { row, at };
@@ -172,6 +180,10 @@ pub(crate) fn spawn_type_screen(mut commands: Commands, colors: Res<ScreenColors
                     node.min_width = text_px(KEY_WIDTH);
                     node.justify_content = JustifyContent::Center;
                 });
+                if !verbs {
+                    // A theme's least width of a button is for words.
+                    c.entity(key).insert(classes("sf-type-key", &[(role::FRAMED, true), ("letter", true)]));
+                }
                 keys.push((spot, key));
             }
         }

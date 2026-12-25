@@ -49,6 +49,8 @@ mod library_tests;
 #[cfg(test)]
 mod moving_tests;
 #[cfg(test)]
+mod stage_look_tests;
+#[cfg(test)]
 mod tests;
 
 pub use library::{HumanLibrary, MADE_UP};
@@ -265,6 +267,7 @@ impl Plugin for HumanPlugin {
                     .run_if(|new: Query<(), (With<OnStage>, Changed<HumanBody>)>| !new.is_empty())
                     .after(HumanSystems)
                     .after(StageCopySystems)
+                    .before(SkinSystems)
                     .before(VisibilitySystems::VisibilityPropagate)
                     .before(TransformSystems::Propagate),
             );

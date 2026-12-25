@@ -1,0 +1,44 @@
+// Moss (scene `level-moss`; superfargoth moss.md): the same stones, wall and posts twice, damp ground in the east, dry in the west
+// (`moss.climates.ron`). North, away from the sun, is -z, and the cameras look from there, so the damp ones are on the left. A crate and
+// a stone that rolls when the panel sends it stand on the damp side too: what moves stays bare. All made up, no file of the game needed.
+// Meters, y up, x east, z south.
+(
+    name: "moss",
+    description: "the same stones, wall and posts on damp and on dry ground, a crate and a rolling stone",
+    cameras: [
+        (name: "both sides", eye: (0, 6, -25), target: (0, 0.5, 0)),
+        (name: "damp, shady side", eye: (21, 2.4, -10), target: (21, 0.8, 0)),
+        (name: "damp, close", eye: (22.6, 1.6, -5), target: (21, 0.5, -1)),
+        (name: "damp, sunny side", eye: (21, 2.4, 11), target: (21, 0.8, 0)),
+        (name: "dry, shady side", eye: (-21, 2.4, -10), target: (-21, 0.8, 0)),
+    ],
+    spawns: [(name: "start", at: (0, 0, -14))],
+    hour: Some(11.0),
+    weather: Some("clear"),
+    climates: Some("moss"),
+    surface_weather: true,
+    // Rocks of the land are plain meshes here, which moss grows on.
+    land: Some((
+        size: (240, 240), height: 0, cell: 2, material: Floor, rock_material: Grey,
+        rocks: [
+            // Damp: a big one, a small one, one deep in the ground.
+            (at: (21, -1), up: 1.2, half: (1.4, 1.1), yaw: 15), (at: (18.4, 0.6), up: 0.7, half: (0.9, 0.7), yaw: 70), (at: (22.8, -3.6), up: 0.35, half: (1.1, 0.8), yaw: 120),
+            // The same, dry.
+            (at: (-21, -1), up: 1.2, half: (1.4, 1.1), yaw: 15), (at: (-23.6, 0.6), up: 0.7, half: (0.9, 0.7), yaw: 70), (at: (-19.2, -3.6), up: 0.35, half: (1.1, 0.8), yaw: 120),
+        ],
+    )),
+    repeat: [
+        // Copy 0 stands dry, copy 1 damp.
+        (name: "side", count: (2, 1), spacing: (42, 1), objects: [
+            (name: "wall", shape: Box(size: (5, 2.2, 0.4)), at: (0, 0, 2.2), material: Grey),
+            (name: "block", shape: Box(size: (1.1, 0.8, 0.9)), at: (-2.7, 0, -2.2), yaw: 25, material: Grey),
+            (name: "post-1", shape: Cylinder(radius: 0.18, height: 2.4), at: (3.6, 0, -1.4), material: White),
+            (name: "post-2", shape: Cylinder(radius: 0.18, height: 2.4), at: (3.6, 0, 0.2), material: White),
+            (name: "post-3", shape: Cylinder(radius: 0.18, height: 2.4), at: (3.6, 0, 1.8), material: White),
+            (name: "crate", shape: Box(size: (0.7, 0.7, 0.7)), at: (-0.4, 0, -3.4), material: Orange, dynamic: Some(20)),
+        ]),
+    ],
+    movers: [
+        (name: "stone over the damp side", from: (25, 0.45, -5.6), to: (17, 0.45, -5.6), speed: 0.8, shape: Ball(radius: 0.45), material: Grey),
+    ],
+)
