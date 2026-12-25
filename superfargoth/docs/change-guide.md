@@ -179,13 +179,13 @@ The terminal names the file, often with the line and the column; the [starter gu
 messages. Three belong to this page. A `patch` for something that is not there:
 
 ```text
-sample/brut
+record file records/brute.ron:2:5: sample.creature record "sample/brut" does not exist and cannot be patched
 ```
 
-A value that the thing does not have:
+A value that the thing does not have; the ones it has come after it:
 
 ```text
-fight.helth
+record file records/brute.ron:2:5: sample.creature record "sample/brute": unknown field `helth`
 ```
 
 A person in the level whose file is missing or whose `id` is another:
