@@ -3,7 +3,7 @@
 use sf_scenekit_bevy::ScenekitPlugin;
 use sf_scenekit_bevy::KitActions;
 use sf_scenekit_bevy::sf_scenekit::Kit;
-use sf_sky_bevy::sf_sky::{SkyClock, SkySettings, Weather, glare};
+use sf_sky_bevy::sf_sky::{SkyClock, SkySettings, Weather, glam, glare};
 
 use super::*;
 
@@ -11,14 +11,14 @@ const LEVEL: &str = "sun-glare";
 
 #[test]
 fn the_low_sun_stands_in_every_picture_of_the_scene() {
-    let level = crate::level::find(LEVEL).expect("the level loads").1;
+    let level = find(LEVEL).expect("the level loads").1;
     let scenes = mw_base::GAME.text("scenes.ron");
     let scene = &scenes[scenes.find("name: \"level-sun-glare\"").expect("the scene")..];
     let scene = &scene[..scene.find("\n        ),").expect("its end")];
     assert!(scene.contains("level: \"sun-glare\"") && scene.contains("\"sky.sun_glare.enabled=true\"") && scene.contains("\"GLARE-1\"") && scene.contains("hour: 19.0"));
     assert!(!glare::ENABLED.default_value(), "off in the game");
     let settings = SkySettings::default();
-    let lens = sf_sky_bevy::sf_sky::glam::camera::rh::proj::directx::perspective_infinite_reverse(70.0_f32.to_radians(), 16.0 / 9.0, 0.1);
+    let lens = glam::camera::rh::proj::directx::perspective_infinite_reverse(70.0_f32.to_radians(), 16.0 / 9.0, 0.1);
     // `view`'s default `--day`, and the scene names no other.
     assert!(!scene.contains("\"--day\""));
     let sun = settings.evaluate(&SkyClock::at(172.0, 19.0, &settings.calendar), &Weather::default()).sun;
@@ -33,10 +33,10 @@ fn the_low_sun_stands_in_every_picture_of_the_scene() {
 
 #[test]
 fn every_row_of_the_panel_binds() {
-    let kit: Kit = crate::level::kit::find(LEVEL).expect("the kit parses").expect("the level has a kit");
+    let kit: Kit = kit::find(LEVEL).expect("the kit parses").expect("the level has a kit");
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), ScenekitPlugin));
-    crate::level::kit::add(&mut app, Some(LEVEL));
+    kit::add(&mut app, Some(LEVEL));
     let catalog = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
     let actions = app.world().resource::<KitActions>();
     kit.check_bindings(|t| catalog.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
