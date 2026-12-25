@@ -21,8 +21,7 @@ Kit(
       "Does the shower come over the plate as a thing of its own, seen from afar before it is there?",
       "Is it as wet, dark and foggy when it is over you as it looked from outside, without a jump?",
       "Does the ground stay wet where it went, and dry where it did not?",
-      "Are they the right size and speed?",
-      "Does it rain more on the west side of the ridge than behind it?",
+      "Are they the right size and speed, and does it rain more west of the ridge than behind it?",
     ]),
   ],
 )

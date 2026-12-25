@@ -152,7 +152,7 @@ fn the_labs_ridge_steers_the_travelling_weather() {
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a square of the lab")]
     let at = |x: f64| heights[(((x + 6000.0) / 500.0) as u32 + 8 * squares.0) as usize];
     assert!(at(2250.0) > 250.0 && at(0.0) < 1.0 && at(3500.0) < 1.0, "the ridge stands where the level's boxes do");
-    let (book, state) = (&w.resource::<sf_weather_bevy::WeatherRecords>().0, &w.resource::<sf_weather_bevy::WorldWeather>().0);
+    let (book, state) = (&w.resource::<WeatherRecords>().0, &w.resource::<WorldWeather>().0);
     let (mut before, mut behind) = (0.0, 0.0);
     for i in 0..3000 {
         for p in state.rain_patches(book, f64::from(i) * 2.0) {
