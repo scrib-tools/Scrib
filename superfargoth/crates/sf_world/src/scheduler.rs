@@ -270,6 +270,38 @@ pub const STREAM_SCENE_LOAD_MS: Def<f32> = def!(float "stream.scene.load_ms" = 5
     .source(Source::Measured("2026-11-22 night walk A/B: 1 ms inconclusive vs off, kept off (docs/ledger/streaming.md)"))
     .group(Group::ViewDistance);
 
+/// `stream.arrivals.paced`: finished texture and model loads reach the renderer under a byte budget a frame
+/// (`sf_arrivals_bevy::ArrivalGate`) instead of all in the frame they finish. Never behind a loading screen or fade.
+pub const STREAM_ARRIVALS_PACED: Def<bool> = def!(bool "stream.arrivals.paced" = false)
+    .help("Loaded textures and models arrive under a byte budget per frame; off: all that finished arrive at once")
+    .source(Source::Guess)
+    .group(Group::ViewDistance);
+
+/// `stream.arrivals.mib_per_frame`: the budget of [`STREAM_ARRIVALS_PACED`]. Soft, like Bevy's
+/// `RenderAssetBytesPerFrame`: one asset larger than it still arrives, alone.
+pub const STREAM_ARRIVALS_MIB: Def<u32> = def!(count "stream.arrivals.mib_per_frame" = 8)
+    .range(1, 256)
+    .unit(Unit::Count)
+    .help("MiB of loaded textures and models let through per frame while arrivals are paced")
+    .source(Source::Guess)
+    .group(Group::ViewDistance);
+
+/// `stream.reveal.spread`: a near cell's hidden batches are shown a few a frame instead of the whole cell in one.
+/// The cell comes in behind the far field's handoff, so the order is not seen; never behind a cover, nor for a
+/// cell reloaded in place.
+pub const STREAM_REVEAL_SPREAD: Def<bool> = def!(bool "stream.reveal.spread" = false)
+    .help("A near cell's things are shown over several frames; off: the whole cell in one frame")
+    .source(Source::Guess)
+    .group(Group::ViewDistance);
+
+/// `stream.reveal.batches_per_frame`: the budget of [`STREAM_REVEAL_SPREAD`], in spawn batches (16 placements each).
+pub const STREAM_REVEAL_BATCHES: Def<u32> = def!(count "stream.reveal.batches_per_frame" = 4)
+    .range(1, 256)
+    .unit(Unit::Count)
+    .help("Spawn batches (16 things each) shown per frame while reveals are spread")
+    .source(Source::Guess)
+    .group(Group::ViewDistance);
+
 /// `stream.pending_spawns_per_frame`: placements a frame `sf_world_bevy`'s queued spawn
 /// (`Streaming::spawn_when_ready`, `IN38b3a`: a broken crate's spilled items) spawns once their models are
 /// in. Spawn work is time-sliced per frame in every streaming engine (UE `s.LevelStreamingActorsUpdateTimeLimit`;
