@@ -43,3 +43,10 @@ pub fn get_off(from: Side, free: impl Fn(Side) -> bool) -> Option<Side> {
     let other = if from == Side::Left { Side::Right } else { Side::Left };
     [from, other, Side::Right, Side::Back].into_iter().find(|s| free(*s))
 }
+
+/// How far `mount` has lowered its back, m, when `share` (0 to 1) of getting on or off is done: down for the first half, up
+/// again for the second.
+#[must_use]
+pub fn knelt(mount: &Mount, share: f32) -> f32 {
+    mount.kneel * (1.0 - (2.0 * share.clamp(0.0, 1.0) - 1.0).abs())
+}
