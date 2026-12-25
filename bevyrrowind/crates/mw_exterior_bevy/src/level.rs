@@ -60,6 +60,8 @@ pub mod rock_lab;
 pub mod kit;
 mod link_names;
 pub mod screen_edges_lab;
+#[cfg(test)]
+mod sun_glare_tests;
 pub mod shadow_lab;
 pub mod talk_lab;
 pub mod grip_lab;

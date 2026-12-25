@@ -43,6 +43,7 @@ pub mod quality;
 pub mod shadow_atlas;
 mod shadow_budget;
 mod sun_gate;
+mod sun_glare;
 mod sun_step;
 pub mod sun_view;
 mod upscale;
@@ -121,6 +122,7 @@ pub use background::ExposedBackground;
 pub use exposure::{AutoExposureSupport, CameraExposureConfig, CameraPlace, ExposureCut, ExposureReadout};
 pub use quality::{ShadowQualityPlugin, SunShadowQuality, ViewPrepassBase, ViewQuality, ViewQualityCamera, ViewQualityParam};
 pub use shadow_atlas::{LampShadowAtlas, LampShadowAtlasReports, LampShadowAtlasStats};
+pub use sun_glare::{SunGlare, SunGlareSettings};
 pub use sun_gate::{ShadowGateState, SunLightOcclusion, SunShadowGateStats, SunShadowGating};
 pub use sun_step::{SunDirectionStepping, bind_tunables as bind_sun_step_tunables};
 
@@ -477,6 +479,7 @@ impl Plugin for SkyPlugin {
         sun_gate::build(app);
         sun_step::build(app);
         night::build(app);
+        sun_glare::build(app);
         env_refresh::build(app);
         exposure::build(app);
         background::build(app);
