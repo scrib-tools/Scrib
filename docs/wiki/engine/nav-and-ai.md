@@ -374,7 +374,7 @@ bed or door, interior name, exterior grid; tunables `ai.labels.*`, `mw.ai.labels
   `bevyrrowind/crates/mw_player_bevy/src/link_bodies.rs`). A body nobody takes over links (`CorridorBody::crosses_links` false:
   every `NavBody`, a fighter that follows or leads) gets paths on the ground only, whatever its filter says, and leaves a link it
   waits at (nav.md "Links"). A fighter in a fight follows its corridor in its own body when a mesh ray to its target is not clear
-  (`sf_ai_bevy/src/chase.rs`, `ai.nav.link.fighters`: off in the game, on in levels). A way counts when it ends on the target's
+  (`sf_ai_bevy/src/chase.rs`, `ai.nav.link.fighters`: on in the game since 2026-12-25, BG-572). A way counts when it ends on the target's
   level, or where one of its openers hits by the picker's own height rule (`Standing::hits`, `MoveReach::goes_to`). With none it
   backs off `ai.combat.unreachable_back_m`, waits and asks again, or takes a target it can reach; one that shoots stays where it shoots from.
   All of it on one floor: level `climb-lab` (scene `level-climb`), proven by `bevyrrowind/crates/mw_exterior_bevy/src/level/climb_lab_tests.rs`.
