@@ -8,7 +8,7 @@ use sf_action::{ActionState, BASE_RULES, CharacterId, CharacterParams, Origin, R
 use sf_action_bevy::SfActionPlugin;
 use sf_controller::{GroundHit, SurfaceId};
 use sf_ids::PlayerKey;
-use sf_interaction::UserKey;
+use sf_interaction::{Button, GestureInput, UserKey};
 use sf_interaction::data::{Vocabulary, register_kinds};
 use sf_interaction_bevy::{ActivateCommand, InteractionPlugin, rebuild_interaction_data};
 use sf_mount::MountFile;
@@ -199,5 +199,26 @@ fn nothing_can_be_ridden_while_switched_off() {
     r.app.world_mut().write_message(SetTunable::new("mounts.enabled", "false", SetBy::Console));
     r.run(0.1);
     r.ride();
+    assert!(!r.on());
+}
+
+/// A game whose use key never reaches the body's command: its interact keys get the rider off, and the press that got it on
+/// does not.
+#[test]
+fn the_interact_key_of_the_player_gets_off_and_the_press_that_got_on_does_not() {
+    let mut r = Rig::new();
+    let press = |r: &mut Rig, player| {
+        let input = GestureInput { use_btn: Button { down: true, pressed: true, released: false }, ..GestureInput::default() };
+        r.app.world_mut().write_message(InteractInput { player, input, class_verb: None, class_second: None });
+    };
+    press(&mut r, ME);
+    r.ride();
+    r.run(1.0);
+    assert!(r.on(), "still up");
+    press(&mut r, UserKey::Player(PlayerKey(2)));
+    r.run(1.0);
+    assert!(r.on(), "somebody else's key");
+    press(&mut r, ME);
+    r.run(1.5);
     assert!(!r.on());
 }

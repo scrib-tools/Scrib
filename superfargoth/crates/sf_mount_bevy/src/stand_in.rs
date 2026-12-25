@@ -47,7 +47,7 @@ pub fn spawn(world: &mut World, entry: WorldspaceEntry, mount: Mount, coat: Coat
     };
     // The shares of its height and length are the drawing of a four-legged animal, not settings. Its back is under the saddle.
     let (back, belly) = (saddle.y - 0.06, 0.42 * h);
-    part("body", Transform::from_xyz(0.0, 0.5 * (back + belly), -0.05 * l).with_scale(Vec3::new(0.24 * h, back - belly, 0.72 * l)), root, false);
+    part("body", Transform::from_xyz(0.0, f32::midpoint(back, belly), -0.05 * l).with_scale(Vec3::new(0.24 * h, back - belly, 0.72 * l)), root, false);
     part("neck", Transform::from_xyz(0.0, 0.8 * h, 0.36 * l).with_rotation(Quat::from_rotation_x(0.5)).with_scale(Vec3::new(0.12 * h, 0.34 * h, 0.14 * h)), root, false);
     part("head", Transform::from_xyz(0.0, 0.94 * h, 0.46 * l).with_scale(Vec3::new(0.12 * h, 0.12 * h, 0.22 * l)), root, false);
     part("saddle", Transform::from_xyz(saddle.x, saddle.y - 0.03, saddle.z).with_scale(Vec3::new(0.26 * h, 0.08, 0.24 * l)), root, true);

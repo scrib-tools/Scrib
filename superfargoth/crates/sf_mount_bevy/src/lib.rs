@@ -3,8 +3,9 @@
 //! - A **mount** is an entity with a [`Mount`]: its kind, its place in the interaction index and a mover of its own. Its def is
 //!   the record `mount/<kind>`; an approved use of its [`RIDE`] verb puts the user on its back ([`Riding`]).
 //! - **Tick** ([`MountSystems`], in `ActionSystems::Command`): the rider's command becomes the mount's [`Reins`] and is emptied;
-//!   the mount looks at the ground ahead and moves; the rider is [`Carried`] at the saddle. The use key again: the mount stops
-//!   and the rider gets off on a free side; with none free it stays on.
+//!   the mount looks at the ground ahead and moves; the rider is [`Carried`] at the saddle. The use key again, from its command
+//!   or its [`InteractInput`] (a game has it in one of them): the mount stops and the rider gets off on a free side; with none
+//!   free it stays on. The press that got it on is over by then: only one made in the saddle counts.
 //! - A hit, a teleport or the end of the mount lets the rider go; it keeps the mount's speed. A save made in the saddle puts
 //!   the rider beside it ([`Carried::rest`]).
 //! - A mount that stands without a rider is not stepped. Off (`mounts.enabled`): nobody rides and nothing is drawn.
@@ -24,7 +25,7 @@ use sf_controller::{GroundProbe, KinematicMover, Locomotion, LocomotionIntent, M
 use sf_coords::WorldPos;
 use sf_interaction::data::ObjectFacts;
 use sf_interaction::{Frame, TagId};
-use sf_interaction_bevy::{ActivationSystems, IndexChange, InteractionData, InteractionStateTags, InteractionUser, Resolved, UseApproved};
+use sf_interaction_bevy::{ActivationSystems, IndexChange, InteractionData, InteractInput, InteractionStateTags, InteractionUser, Resolved, UseApproved};
 use sf_mount::{Ahead, Reins, Ride, Side, dares, get_off, seat, settings as s};
 use sf_records::RecordId;
 use sf_tunables_bevy::TunablesAppExt;
@@ -249,12 +250,15 @@ fn offer(
     }
 }
 
+/// Its body is its own.
+type Free = (Without<Operated>, Without<Riding>, Without<PhysicsHeld>);
+
 /// An approved use of the verb puts its user on the mount.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn climb_on(
     mut commands: Commands,
     mut approved: MessageReader<UseApproved>,
-    users: Query<(Entity, &InteractionUser, &ActionBody), (Without<Operated>, Without<Riding>, Without<PhysicsHeld>)>,
+    users: Query<(Entity, &InteractionUser, &ActionBody), Free>,
     mut mounts: Query<(Entity, &mut Mount)>,
     mut tags: ResMut<InteractionStateTags>,
     mut reports: MessageWriter<RideReport>,
@@ -304,17 +308,21 @@ fn is_free(mount: &Mount, side: Side, (radius, height): (f32, f32), ground: &dyn
     clear && floor.is_some_and(|h| h.walkable(mount.params.min_normal_y()))
 }
 
+type Riders<'a> = (Entity, &'a mut Riding, &'a mut ActionCharacter, &'a mut ActionBody, (Option<&'a InteractionUser>, Has<PhysicsHeld>));
+
 /// The riders' commands become reins; who asked to get off does.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn steer<G: GroundProbe + Resource>(
     mut commands: Commands,
     settings: Res<MountSettings>,
     ground: Option<Res<G>>,
-    mut riders: Query<(Entity, &mut Riding, &mut ActionCharacter, &mut ActionBody, Has<PhysicsHeld>)>,
+    mut keys: MessageReader<InteractInput>,
+    mut riders: Query<Riders>,
     mut mounts: Query<&mut Mount>,
     mut reports: MessageWriter<RideReport>,
 ) {
-    for (rider, mut r, mut c, mut body, held) in &mut riders {
+    let used: Vec<_> = keys.read().filter(|k| k.input.use_btn.pressed).map(|k| k.player).collect();
+    for (rider, mut r, mut c, mut body, (user, held)) in &mut riders {
         let taken = held || r.put.is_some_and(|p| p.delta_f32(body.loco.position).length() > MOVED_M);
         let mount = mounts.get_mut(r.mount).ok().filter(|_| settings.enabled);
         let Some(mut mount) = mount.filter(|_| !taken) else {
@@ -327,15 +335,15 @@ fn steer<G: GroundProbe + Resource>(
         match r.phase {
             RidePhase::Up => {
                 mount.reins = reins(&command);
-                if command.pressed(ActionClass::Interact) {
+                if command.pressed(ActionClass::Interact) || user.is_some_and(|u| used.contains(&u.user)) {
                     r.phase = RidePhase::Stopping;
                 }
             }
             RidePhase::Stopping => {
                 mount.reins = Reins { slower: true, ..Reins::default() };
                 if mount.speed() <= STILL && mount.loco.grounded.is_some() {
-                    let size = (body.params.radius, body.params.height);
-                    let side = ground.as_ref().and_then(|g| get_off(r.side, |s| is_free(&mount, s, size, &**g)));
+                    let body = (body.params.radius, body.params.height);
+                    let side = ground.as_ref().and_then(|g| get_off(r.side, |s| is_free(&mount, s, body, &**g)));
                     r.phase = side.map_or(RidePhase::Up, |side| RidePhase::Off { side, t_s: 0.0 });
                     if side.is_none() {
                         reports.write(RideReport { rider, mount: r.mount, step: RideStep::NoRoom });
