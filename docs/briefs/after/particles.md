@@ -41,8 +41,8 @@ their numbers: spec "Slices and tests", 8. Any object can carry one: `StandingFx
 
 ## Not done, limits
 - Rain cut by the budget stays away until asked again; drip splashes do not wait for their drop.
-- 25th, 09:30, on the merge of `main` 238dcb31e, green: `sf_fx`, `mw_fx_bevy` in full; `standing_tests` (also `--ignored`, llvmpipe), `gpu_particles`, `level::burning`;
-  clippy of the five crates touched. Not run: `rich_tests`, the rest. `cargo deny` never. The cloud needs `apt-get install mesa-vulkan-drivers libwayland-dev libasound2-dev libudev-dev`.
+- 25th, 10:20, on `claude/after` 5c374c4b1, green: `sf_fx`, `sf_fx_bevy` (all 23 that draw too, llvmpipe), `sf_weather_bevy`, the effect tests of `mw_player_bevy`; `mw_assets` particles, the fire level, the effect stands, the weather pick and the shelter in `mw_exterior_bevy`. Not run on the merge: `mw_fx_bevy` (8 tests; the test gate: a fourth whole crate in the hour).
+  `cargo deny` never. The cloud needs `apt-get install mesa-vulkan-drivers libwayland-dev libasound2-dev libudev-dev`.
 - 25th: `claude/after-hosts` (with the interface pass) is merged in; six conflicts cleared. The two halves of the effect system rest while nothing is asked for, standing
   flames have their own check for it.
 
