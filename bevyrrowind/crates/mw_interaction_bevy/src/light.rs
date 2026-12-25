@@ -416,10 +416,23 @@ pub struct DarkMaterials {
 }
 
 impl DarkMaterials {
+    /// How many copies are kept.
+    #[cfg(test)]
+    pub(crate) fn kept(&self) -> usize {
+        debug_assert_eq!(self.by_source.len(), self.dark.len());
+        self.by_source.len()
+    }
+
     /// The shared dark copy of `source` (`id`), made on first use.
     fn of(&mut self, id: AssetId<StandardMaterial>, source: &StandardMaterial, materials: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
         if let Some(h) = self.by_source.get(&id) {
             return h.clone();
+        }
+        // A cell that streams in again brings materials with new ids. A part that wears a copy keeps its source
+        // ([`LitMaterial`]), so the copy of a source that is gone is worn by nobody.
+        let gone: Vec<_> = self.by_source.extract_if(|id, _| !materials.contains(*id)).collect();
+        for (_, copy) in gone {
+            self.dark.remove(&copy.id());
         }
         let h = materials.add(dark_material(source));
         self.dark.insert(h.id());

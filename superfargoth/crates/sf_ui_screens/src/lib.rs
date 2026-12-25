@@ -202,7 +202,7 @@ pub use setup_screen::{
 };
 pub use list_screen::{DetailBlock, DetailLine, ListDetail, ListGroup, ListPart, ListPicture, ListRow, ListRowChosen, ListScreen, ListScreenModel, ListScreenParts};
 pub use start_labels::StartLabels;
-pub use start_mod_host::{MODS_SETTLE_S, START_TUNABLES, StartModHost};
+pub use start_mod_host::{InstalledMods, MODS_SETTLE_S, START_TUNABLES, StartModHost};
 pub use start_mods::{StartMod, StartMods};
 pub use start_page::{PartId, StartAct, StartIntent, StartPage, StartPageEvent, StartPageModel, StartRow, StartRun, StartView};
 pub use start_page_view::StartPageParts;
