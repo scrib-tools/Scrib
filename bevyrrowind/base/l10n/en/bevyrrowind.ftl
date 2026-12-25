@@ -879,6 +879,53 @@ spell-ember-ward = Ember Ward
 spell-water-dart = Water Dart
 spell-frost-dart = Frost Dart
 spell-on-fire = On Fire
+# Putting a spell together from words.
+spellwords-title = Make a spell
+spellwords-words = Words you know
+spellwords-no-words = You know no words yet.
+spellwords-group-travels = How it travels
+spellwords-group-casts = How it is cast
+spellwords-group-does = What it does
+spellwords-group-changes = What changes it
+spellwords-group-then = What it waits for
+spellwords-spell = Your spell
+spellwords-empty = Start with how it travels.
+spellwords-entry = { $word }, { $cost } magicka
+spellwords-remove = Remove
+spellwords-remove-more = { $more ->
+    [one] Remove this and 1 more word
+   *[other] Remove this and { $more } more words
+}
+spellwords-done = Done
+spellwords-cost = Magicka
+spellwords-cast = Casting
+spellwords-cast-instant = At once
+spellwords-cast-wind-up = After { $seconds } s
+spellwords-cast-held = While held, up to { $seconds } s
+spellwords-name = Name
+spellwords-name-suggested = { $does } { $travels }
+spellwords-make = Make the spell
+spellwords-close = Close
+spellwords-made = { $name } is in your spells.
+spellwords-missing-name = Give the spell a name.
+spellwords-known = You know this spell already.
+spellwords-impossible = This spell cannot be made.
+spellwords-need-travels = Start with how it travels.
+spellwords-need-does = Add what the spell does.
+spellwords-need-does-first = Add what the spell does before you change it.
+spellwords-need-released = Add the spell that follows, from how it travels.
+spellwords-too-long = A spell has at most { $max } words.
+spellwords-too-often = This word fits at most { $max ->
+    [one] once
+   *[other] { $max } times
+} in a spell.
+spellwords-too-deep = A spell cannot wait for that again.
+spellwords-travels-late = A spell travels in one way only.
+spellwords-casts-late = A spell is cast in one way only.
+spellwords-unfit = This word does not go with { $word }.
+spellwords-no-wait = This word needs more time to wait.
+spellwords-endless = This spell would be stronger than magic allows.
+spellwords-broken = This word has no power here.
 magic-effect-stat = { $effect }: { $stat }
 magic-effect-nothing = { $effect } (does nothing yet)
 magic-effect-points = { $points ->

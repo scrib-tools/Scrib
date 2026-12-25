@@ -58,6 +58,7 @@ pub mod bolts;
 pub mod fx;
 pub mod harm;
 pub mod items;
+pub mod make;
 pub mod readied;
 pub mod souls;
 pub mod strikes;
@@ -114,6 +115,7 @@ pub fn add(app: &mut App) {
     souls::add(app);
     readied::add(app);
     words::add(app);
+    make::add(app);
     world::add(app);
 }
 

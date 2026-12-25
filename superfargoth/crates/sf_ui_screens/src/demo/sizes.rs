@@ -624,7 +624,7 @@ fn craft(w: &mut World, long: bool, count: usize) -> Entity {
 /// A composing screen: an entry open with a choice and two numbers, or a question in the options' place.
 fn compose(w: &mut World, long: bool, asking: bool) -> Entity {
     let button = |plain| pick(long, plain, LONG_BUTTON);
-    let option = |i: usize| ComposeOption { key: i as u64, name: name(long, i, "Warmth"), marked: i == 1 };
+    let option = |i: usize| ComposeOption { key: i as u64, name: name(long, i, "Warmth"), marked: i == 1, ..ComposeOption::default() };
     let row = |key: usize, plain: &str, text: &str, value| ComposeRow { key: key as u64, label: name(long, key, plain), text: text.into(), value };
     let number = |value, max| ComposeValue::Number { value, min: 1, max, step: 1 };
     let question = ComposeQuestion { title: name(long, 0, "Which one?"), options: (0..8).map(option).collect(), cancel_label: button("Cancel") };

@@ -405,6 +405,14 @@ travels, on whom, how strong), chooses how it is cast". Open, on the page `docs/
 - **`SpellDraft`** (`sf_effects/src/draft.rs`, no Bevy) is the sentence under construction: `add`, `remove`, `offer` (each known word with the reason it does not fit now), `prices` (what
   each word added to the cost), `spell` (the record to keep). It never keeps a sentence that no further word can cure. Added words that travel or say the way of casting take the place of the one there.
 
+**The window (as built, 2026-12-25; opened from the panel of `level-spell-words` only, until the owner has answered where a spell is made and what it costs):**
+
+- `sf_ui_screens::compose_screen`: options stand under headings (`group`), one that does not go in now (`refused`) is quiet, stays in reach and says why in the note.
+- The host (`bevyrrowind`, `mw_rpg_bevy/src/cast/make.rs`): words by kind, a line per word with what it added to the cost, the way of casting and every effect at the right. Each `SentenceError` has a player's text.
+- A made spell is a `sf.effects.spell` record of the save, its `title` the typed name. It is compiled whenever the sources are built, so a changed word changes it; one whose words no longer fit stays in the book
+  as a source without effects.
+- Missing: which words a player has found (every word not `Hidden` is offered).
+
 ## The world reacts (as built)
 
 - **Records** `sf.effects.state` and `sf.effects.reaction` (`sf_effects::world`, fields documented there), registered by `register_kinds`.
