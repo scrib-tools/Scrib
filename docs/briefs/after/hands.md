@@ -18,9 +18,9 @@ chair: it burns and lights its neighbours; an urn does not. Water puts lamps and
 - Content only in files: `records/fire_things.ron`, `levels/fire-things*.ron`. One more thing that burns needs a def and an object, no Rust.
 
 ## Checks
-Green (25th, 16:28, merged state): clippy `--all-targets` of `sf_effects`, `sf_burning_things_bevy`, `sf_reactions_bevy`, `mw_interaction_bevy`,
-`mw_exterior_bevy`; tests of the first three; `level::`, `reacts`, `teardown` of `mw_exterior_bevy` (335); 32 of `mw_interaction_bevy` by name;
-hakari, census, catalog, wiki refs. **Not run:** the other 97 tests of `mw_interaction_bevy`, `sf_interaction*`, `cargo deny`; `Bodies` in `reacts.rs` has no
+25th, 18:16, merged state 68f3ca92e: all tests of `mw_interaction_bevy` (131), `sf_interaction_bevy` (224), `sf_burning_things_bevy` (6); clippy
+`--all-targets` of these and `sf_reactions_bevy`; the census scripts, wiki refs. 16:28, older state: `mw_exterior_bevy` (335 by module: `level::`,
+`reacts`, `teardown`), `sf_effects`, hakari. **Not run:** `cargo deny`, the tests of the Bevy-free `sf_interaction`. `Bodies` in `reacts.rs` has no
 test of its own (the measuring under it, `live_boxes`, has).
 
 ## Known gaps
