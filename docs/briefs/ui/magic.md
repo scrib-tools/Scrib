@@ -41,14 +41,16 @@ or `lock.by_hand` on and a lockpick on a locked chest.
 alchemy, item magic) and `mw_boot_bevy` `ui_theme`. **Not run:** any scene in the game; the lock picked by hand over the real data (`with_the_ui_a_lock_is_picked_by_hand` ends at once without the install,
 as in the cloud); pictures since the last two merges and since the hint of the lock moved to its own line.
 
-**Next.**
-1. **Map** (`S/map_screen.rs`, `R/map_ui.rs`), decided, not built:
-   - The line of keys now shows for mouse and keys too (`menu`): zoom and Back are named and can be clicked. Nothing to build for that here.
-   - `legend_of` gets a `MapScreen::legend`: Confirm "Pin" / "Remove pin" only while the ring shows (needs `InputMode` there), Context1 "Find me" only with `here`, which centres the view.
-     The hint at the lower right stays for the right mouse button alone; it and the notice (5 % from the bottom) move above `kit::KEYS_ROOM`, else the new line covers them.
-   - Target: filled with `colors.new`, edge `colors.ink`, as the pins are (BG-441).
-   - `map-not-baked`: a sentence for players; the command is in the log already (`map_ui.rs` `MapData::load`). `map_ui_tests.rs:187` asks for the command.
-2. Spellmaking onto the grid.
+**Map** (`S/map_screen.rs`, `R/map_ui.rs`), the two faults seen in the game closed:
+- One line of keys: zoom, "Find me", Back, and last what pins ("Mouse Right" for the mouse, Confirm for pad and keys once they moved the map). The map's own hint at the lower right is gone.
+  The map ends where that line begins, so the land's south edge can be read. On a page in the hands the map keeps the whole page.
+- Each name stands on a strip of the paper's colour (`--map-plate` in `B/ui/morrowind/theme.css`), readable over dark land.
+- "Find me" (first context action) puts the player back in the middle at the same zoom; offered only where the player is on the map.
+- The target is filled, with a dark edge, as the pins are (BG-441). Without a bake the player reads what to choose in Options, not a command (the command is in the log).
+- A click on "Zoom in" no longer brings the pad's ring for a player with a mouse.
+Try: M in the game; demo page `map`.
+
+**Next.** Spellmaking (`S/compose_screen.rs`) onto the grid of a full screen, off in the game (`spellmaking.enabled`); then `claude/after-weather`.
 
 Changed in files of other lanes, only what the new screen needs to run: `lib.rs`, `open.rs`, `legend.rs` (its keys), `demo/sizes.rs` (four rows, as `pictures.md` allows),
 `tests_idle.rs` (two rows), and two lines of a test in `mw_exterior_bevy/src/pause_menu.rs` that reads the Magic window.
@@ -78,7 +80,7 @@ All are in `tests_idle.rs` `ROWS` (112-120), magic and repair only as "sheet". Q
 
 ## What is wrong
 
-**Map**
+**Map** (closed)
 - With the mouse nothing says how to zoom or close: the line of keys names both, but only for a pad: `S/legend.rs:201`.
 - The hint for pins (`S/map_screen.rs:364`) is a second line of keys at the lower right, apart from the shared one.
 - No title, and no way back to the player after dragging away (no such intent in `S/map_screen.rs`).
@@ -138,9 +140,3 @@ No new spells, effects or ways to cast (`COMMON.md` point 4). No new key: whethe
 - `people`: `sheet_screen.rs` stays theirs; magic, repair and recharging leave it.
 - `playtest`: pages for magic and repair, and empty / one / fifty for magic, alchemy and repair.
 - Coordination: alchemy, repair by hand and lockpicking are off in the game. On or off for version 1 is not mine to decide.
-
-## First for the next run (25th, 06:20 Bangkok)
-1. The map, with the two faults seen in the game (`UI-PASS.md`, third round): "Mouse Right Pin" stands above the line of keys, over the map, in
-   another style; the place's name cannot be read over the drawn map. And the command line a player reads without a bake.
-2. Clippy on `sf_ui_screens`, `mw_rpg_bevy`, `mw_crime_bevy`, `mw_exterior_bevy`: green before the last merges, not run after them.
-3. Spellmaking, if there is time before 13:30. Then back to `claude/after-weather` (`docs/briefs/after/weather.md` there).
