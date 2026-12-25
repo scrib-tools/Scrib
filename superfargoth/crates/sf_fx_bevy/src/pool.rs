@@ -18,7 +18,7 @@ use bevy_time::Time;
 use bevy_transform::components::{GlobalTransform, Transform};
 use sf_coords::WorldPos;
 use sf_fx::{Budget, EffectDef, Emission, EmitterDef, Facing, Light, Load, Shape, Spawn};
-use sf_render_order_bevy::{DrawBand, Lamp, Landing, LightItem, SceneDepth, SkyIrradiance, TranslucentFog, lamp_light, light_of, light_pairs, view_ambient};
+use sf_render_order_bevy::{DrawBand, EyeMedium, Lamp, Landing, LightItem, SceneDepth, SkyIrradiance, TranslucentFog, lamp_light, light_of, light_pairs, view_ambient};
 use sf_view_bevy::{GameView, Offscreen};
 use sf_wind_bevy::{WindField, WindOrigin};
 use sf_world_bevy::big_space::grid::cell::CellCoord;
@@ -453,6 +453,7 @@ pub(crate) struct Around<'w, 's> {
     pub(crate) depth: Res<'w, SceneDepth>,
     pub(crate) landing: Res<'w, Landing>,
     pub(crate) server: Option<Res<'w, AssetServer>>,
+    medium: Option<Res<'w, EyeMedium>>,
     pub(crate) eyes: Eyes<'w, 's>,
     pub(crate) at: WorldPosOf<'w, 's>,
     pub(crate) roots: Query<'w, 's, (Entity, &'static WorldspaceRoot)>,
@@ -557,6 +558,9 @@ pub(crate) fn take(
         if let Some(key) = play.key {
             pool.stop(key);
         }
+        if effect.below() && around.medium.is_none() {
+            continue;
+        }
         let Some(place) = there(play.at) else { continue };
         if eye.pos.delta_f32(place).length() > effect.max_distance_m * settings.distance_scale {
             continue;
@@ -579,6 +583,7 @@ pub(crate) struct Weather<'w, 's> {
     wind: Option<Res<'w, WindField>>,
     origin: Option<Res<'w, WindOrigin>>,
     fog: Res<'w, TranslucentFog>,
+    medium: Option<Res<'w, EyeMedium>>,
     landing: Res<'w, Landing>,
     lamps: Query<'w, 's, (&'static PointLight, &'static GlobalTransform, Option<&'static InheritedVisibility>), Without<Offscreen>>,
     placed: Query<'w, 's, &'static GlobalTransform>,
@@ -691,6 +696,8 @@ pub(crate) fn show(
         let Some(entity) = run.entity else { continue };
         let Ok((mut births, mut properties, mut aabb, mut visible, stands, (compiled, seen))) = instances.get_mut(entity) else { continue };
         run.age_s += dt;
+        // Out of the water nobody sees it.
+        run.stopped |= weather.medium.is_none() && run.effect.below();
         let card = picture(&run.skin, server.as_deref());
         if card.is_none() {
             failed.push(run.def().texture.clone().unwrap_or_default());
@@ -733,8 +740,7 @@ pub(crate) fn show(
         let told = Numbers {
             last: run.anchor.delta_f32(run.last),
             place: run.anchor.delta_f32(run.place),
-            fog: weather.fog.params,
-            ..run.numbers.lit(lit).keyed(key).in_wind(def, wind).over(def, ground)
+            ..run.numbers.lit(lit).keyed(key).in_wind(def, wind).over(def, ground).seen_through(weather.medium.as_deref(), run.anchor.delta_f32(from), weather.fog.params)
         };
         told.write(properties.reborrow());
         if let Some(Some(lands)) = lands {

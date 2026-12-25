@@ -60,6 +60,8 @@ used objects ask too, each **off** by a switch of its own.
   swings aside on its way and tips back at the ends. `lies_s: (from, to)`: it comes to rest on the ground that who asks tells (`PlayFx::ground`, a plane;
   none told: it falls through) and lies there so long; size and colour stay as they were, `fade_s` ends it. `PlayFx::spread`: the half size of a `Sphere` or
   `Box` told by who asks, the cards keep theirs. A `StandingFx` knows no ground and no spread.
+- **Under water** (`in_water: true`, lit and plain cards only): it dims with its own depth and the water between it and the eye hides it (`shaders/water_update.wgsl`, in place of the air's
+  fog); over the surface it is not drawn. Plays only while the eye is under (`EyeMedium`, `superfargoth/crates/sf_render_order_bevy/src/medium.rs`). Nothing asks for one yet (`water-below-life.md`).
 - **Falling leaves** (`fx.leaves.enabled`, off; `fall-leaves.md`): a record `sf.fx.shed` says what one kind of tree sheds, by wind, season and rain (`superfargoth/crates/sf_fx/src/shed.rs`).
   Who knows trees lists their crowns in `SheddingCrowns` when `wanted` changes (`superfargoth/crates/sf_fx/src/crowns.rs`; nobody does yet); `superfargoth/crates/sf_weather_bevy/src/leaves.rs` asks for the nearest.
 - **Light on `Lit` ones**, one sum per instance on the CPU: sun, moon, sky (`light_of`) and the point lights in reach (`lamp_light`, both

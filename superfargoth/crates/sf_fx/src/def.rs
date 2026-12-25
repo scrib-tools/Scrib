@@ -97,6 +97,11 @@ pub struct EmitterDef {
     /// [`Facing::Tumble`]. `size_m` and `color` then stay where they were on its way; `fade_s` still ends it. (0, 0): it knows no ground.
     #[serde(default)]
     pub lies_s: (f32, f32),
+    /// It lives under water: it dims with its own depth, the water between it and the eye hides it, and over the surface it is not
+    /// drawn. Seen by an eye under water only. Lit, and none of the richer cards (`erode`, `core`, `cover`, `flipbook`). Not for
+    /// [`crate::StandingFx`].
+    #[serde(default)]
+    pub in_water: bool,
     /// A picture on the card instead of the round soft one.
     #[serde(default)]
     pub texture: Option<String>,
@@ -370,6 +375,12 @@ impl EffectDef {
     pub fn ends(&self) -> bool {
         self.emitters.iter().all(|e| e.spawn.is_burst())
     }
+
+    /// All of it lives under water ([`EmitterDef::in_water`]): with the eye over it there is nothing to see.
+    #[must_use]
+    pub fn below(&self) -> bool {
+        self.emitters.iter().all(|e| e.in_water)
+    }
 }
 
 impl Flipbook {
@@ -476,6 +487,12 @@ impl EmitterDef {
         wrong.extend(self.flipbook.iter().flat_map(|f| f.wrong(self)));
         if self.lies_s.1 > 0.0 && self.clings {
             wrong.push("lies_s and clings are both said: what lies stays, it does not go with who asked".to_owned());
+        }
+        if self.in_water && self.light != Light::Lit {
+            wrong.push("in_water and light: Glow are both said, it takes one".to_owned());
+        }
+        if self.in_water && (self.erode.is_some() || self.core.is_some() || self.cover.is_some() || self.flipbook.is_some()) {
+            wrong.push("in_water goes with none of erode, core, cover and flipbook".to_owned());
         }
         if !(self.tall.is_finite() && self.tall > 0.0) {
             wrong.push(format!("tall {} must be above 0", self.tall));
