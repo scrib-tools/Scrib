@@ -13,7 +13,7 @@
     ],
     spawns: [
         (name: "start", at: (0.0, 0.0, 0.0)),
-        (name: "ahead", at: (0.0, 0.0, -3.5), yaw: 180.0),
+        (name: "target", at: (0.0, 0.0, -3.5), yaw: 180.0),
         (name: "farther", at: (0.0, 0.0, -9.0), yaw: 180.0),
         (name: "beside", at: (1.6, 0.0, -3.6), yaw: 180.0),
         (name: "right", at: (3.0, 0.0, 0.0), yaw: 270.0),
@@ -25,7 +25,7 @@
         (name: "wall", at: (-1.8, 0.0, 0.0), shape: Box(size: (0.3, 3.0, 3.0))),
     ],
     actors: [
-        (id: "vodunius nuccius", spawn: "ahead", temperament: "freeze"),
+        (id: "vodunius nuccius", spawn: "target", temperament: "freeze"),
         (id: "vodunius nuccius", spawn: "farther", temperament: "freeze"),
         (id: "vodunius nuccius", spawn: "beside", temperament: "freeze"),
         (id: "vodunius nuccius", spawn: "right", temperament: "freeze"),

@@ -286,8 +286,8 @@ fn the_spell_shapes_level_shows_whom_each_shape_strikes() {
         let s = Strike { field, from: at(Vec3::Y * 1.35), dir: Vec3::NEG_Z, grow_m: 0.0, owner: sf_action::CharacterId(1), spares_owner: true };
         strike(&s, &targets, Looks { max: 32, los: true, lift_m: 0.3 }, wall).reached.iter().map(|r| stands[r.index].0.as_str()).collect()
     };
-    assert_eq!(struck("ember_ring"), ["ahead", "beside", "right", "behind"], "not who is behind the wall");
-    assert_eq!(struck("ember_breath"), ["ahead", "beside"]);
-    assert_eq!(struck("ember_ray"), ["ahead", "farther"]);
-    assert_eq!(struck("ember_fall"), ["ahead", "beside"]);
+    assert_eq!(struck("ember_ring"), ["target", "beside", "right", "behind"], "not who is behind the wall");
+    assert_eq!(struck("ember_breath"), ["target", "beside"]);
+    assert_eq!(struck("ember_ray"), ["target", "farther"]);
+    assert_eq!(struck("ember_fall"), ["target", "beside"]);
 }

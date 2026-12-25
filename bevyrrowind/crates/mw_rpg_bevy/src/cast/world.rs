@@ -40,7 +40,7 @@ pub(super) fn strike(defs: &EffectTable, d: &Delivery, at: WorldPos, radius: f32
     let mut tags: Vec<Tag> = d.entries.iter().filter_map(|e| defs.get(&e.effect)).flat_map(|def| def.tags.iter().cloned()).collect();
     tags.sort_unstable();
     tags.dedup();
-    (!tags.is_empty()).then(|| Stimulus { tags, at, radius })
+    (!tags.is_empty()).then_some(Stimulus { tags, at, radius })
 }
 
 /// Who may be a carrier: where it stands, and whose stats it has.
