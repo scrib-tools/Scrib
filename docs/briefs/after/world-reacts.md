@@ -1,33 +1,39 @@
+**For the owner:** nothing to look at yet: the engine half is built and tested, but no spell, scene or switch in the game uses it. It comes with scene `level-world-reacts`.
+
 # world-reacts (lane items, branch `claude/after-world-reacts`)
 
-**State:** designed against the code, nothing built yet. CI never ran.
-Goal: magic changes the world. Things and patches of ground carry states that last (burning, wet, frozen); which state meets which is a file.
-Everything is off in the game (`magic.world.enabled`, false), on in level `world-reacts`. Spec: `superfargoth/docs/specs/magic.md`, row "later". Wiki: `docs/wiki/engine/rpg-and-scripting.md`.
+**State (2026-12-25):** steps 1 to 3 done, steps 4 and 5 not started. CI never ran. Spec: `superfargoth/docs/specs/magic.md` "The world reacts".
 
-## Design (decided by the agents, owner to confirm)
-**Rules, Bevy-free: module `world` in `sf_effects`** (tags are its `Tag`, `Tag::covers`). Two record kinds, read like the others in `data.rs` (a bad one is left out and named):
-- `sf.effects.state`: `tag`, `lasts_s` (0: for good), `leaves` (state after it ends), `gives_off: (tags, reach_m, after_s, every_s)`, `pulse: (spell, every_s)` (a source released on a character
-  that carries it: harm and slowing are the effect layer's, no second kind), `grip` (1: as ever; less: slippery), `fx` (an `sf.fx.effect`), `patch_m`.
-- `sf.effects.reaction`: `on` (tags of what arrives), `has`, `lacks` (tags the carrier has or has not), `takes` (tags of states that end), `gives` (a state). All that match are judged against what
-  the carrier had before; takes first, then gives, so their order in the files does not matter.
-- A carrier = own tags (`material.wood`, `body.living`, `place.ground`) + running states. An own tag that is a state's tag is its rest state: it is back as soon as nothing else runs (a puddle: `state.wet`).
-- Spreading is no rule of its own: burning gives off `element.fire`, a puddle gives off `element.water` to whoever stands in it.
-- First set: fire lights `fuel` that is not wet, burning or burnt; fire on wet dries it, on frozen makes it wet; water ends burning and makes wet; frost on wet or on ground makes frozen; frost on a body: chilled;
-  rain (`weather.rain`) wets and puts out; burning ends as `burnt`, for good.
+## Built
+- `sf_effects::world`: records `sf.effects.state`, `sf.effects.reaction`; `WorldRules::{build, carrier, meet, tick, grip}`; `pulse_op`.
+- `MoverParams::grip` (`sf_controller`), `footing()`.
+- `superfargoth/crates/sf_reactions_bevy`: `SfReactionsPlugin<G>`, set `ReactionSystems`; `Reacts`, `Stimulus`, `StartOver`, `Rain`, `WorldRulesRes`, `Awake`. Tests: 6 headless ones.
 
-**Host: new crate `superfargoth/crates/sf_reactions_bevy`**, names no game, generic over the `GroundProbe` resource like `sf_combat_bevy::projectile`.
-- `Reacts` (own tags, radius, height, foot offset, owner of its effects if it is a character); message `Stimulus { tags, at: WorldPos, radius }`; resource `Rain(f32)`; `WorldRules` table resource.
-- A stimulus reaches carriers by distance from their outline; ground under it that would take a state gets a patch (a carrier entity with `place.ground`), which goes when it carries nothing. Cap: a tunable.
-- Pulses: `EffectOp::Release` on the owner. The states' tags are also in `Effects::tags` while they run, so `needs: ["target.tag.state.wet"]` works.
-- Grip: `MoverParams::grip` (default 1), used in `mover.rs` at the three places that take `params.springs`: below 1 a plain 2D velocity spring (`turn: None`), half-lives / grip. The host writes the least grip of the patches a grounded body stands in, and 1 again after.
-- Look: `StandingFx` of the state's `fx`, scaled to the carrier. Rain: only carriers a rain rule would change, and only if a ray from above reaches them.
-- Nothing runs while no state runs and no stimulus or rain waits (a test counts it). States are not in saves in this slice: a load clears them.
+**Changed from the design:** a puddle is a state of its own (`state.wet.standing`, a kind of `state.wet`), or every wet body would put out its neighbours.
+A burning body is likewise its own state (`state.burning.body`), with the pulse and without giving off fire. Grip leaves the turning of the body alone.
+A strike makes a patch only if it reaches no thing and no other patch. New fields: `fx_m`, `fx_up` (width and place of the effect), message `StartOver`.
+A resting puddle gives off water, so it is ticked; nothing else at rest is.
 
-**Level files:** `sf_level::Object` gets `tags: Vec<String>` (default none).
+## Next: step 4, the game
+1. `mw_rpg_bevy/src/effects.rs` `read_words`: before `if same`, `WorldRules::build(&db, |id| all has it)`, warn its issues, set `WorldRulesRes` if it differs (the rules can change when the words do not).
+2. Add `SfReactionsPlugin::<Physics>` where `SfProjectilePlugin::<Physics>` is added; `ReactionSystems` after `bolts::land`.
+   `CATALOG` line `("sf_reactions_bevy", sf_reactions_bevy::TUNABLES)` in `mw_devtools_bevy/src/perf/tunables.rs`, with the dependency; then `cargo hakari`.
+3. `cast/bolts.rs` `land`: a `Stimulus` for `End::Character` and a hit on the world, not one that ran out: tags of the entries' effects (`EffectTableRes`), `at: end.ended.at`, radius `burst_radius`.
+4. Bodies: `Reacts` with tag `body.living`, `owner: owner_of(..)`, radius and height of the mover, on every `ActionBody` and `Mover` with an owner. Not the dead.
+5. `sf_level::Object::tags` (default none; `Level::problems` if wanted); `mark` in `mw_exterior_bevy/src/level.rs` inserts `Reacts`: radius from `Shape::footprint`, height at least 0.25 for ground.
+   A dynamic prop's entity is at its middle: `foot` = down half its height (a turned prop is not handled: `foot` is added unturned).
+6. Rain: `Rain` from `sf_weather_bevy::CurrentWeather`, only what falls as water.
+7. `base/records/world_reacts.ron`. States: burning (gives off `element.fire` after a few seconds, leaves burnt), burning_body (pulse), burnt, wet, puddle, frozen (`grip`, `patch_m`, leaves wet), chilled (pulse: a short slow).
+   Reactions as in the spec's records; spells of words fire, water, frost bolt; pulse spells `["self", ...]`; texts in `bevyrrowind.ftl`; an effect for ice and steam in `base/records/fx/`.
+   To check: does a pulse with the same source refresh or stack the slow (`stack: Refresh`)?
 
-**Game (`bevyrrowind/`):** `cast/bolts.rs` `land` writes a `Stimulus` where a bolt strikes, with the tags of its entries' effects; level objects with tags and the level's bodies get `Reacts`; rain from
-`CurrentWeather` precipitation that falls as water. Records `base/records/world_reacts.ron`; spells of words: a fire, a water and a frost bolt.
-**Scene `level-world-reacts`:** six wooden crates in a row close enough to spread, one stone block, one puddle, two dummies, open sky; panel: switch, rain, everything as at the start, fill pools.
+## Then: step 5, the scene
+`base/levels/world-reacts.ron` + `.kit.ron`, `level-world-reacts` in `scenes.ron` (switches `magic.words.enabled`, `magic.bolt.enabled`, `magic.world.enabled`, the fx ones), modelled on `spell-words`: six wooden crates in a row,
+a stone block, a puddle, two dummies, open sky; panel: switch, rain, everything as at the start (`StartOver`), fill pools. The reach test over the real files (model: `level/spell_words_tests.rs`), the visual-check entry, the row in `content-as-data.md`.
 
-## Next, after this slice
-States in saves; Morrowind's own fire and frost effects tagged by data; objects of the real world tagged by their material; touch spells, torches and lightning as stimuli; people who react to fire.
+## Lines for the shared lists (not written there)
+- CHANGELOG: World reacts, engine half: lasting states and reactions as records, slippery ground; no game uses it yet.
+- ROADMAP: world-reacts `[~]`.
+
+## After this slice
+States in saves; the game's old fire and frost effects tagged by data; real objects tagged by their material; touch spells, torches and lightning as stimuli; people who react to fire.

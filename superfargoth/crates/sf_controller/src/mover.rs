@@ -132,7 +132,7 @@ impl Default for MoverParams {
     fn default() -> Self {
         Self {
             springs: SpringParams::default(),
-            grip: 1.0,
+            grip: 1.0, // tunables: const (firm ground: no change; the host writes the rest)
             halflife_height: 0.08,
             radius: 0.3,
             height: 1.8,

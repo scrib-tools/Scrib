@@ -192,13 +192,11 @@ impl WorldRules {
             if let Some((_, other)) = taken.iter().find(|(tag, _)| **tag == data.tag) {
                 bad = bad.or(Some(format!("tag: state `{other}` has `{}` already; give each state its own", data.tag)));
             }
-            match bad {
-                Some(message) => issues.push(issue::<StateData>(db, STATE_RECORD, id, message)),
-                None => {
-                    taken.push((&data.tag, id));
-                    return true;
-                }
-            }
+            let Some(message) = bad else {
+                taken.push((&data.tag, id));
+                return true;
+            };
+            issues.push(issue::<StateData>(db, STATE_RECORD, id, message));
             false
         });
         // One left out can be what another leaves.
