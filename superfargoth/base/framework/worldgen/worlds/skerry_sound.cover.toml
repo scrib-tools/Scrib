@@ -1,0 +1,63 @@
+# Grass of Skerry Sound (made up). Format: sf_worldgen::world::cover. One more kind needs: a [[plant]], its [[style]]
+# and a line in a [[grow]] row. Every number is a Guess: nobody has judged the look.
+format = 1
+road_m = 0.4
+
+[[style]]
+name = "shore meadow"
+base = "meadow"
+blade = { height_m = [0.2, 0.5], tip_color = [0.36, 0.45, 0.2] }
+variation = { patch_amount = 0.3, dry_tips = 0.2 }
+species = [
+  { base = "seed_heads", share = 0.06, clustering = 0.4 },
+  { base = "white_flowers", share = 0.03, clustering = 0.7 },
+]
+
+[[style]]
+name = "forest floor"
+base = "forest_moss"
+species = [{ base = "fern", share = 0.05, clustering = 0.8 }]
+
+[[style]]
+name = "fell grass"
+base = "meadow"
+blade = { height_m = [0.08, 0.22], tip_color = [0.5, 0.48, 0.28] }
+variation = { tufts = 0.6, bare_share = 0.35, dry_tips = 0.5 }
+
+[[plant]]
+name = "shore meadow"
+style = "shore meadow"
+per_m2 = 120
+slope_deg = [0, 35]
+shore_m = 0.8
+
+[[plant]]
+name = "forest floor"
+style = "forest floor"
+per_m2 = 90
+slope_deg = [0, 40]
+shore_m = 0.6
+
+[[plant]]
+name = "fell grass"
+style = "fell grass"
+per_m2 = 70
+slope_deg = [0, 38]
+shore_m = 1.0
+
+# The first row that names a point's climate class and rock counts.
+[[grow]]
+classes = ["tundra", "cold desert"]
+plants = { "fell grass" = 0.5 }
+
+[[grow]]
+classes = ["taiga"]
+rocks = ["gneiss", "greenstone"]
+plants = { "fell grass" = 0.7, "forest floor" = 0.2 }
+
+[[grow]]
+classes = ["taiga", "temperate forest", "temperate rainforest"]
+plants = { "forest floor" = 0.8, "shore meadow" = 0.2 }
+
+[[grow]]
+plants = { "shore meadow" = 1 }

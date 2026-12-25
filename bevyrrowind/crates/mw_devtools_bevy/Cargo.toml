@@ -107,8 +107,11 @@ sf_texview_bevy.workspace = true
 # console.rs `render.gi_intensity` / `render.gi_ambient`: they write `GiVolume`.
 sf_audio.workspace = true
 sf_effects.workspace = true
+sf_cloth.workspace = true
 sf_fx.workspace = true
 sf_gi_bevy.workspace = true
+sf_heat.workspace = true
+sf_lamp_place_bevy.workspace = true
 sf_lod_bevy.workspace = true
 sf_physics_bevy = { workspace = true }
 sf_records.workspace = true
@@ -120,6 +123,7 @@ sf_bigworld.workspace = true
 sf_groundcover.workspace = true
 sf_groundcover_bevy.workspace = true
 # perf/tunables.rs CATALOG: the AI perception, executor, light, noise and wander tunables; crime stealth.
+sf_people_bevy.workspace = true
 mw_walkers_bevy.workspace = true
 sf_ai_bevy.workspace = true
 sf_crime_bevy.workspace = true
@@ -139,6 +143,8 @@ sf_stats_bevy.workspace = true
 sf_surface_bevy.workspace = true
 sf_terrain_bevy.workspace = true
 sf_weather_bevy.workspace = true
+# Its tunables, for the catalog.
+sf_weathermap_bevy.workspace = true
 sf_world.workspace = true
 sf_world_bevy.workspace = true
 tes3 = { workspace = true, features = ["esp"] }

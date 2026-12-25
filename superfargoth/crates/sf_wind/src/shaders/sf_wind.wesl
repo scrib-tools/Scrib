@@ -1,9 +1,13 @@
 // The wind field (weather.md "Wind"): global wind with a curl-noise gust
-// field, an altitude profile, and local sources. Pure functions over the
+// field, an altitude profile, boxes of shelter, and local sources. Pure functions over the
 // uploaded data, no bindings: each consumer binds `WindParams` (uniform) and
-// `array<WindSource>` (storage) in its own group and calls these, e.g.
+// `array<WindSource>`, `array<WindShelter>` (storage) in its own group and calls these, e.g.
 //
-//     var v = wind_global(params, rel, above_ground);
+//     var open = 1.0;
+//     for (var i = 0u; i < wind_shelter_count(params); i++) {
+//         open = min(open, wind_shelter(shelters[i], rel));
+//     }
+//     var v = wind_global(params, rel, above_ground) * open;
 //     for (var i = 0u; i < wind_source_count(params); i++) {
 //         v += wind_source(sources[i], rel);
 //     }
@@ -38,6 +42,8 @@ struct WindParams {
     // Roughness length z0 (m), 1 / ln(reference / z0 + 1), max profile
     // factor, reference height (m above ground).
     profile: vec4<f32>,
+    // Shelter count, unused, unused, unused.
+    counts: vec4<f32>,
 }
 
 struct WindSource {
@@ -48,6 +54,16 @@ struct WindSource {
     // around the axis).
     b: vec4<f32>,
     // Inner radius (full strength), outer radius (zero), unused, unused.
+    c: vec4<f32>,
+}
+
+// A box that keeps the weather's wind out; local sources are not touched.
+struct WindShelter {
+    // Origin-relative center, how much of the wind is left inside (0..1).
+    a: vec4<f32>,
+    // Half extents, soft edge outside the box (m, > 0).
+    b: vec4<f32>,
+    // Cosine and sine of the yaw (right-handed around +Y), unused, unused.
     c: vec4<f32>,
 }
 
@@ -179,4 +195,19 @@ fn wind_source(s: WindSource, rel: vec3<f32>) -> vec3<f32> {
         return t * (k / max(length(t), SOURCE_CORE));
     }
     return s.b.xyz * k;
+}
+
+fn wind_shelter_count(w: WindParams) -> u32 {
+    return u32(w.counts.x);
+}
+
+// How much of the weather's wind one shelter leaves at an origin-relative
+// point: its factor inside the box, 1 beyond the soft edge. Of several
+// shelters the smallest counts.
+fn wind_shelter(s: WindShelter, rel: vec3<f32>) -> f32 {
+    let r = rel - s.a.xyz;
+    let local = vec3<f32>(s.c.x * r.x - s.c.y * r.z, r.y, s.c.y * r.x + s.c.x * r.z);
+    let d = length(max(abs(local) - s.b.xyz, vec3<f32>(0.0)));
+    let open = wind_smoothstep(0.0, s.b.w, d);
+    return s.a.w * (1.0 - open) + open;
 }

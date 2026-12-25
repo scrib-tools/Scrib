@@ -1,11 +1,11 @@
-//! Clips over a base at a spot, landmarks and spots a few steps off ([`crate::activity`], "Clips over a spot"), made-up names
+//! Clips over a base at a spot, landmarks and spots a few steps off ([`sf_people_bevy::activity`], "Clips over a spot"), made-up names
 //! on the real walker host.
 
 use sf_interaction_bevy::ACTIVITY_APART_M;
 
 use super::super::mannerism_tests::light;
 use super::*;
-use crate::standing;
+use sf_people_bevy::standing;
 
 /// A base with a loop of its own (`crouch`) and one without (`loiter`), clips over them, and a kind of light that is a `glow`.
 const PEER: &str = r#"[
@@ -134,7 +134,7 @@ fn a_greeting_a_light_and_a_death_end_the_clip() {
             }
         }
     };
-    app.add_systems(FixedUpdate, asks.after(crate::performer::ask_hands).after(crate::directive_drive::drive_directives).before(crate::performer::HostSystems::Activity));
+    app.add_systems(FixedUpdate, asks.after(crate::performer::ask_hands).after(sf_people_bevy::directive_drive::DirectiveSystems).before(sf_people_bevy::performer::HostSystems::Activity));
     run_activity(&mut app, NPC, "t.peer");
     assert!(until(&mut app, 15, |app| clip(app, npc).is_some_and(|c| c.1)), "{:?}", results(&app));
     let greet = BodyAsk { strength: Strength::Borrow, needs: Channels::POSE, keeps: Channels::NONE };
@@ -198,7 +198,7 @@ fn a_landmark_says_where_and_several_have_it() {
         let at = home().offset(brazier).to_f64().as_vec3();
         for (feet, yaw, _) in began {
             let to = (at - feet).with_y(0.0);
-            let turn = crate::lead_in::wrap(to.x.atan2(to.z) - yaw).abs().to_degrees();
+            let turn = sf_people_bevy::lead_in::wrap(to.x.atan2(to.z) - yaw).abs().to_degrees();
             println!("measurement: {:.2} m from it, {turn:.0} degrees off facing it", to.length());
             assert!((0.8..=1.6).contains(&to.length()) && turn < 45.0, "{} m from it, {turn} degrees off facing it", to.length());
         }

@@ -8,7 +8,7 @@ use std::borrow::Cow;
 
 use glam::{DVec3, IVec3, Vec2, Vec3, Vec4};
 use sf_coords::WorldPos;
-use sf_wind::{WESL, Wind, WindFrame, WindSettings, WindSource, WindState};
+use sf_wind::{WESL, Wind, WindFrame, WindSettings, WindShelter, WindSource, WindState};
 use wgpu::util::DeviceExt;
 
 const HARNESS: &str = r"
@@ -16,6 +16,7 @@ const HARNESS: &str = r"
 @group(0) @binding(1) var<storage, read> sources: array<WindSource>;
 @group(0) @binding(2) var<storage, read> points: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read_write> out: array<vec4<f32>>;
+@group(0) @binding(4) var<storage, read> shelters: array<WindShelter>;
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -24,7 +25,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let p = points[i];
-    var v = wind_global(params, p.xyz, p.w);
+    var open = 1.0;
+    for (var k = 0u; k < wind_shelter_count(params); k++) {
+        open = min(open, wind_shelter(shelters[k], p.xyz));
+    }
+    var v = wind_global(params, p.xyz, p.w) * open;
     for (var k = 0u; k < wind_source_count(params); k++) {
         v += wind_source(sources[k], p.xyz);
     }
@@ -76,6 +81,8 @@ fn run_gpu(frame: &WindFrame, points: &[Vec4]) -> Option<Vec<Vec4>> {
     let params: Vec<f32> = frame.params.to_array().into_iter().flatten().collect();
     let mut sources: Vec<f32> = frame.sources.iter().flat_map(|s| s.to_array().into_iter().flatten()).collect();
     sources.resize(sources.len().max(12), 0.0);
+    let mut shelters: Vec<f32> = frame.shelters.iter().flat_map(|s| s.to_array().into_iter().flatten()).collect();
+    shelters.resize(shelters.len().max(12), 0.0);
     let pts: Vec<f32> = points.iter().flat_map(Vec4::to_array).collect();
     let usage = wgpu::BufferUsages::STORAGE;
     let init = |label, data: &[f32], usage| {
@@ -87,6 +94,7 @@ fn run_gpu(frame: &WindFrame, points: &[Vec4]) -> Option<Vec<Vec4>> {
     };
     let params = init("params", &params, wgpu::BufferUsages::UNIFORM);
     let sources = init("sources", &sources, usage);
+    let shelters = init("shelters", &shelters, usage);
     let pts_buf = init("points", &pts, usage);
     let size = (pts.len() * 4) as u64;
     let out = device.create_buffer(&wgpu::BufferDescriptor {
@@ -109,6 +117,7 @@ fn run_gpu(frame: &WindFrame, points: &[Vec4]) -> Option<Vec<Vec4>> {
             wgpu::BindGroupEntry { binding: 1, resource: sources.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 2, resource: pts_buf.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 3, resource: out.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 4, resource: shelters.as_entire_binding() },
         ],
     });
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -129,7 +138,7 @@ fn run_gpu(frame: &WindFrame, points: &[Vec4]) -> Option<Vec<Vec4>> {
 
 /// Golden points: a scatter over a few hundred meters, heights from below
 /// the ground to 400 m, plus points on lattice-cell boundaries and at the
-/// source centers.
+/// source centers, and rays out of every shelter.
 fn golden_points(frame: &WindFrame) -> Vec<Vec4> {
     let mut pts = Vec::new();
     for i in 0..2048u16 {
@@ -150,6 +159,14 @@ fn golden_points(frame: &WindFrame) -> Vec<Vec4> {
         pts.push(s.a.truncate().extend(10.0));
         pts.push((s.a.truncate() + Vec3::new(0.2, 0.1, -0.3)).extend(10.0));
     }
+    for s in &frame.shelters {
+        for i in 0..64u8 {
+            let turn = f32::from(i) * 2.4;
+            let reach = f32::from(i) / 64.0 * 2.0 * (s.b.truncate().max_element() + s.b.w);
+            let out = Vec3::new(turn.cos(), 0.3, turn.sin()) * reach;
+            pts.push((s.a.truncate() + out).extend(4.0));
+        }
+    }
     pts
 }
 
@@ -166,7 +183,13 @@ fn cpu_and_wgsl_twins_agree() {
     for _ in 0..600 {
         state.advance(1.0 / 30.0, &settings);
     }
-    let frame = state.frame(&settings, origin);
+    let shelter = |d: Vec3, yaw: f32, half_extents: Vec3, factor: f32, edge: f32| WindShelter { center: at(d), yaw, half_extents, factor, edge };
+    let shelters = [
+        shelter(Vec3::new(12.0, 1.0, 20.0), 0.6, Vec3::new(6.0, 3.0, 2.0), 0.1, 2.5),
+        shelter(Vec3::new(17.0, 1.0, 22.0), -1.9, Vec3::new(5.0, 4.0, 5.0), 0.4, 6.0),
+        shelter(Vec3::new(-250.0, 0.0, -180.0), 0.0, Vec3::new(40.0, 10.0, 25.0), 0.0, 0.0),
+    ];
+    let frame = state.frame(&settings, origin).with_shelters(&shelters, origin);
     let pts = golden_points(&frame);
     let Some(gpu) = run_gpu(&frame, &pts) else {
         eprintln!("no wgpu adapter (not even a software fallback): WGSL twin test skipped");

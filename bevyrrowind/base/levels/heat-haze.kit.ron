@@ -1,0 +1,20 @@
+// The heat haze level's controls (scene `level-heat-haze`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Heat haze",
+  sections: [
+    ( name: "Haze", rows: [
+      Toggle( id: "on", label: "Heat haze", tunable: "heat.enabled" ),
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+      Slider( id: "strength", label: "How strong", tunable: "heat.strength", min: 0, max: 4, step: 0.1, unit: "x" ),
+      Slider( id: "speed", label: "How fast it rises", tunable: "heat.speed", min: 0, max: 4, step: 0.1, unit: "x" ),
+    ]),
+  ],
+  checks: [
+    ( id: "HAZE-1", look_for: "camera plumes: hot air over the four orange boxes, a small one to a large one, begins a little above each box and makes the dark bars behind it shimmer; camera post: the blue post before the largest; camera slab: the far end of the dark slab. There are no flames here", questions: [
+      "Does the air over the boxes read as heat, and not as water or glass?",
+      "Does the blue post stay straight and sharp, with no smear beside it?",
+      "Over the slab, do the feet of the red poles shimmer more than their heads?",
+      "Is it about the right strength and speed at 1x (else: which numbers)?",
+    ]),
+  ],
+)

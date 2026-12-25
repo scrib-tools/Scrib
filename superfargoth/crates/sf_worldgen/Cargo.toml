@@ -22,6 +22,8 @@ serde.workspace = true
 serde_json.workspace = true
 # Runtime tiles (`tiles`, slice G1): canonical tiles and the provider trait; Bevy-free like this crate.
 sf_terrain.workspace = true
+# What a world's grass file grows (`world::cover`); Bevy-free too.
+sf_groundcover.workspace = true
 sf_world.workspace = true
 thiserror.workspace = true
 # GeoTIFF elevation tiles for `import-dem` (MIT, image-rs); DEFLATE (Copernicus COGs) and LZW only.
@@ -31,6 +33,8 @@ toml.workspace = true
 sf_base.workspace = true
 
 [dev-dependencies]
+glam.workspace = true
+tempfile.workspace = true
 # GPU twin of the runtime tiles (tests/gpu_twin.rs): naga validates the composed fill shader, a headless wgpu
 # compute run (default adapter or the WARP fallback) checks it against the CPU tiles.
 futures-lite.workspace = true

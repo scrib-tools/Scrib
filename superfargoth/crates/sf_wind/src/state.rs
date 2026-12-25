@@ -136,7 +136,8 @@ impl WindState {
     }
 
     /// Everything the GPU (and the CPU twin) needs to sample the field at
-    /// positions relative to `origin`, the floating origin.
+    /// positions relative to `origin`, the floating origin. Shelters are the
+    /// scene's: [`WindFrame::with_shelters`] adds them.
     pub fn frame(&self, settings: &WindSettings, origin: WorldPos) -> WindFrame {
         let speed = self.wind.speed();
         let axis = if speed > 0.0 { self.wind.velocity / speed } else { Vec2::X };
@@ -196,13 +197,15 @@ impl WindState {
                 cells: Vec4::new(whole0.x, whole0.y, whole1.x, whole1.y),
                 shape: Vec4::new(settings.swirl.clamp(0.0, 0.99), settings.gust_bias, settings.gust_band.max(1e-3), count),
                 profile: Vec4::new(z0, 1.0 / (reference / z0 + 1.0).ln(), settings.max_profile, reference),
+                counts: Vec4::ZERO,
             },
             sources,
+            shelters: Vec::new(),
         }
     }
 
     /// Wind velocity (m/s) at a world position, `above_ground` meters over
-    /// the ground. Builds a frame around `pos`'s cell: for many queries per
+    /// the ground, without shelters. Builds a frame around `pos`'s cell: for many queries per
     /// frame, build one [`WindFrame`] and use [`WindFrame::sample`].
     pub fn velocity_at(&self, settings: &WindSettings, pos: WorldPos, above_ground: f32) -> Vec3 {
         let origin = WorldPos::new(pos.cell, Vec3::ZERO);

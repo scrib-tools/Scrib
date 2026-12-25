@@ -29,6 +29,13 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_devtools_bevy::live_ab", crate::live_ab::PANEL_ALIASES),
     ("mw_environment_bevy::shadow_tunables", mw_environment_bevy::shadow_tunables::ALIASES),
     ("sf_fx", sf_fx::TUNABLES),
+    ("sf_cloth", sf_cloth::TUNABLES),
+    ("sf_cloth::drawing", sf_cloth::DRAWING_TUNABLES),
+    ("sf_cloth::near", sf_cloth::NEAR_TUNABLES),
+    ("sf_cloth::sim", sf_cloth::SIM_TUNABLES),
+    ("sf_cloth::push", sf_cloth::PUSH_TUNABLES),
+    ("sf_cloth::parts", sf_cloth::PARTS_TUNABLES),
+    ("sf_heat", sf_heat::TUNABLES),
     ("sf_effects", sf_effects::TUNABLES),
     ("sf_audio", sf_audio::TUNABLES),
     ("mw_assets", mw_assets::TUNABLES),
@@ -69,6 +76,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_atmos_bevy", sf_atmos_bevy::TUNABLES),
     ("sf_precip_bevy", sf_weather_bevy::sf_precip_bevy::TUNABLES),
     ("sf_weather_bevy", sf_weather_bevy::TUNABLES),
+    ("sf_weathermap_bevy", sf_weathermap_bevy::TUNABLES),
     ("sf_sky::exposure", sf_sky_bevy::sf_sky::exposure::TUNABLES),
     ("sf_sky::fill", sf_sky_bevy::sf_sky::fill::TUNABLES),
     ("sf_sky::lamp_cache", sf_sky_bevy::sf_sky::lamp_cache::TUNABLES),
@@ -81,6 +89,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_sky_bevy::lamp_shadow_switch", sf_sky_bevy::lamp_shadow_switch::TUNABLES),
     ("sf_sky_bevy::local_lights", sf_sky_bevy::local_lights::TUNABLES),
     ("sf_sky_bevy::shadow_budget", sf_sky_bevy::SHADOW_BUDGET_TUNABLES),
+    ("sf_lamp_place_bevy", sf_lamp_place_bevy::TUNABLES),
     ("sf_sky_bevy::quality", sf_sky_bevy::quality::TUNABLES),
     ("sf_diag_bevy::crash", sf_diag_bevy::crash::TUNABLES),
     ("sf_devpanel_bevy::perf_panel", crate::perf_panel::TUNABLES),
@@ -124,7 +133,8 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_save_bevy", sf_save_bevy::TUNABLES),
     ("sf_death_bevy", sf_death_bevy::TUNABLES),
     ("mw_walkers_bevy::ambient", mw_walkers_bevy::ambient::SHELTER_TUNABLES),
-    ("mw_walkers_bevy::in_view", mw_walkers_bevy::in_view::TUNABLES),
+    ("sf_people_bevy::directive_drive", sf_people_bevy::directive_drive::TUNABLES),
+    ("sf_people_bevy::in_view", sf_people_bevy::in_view::TUNABLES),
     ("mw_walkers_bevy::door_openers", mw_walkers_bevy::door_openers::SCHEDULE_TUNABLES),
     ("sf_crime_bevy::host", sf_crime_bevy::HOST_TUNABLES),
     ("sf_crime_bevy::challenge", sf_crime_bevy::CHALLENGE_TUNABLES),
@@ -139,7 +149,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_walkers_bevy::follow_doors", mw_walkers_bevy::follow_doors::TUNABLES),
     ("mw_walkers_bevy::head_track", mw_walkers_bevy::head_track::TUNABLES),
     ("mw_walkers_bevy::labels", mw_walkers_bevy::labels::TUNABLES),
-    ("mw_walkers_bevy::stand_in", mw_walkers_bevy::stand_in::TUNABLES),
+    ("sf_people_bevy::stand_in", sf_people_bevy::stand_in::TUNABLES),
     ("mw_walkers_bevy::lamp_round", mw_walkers_bevy::lamp_round::TUNABLES),
     ("mw_walkers_bevy::light_inputs", mw_walkers_bevy::light_inputs::TUNABLES),
     ("mw_walkers_bevy::mannerism", mw_walkers_bevy::mannerism::TUNABLES),
@@ -417,7 +427,7 @@ mod tests {
         }
         // One of each list a run of 2026-12-23 reported missing.
         for name in [
-            "ai.exec.stuck_timeout_s", "mw.ai.wander.walk_slack_s", "ai.shelter.cover_rays", "ai.tier.promote_per_tick", "mw.ai.view.max_m",
+            "ai.exec.stuck_timeout_s", "mw.ai.wander.walk_slack_s", "ai.shelter.cover_rays", "ai.tier.promote_per_tick", "ai.view.max_m",
             "mw.nav.door_approach_m", "groundcover.statics.reach_m", "sky.lightning.flash_max", "sky.moon.sky_scatter",
         ] {
             assert!(store.id(name).is_some(), "{name} is not in CATALOG");

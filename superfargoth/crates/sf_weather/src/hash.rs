@@ -60,4 +60,8 @@ pub mod salt {
     pub const STRIKE_COUNT: u64 = 6;
     pub const STRIKE: u64 = 7;
     pub const STRIKE_TARGET: u64 = 8;
+    pub const REGIME: u64 = 9;
+    pub const OWN_DRAW: u64 = 10;
+    pub const DRIFT: u64 = 11;
+    pub const PATCH: u64 = 12;
 }

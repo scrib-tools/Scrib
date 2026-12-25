@@ -1,0 +1,54 @@
+[package]
+name = "sf_people_bevy"
+description = "People the AI moves: who has which part of a body (performer), hands that take, hold and use things on a drawn body (held_host), moves without a clip (stand_in)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_camera.workspace = true
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_log.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_time = { workspace = true, features = ["std"] }
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+sf_action.workspace = true
+sf_action_bevy.workspace = true
+sf_ai.workspace = true
+sf_ai_bevy.workspace = true
+sf_anim.workspace = true
+sf_anim_bevy.workspace = true
+sf_anim_graph.workspace = true
+sf_camera_bevy.workspace = true
+# Who has a fight does not walk with its company.
+sf_combat_bevy.workspace = true
+sf_controller.workspace = true
+sf_controller_bevy.workspace = true
+sf_coords.workspace = true
+# The game clock as a resource.
+sf_ids = { workspace = true, features = ["bevy"] }
+sf_interaction_bevy.workspace = true
+sf_nav.workspace = true
+sf_nav_bevy.workspace = true
+sf_physics.workspace = true
+sf_physics_bevy = { workspace = true, features = ["controller"] }
+sf_records.workspace = true
+sf_script.workspace = true
+sf_tunables_bevy.workspace = true
+sf_world.workspace = true
+# `activity`: the quantities of things are saved with their placements in the world overlay.
+sf_world_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+# The `Do` windows of the activity test read a calendar.
+sf_calendar.workspace = true
+# A made-up body for the seat test: its compiled graph names products.
+sf_bake.workspace = true
+
+[lints]
+workspace = true
