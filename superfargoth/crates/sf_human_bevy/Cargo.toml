@@ -46,6 +46,8 @@ sf_view_bevy.workspace = true
 sf_anim_graph.workspace = true
 sf_bake.workspace = true
 sf_model.workspace = true
+# A model's file and its sliders beside it.
+tempfile.workspace = true
 
 [lints]
 workspace = true
