@@ -78,15 +78,27 @@ fn card(spawn: Spawn, color: [f32; 4], life: f32) -> EmitterDef {
         speed: (0.0, 0.0),
         life_s: (life, life),
         gravity: 0.0,
+        pull: [0.0; 3],
         drag: 0.0,
         wind: 0.0,
         size_m: vec![(0.0, 0.5)],
+        grow_s: 0.0,
+        fade_s: 0.0,
         color: vec![(0.0, color)],
+        start_deg: (0.0, 0.0),
+        spin_deg_s: 0.0,
+        clings: false,
         blend: Blend::Blend,
         light: Light::Glow { nits: 0.0, on_screen: 1.0 },
         facing: Facing::Camera,
         stretch_s: 0.0,
+        tall: 1.0,
+        lean: 0.0,
+        soft_m: 0.0,
         texture: None,
+        erode: None,
+        core: None,
+        cover: None,
         capacity: 64,
         inherit_tint: true,
         inherit_size: true,
@@ -98,6 +110,11 @@ const GREEN: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
 
 impl Stage {
     fn new(effects: Vec<(String, EmitterDef)>) -> Self {
+        Self::with(effects, |_| {})
+    }
+
+    /// With the plugins `more` adds.
+    fn with(effects: Vec<(String, EmitterDef)>, more: impl FnOnce(&mut App)) -> Self {
         let mut app = App::new();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let info = bevy::tasks::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter, llvmpipe will do").get_info();
@@ -128,6 +145,7 @@ impl Stage {
         .add_plugins((sf_world_bevy::big_space::plugin::BigSpaceMinimalPlugins, TunablesPlugin, FxPlugin))
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
+        more(&mut app);
         let world = app.world_mut();
         let mut image = Image::new_target_texture(SIZE.x, SIZE.y, TextureFormat::Rgba8UnormSrgb, None);
         image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
@@ -210,10 +228,17 @@ impl Stage {
 
     /// The picture now; time stands still while it is fetched.
     fn shoot(&mut self) -> Shot {
+        let bytes = self.fetch(self.target.clone());
+        let stride = bytes.len() / SIZE.y as usize;
+        Shot(bytes.chunks_exact(stride).flat_map(|row| row.as_chunks::<4>().0[..SIZE.x as usize].to_vec()).collect())
+    }
+
+    /// What is in `picture` now.
+    fn fetch(&mut self, picture: Handle<Image>) -> Vec<u8> {
         let got: Arc<Mutex<Vec<u8>>> = Arc::default();
         self.app.world_mut().resource_mut::<Time<Virtual>>().pause();
         let sink = got.clone();
-        let reader = self.app.world_mut().spawn(Readback::texture(self.target.clone())).observe(move |e: On<ReadbackComplete>| e.data.clone_into(&mut sink.lock().unwrap())).id();
+        let reader = self.app.world_mut().spawn(Readback::texture(picture)).observe(move |e: On<ReadbackComplete>| e.data.clone_into(&mut sink.lock().unwrap())).id();
         for _ in 0..200 {
             self.app.update();
             if !got.lock().unwrap().is_empty() {
@@ -223,9 +248,7 @@ impl Stage {
         }
         self.app.world_mut().despawn(reader);
         self.app.world_mut().resource_mut::<Time<Virtual>>().unpause();
-        let bytes = got.lock().unwrap().clone();
-        let stride = bytes.len() / SIZE.y as usize;
-        Shot(bytes.chunks_exact(stride).flat_map(|row| row.as_chunks::<4>().0[..SIZE.x as usize].to_vec()).collect())
+        got.lock().unwrap().clone()
     }
 }
 
@@ -255,12 +278,12 @@ fn failures(app: &App) -> Vec<String> {
 fn every_variant_compiles_and_draws() {
     let variants: Vec<Variant> = Variant::all().collect();
     let effects = variants.iter().enumerate().map(|(i, v)| {
-        let def = EmitterDef { blend: v.blend, facing: v.facing, texture: v.textured.then(|| "half.png".to_owned()), capacity: v.capacity, ..card(Spawn::Rate(20.0), GREEN, 2.0) };
+        let def = EmitterDef { blend: v.blend, facing: v.facing, texture: v.textured.then(|| "half.png".to_owned()), soft_m: if v.soft { 0.5 } else { 0.0 }, capacity: v.capacity, ..card(Spawn::Rate(20.0), GREEN, 2.0) };
         assert_eq!(Variant::of(&def), *v);
         (format!("v{i}"), def)
     });
     let mut stage = Stage::new(effects.collect());
-    let place = |i: usize| ((i % 6) as f64 * 2.0 - 5.0, (i / 6) as f64 * 2.0 - 3.0);
+    let place = |i: usize| ((i % 8) as f64 * 1.4 - 4.9, (i / 8) as f64 * 1.3 - 3.25);
     let empty = stage.shoot().lit();
     for i in 0..variants.len() {
         let (right, up) = place(i);
@@ -278,7 +301,7 @@ fn every_variant_compiles_and_draws() {
     for (i, v) in variants.iter().enumerate() {
         let (right, up) = (place(i).0 as f32, place(i).1 as f32);
         assert!(shot.at(right - 0.1, up, 1)[1] > 60, "{v:?}: nothing drawn");
-        assert_eq!(shot.at(right + 1.0, up, 4)[1], 0, "{v:?}: drawn beside its place");
+        assert_eq!(shot.at(right + 0.7, up, 2)[1], 0, "{v:?}: drawn beside its place");
         if v.textured && v.facing == Facing::Camera {
             assert!(shot.at(right + 0.12, up, 1)[1] < 20, "{v:?}: not its picture");
         }
@@ -468,4 +491,149 @@ fn an_app_without_a_renderer_can_be_finished() {
     app.add_plugins(ParticlesPlugin);
     app.finish();
     app.cleanup();
+}
+
+#[path = "standing_tests.rs"]
+mod standing_tests;
+
+/// A wall `behind` metres after the plane the cards are in, with the light of none.
+fn wall(stage: &mut Stage, behind: f64) {
+    let world = stage.app.world_mut();
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(Rectangle::new(12.0, 8.0));
+    let material = world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial { base_color: Color::BLACK, unlit: true, ..default() });
+    let at = to_grid(WorldPos::from_f64(EYE + DVec3::new(0.0, 0.0, -10.0 - behind)));
+    world.spawn((Mesh3d(mesh), MeshMaterial3d(material), at, ChildOf(stage.root)));
+}
+
+/// Before a wall a soft card fades and a hard one does not; away from it both are whole. The scene's depth is copied only meanwhile.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_soft_card_fades_before_a_wall() {
+    for msaa in [Msaa::Off, Msaa::Sample4] {
+        let shot = |behind: f64| {
+            let soft = |textured: bool| EmitterDef { soft_m: 1.0, texture: textured.then(|| "half.png".to_owned()), ..card(Spawn::Burst(1), GREEN, 100.0) };
+            let mut stage = Stage::new(vec![("hard".into(), card(Spawn::Burst(1), GREEN, 100.0)), ("soft".into(), soft(false)), ("picture".into(), soft(true)), ("rich".into(), EmitterDef { core: Some([0.0, 1.0, 0.0]), ..soft(false) })]);
+            let mut views = stage.app.world_mut().query::<&mut Msaa>();
+            for mut m in views.iter_mut(stage.app.world_mut()) {
+                *m = msaa;
+            }
+            wall(&mut stage, behind);
+            stage.run(3);
+            let asks = |stage: &Stage| stage.app.world().resource::<sf_render_order_bevy::SceneDepth>().seen_by.is_some();
+            assert!(!asks(&stage), "nothing soft runs yet");
+            for (id, right) in [("hard", -3.0), ("soft", 0.0), ("picture", 3.0), ("rich", 1.5)] {
+                stage.play(id, FxPlace::World(there(right, 0.0)), None);
+            }
+            stage.wait(4);
+            stage.run(5);
+            assert!(asks(&stage));
+            let shot = stage.shoot();
+            [-3.0, 0.0, 2.9, 1.5].map(|right| shot.at(right, 0.0, 2)[1])
+        };
+        let (near, far) = (shot(0.2), shot(5.0));
+        eprintln!("{msaa:?}: near the wall {near:?}, away {far:?}");
+        assert!(far.iter().all(|v| *v > 200), "{msaa:?} {far:?}");
+        assert!(near[0] > 200, "{msaa:?} {near:?}");
+        // At a fifth of its way 0.1 of it is left, 89 of 255 as sRGB.
+        assert!(near[1..].iter().all(|v| (60..120).contains(v)), "{msaa:?} {near:?}");
+    }
+}
+
+/// Smoke beside a lamp is lit by it, in its colour; smoke out of its reach is dark.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_lamp_lights_smoke_near_it() {
+    let smoke = EmitterDef { light: Light::Lit, ..card(Spawn::Burst(1), [1.0, 1.0, 1.0, 1.0], 100.0) };
+    let mut stage = Stage::new(vec![("smoke".into(), smoke)]);
+    stage.app.insert_resource(GlobalAmbientLight { brightness: 0.0, ..default() });
+    let light = PointLight { color: Color::linear_rgb(1.0, 0.0, 0.0), intensity: 4_000_000.0, range: 3.0, ..default() };
+    let at = to_grid(WorldPos::from_f64(EYE + DVec3::new(-4.0, 0.0, -10.0)));
+    stage.app.world_mut().spawn((light, at, ChildOf(stage.root)));
+    for right in [-3.0, 3.0] {
+        stage.play("smoke", FxPlace::World(there(right, 0.0)), None);
+    }
+    stage.wait(2);
+    stage.run(5);
+    let shot = stage.shoot();
+    let (near, far) = (shot.at(-3.0, 0.0, 2), shot.at(3.0, 0.0, 2));
+    assert!(near[0] > 60 && near[1] < 10, "{near:?}");
+    assert_eq!(far, [0; 3]);
+}
+
+/// BG-577: with the camera's ambient at 0 and the sun behind the clouds, lit particles still get the light of the sky, at any hour;
+/// where no sky is told, a share of the lights as before.
+#[test]
+fn the_sky_lights_lit_particles_without_a_sun() {
+    use bevy_ecs::system::RunSystemOnce;
+    let lit = EmitterDef { light: Light::Lit, ..card(Spawn::Burst(1), [1.0; 4], 1.0) };
+    let mut world = World::new();
+    world.insert_resource(GlobalAmbientLight { brightness: 0.0, ..default() });
+    world.insert_resource(sf_render_order_bevy::TranslucentFog { volume: Handle::default(), params: sf_render_order_bevy::NO_FOG });
+    world.init_resource::<sf_render_order_bevy::Landing>();
+    let light = |world: &mut World| {
+        let def = lit.clone();
+        let at = WorldPos::from_f64(EYE);
+        world.run_system_once(move |weather: crate::pool::Weather| weather.lights(None, 0.25, true).on(&def, at, 0.1, at)).unwrap()
+    };
+    assert_eq!(light(&mut world), Vec3::ZERO, "no sky, no sun");
+    let lux = Vec3::new(300.0, 330.0, 400.0);
+    world.insert_resource(sf_render_order_bevy::SkyIrradiance(Some(lux)));
+    assert!((light(&mut world) - lux / std::f32::consts::PI).abs().max_element() < 1e-2, "as a white level surface sends it on");
+}
+
+#[path = "landing_tests.rs"]
+mod landing_tests;
+
+#[path = "rich_tests.rs"]
+mod rich_tests;
+
+/// How much of an effect one sees against a wall of a plain colour in the same light: `FX_FILE` names a file of `sf.fx.effect` records (its whole path).
+/// A line per wall and moment: the area that differs by more than 10 of 255 levels, how much of it lies more than 0.35 m aside (where the
+/// back of who struck, seen from behind, no longer hides it), and the most any pixel differs.
+#[test]
+#[ignore = "measurement: needs a GPU adapter and FX_FILE"]
+fn how_much_a_burst_shows() {
+    let Ok(file) = std::env::var("FX_FILE") else { return };
+    let mut db = RecordDb::new();
+    sf_fx::register_kinds(&mut db).unwrap();
+    let source = db.add_source("file", &[]);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(sf_records::apply_record_file(&mut db, source, &text, sf_records::RecordFormat::Ron).unwrap().errors.is_empty());
+    let mut stage = Stage::new(vec![]);
+    // Two metres before the eye a pixel is a centimetre wide.
+    let near = WorldPos::from_f64(EYE + DVec3::new(0.0, 0.0, -2.0));
+    let effects: Vec<(String, EffectDef)> = db.iter::<EffectDef>().map(|(id, def)| (id.as_str().to_owned(), def.clone())).collect();
+    for (id, mut def) in effects {
+        for emitter in &mut def.emitters {
+            // Its own colour on screen, as the wall's: both in the same light.
+            emitter.light = Light::Glow { nits: 0.0, on_screen: 1.0 };
+        }
+        stage.set(&id, def);
+        for (wall, grey) in [("dark", 0.08), ("middle", 0.25), ("light", 0.5)] {
+            stage.app.insert_resource(ClearColor(Color::linear_rgb(grey, grey, grey)));
+            stage.run(120);
+            let empty = stage.shoot();
+            // The first one waits for its shaders.
+            let play = |stage: &mut Stage| {
+                let asked = PlayFx { dir: Vec3::Z, ..PlayFx::new(RecordId::new(&id), FxPlace::World(near)) };
+                stage.app.world_mut().write_message(FxRequest::Play(asked));
+            };
+            play(&mut stage);
+            stage.wait(1);
+            stage.run(120);
+            play(&mut stage);
+            let mut now = 0;
+            for frame in [3, 6, 12, 24, 36, 48] {
+                stage.run(frame - now);
+                now = frame;
+                let shot = stage.shoot();
+                let off = |(a, b): (&[u8; 4], &[u8; 4])| (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap_or(0);
+                let apart: Vec<u8> = shot.0.iter().zip(&empty.0).map(off).collect();
+                let shows: Vec<usize> = apart.iter().enumerate().filter(|(_, d)| **d > 10).map(|(i, _)| i % 240).collect();
+                let aside = shows.iter().filter(|x| x.abs_diff(120) > 35).count();
+                let most = apart.iter().max().unwrap();
+                eprintln!("{id} | {wall} wall | frame {frame} of 60 | {} cm2, {aside} aside | most {most}", shows.len());
+            }
+        }
+    }
 }

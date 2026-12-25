@@ -23,6 +23,7 @@ pub const SETTING_KIND: &str = "ui.setting";
 /// Setting presets (graphics Low..Ultra); `ui.preset` is the layout preset.
 pub const SETTING_PRESET_KIND: &str = "ui.setting_preset";
 pub const OPTION_PAGE_KIND: &str = "ui.option_page";
+pub const MENU_ENTRY_KIND: &str = "ui.menu_entry";
 
 /// Registers only `ui.option_page`: for a game that takes the pages' order from its mods and builds its settings itself
 /// ([`crate::UiRegistry::set_option_pages`]).
@@ -30,10 +31,11 @@ pub fn register_option_page_kind(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<OptionPageDef>(OPTION_PAGE_KIND)
 }
 
-/// Registers only `ui.screen`: for a game that takes its screens from its mods and the rest of its UI itself
+/// Registers only `ui.screen` and `ui.menu_entry`: for a game that takes its screens from its mods and the rest of its UI itself
 /// ([`crate::UiRegistry::extend_screens`]).
 pub fn register_screen_kind(db: &mut RecordDb) -> Result<(), RecordError> {
-    db.register_serde::<ScreenDef>(SCREEN_KIND)
+    db.register_serde::<ScreenDef>(SCREEN_KIND)?;
+    db.register_serde::<MenuEntryDef>(MENU_ENTRY_KIND)
 }
 
 /// Registers every UI kind as a serde kind. Call once before loading mods.
@@ -219,6 +221,9 @@ pub struct ThemeDef {
     pub name: String,
     /// VFS path of the theme stylesheet (`ui/themes/<id>/theme.css`).
     pub stylesheet: String,
+    /// More sheets of this theme, after [`Self::stylesheet`] and in this order: a theme may keep one file per screen.
+    #[serde(default)]
+    pub sheets: Vec<String>,
     /// The theme this one changes: its sheets apply first, then this one's, so a rule here replaces a rule there of the same
     /// weight. An unknown one is left out, a circle ends where it closes ([`crate::UiConflict::ThemeBase`]).
     #[serde(default)]
@@ -287,12 +292,46 @@ impl PresetDef {
     }
 }
 
-/// `ui.option_page`: where a page of the options screen stands among its tabs. The record id is the page's id
+/// `ui.option_page`: a page of the options screen: its place among the tabs and what stands on it. The record id is the page's id
 /// ([`SettingDef::page`]); a page without settings is never shown, one without a record comes after those that have one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OptionPageDef {
     /// Lower first; ties keep the order the pages first appear in.
     pub order: i32,
+    /// The page's groups from top to bottom. A setting named here stands here, whatever page and group its own record says, so
+    /// moving a row is moving its line. A setting no page names keeps its own page and group, after the named rows and groups.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<OptionGroupDef>,
+    /// Its rows are not shown (developers' settings). Their values are stored and count as ever.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+}
+
+/// A group of rows on an [`OptionPageDef`]; its heading is the Fluent string `set-group-<id>`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OptionGroupDef {
+    pub id: String,
+    /// Setting keys, from top to bottom; one that does not exist is passed over.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<String>,
+}
+
+/// `ui.menu_entry`: an entry of a menu, and where it stands. The record's id is free (`pause.save`); what an entry does is the
+/// menu's host's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MenuEntryDef {
+    /// The menu it is in, by its screen's id (`pause`).
+    pub menu: String,
+    /// The word of what it does; the menu's host says which there are.
+    pub entry: String,
+    /// Lower first; ties stand in load order.
+    pub order: i32,
+    /// It stands apart from the others, smaller: a window that is not what the menu is for.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub aside: bool,
+    /// The action (`context.action`) that does the same: while the player's device has a key for it the menu leaves the entry out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
 }
 
 /// `ui.setting`: a setting the framework renders (MCM equivalent).
@@ -343,6 +382,19 @@ pub struct SettingDef {
     /// How the value is displayed.
     #[serde(default)]
     pub format: ValueFormat,
+    /// The setting has no row any more; another one says the same. A file from before still counts ([`ReplacedBy`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<ReplacedBy>,
+}
+
+/// What an old value of a setting without a row becomes ([`SettingDef::replaced_by`]): stored as `when`, it writes `value` into
+/// `setting` at load and goes back to its own default, so nothing stays in force that no row shows. Other values stay.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReplacedBy {
+    /// The setting that has the row.
+    pub setting: String,
+    pub when: SettingValue,
+    pub value: SettingValue,
 }
 
 impl SettingDef {
@@ -363,6 +415,7 @@ impl SettingDef {
             keywords: None,
             reset: true,
             format: ValueFormat::default(),
+            replaced_by: None,
         }
     }
 }

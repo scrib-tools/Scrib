@@ -75,8 +75,8 @@ screens! {
         moved laid_out::<crate::InventoryScreen>.or_else(key_pressed).or_else(resource_changed::<crate::InventoryGridStyle>);
     Container: crate::ContainerScreen [crate::container::ContainerParts],
         told crate::container::glides,
-        moved laid_out::<crate::ContainerScreen>.or_else(resource_changed::<crate::InventoryGridStyle>).or_else(crate::container::screen_resized);
-    Trade: crate::TradeScreen [crate::trade::TradeParts], told crate::trade::closes, moved laid_out::<crate::TradeScreen>;
+        moved laid_out::<crate::ContainerScreen>.or_else(key_pressed).or_else(resource_changed::<crate::InventoryGridStyle>).or_else(crate::container::screen_resized);
+    Trade: crate::TradeScreen [crate::trade::TradeParts], told crate::trade::closes;
     ServiceList: crate::ServiceListScreen [crate::service_list::ServiceListParts], told crate::service_list::closes;
     Keybinds: crate::KeybindsScreen [crate::keybinds::KeybindsParts], moved resource_changed::<sf_ui_bevy::UiRebinder>;
     SaveLoad: crate::SaveLoadScreen [crate::saveload::SaveLoadParts];
@@ -85,6 +85,7 @@ screens! {
     Rest: crate::RestScreen [crate::rest_screen::RestScreenParts];
     LevelUp: crate::LevelUpScreen [crate::level_up_screen::LevelUpScreenParts];
     Sheet: crate::SheetScreen [crate::sheet_screen::SheetScreenParts];
+    List: crate::ListScreen [crate::list_screen::ListScreenParts];
     Map: crate::MapScreen [crate::map_screen::MapScreenParts],
         told crate::map_screen::pointer_moved.or_else(crate::map_screen::camera_found),
         moved laid_out::<crate::MapScreen>.or_else(key_pressed).or_else(crate::map_screen::tile_came);
@@ -98,6 +99,7 @@ screens! {
     Options: crate::OptionsScreen [crate::options::OptionsParts], moved crate::options::store_moves;
     Loading: crate::LoadingScreen [crate::loading::LoadingParts], moved laid_out::<crate::LoadingScreen>.or_else(crate::loading::picture_or_sweep);
     Setup: crate::SetupScreen [crate::SetupScreenParts], moved resource_changed::<crate::SetupLabels>;
+    Start: crate::StartPage [crate::StartPageParts], moved resource_changed::<crate::StartLabels>.or_else(resource_changed::<crate::SetupLabels>);
 }
 
 /// The messages the screens' input systems read. A closed screen's readers must see them too, or it would answer, once

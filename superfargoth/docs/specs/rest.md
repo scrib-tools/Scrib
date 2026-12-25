@@ -23,7 +23,8 @@ Skyrim's Wait menu also runs 1-24 hours (source of the default `rest.max_hours`)
 1. Refused, in this order, each with its own line and an OK button only: under water; in the air (a bed lifts this one);
    an actor hostile to the player within `rest.enemy_radius_m`. Dead actors never count.
 2. Allowed: **Rest** is offered on a bed, or where the place allows sleeping; else **Wait** only.
-3. The hours run 1 to `rest.max_hours`. Cancel passes nothing.
+3. The hours run 1 to `rest.max_hours`: a slider with a button for less and one for more, or left and right from any entry. The
+   screen says the time now and the time after them, to the minute. Going back passes nothing; there is no Cancel row.
 4. A chosen rest closes the screen and starts a blackout; at its cut the time passes (Rpg's calendar globals, then the
    clock and the AI's skip; no fade, as in tests: at once), the player's sheet gets `StatOp::Rest { hours, sleep }`, and
    `RestEnded` follows. Sleep restores health and magicka (`0.1 x Endurance`, `0.15 x Intelligence` per hour) and
@@ -57,9 +58,21 @@ No dedicated key (CONTRIBUTING "avoid keys; use the panel"). Rest and wait are r
 (refusals, dead foe, radius and hours tunables, Wait only, bed request, clock, stats exact against `mw_stats`, every key
 in the text), `mw_saves_bevy` `a_rest_that_passed_asks_for_an_autosave`.
 
+## Visitors (2026-12-25; decided by the agents, owner to confirm)
+
+Somebody may come by and break off a sleep. Off in the game: `rest.visitors.enabled`.
+- **Record `sf.rpg.visitor`** (`sf_rpg/src/visitors.rs`): `who` (a list of `sf.rpg.loot`, whose items are people or creatures; none: the
+  place's own, which the game answers), `chance` (of a hundred hours), `awake` (also while waiting), `when`, `away` (metres), `hostile`.
+  One more visitor is a file.
+- **Draw**: a pure function of records, facts, plan and seed (the clock's time when the rest begins, so a load gives the same night).
+  Each record rolls once an hour from its own stream; the first who comes sets `RestPlan::interrupt_at`.
+- **Place** (`sf_player_bevy/src/stand.rs`): felt out stride by stride over the floor, ahead first, behind last. No place: nobody comes.
+- **Game** (`mw_rpg_bevy/src/visitors.rs`): facts, a region's own list by the player's level, the placement (kept by saves), the fight.
+- Tunables: `rest.visitors.often` (1), `rest.visitors.radius_m` (0.6 m), `rest.visitors.step_m` (0.8 m), all guesses.
+- Not built: a place under water is not refused; a visitor who is spared stays for good.
+
 ## Not built
 
-- Random encounter while sleeping (OpenMW's sleep list): the seam is `RestPlan::interrupt_at`; nothing sets it.
 - Level-up on rest (no levelling yet); "until healed"; other actors' stats while the player waits.
 - Per-cell no-sleep (Morrowind `RESTING_IS_ILLEGAL`): `RestPlace` is the input, nothing feeds it because the running
   game does not know the player's cell.

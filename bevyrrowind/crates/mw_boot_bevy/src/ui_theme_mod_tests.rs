@@ -118,12 +118,12 @@ pub(super) fn choices(app: &App, key: &str) -> Vec<(String, String)> {
 fn a_mods_theme_is_offered_picked_and_left_again() {
     let dir = tempfile::tempdir().unwrap();
     let loaded = with_the_mod(dir.path());
-    let mut app = app(&loaded, None);
+    let mut app = app(&loaded, Some("morrowind"));
     let ids: Vec<_> = choices(&app, KEY);
     let pair = |id: &str, label: &str| (id.to_owned(), label.to_owned());
-    assert_eq!(ids, [pair("morrowind", "Theme morrowind"), pair("quiet", "Theme quiet"), pair("dusk", "Dusk at sea"), pair("bare", "Bare look")]);
+    assert_eq!(ids, [pair("morrowind", "Theme morrowind"), pair("quiet", "Theme quiet"), pair("golden", "Theme golden"), pair("dusk", "Dusk at sea"), pair("bare", "Bare look")]);
 
-    // The default look: one theme sheet, no ring of the framework's.
+    // The old look: one theme sheet, no ring of the framework's.
     let own = "@import url(\"sf_ui_content://ui/themes/morrowind/theme.css\") layer(theme);\n";
     let dusk = "@import url(\"sf_ui_content://ui/dusk/theme.css\") layer(theme);\n";
     let before = css(&app);
@@ -151,8 +151,19 @@ fn a_mods_theme_is_offered_picked_and_left_again() {
 fn a_theme_that_is_gone_shows_the_games_own_and_stays_chosen() {
     let dir = tempfile::tempdir().unwrap();
     let app = app(&with_the_mod(dir.path()), Some("gone"));
-    assert_eq!(app.world().resource::<UiSettings>().theme.as_str(), "morrowind");
+    assert_eq!(app.world().resource::<UiSettings>().theme.as_str(), "golden");
     let store = &app.world().resource::<UiSettingsStore>().0;
     assert_eq!(store.get(KEY), Some(&SettingValue::Text("gone".into())));
     assert_eq!(choices(&app, KEY).last().unwrap(), &("gone".to_owned(), "gone (not installed)".to_owned()));
+}
+
+/// What the base's record files hold, a game that starts can read too: a kind registered for the base alone is lost in play, with only a line in the log.
+#[test]
+fn a_loaded_game_knows_every_kind_of_the_base() {
+    let dir = tempfile::tempdir().unwrap();
+    let loaded = with_the_mod(dir.path());
+    let base = mw_mods::base_record_db();
+    let known = loaded.records.kind_names();
+    let lost: Vec<_> = base.kind_names().into_iter().filter(|kind| !known.contains(kind)).collect();
+    assert!(lost.is_empty(), "{lost:?}");
 }

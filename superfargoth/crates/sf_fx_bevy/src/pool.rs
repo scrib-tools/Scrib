@@ -6,25 +6,25 @@ use std::sync::Arc;
 use bevy_asset::{AssetServer, Assets, Handle};
 use bevy_camera::Camera;
 use bevy_camera::primitives::Aabb;
-use bevy_camera::visibility::{ViewVisibility, Visibility};
+use bevy_camera::visibility::{InheritedVisibility, ViewVisibility, Visibility};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_hanabi::{CompiledParticleEffect, EffectAsset, EffectMaterial, EffectProperties, EffectSpawner, ParticleEffect, SpawnerSettings};
 use bevy_image::Image;
-use bevy_light::{AmbientLight, GlobalAmbientLight};
+use bevy_light::{AmbientLight, GlobalAmbientLight, PointLight};
 use bevy_log::{error, warn};
-use bevy_math::Vec3;
+use bevy_math::{Mat4, Vec3};
 use bevy_time::Time;
-use bevy_transform::components::Transform;
+use bevy_transform::components::{GlobalTransform, Transform};
 use sf_coords::WorldPos;
-use sf_fx::{EffectDef, Emission, EmitterDef, Facing, Light, Load, Spawn};
-use sf_render_order_bevy::{DrawBand, LightItem, TranslucentFog, light_of, light_pairs, view_ambient};
+use sf_fx::{Budget, EffectDef, Emission, EmitterDef, Facing, Light, Load, Spawn};
+use sf_render_order_bevy::{DrawBand, Lamp, Landing, LightItem, SceneDepth, SkyIrradiance, TranslucentFog, lamp_light, light_of, light_pairs, view_ambient};
 use sf_view_bevy::{GameView, Offscreen};
 use sf_wind_bevy::{WindField, WindOrigin};
 use sf_world_bevy::big_space::grid::cell::CellCoord;
 use sf_world_bevy::{WorldPosOf, WorldspaceRoot, to_grid};
 
-use crate::effects::{Numbers, Variant};
+use crate::effects::{Lands, Numbers, Variant};
 use crate::ready::Compiling;
 use crate::{FxKey, FxLibrary, FxPlace, FxRequest, FxSettings, PlayFx};
 
@@ -36,6 +36,10 @@ const CALM_FRAMES: u32 = 3; // tunables: const (maths: latency between the two w
 
 /// A shader that takes longer than this is broken: what waits for it goes.
 const GIVE_UP_S: f32 = 30.0; // tunables: const (error handling, not tuning)
+
+/// Frames for which the map of where things land must have been the same before anything is born from it: its picture is drawn after
+/// the births of the frame that asks for it, and copied after that.
+const MAP_FRAMES: u32 = 2; // tunables: const (maths: latency between the two worlds)
 
 /// How much runs now.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,9 +58,9 @@ pub(crate) struct Births(u32);
 
 /// What an instance is made for: only the same can use it again.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Skin {
-    variant: Variant,
-    card: Option<Handle<Image>>,
+pub(crate) struct Skin {
+    pub(crate) variant: Variant,
+    pub(crate) card: Option<Handle<Image>>,
 }
 
 /// One running emitter.
@@ -81,6 +85,8 @@ struct Run {
     span_s: f32,
     /// What its file and the request say, without light and place.
     numbers: Numbers,
+    /// Times what its file and the settings say ([`FxRequest::Amount`]).
+    amount: f32,
     calm: u32,
     /// Its instance can simulate; how long it could not.
     simulates: bool,
@@ -107,11 +113,15 @@ impl Run {
         (def.shape.reach_m() + def.flies_m() + def.widest_m()) * self.size()
     }
 
+    /// The most it still has alive.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)] // counts of thousands
-    fn load(&self, eye: WorldPos, amount: f32) -> Load {
+    fn particles(&self, amount: f32) -> u32 {
         let def = self.def();
-        let particles = if self.born_all() { self.emission.alive() } else { ((def.most() as f32 * amount).ceil() as u32).min(def.capacity) };
-        Load { size_m: self.reach_m(), distance_m: eye.delta_f32(self.place).length(), age_s: self.age_s, particles }
+        if self.born_all() { self.emission.alive() } else { ((def.most() as f32 * amount * self.amount).ceil() as u32).min(def.capacity) }
+    }
+
+    fn load(&self, eye: WorldPos, amount: f32) -> Load {
+        Load { size_m: self.reach_m(), distance_m: eye.delta_f32(self.place).length(), age_s: self.age_s, particles: self.particles(amount) }
     }
 
     /// From now on it counts from `anchor`, on another instance. What it leaves behind lives on, if there is any.
@@ -139,15 +149,9 @@ impl Run {
 
     /// The box its particles are in, from its place.
     fn bounds(&self, wind: Vec3) -> Aabb {
-        let def = self.def();
         let here = self.anchor.delta_f32(self.place);
         let (from, to) = (self.spans[0].0.min(self.spans[1].0) - here, self.spans[0].1.max(self.spans[1].1) - here);
-        let streak = if def.facing == Facing::Velocity { def.stretch_s * def.speed.1 * self.size() } else { 0.0 };
-        // It takes the wind up only as fast as its drag; at most it goes with it all its life.
-        let carried = if def.drag > 0.0 { wind * def.life_s.1 } else { Vec3::ZERO };
-        let falls = Vec3::new(0.0, -def.falls_m(), 0.0);
-        let around = Vec3::splat(self.reach_m() + streak);
-        Aabb::from_min_max(from + carried.min(Vec3::ZERO) + falls.min(Vec3::ZERO) - around, to + carried.max(Vec3::ZERO) + falls.max(Vec3::ZERO) + around)
+        around(self.def(), self.size(), wind, from, to)
     }
 
     fn remember(&mut self, dt: f32) {
@@ -163,8 +167,21 @@ impl Run {
     }
 }
 
+/// The box that holds the particles of `def`, `size` times as large, born between `from` and `to`.
+/// `wind`: how fast the air there moves.
+pub(crate) fn around(def: &EmitterDef, size: f32, wind: Vec3, from: Vec3, to: Vec3) -> Aabb {
+    let streak = if def.facing == Facing::Velocity { def.stretch_s * def.fastest() * size } else { 0.0 };
+    // It takes the wind up only as fast as its drag; at most it goes with it all its life.
+    let carried = if def.drag > 0.0 { wind * def.wind * def.life_s.1 } else { Vec3::ZERO };
+    let falls = Vec3::new(0.0, -def.falls_m(), 0.0);
+    // An upright one stands on its place, leaning any way.
+    let card = def.widest_m() * if def.facing == Facing::Upright { def.tall + 0.5 } else { 1.0 };
+    let around = Vec3::splat((def.shape.reach_m() + def.flies_m() + card) * size + streak);
+    Aabb::from_min_max(from + carried.min(Vec3::ZERO) + falls.min(Vec3::ZERO) - around, to + carried.max(Vec3::ZERO) + falls.max(Vec3::ZERO) + around)
+}
+
 /// Whether the picture it needs is there; `None`: it cannot be read.
-fn picture(skin: &Skin, server: Option<&AssetServer>) -> Option<bool> {
+pub(crate) fn picture(skin: &Skin, server: Option<&AssetServer>) -> Option<bool> {
     let (Some(card), Some(server)) = (&skin.card, server) else { return Some(true) };
     (!server.load_state(card).is_failed()).then(|| server.is_loaded(card))
 }
@@ -190,17 +207,66 @@ pub(crate) struct Pool {
     /// Where the instances are.
     root: Option<Entity>,
     volume: Handle<Image>,
+    depth: Handle<Image>,
+    landing: Handle<Image>,
+    map: HeldMap,
     /// What has been said once.
     said: HashSet<String>,
     plays: u64,
     made: u32,
 }
 
+/// The map of where things land, as births have it, and for how many frames it has been this one.
+#[derive(Clone, Copy, Debug, Default)]
+struct HeldMap {
+    now: Option<(Mat4, WorldPos)>,
+    frames: u32,
+}
+
+impl HeldMap {
+    /// This frame's: its matrix, and where the render space's origin is.
+    fn hold(&mut self, now: Option<(Mat4, WorldPos)>) {
+        self.frames = if self.now == now { self.frames.saturating_add(1) } else { 0 };
+        self.now = now;
+    }
+
+    /// It can be read, from `anchor`; the water at the render-space height `floor`.
+    fn lands(&self, anchor: WorldPos, floor: Option<f32>) -> Option<Lands> {
+        let (clip_from_render, origin) = self.now.filter(|_| self.frames >= MAP_FRAMES)?;
+        let at = origin.delta_f32(anchor);
+        Some(Lands { clip_from_anchor: clip_from_render * Mat4::from_translation(at), floor: floor.map(|y| y - at.y) })
+    }
+}
+
 impl Pool {
-    fn say(&mut self, what: String) {
+    pub(crate) fn say(&mut self, what: String) {
         if self.said.insert(what.clone()) {
             warn!("particle effects: {what}");
         }
+    }
+
+    /// The asset for `variant`, and a seed of its own.
+    pub(crate) fn asset(&mut self, variant: Variant, assets: &mut Assets<EffectAsset>) -> ParticleEffect {
+        let handle = self.assets.entry(variant).or_insert_with(|| assets.add(variant.asset())).clone();
+        self.made = self.made.wrapping_add(1);
+        // Two bursts at once must not be the same burst twice.
+        ParticleEffect { handle, prng_seed: Some(self.made.wrapping_mul(0x9E37_79B9)) }
+    }
+
+    /// Something with a soft edge runs.
+    pub(crate) fn soft(&self) -> bool {
+        self.runs.iter().any(|r| r.skin.variant.soft)
+    }
+
+    /// Something born where things land runs.
+    pub(crate) fn lands(&self) -> bool {
+        self.runs.iter().any(|r| r.skin.variant.lands && !r.born_all())
+    }
+
+    /// What the effects asked for leave of `budget`.
+    pub(crate) fn left(&self, budget: Budget, amount: f32) -> Budget {
+        let particles = self.runs.iter().map(|r| r.particles(amount)).fold(0, u32::saturating_add);
+        Budget { instances: budget.instances.saturating_sub(self.runs.len()), particles: budget.particles.saturating_sub(particles) }
     }
 
     /// Everything stops at once and is gone.
@@ -216,7 +282,7 @@ impl Pool {
         }
     }
 
-    fn skin(&mut self, def: &EmitterDef, server: Option<&AssetServer>) -> Skin {
+    pub(crate) fn skin(&mut self, def: &EmitterDef, server: Option<&AssetServer>) -> Skin {
         let card = def.texture.as_ref().zip(server).map(|(path, server)| self.cards.entry(path.clone()).or_insert_with(|| server.load(path.clone())).clone());
         Skin { variant: Variant { textured: card.is_some(), ..Variant::of(def) }, card }
     }
@@ -241,6 +307,7 @@ impl Pool {
                 spans: Default::default(),
                 span_s: 0.0,
                 numbers: numbers(def, asked),
+                amount: 1.0,
                 calm: 0,
                 simulates: false,
                 waited_s: 0.0,
@@ -316,21 +383,25 @@ impl Pool {
     /// An instance for each that has none: one that waits, or a new one.
     fn fit(&mut self, commands: &mut Commands, assets: &mut Assets<EffectAsset>, layers: &bevy_camera::visibility::RenderLayers) {
         let Some(root) = self.root else { return };
-        for run in self.runs.iter_mut().filter(|r| r.entity.is_none()) {
+        for i in 0..self.runs.len() {
+            let run = &mut self.runs[i];
+            if run.entity.is_some() {
+                continue;
+            }
             if let Some(i) = self.idle.iter().position(|(skin, _)| *skin == run.skin) {
                 run.entity = Some(self.idle.swap_remove(i).1);
                 continue;
             }
-            let asset = self.assets.entry(run.skin.variant).or_insert_with(|| assets.add(run.skin.variant.asset())).clone();
-            self.made = self.made.wrapping_add(1);
+            let variant = run.skin.variant;
+            let effect = self.asset(variant, assets);
+            let run = &mut self.runs[i];
             let (cell, transform) = to_grid(run.place);
             let entity = commands.spawn((
                 Births::default(),
-                // Two bursts at once must not be the same burst twice.
-                ParticleEffect { handle: asset, prng_seed: Some(self.made.wrapping_mul(0x9E37_79B9)) },
+                effect,
                 EffectSpawner::new(&SpawnerSettings::rate(0.0.into()).with_starts_active(false)),
-                run.numbers.properties(),
-                EffectMaterial { images: Variant::images(&self.volume, run.skin.card.as_ref()) },
+                if variant.lands { Lands::default().properties(&run.numbers) } else { run.numbers.properties() },
+                EffectMaterial { images: variant.images(&self.volume, run.skin.card.as_ref(), &self.depth, &self.landing) },
                 (cell, transform, Visibility::Inherited, run.bounds(Vec3::ZERO)),
                 DrawBand::Sorted,
                 layers.clone(),
@@ -341,23 +412,37 @@ impl Pool {
     }
 }
 
-type Eyes<'w, 's> = Query<'w, 's, (Entity, &'static Camera, Option<&'static AmbientLight>), GameView>;
+pub(crate) type Eyes<'w, 's> = Query<'w, 's, (Entity, &'static Camera, Option<&'static AmbientLight>), GameView>;
 
 /// The camera that looks at the game: an active one before others.
-fn eye<'a>(eyes: &'a Eyes) -> Option<(Entity, Option<&'a AmbientLight>)> {
+pub(crate) fn eye<'a>(eyes: &'a Eyes) -> Option<(Entity, Option<&'a AmbientLight>)> {
     eyes.iter().max_by_key(|(_, camera, _)| camera.is_active).map(|(e, _, ambient)| (e, ambient))
+}
+
+/// Whether [`take`] has something to do: a request, something that runs, or a setting (switched off, everything goes).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn asked(mut requests: MessageReader<FxRequest>, pool: Res<Pool>, settings: Res<FxSettings>) -> bool {
+    requests.read().count() > 0 || !pool.runs.is_empty() || settings.is_changed()
+}
+
+/// Whether [`show`] has something to do: something that runs, or a count that is no longer true.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn runs(pool: Res<Pool>, stats: Res<FxStats>) -> bool {
+    !pool.runs.is_empty() || (stats.running, stats.idle) != (0, pool.idle.len())
 }
 
 /// What the requests are answered from.
 #[derive(SystemParam)]
 pub(crate) struct Around<'w, 's> {
-    settings: Res<'w, FxSettings>,
-    library: Res<'w, FxLibrary>,
-    fog: Res<'w, TranslucentFog>,
-    server: Option<Res<'w, AssetServer>>,
-    eyes: Eyes<'w, 's>,
-    at: WorldPosOf<'w, 's>,
-    roots: Query<'w, 's, (Entity, &'static WorldspaceRoot)>,
+    pub(crate) settings: Res<'w, FxSettings>,
+    pub(crate) library: Res<'w, FxLibrary>,
+    pub(crate) fog: Res<'w, TranslucentFog>,
+    pub(crate) depth: Res<'w, SceneDepth>,
+    pub(crate) landing: Res<'w, Landing>,
+    pub(crate) server: Option<Res<'w, AssetServer>>,
+    pub(crate) eyes: Eyes<'w, 's>,
+    pub(crate) at: WorldPosOf<'w, 's>,
+    pub(crate) roots: Query<'w, 's, (Entity, &'static WorldspaceRoot)>,
     instances: Query<'w, 's, (), With<Births>>,
 }
 
@@ -383,6 +468,8 @@ pub(crate) fn take(
         pool.clear(&mut commands);
         pool.root = Some(root);
     }
+    pool.depth.clone_from(&around.depth.image);
+    pool.landing.clone_from(&around.landing.picture);
     // Another fog volume (its grid changed): hanabi drops a live effect's properties with its material. New instances, the
     // particles that were are lost.
     if pool.volume != around.fog.volume {
@@ -439,6 +526,12 @@ pub(crate) fn take(
                 pool.stop(*key);
                 continue;
             }
+            FxRequest::Amount(key, amount) => {
+                if amount.is_finite() {
+                    pool.runs.iter_mut().filter(|r| r.asked.key == Some(*key)).for_each(|r| r.amount = amount.max(0.0));
+                }
+                continue;
+            }
         };
         let Some(effect) = around.library.0.get(&play.effect).cloned() else {
             pool.say(format!("there is no {} {}", sf_fx::KIND, play.effect.as_str()));
@@ -469,9 +562,57 @@ pub(crate) fn take(
 pub(crate) struct Weather<'w, 's> {
     lights: Query<'w, 's, LightItem, Without<Offscreen>>,
     global: Option<Res<'w, GlobalAmbientLight>>,
+    sky: Option<Res<'w, SkyIrradiance>>,
     wind: Option<Res<'w, WindField>>,
     origin: Option<Res<'w, WindOrigin>>,
     fog: Res<'w, TranslucentFog>,
+    landing: Res<'w, Landing>,
+    lamps: Query<'w, 's, (&'static PointLight, &'static GlobalTransform, Option<&'static InheritedVisibility>), Without<Offscreen>>,
+    placed: Query<'w, 's, &'static GlobalTransform>,
+}
+
+/// The light of this frame, for all particles.
+pub(crate) struct Lights {
+    pairs: Vec<(Vec3, Vec3)>,
+    ambient: Vec3,
+    sky_fill: f32,
+    /// Places from the eye.
+    lamps: Vec<Lamp>,
+}
+
+impl Lights {
+    /// What reaches particles of `def` at `place`, spread `spread_m` to each side, seen from `from`.
+    pub(crate) fn on(&self, def: &EmitterDef, place: WorldPos, spread_m: f32, from: WorldPos) -> Vec3 {
+        if def.light != Light::Lit {
+            return Vec3::ONE;
+        }
+        let at = from.delta_f32(place);
+        let to_eye = (-at).normalize_or(Vec3::Y);
+        light_of(&self.pairs, &[], self.ambient, self.sky_fill, to_eye) + lamp_light(&self.lamps, at, spread_m, to_eye)
+    }
+}
+
+impl Weather<'_, '_> {
+    /// The sun, the moon, the sky and the lamps, as the eye has them; nothing is looked up unless something is `lit` by them.
+    pub(crate) fn lights(&self, eye: Option<(Entity, Option<&AmbientLight>)>, sky_fill: f32, lit: bool) -> Lights {
+        if !lit {
+            return Lights { pairs: Vec::new(), ambient: Vec3::ZERO, sky_fill, lamps: Vec::new() };
+        }
+        // Lamps and eye both as they were drawn last.
+        let from = eye.and_then(|(e, _)| self.placed.get(e).ok()).map(GlobalTransform::translation);
+        let shown = self.lamps.iter().filter(|(.., shown)| shown.is_none_or(|v| v.get()));
+        let lamps = from.map(|from| shown.filter_map(|(light, at, _)| Lamp::of(light, at.translation() - from)).collect()).unwrap_or_default();
+        let (ambient, sky_fill) = SkyIrradiance::or_share(self.sky.as_deref(), view_ambient(eye.and_then(|e| e.1), self.global.as_deref()), sky_fill);
+        Lights { pairs: light_pairs(self.lights.iter()), ambient, sky_fill, lamps }
+    }
+
+    /// How the air moves there; not at all for what does not feel it.
+    pub(crate) fn wind(&self, def: &EmitterDef, place: WorldPos) -> Vec3 {
+        match (&self.wind, &self.origin) {
+            (Some(field), Some(origin)) if def.feels_wind() => field.sample(origin.0.delta_f32(place), OVER_GROUND_M),
+            _ => Vec3::ZERO,
+        }
+    }
 }
 
 type Instances<'w, 's> = Query<
@@ -504,13 +645,17 @@ pub(crate) fn show(
     let dt = time.delta_secs();
     let eye = eye(&eyes);
     let from = eye.and_then(|(e, _)| at.get(e)).unwrap_or_default();
-    let pairs = light_pairs(weather.lights.iter());
-    let ambient = view_ambient(eye.and_then(|e| e.1), weather.global.as_deref());
+    let lights = weather.lights(eye, settings.sky_fill, pool.runs.iter().any(|r| r.def().light == Light::Lit));
+    let landing = &*weather.landing;
+    // Nobody asked in the last frame: the picture may be older than its map.
+    let map = landing.map.as_ref().filter(|_| landing.seen_by.is_some());
+    pool.map.hold(map.zip(weather.origin.as_deref()).map(|(map, origin)| (map.clip_from_render, origin.0)));
+    let map = pool.map;
     let mut waits = false;
     let (mut failed, mut late) = (Vec::new(), Vec::new());
     for run in &mut pool.runs {
         let Some(entity) = run.entity else { continue };
-        let Ok((mut births, properties, mut aabb, mut visible, stands, (compiled, seen))) = instances.get_mut(entity) else { continue };
+        let Ok((mut births, mut properties, mut aabb, mut visible, stands, (compiled, seen))) = instances.get_mut(entity) else { continue };
         run.age_s += dt;
         let card = picture(&run.skin, server.as_deref());
         if card.is_none() {
@@ -532,13 +677,14 @@ pub(crate) fn show(
         }
         // The first burst of a shader waits until it can be drawn too.
         let ready = run.simulates && (!cold || run.calm > CALM_FRAMES || !matches!(run.def().spawn, Spawn::Burst(_)));
-        births.0 = if run.born_all() {
+        let lands = run.skin.variant.lands.then(|| map.lands(run.anchor, landing.floor));
+        births.0 = if run.born_all() || lands == Some(None) {
             run.emission.age(dt);
             0
         } else if ready {
             let moved = run.last.delta_f32(run.place).length();
             let def = &run.effect.emitters[run.emitter];
-            run.emission.tick(def, settings.amount, dt, moved)
+            run.emission.tick(def, settings.amount * run.amount, dt, moved)
         } else {
             run.last = run.place;
             0
@@ -546,20 +692,18 @@ pub(crate) fn show(
         run.remember(dt);
 
         let def = run.def();
-        let to_eye = run.place.delta_f32(from).normalize_or(Vec3::Y);
-        let light = if def.light == Light::Lit { light_of(&pairs, &[], ambient, settings.sky_fill, to_eye) } else { Vec3::ONE };
-        let wind = match (&weather.wind, &weather.origin) {
-            (Some(field), Some(origin)) if def.wind > 0.0 => field.sample(origin.0.delta_f32(run.place), OVER_GROUND_M) * def.wind,
-            _ => Vec3::ZERO,
-        };
+        let lit = lights.on(def, run.place, 0.5 * run.reach_m(), from);
+        let wind = weather.wind(def, run.place);
         let told = Numbers {
             last: run.anchor.delta_f32(run.last),
             place: run.anchor.delta_f32(run.place),
-            air: wind.extend(def.drag),
             fog: weather.fog.params,
-            ..run.numbers.lit(light)
+            ..run.numbers.lit(lit).in_wind(def, wind)
         };
-        told.write(properties);
+        told.write(properties.reborrow());
+        if let Some(Some(lands)) = lands {
+            lands.write(properties);
+        }
         aabb.set_if_neq(run.bounds(wind));
         visible.set_if_neq(Visibility::Inherited);
         let (cell, transform) = to_grid(run.place);
@@ -567,7 +711,6 @@ pub(crate) fn show(
             commands.entity(entity).insert((cell, transform));
         }
     }
-    compiling.ask(waits);
     for path in failed {
         if pool.said.insert(path.clone()) {
             error!("particle effects: the picture {path} cannot be read; what needs it is not shown");
@@ -593,6 +736,8 @@ pub(crate) fn show(
         }
     }
     pool.idle.extend(done);
+    // Nothing left: this rests, and nobody would take the question back.
+    compiling.ask(waits && !pool.runs.is_empty());
     stats.set_if_neq(FxStats { running: pool.runs.len(), idle: pool.idle.len(), particles: pool.runs.iter().map(|r| r.emission.alive()).sum() });
 }
 
@@ -602,5 +747,21 @@ pub(crate) fn births(mut instances: Query<(&Births, &mut EffectSpawner)>) {
         if spawner.spawn_count != births.0 {
             spawner.spawn_count = births.0;
         }
+    }
+}
+
+/// Whether somebody looks at a soft edge: only then the scene's depth is copied for it.
+pub(crate) fn soft(pool: Res<Pool>, standing: Res<crate::standing::Standing>, eyes: Eyes, mut depth: ResMut<SceneDepth>) {
+    let seen_by = if pool.soft() || standing.soft() { eye(&eyes).map(|(e, _)| e) } else { None };
+    if depth.seen_by != seen_by {
+        depth.seen_by = seen_by;
+    }
+}
+
+/// Whether something is born where things land: only then their map is copied for it.
+pub(crate) fn lands(pool: Res<Pool>, eyes: Eyes, mut landing: ResMut<Landing>) {
+    let seen_by = if pool.lands() { eye(&eyes).map(|(e, _)| e) } else { None };
+    if landing.seen_by != seen_by {
+        landing.seen_by = seen_by;
     }
 }

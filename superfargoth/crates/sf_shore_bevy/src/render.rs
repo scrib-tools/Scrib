@@ -10,12 +10,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_asset::{AssetApp, Assets, Handle, RenderAssetUsages, embedded_asset, load_embedded_asset};
-use bevy_camera::Camera;
+use bevy_camera::{Camera, MainPassResolutionOverride};
 use bevy_core_pipeline::core_3d::main_transparent_pass_3d;
 use bevy_core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
-use bevy_light::{DirectionalLight, GlobalAmbientLight};
+use bevy_light::{AmbientLight, GlobalAmbientLight};
 use bevy_math::{DVec2, Mat4, Vec2, Vec3};
 use bevy_render::camera::ExtractedCamera;
 use bevy_render::gpu_readback::{Readback, ReadbackComplete};
@@ -43,6 +43,7 @@ use sf_shore::{
     swell_from_sea,
 };
 use sf_terrain_bevy::{GroundWindow, GroundWindowFrame, TerrainHeightWindows, TerrainHeightsGpu};
+use sf_render_order_bevy::{LightItem, SkyIrradiance, light_pairs, view_ambient};
 use sf_water_bevy::foam_swash::{FoamLookHandles, WaterFoamLook, ensure_look_images};
 use sf_water_bevy::{LocalSwell, OceanSpectrum, WaterLocalSwell};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
@@ -57,6 +58,7 @@ use crate::sand::{
     SandGpu, SandPipelines, sand_bake_layout, sand_evolve_layout, sand_fill_layout, sand_init_layout, sand_list_layout, sand_scan_layout, sand_seep_layout,
     sand_soak_layout,
 };
+use crate::window_work::{Built, Grid, Order, WindowWork};
 use crate::spray::{
     SprayCamera, SprayComputePipelines, SprayDrawPipelines, SprayGpu, SprayInputs, SprayLandingPipelines, SprayLight, SprayTargets, SprayVeilPipelines,
     copy_layout, drop_layout, landing_layout, shade_layout, shadow_layout, sheet_layout, sim_args_layout, sim_layout, veil_make_layout, veil_shrink_layout,
@@ -91,7 +93,7 @@ pub struct ShoreHeldWater {
 }
 
 /// A moving window's rim targets on its grid at `frame`: the bed's sea or dry land, and the host's held water.
-fn grid_rim(bed: &[f32], frame: &ShoreFrame, cells: u32, size: f32, settings: &ShoreSettings, held: Option<&ShoreHeldWater>) -> RimTargets {
+pub(crate) fn grid_rim(bed: &[f32], frame: &ShoreFrame, cells: u32, size: f32, settings: &ShoreSettings, held: Option<&ShoreHeldWater>) -> RimTargets {
     let rim = RimTargets::from_grid_bed(bed, cells, size, settings.rim, settings.join.river_rim);
     match held {
         // J5-look: the sea's share S over the square from the held rim, for the water level map.
@@ -153,6 +155,8 @@ pub(crate) struct SprayFrameOut {
     pub(crate) light: SprayLightOut,
     pub(crate) bursts: Vec<SprayBurst>,
     pub(crate) counts: [u32; 4],
+    /// `shore.spray.amount`.
+    pub(crate) amount: f32,
     /// `shore.spray.min_px`.
     pub(crate) min_px: f32,
     /// `shore.spray.phase_rays`, used when the spray's GPU side is first built.
@@ -341,7 +345,9 @@ pub(crate) struct ShoreRuntime {
     /// D3: the grid's origin in anchored local metres (the swell's anchored frame).
     grid_origin: [f32; 2],
     /// D3: CPU twin of the bed at the current grid (the audio `ShoreMap` rebuilds from it).
-    pub(crate) grid_bed: Vec<f32>,
+    pub(crate) grid_bed: Arc<Vec<f32>>,
+    /// The sound's shore map of `grid_bed`, built with it off the frame; `None` for a pinned square (built when first heard).
+    pub(crate) heard: Option<sf_audio::surf::ShoreMap>,
     /// D3: bumping counter for moves and engagements.
     pub(crate) grid_gen: u64,
     /// Whether this runtime belongs to a pinned square (a level's `shore` line); a moving window never reuses it.
@@ -361,7 +367,7 @@ impl ShoreRuntime {
         let mut store = sf_tunables::Tunables::default();
         let settings = ShoreSettings::read(&mut store).expect("registers");
         let drive = RimDrive::Fixed(swell_for(&settings, &square.frame, square.toward));
-        let grid_bed = square.bed.clone();
+        let grid_bed = Arc::new(square.bed.clone());
         let grid_frame = square.frame;
         Self {
             planner: drive.planner(&settings, &square),
@@ -377,6 +383,7 @@ impl ShoreRuntime {
             grid_frame,
             grid_origin: [0.0, 0.0],
             grid_bed,
+            heard: None,
             grid_gen: 1,
             pinned: true,
             rim: None,
@@ -399,8 +406,10 @@ pub(crate) fn origin_offset(frame: Option<&sf_water_bevy::WaterFrame>) -> Vec3 {
 #[derive(Resource, Default)]
 pub(crate) struct ShoreWindowState {
     window: Option<ShoreWindow>,
-    /// Main-world grid moves since start, and the slowest one's CPU time (host strip fill, bed shift, rim rebuild),
-    /// ms: logged when a move beats it.
+    /// The window's CPU work under way, off the frame.
+    pub(crate) work: WindowWork,
+    /// Main-world grid moves since start, and the slowest one's CPU time (host strip fill, bed shift, rim rebuild,
+    /// shore map), ms, off the frame unless `shore.window.background` is off: logged when a move beats it.
     pub(crate) moves: u32,
     pub(crate) slowest_move_ms: f32,
 }
@@ -820,32 +829,8 @@ fn despawn_runtime(commands: &mut Commands, old: &ShoreRuntime) {
     commands.remove_resource::<ShoreRuntime>();
 }
 
-/// The CPU twin of the bed after a grid move (`D2`/`D3`): carried cells shift by `shift`, then the entering strips take
-/// the strip fill's bed.
-fn shift_bed(old: &[f32], cells: u32, shift: Shift, strip: &StripFill) -> Vec<f32> {
-    let n = cells as i32;
-    let mut out = vec![0.0f32; (cells * cells) as usize];
-    for j in 0..n {
-        for i in 0..n {
-            let (si, sj) = (i + shift.x, j + shift.y);
-            if si >= 0 && sj >= 0 && si < n && sj < n {
-                out[(j * n + i) as usize] = old[(sj * n + si) as usize];
-            }
-        }
-    }
-    for (rect, vals) in &strip.bed {
-        let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
-        if vals.len() as u32 != w * h {
-            continue;
-        }
-        for rj in 0..h {
-            for ri in 0..w {
-                out[((rect[1] + rj) * cells + rect[0] + ri) as usize] = vals[(rj * w + ri) as usize];
-            }
-        }
-    }
-    out
-}
+/// The open sea [`drive_shore`] reads: the water's clock and origin, the spectrum, how the square's swell joins it.
+type SeaParams<'w> = (Option<Res<'w, sf_water_bevy::WaterFrame>>, Option<Res<'w, OceanSpectrum>>, Option<Res<'w, sf_water_bevy::sea_join::SeaJoinSettings>>);
 
 /// `drive_shore`'s foam look images and the solver's progress (one tuple: Bevy's system parameter limit).
 type LookParams<'w> = (Option<ResMut<'w, sf_water_bevy::WaterImages>>, Option<ResMut<'w, Assets<Image>>>, Option<Res<'w, ShoreProgress>>);
@@ -870,8 +855,9 @@ pub(crate) fn drive_shore(
     mut out: ResMut<ShoreFrameOut>,
     ground_window: Option<ResMut<GroundWindow>>,
     (mut water_images, mut image_assets, progress): LookParams<'_>,
-    (water_frame, ocean): (Option<Res<sf_water_bevy::WaterFrame>>, Option<Res<OceanSpectrum>>),
+    (water_frame, ocean, join): SeaParams<'_>,
 ) {
+    let even = join.is_some_and(|j| j.even);
     let water_time = water_frame.as_deref().map_or(0.0, |f| f.time);
     // S5: the camera's render-space position plus the floating origin is the world position every frame uses.
     let origin_w = origin_offset(water_frame.as_deref());
@@ -897,6 +883,7 @@ pub(crate) fn drive_shore(
     }
     if square.is_some() {
         window_state.window = None;
+        window_state.work.drop_it();
     }
     let Ok(settings) = ShoreSettings::read(&mut tunables.0) else {
         set_ground_window(&mut ground_window, None, 0.0, 0.0, time.elapsed_secs());
@@ -928,7 +915,7 @@ pub(crate) fn drive_shore(
                 let sense_readback = commands.spawn(Readback::buffer(sense.clone())).id();
                 let level_core = make_level_readback(&mut commands, &mut assets, &setup, settings.readback_texels);
                 level.surface = None;
-                let grid_bed = setup.bed.clone();
+                let grid_bed = Arc::new(setup.bed.clone());
                 let grid_frame = setup.frame;
                 owned = Some(ShoreRuntime {
                     square: setup,
@@ -944,6 +931,7 @@ pub(crate) fn drive_shore(
                     grid_frame,
                     grid_origin: [0.0, 0.0],
                     grid_bed,
+                    heard: None,
                     grid_gen: 1,
                     pinned: true,
                     rim: None,
@@ -1030,6 +1018,7 @@ pub(crate) fn drive_shore(
                     wave: pack.wave,
                     amp: pack.amp,
                     heading: pack.heading,
+                    even,
                 },
                 dt,
             });
@@ -1097,17 +1086,20 @@ pub(crate) fn drive_shore(
         }
         if stale || window_state.window.is_none() {
             window_state.window = Some(want);
+            window_state.work.drop_it();
         }
         let ws = &mut *window_state;
-        let (win, move_log) = (ws.window.as_mut().expect("set above"), (&mut ws.moves, &mut ws.slowest_move_ms));
+        let (win, work, move_log) = (ws.window.as_mut().expect("set above"), &mut ws.work, (&mut ws.moves, &mut ws.slowest_move_ms));
         let before_warm = win.warmup_done();
         // S3: no warm-up seconds before the solver steps (its pipelines compile), so none pile up for one frame.
-        win.hold_warmup(progress.is_some() && runtime.as_ref().is_some_and(|rt| !stepped(&rt.square)));
+        // Nor while the engaged grid's setup is still being built.
+        win.hold_warmup((runtime.is_none() && work.busy()) || (progress.is_some() && runtime.as_ref().is_some_and(|rt| !stepped(&rt.square))));
         if let Some(eye) = eye {
             let dt = time.delta_secs().max(0.0);
             win.update(eye, dt, host.coast());
         }
         let Some(wframe) = win.frame() else {
+            work.drop_it();
             if let Some(old) = runtime {
                 despawn_runtime(&mut commands, &old);
             }
@@ -1120,15 +1112,19 @@ pub(crate) fn drive_shore(
         };
         let (size, dx, cells) = (win.size(), win.dx(), win.cells());
         let mut grid_frame = wframe.shore_frame(size, dx);
+        let order = |frame, from| Order { host: Arc::clone(&coast.0), frame, cells, settings, held: held.as_deref().cloned(), from };
+        let mut done = work.take(&coast.0);
         if runtime.is_none() {
-            let Some(setup) = host.setup(&grid_frame, cells) else {
+            if done.is_none() && !work.busy() {
+                done = work.start(order(grid_frame, None));
+            }
+            let Some(Grid { bed, rim, heard, what: Built::Engaged(setup), .. }) = done.take() else {
                 clear_frame_out(&mut out);
                 set_ground_window(&mut ground_window, None, 0.0, 0.0, time.elapsed_secs());
                 commands.remove_resource::<WaterLocalSwell>();
                 commands.remove_resource::<WaterFoamLook>();
                 return;
             };
-            let setup = Arc::new(setup);
             let drive = RimDrive::of(&settings, &setup, ocean.as_deref(), water_time);
             let planner = drive.planner(&settings, &setup);
             let ledger = assets.add(ShaderBuffer::with_size(32, RenderAssetUsages::default()));
@@ -1139,8 +1135,6 @@ pub(crate) fn drive_shore(
             let sense_readback = commands.spawn(Readback::buffer(sense.clone())).id();
             let level_core = make_level_readback(&mut commands, &mut assets, &setup, settings.readback_texels);
             level.surface = None;
-            let grid_bed = setup.bed.clone();
-            let setup_bed = grid_bed.clone();
             owned = Some(ShoreRuntime {
                 square: setup,
                 planner,
@@ -1154,11 +1148,11 @@ pub(crate) fn drive_shore(
                 level: level_core,
                 grid_frame,
                 grid_origin: [0.0, 0.0],
-                grid_bed,
+                grid_bed: bed,
+                heard: Some(heard),
                 grid_gen: 1,
                 pinned: false,
-                // With held water the engaged grid's rim takes it in at once; else the setup's bed rim.
-                rim: held.as_deref().map(|h| Arc::new(grid_rim(&setup_bed, &grid_frame, cells, size, &settings, Some(h)))),
+                rim,
                 warm_left: 0.0,
             });
             out.warmup = None;
@@ -1178,32 +1172,29 @@ pub(crate) fn drive_shore(
         rt.planner.measured = f64::from(measured.measured);
         rt.planner.fastest = f64::from(measured.fastest);
         let setup = rt.square.clone();
-        // A grid move: the eye passed `shore.window.recentre_m` from the grid centre.
-        let mut moved: Option<(Shift, Arc<StripFill>)> = None;
-        if let Some(eye) = eye
+        // A grid move: the eye passed `shore.window.recentre_m` from the grid centre. Its work runs off the frame; the grid moves
+        // when it is done, by what the eye asked for when it began.
+        if done.is_none()
+            && !work.busy()
             && measured.reads > 0
-            && let Some(mv) = win.plan_move(eye)
+            && let Some(mv) = eye.and_then(|eye| win.plan_move(eye))
         {
-            let shift = Shift::new(mv.x, mv.y);
-            let candidate = sf_shore::WindowFrame { grid_origin: wframe.grid_origin + mv, ..wframe };
-            let candidate_frame = candidate.shore_frame(size, dx);
-            let move_began = std::time::Instant::now();
-            if let Some(strip) = host.strips(&candidate_frame, cells, shift) {
-                win.shift(mv);
-                grid_frame = candidate_frame;
-                rt.grid_frame = candidate_frame;
-                rt.grid_gen += 1;
-                rt.planner.sand_wake = true;
-                rt.grid_bed = shift_bed(&rt.grid_bed, cells, shift, &strip);
-                // The rim follows the grid: rebuilt from the shifted bed (sea where it lies under the still sea).
-                rt.rim = Some(Arc::new(grid_rim(&rt.grid_bed, &candidate_frame, cells, size, &settings, held.as_deref())));
-                moved = Some((shift, Arc::new(strip)));
-                let ms = move_began.elapsed().as_secs_f32() * 1000.0;
-                *move_log.0 += 1;
-                if ms > *move_log.1 {
-                    *move_log.1 = ms;
-                    info!("shore: window move {} ({}, {} cells) took {ms:.1} ms on the CPU (strip fill, bed, rim), the slowest so far", move_log.0, shift.x, shift.y);
-                }
+            let to = sf_shore::WindowFrame { grid_origin: wframe.grid_origin + mv, ..wframe };
+            done = work.start(order(to.shore_frame(size, dx), Some((Arc::clone(&rt.grid_bed), mv))));
+        }
+        let mut moved: Option<(Shift, Arc<StripFill>)> = None;
+        if let Some(Grid { frame, bed, rim, heard, what: Built::Moved(mv, strip), ms }) = done {
+            win.shift(mv);
+            grid_frame = frame;
+            rt.grid_gen += 1;
+            rt.planner.sand_wake = true;
+            (rt.grid_bed, rt.rim, rt.heard) = (bed, rim, Some(heard));
+            moved = Some((Shift::new(mv.x, mv.y), strip));
+            *move_log.0 += 1;
+            if ms > *move_log.1 {
+                *move_log.1 = ms;
+                let at = if settings.window.background { "off the frame" } else { "in the frame" };
+                info!("shore: window move {} ({}, {} cells) took {ms:.1} ms on the CPU {at} (strip fill, bed, rim, shore map), the slowest so far", move_log.0, mv.x, mv.y);
             }
         }
         let frame_now = win.frame().expect("engaged");
@@ -1265,6 +1256,7 @@ pub(crate) fn drive_shore(
                 wave: pack.wave,
                 amp: pack.amp,
                 heading: pack.heading,
+                even,
             },
             dt,
         });
@@ -1380,17 +1372,33 @@ fn on_level(read: On<ReadbackComplete>, runtime: Option<Res<ShoreRuntime>>, fram
     level.reads = level.reads.saturating_add(1);
 }
 
+/// The spray's one light in 10 klx (Swash's unit), in world space: the strongest directional light that is above the
+/// horizon, less what the atmosphere keeps ([`LightTransmittance`](sf_render_order_bevy::LightTransmittance)), and the
+/// sky's light on level ground. `ambient` is a radiance (cd/m², [`view_ambient`]) and Swash's an illuminance, hence π;
+/// `sky_fill` is the sky's share of the level light, as every other spray takes it (`light_of`).
+pub(crate) fn spray_light(lights: &[(Vec3, Vec3)], ambient: Vec3, sky_fill: f32) -> SprayLightOut {
+    let up = |toward: Vec3| (toward.y / 0.02).clamp(0.0, 1.0);
+    let strongest = lights.iter().map(|&(l, toward)| (l * up(toward), toward)).max_by(|a, b| a.0.element_sum().total_cmp(&b.0.element_sum()));
+    let (sun, toward) = strongest.unwrap_or((Vec3::ZERO, Vec3::Y));
+    let level: Vec3 = lights.iter().map(|&(l, toward)| l * toward.y.max(0.0)).sum();
+    let sky = ambient * std::f32::consts::PI + level * sky_fill.max(0.0);
+    SprayLightOut { sun: toward, illuminance: (sun / SPRAY_LUX).to_array(), ambient: (sky / SPRAY_LUX).to_array(), ground: None }
+}
+
+/// Lux in one unit of Swash's light, 10 klx.
+const SPRAY_LUX: f32 = 10_000.0; // tunables: const (unit: Swash counts light in 10 klx)
+
 /// The spray's per-frame inputs from the main world (`SprayInputs` of `Spray.ts:29-36`): the first active camera's
 /// eye and forward in the shore's local frame, the wind tunables in that frame, the light in 10 klx, and the bursts
 /// queued on [`ShoreSpray`]. Runs after [`drive_shore`]; no camera, no spray frame.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 fn drive_spray(
     runtime: Option<Res<ShoreRuntime>>,
     mut spray: ResMut<ShoreSpray>,
     mut clock: ResMut<ShoreSprayClock>,
-    cameras: Query<(&GlobalTransform, &Camera), sf_view_bevy::GameView>,
-    lights: Query<(&DirectionalLight, &GlobalTransform)>,
-    ambient: Option<Res<GlobalAmbientLight>>,
+    cameras: Query<(&GlobalTransform, &Camera, Option<&AmbientLight>), sf_view_bevy::GameView>,
+    lights: Query<LightItem>,
+    (ambient, sky, medium): (Option<Res<GlobalAmbientLight>>, Option<Res<SkyIrradiance>>, Option<Res<sf_water_bevy::WaterMediumSettings>>),
     light_override: Option<Res<ShoreSprayLight>>,
     mut tunables: ResMut<Tunables>,
     time: Res<Time>,
@@ -1403,7 +1411,7 @@ fn drive_spray(
         return;
     };
     let Ok(settings) = ShoreSettings::read(&mut tunables.0) else { return };
-    let Some((transform, _)) = cameras.iter().find(|(_, c)| c.is_active) else {
+    let Some((transform, _, own_ambient)) = cameras.iter().find(|(_, c, _)| c.is_active) else {
         out.spray = None;
         out.sense_listener = None;
         return;
@@ -1432,21 +1440,10 @@ fn drive_spray(
     let light = if let Some(l) = light_override.as_deref() {
         SprayLightOut { sun: local_from_world_dir(l.sun).normalize_or_zero(), illuminance: l.illuminance, ambient: l.ambient, ground: l.ground }
     } else {
-        let best = lights.iter().max_by(|a, b| a.0.illuminance.total_cmp(&b.0.illuminance));
-        let (sun_w, e) = match best {
-            Some((l, t)) => {
-                let c = l.color.to_linear();
-                let scale = l.illuminance / 10_000.0;
-                (t.rotation() * Vec3::Z, [c.red * scale, c.green * scale, c.blue * scale])
-            }
-            None => (Vec3::Y, [1.0, 1.0, 1.0]),
-        };
-        let a = ambient.as_deref().map_or([0.0; 3], |g| {
-            let c = g.color.to_linear();
-            let s = g.brightness / 10_000.0;
-            [c.red * s, c.green * s, c.blue * s]
-        });
-        SprayLightOut { sun: local_from_world_dir(sun_w).normalize_or_zero(), illuminance: e, ambient: a, ground: None }
+        let sky_fill = medium.map_or_else(|| sf_water_bevy::WaterMediumSettings::default().sky_fill, |m| m.sky_fill);
+        let (ambient, sky_fill) = SkyIrradiance::or_share(sky.as_deref(), view_ambient(own_ambient, ambient.as_deref()), sky_fill);
+        let light = spray_light(&light_pairs(lights.iter()), ambient, sky_fill);
+        SprayLightOut { sun: local_from_world_dir(light.sun).normalize_or_zero(), ..light }
     };
     let dt = time.delta_secs();
     clock.time += dt;
@@ -1462,6 +1459,7 @@ fn drive_spray(
         light,
         bursts,
         counts: spray.counts,
+        amount: settings.look.spray_amount,
         min_px: settings.look.spray_min_px,
         phase_rays: settings.look.spray_phase_rays,
     }));
@@ -1673,7 +1671,7 @@ fn queue_pipelines(
         });
     }
     // C3: the ground window publish pass (`shore_ground_window.wesl`): sand height minus bed and the sand state into
-    // the terrain's layer 3 textures (`R32Float` and `Rgba16Float` render attachments).
+    // the terrain's layer 3 textures (`Rg32Float` and `Rgba16Float` render attachments).
     if gpu.ground_pipe.is_none()
         && let Some(shader) = ground_shader
     {
@@ -1686,7 +1684,7 @@ fn queue_pipelines(
                 shader: shader.0.clone(),
                 entry_point: Some("publish_fs".into()),
                 targets: vec![
-                    Some(target(TextureFormat::R32Float, ColorWrites::RED)),
+                    Some(target(TextureFormat::Rg32Float, ColorWrites::RED | ColorWrites::GREEN)),
                     Some(target(TextureFormat::Rgba16Float, ColorWrites::ALL)),
                 ],
                 ..Default::default()
@@ -2411,6 +2409,7 @@ fn solve(
             pipeline,
             layout,
             s,
+            &solver.surface_levels[0],
             &delta.texture_view,
             &wet.texture_view,
         );
@@ -2614,6 +2613,7 @@ fn spray_step(
     };
     let Some(landing) = spray_landing.as_ref() else { return };
     let (Some(ring), Some(speck)) = (cache.get_render_pipeline(landing.ring), cache.get_render_pipeline(landing.speck)) else { return };
+    spray.surf_gain = out.amount;
     spray.min_px = out.min_px;
     spray.note_counts(out.counts[0], out.counts[1], out.counts[2], out.counts[3], out.time);
     for b in &out.bursts {
@@ -2652,7 +2652,7 @@ fn spray_step(
 /// `depthScene` and `depthWater` (no opaque snapshot yet; "Where we differ").
 #[allow(clippy::too_many_arguments)]
 fn spray_draw(
-    view: ViewQuery<(&ViewTarget, &ViewDepthStencilTexture, &ExtractedView, &ExtractedCamera)>,
+    view: ViewQuery<(&ViewTarget, &ViewDepthStencilTexture, &ExtractedView, &ExtractedCamera, Option<&MainPassResolutionOverride>)>,
     frame: Res<ShoreRenderFrame>,
     cache: Res<PipelineCache>,
     device: Res<RenderDevice>,
@@ -2660,7 +2660,7 @@ fn spray_draw(
     mut gpu: ResMut<ShoreRenderGpu>,
     mut ctx: RenderContext,
 ) {
-    let (target, depth, extracted, camera) = view.into_inner();
+    let (target, depth, extracted, camera, resolution) = view.into_inner();
     if camera.viewport.is_some() {
         return;
     }
@@ -2683,10 +2683,13 @@ fn spray_draw(
         return;
     };
     let Some(depth_view) = depth.attachment.depth_stencil_views().depth_only_view() else { return };
-    let size = camera.physical_target_size.unwrap_or(bevy_math::UVec2::ONE);
+    // An upscaler (DLSS) draws the main pass into the corner of a full-size target: the spray goes there too.
+    let size = sf_water_bevy::main_pass_extent(None, resolution, camera.physical_target_size.unwrap_or(bevy_math::UVec2::ONE));
     let view_proj = extracted.clip_from_world.unwrap_or_else(|| extracted.clip_from_view * extracted.world_from_view.to_matrix().inverse());
     let cam = SprayCamera { view_proj, position: extracted.world_from_view.translation(), world_from_local: out.world_from_local };
-    let light = SprayLight { sun: out.light.sun, illuminance: out.light.illuminance, ambient: out.light.ambient, ground: out.light.ground };
+    // The target holds exposed light, Swash's shader writes 10 klx: its lights are handed over exposed.
+    let exposed = |l: [f32; 3]| l.map(|c| c * SPRAY_LUX * camera.exposure);
+    let light = SprayLight { sun: out.light.sun, illuminance: exposed(out.light.illuminance), ambient: exposed(out.light.ambient), ground: out.light.ground.map(exposed) };
     let targets = SprayTargets {
         color_view: target.main_texture_view(),
         color_format: format,

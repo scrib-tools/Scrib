@@ -1,0 +1,25 @@
+// A pool to swim in, 4 m deep: `cargo run -p sf_sample pool`. Its water is one line, `water`; the basin is boxes round a floor (a `Ground` is
+// only 1 m thick). Format: start.ron.
+(
+    name: "pool",
+    description: "A pool with stairs at the far end and a ramp at the near one; on its floor one that drowns and one that does not",
+    hour: Some(10.0),
+    water: Some((level: -0.2)),
+    cameras: [(name: "overview", eye: (12.0, 9.0, 16.0), target: (0.0, -1.0, 0.0))],
+    spawns: [(name: "start", at: (0.0, 0.2, 11.0), yaw: 0.0)],
+    // Who drowns and who sinks: records/swimming.ron.
+    placed: [
+        (id: "sample/digger", at: (3.5, -4.0, 3.0), yaw: 180.0),
+        (id: "sample/crab", at: (3.5, -4.0, -1.0), yaw: 180.0),
+    ],
+    objects: [
+        (name: "bottom", shape: Box(size: (28.0, 1.0, 28.0)), at: (0.0, -5.0, 0.0), material: Dark),
+        (name: "bank-west", shape: Box(size: (9.0, 4.0, 28.0)), at: (-9.5, -4.0, 0.0), material: Floor),
+        (name: "bank-east", shape: Box(size: (9.0, 4.0, 28.0)), at: (9.5, -4.0, 0.0), material: Floor),
+        (name: "bank-north", shape: Box(size: (10.0, 4.0, 6.0)), at: (0.0, -4.0, -11.0), material: Floor),
+        (name: "bank-south", shape: Box(size: (10.0, 4.0, 6.0)), at: (0.0, -4.0, 11.0), material: Floor),
+        (name: "stairs", shape: Stairs(width: 4.0, steps: 20, rise: 0.2, run: 0.35), at: (0.0, -4.0, -4.5), material: Blue),
+        // It climbs toward the start.
+        (name: "ramp", shape: Ramp(width: 3.0, rise: 4.0, angle: 30.0), at: (-3.5, -4.0, 4.536), yaw: 180.0, material: Yellow),
+    ],
+)

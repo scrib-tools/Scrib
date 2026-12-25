@@ -8,7 +8,7 @@ use std::time::Duration;
 use bevy::time::TimeUpdateStrategy;
 use mw_fx_bevy::GameFxPlugin;
 use mw_mods::base_record_db;
-use sf_fx_bevy::sf_fx::{FX_ENABLED, FX_MAX_INSTANCES, FX_MAX_PARTICLES, KIND, Library};
+use sf_fx_bevy::sf_fx::{FX_ENABLED, FX_HITS, FX_MAX_INSTANCES, FX_MAX_PARTICLES, FX_SPELLS, FX_USES, FX_WATER, KIND, Library};
 use sf_records::{RecordFormat, apply_record_file};
 use sf_scenekit_bevy::sf_scenekit::Kit;
 use sf_scenekit_bevy::{KitActions, ScenekitPlugin};
@@ -29,7 +29,7 @@ fn level() -> Level {
     crate::level::find(LEVEL).expect("the level loads").1
 }
 
-fn library(more: &str) -> Library {
+pub(in crate::level) fn library(more: &str) -> Library {
     let mut db = base_record_db();
     if !more.is_empty() {
         let source = db.add_source("other", &[]);
@@ -57,7 +57,7 @@ fn show(level: &Level) -> App {
     app.add_plugins(GameFxPlugin(Some(Arc::new(base_record_db())))).add_systems(Last, |mut m: MessageReader<FxRequest>, mut asked: ResMut<Asked>| {
         asked.0.extend(m.read().map(|r| match r {
             FxRequest::Play(p) => p.clone(),
-            FxRequest::Stop(_) => panic!("a round ends with its carriers"),
+            FxRequest::Stop(_) | FxRequest::Amount(..) => panic!("a round ends with its carriers"),
         }));
     });
     // Before the world is there, nothing stands anywhere.
@@ -80,10 +80,10 @@ fn stands(app: &mut App) -> BTreeMap<String, Vec3> {
 }
 
 fn ids(library: &Library) -> BTreeSet<String> {
-    library.iter().map(|(id, _)| id.as_str().to_owned()).collect()
+    library.iter().filter(|(_, e)| has_stand(e)).map(|(id, _)| id.as_str().to_owned()).collect()
 }
 
-/// Every file of `records/fx/` has a stand, in the first camera's picture and near enough for its effect to start.
+/// Every file of `records/fx/` has a stand (but for what lands with the rain and flames that stand), in the first camera's picture and near enough for its effect to start.
 #[test]
 fn every_shipped_effect_is_on_a_stand() {
     let level = level();
@@ -122,7 +122,7 @@ fn each_effect_is_asked_for_again_and_again_over_its_stand() {
     let mut asked = std::mem::take(&mut app.world_mut().resource_mut::<Asked>().0);
     for _ in 0..3 {
         assert_eq!(asked.iter().map(|p| p.effect.as_str().to_owned()).collect::<BTreeSet<_>>(), ids(&library), "all at once");
-        assert_eq!(asked.len(), library.len(), "once each");
+        assert_eq!(asked.len(), ids(&library).len(), "once each");
         let mut goers = 0;
         let follows: Vec<(PlayFx, Entity)> = asked.iter().map(|p| match p.at {
             FxPlace::Follow { entity, offset } if offset == Vec3::ZERO => (p.clone(), entity),
@@ -170,7 +170,7 @@ fn each_effect_is_asked_for_again_and_again_over_its_stand() {
 #[test]
 fn rounds_that_wait_for_their_shaders_do_not_pile_up() {
     let mut app = show(&level());
-    let emitters: usize = library("").iter().map(|(_, e)| e.emitters.len()).sum();
+    let emitters: usize = library("").iter().filter(|(_, e)| has_stand(e)).map(|(_, e)| e.emitters.len()).sum();
     let mut most = 0;
     for _ in 0..1000 {
         app.update();
@@ -179,13 +179,13 @@ fn rounds_that_wait_for_their_shaders_do_not_pile_up() {
     assert_eq!(most, emitters, "one round's, all of them");
 }
 
-/// The budget of the game holds the shipped effects twice over (the round that ends and the one that starts, in one frame) and
+/// The game's budget of particles and the emitters the scene allows hold the shipped effects twice over (the round that ends and the one that starts, in one frame) and
 /// whatever of the rounds before still lives; else stands would knock each other out.
 #[test]
 fn the_shipped_effects_fit_the_games_budget() {
     let every_s = level().effects.unwrap().every_s;
     let (mut instances, mut particles) = (0.0, 0.0);
-    for (_, effect) in library("").iter() {
+    for (_, effect) in library("").iter().filter(|(_, e)| has_stand(e)) {
         for e in &effect.emitters {
             #[allow(clippy::cast_precision_loss)]
             let most = e.most() as f32;
@@ -195,8 +195,11 @@ fn the_shipped_effects_fit_the_games_budget() {
         }
     }
     println!("{instances} emitters, {particles} particles at most");
+    let scenes = mw_base::GAME.text("scenes.ron");
+    let scene = scenes.split("name: \"level-particles\"").nth(1).expect("the scene").split("name: \"").next().unwrap();
+    let set = scene.split('"').find_map(|s| s.strip_prefix("fx.max_instances=")).map(|n| n.parse().expect("a number"));
     #[allow(clippy::cast_precision_loss)]
-    let (room, for_particles) = (FX_MAX_INSTANCES.default_value() as f32, FX_MAX_PARTICLES.default_value() as f32);
+    let (room, for_particles) = (set.unwrap_or(FX_MAX_INSTANCES.default_value()) as f32, FX_MAX_PARTICLES.default_value() as f32);
     assert!(instances <= room && particles <= for_particles, "{instances} emitters, {particles} particles: a longer `every_s` in the level, or more `fx.max_instances` in its scene's flags");
 }
 
@@ -232,7 +235,8 @@ fn the_scene_turns_the_effects_on_and_the_panel_binds() {
     let scene = &scenes[scenes.find("name: \"level-particles\"").expect("the scene")..];
     let scene = &scene[..scene.find("\n        ),").expect("its end")];
     assert!(scene.contains("level: \"particles\"") && scene.contains("\"fx.enabled=true\"") && scene.contains("\"FX-1\""));
-    assert!(!FX_ENABLED.default_value(), "off in the game");
+    assert!(FX_ENABLED.default_value() && FX_HITS.default_value(), "the owner asked for the blows'");
+    assert!([FX_SPELLS, FX_WATER, FX_USES].iter().all(|d| !d.default_value()), "nobody has seen the others");
     let kit: Kit = crate::level::kit::find(LEVEL).expect("the kit parses").expect("the level has a kit");
     let mut app = show(&level());
     app.add_plugins(ScenekitPlugin);

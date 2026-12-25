@@ -157,3 +157,24 @@ fn a_changed_tap_time_changes_the_split() {
     rig.press(30);
     assert_eq!(rig.camera().view(), ViewChoice::FirstPerson, "half a second is a tap now");
 }
+
+/// The store's `camera.talk.*`: how far the camera stands from who one talks to, and whether it goes there at all.
+#[test]
+fn an_override_moves_the_talk_camera() {
+    let mut rig = Rig::new();
+    let away = |rig: &mut Rig, name: &str, value: &str| {
+        rig.app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        let body = rig.app.world().get::<sf_action_bevy::ActionBody>(rig.player).unwrap().loco.position;
+        let mine = body.offset(Vec3::Y * 1.6);
+        let theirs = mine.offset(Vec3::Z * 3.0);
+        rig.app.world_mut().entity_mut(rig.cam).insert(sf_camera_bevy::CameraTalk { mine, theirs, facing: None });
+        rig.run(90);
+        theirs.delta_f32(rig.camera().pose().unwrap().eye).length()
+    };
+    let near = away(&mut rig, "camera.talk.distance_m", "1.2");
+    assert!((near - 1.2).abs() < 0.01, "{near}");
+    let far = away(&mut rig, "camera.talk.distance_m", "2");
+    assert!((far - 2.0).abs() < 0.01, "{far}");
+    let off = away(&mut rig, "camera.talk.on", "false");
+    assert!(off > 3.0, "back behind the player: {off}");
+}

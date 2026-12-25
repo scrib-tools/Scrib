@@ -10,21 +10,23 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use sf_action::ActionClass;
 use sf_action_bevy::{ActionBody, ActionCharacter};
-use sf_controller::{CollisionMesh, GroundProbe, ProbeQuery, SurfaceId};
+use sf_controller::{CollisionMesh, GroundProbe, SurfaceId};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::sf_interaction::data::{DefData, ObjectFacts};
 use sf_interaction_bevy::sf_interaction::{Frame, InvalidReason, TagId};
 use sf_interaction_bevy::{ActivationSystems, IndexChange, InteractionData, InteractionSystems, InteractionUser, PlayerFocus, Resolved, UseApproved};
 use sf_level::{Level, Material, Shape};
 use sf_physics::{BodyDesc, Layer, MeshShape, ShapeRef};
-use sf_physics_bevy::Physics;
+use sf_physics_bevy::{ItemPivot, Physics, SMALL_STATE_OWNER};
+use sf_player_bevy::{DropSettings, drop_place};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{Attrs, CharacterRpg, EquipPlacement, EquipRules, Holder, ItemStack, PlayerId, RpgCommand, SlotId, StackId};
-use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
+use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, PlacementOverlay, RecordRef, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
 use crate::usable::{Usable, Usables};
 use crate::people::People;
+use crate::making::Tables;
 use crate::search::{self, Loot};
 use crate::{Creature, Feel, Player};
 
@@ -36,6 +38,8 @@ const TAKE: &str = "take"; // content: code (the verb this module runs)
 const HAND: SlotId = SlotId(0);
 /// Where an item goes when the way ahead is blocked: ahead first, then further round to either side, in eighths of a turn.
 const ROUND: [f32; 8] = [0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 4.0];
+/// What rounding may take off a way that was free, meters.
+const CLEAR: f32 = 1e-3; // tunables: const (a rounding margin)
 
 /// A kind of item (`sample.item`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -50,6 +54,9 @@ pub struct Item {
     pub material: Material,
     /// Where it is held, from the character's feet: to the right, up, ahead; meters.
     pub hold: Vec3,
+    /// The `sf.craft.page` that is read from it, if it is one.
+    #[serde(default)]
+    pub page: Option<String>,
 }
 
 /// Every kind of item.
@@ -126,22 +133,23 @@ pub struct Laid(pub BTreeMap<PlacementId, Attrs>);
 #[derive(Resource)]
 pub(crate) struct Authored(Vec<IndexedPlacement>);
 
-fn placement(item: &RecordId, transform: WorldTransform) -> Placement {
+pub(crate) fn placement(item: &RecordId, transform: WorldTransform) -> Placement {
     let base = RecordRef { kind: ITEM_KIND.into(), id: item.clone() };
     Placement { id: PlacementId(0), base, model: None, transform, class: PlacementClass::Dynamic, flags: PlacementFlags::empty() }
 }
 
 /// # Errors
 /// The level places something no record defines, or a thing is of a usable kind no record defines.
-pub(crate) fn check(level: &Level, records: &RecordDb, items: &Items, people: &People, creatures: &BTreeMap<RecordId, Creature>, loot: &Loot) -> Result<(), String> {
+pub(crate) fn check(level: &Level, records: &RecordDb, items: &Items, people: &People, creatures: &BTreeMap<RecordId, Creature>, loot: &Loot, tables: &Tables) -> Result<(), String> {
     let things = items.0.iter().map(|(id, i)| (id.to_string(), &i.interact)).chain(people.0.iter().map(|(id, p)| (id.to_string(), &p.interact)));
+    let things = things.chain(tables.tables.iter().map(|(id, t)| (id.to_string(), &t.interact)));
     let objects = level.objects.iter().filter_map(|o| Some((format!("level {}: {}", level.name, o.name.as_deref().unwrap_or("an object")), o.interact.as_ref()?)));
     if let Some((who, kind)) = things.chain(objects).chain(search::kinds(loot, creatures)).find(|(_, kind)| records.get::<DefData>(&RecordId::new(kind)).is_none()) {
         return Err(format!("{who}: `interact` names no kind of usable object: `{kind}`"));
     }
-    let known = |id: &RecordId| items.0.contains_key(id) || people.0.contains_key(id) || creatures.contains_key(id) || loot.containers.contains_key(id);
+    let known = |id: &RecordId| items.0.contains_key(id) || people.0.contains_key(id) || creatures.contains_key(id) || loot.containers.contains_key(id) || tables.tables.contains_key(id);
     let unknown = level.placed.iter().find(|p| !known(&RecordId::new(&p.id)));
-    unknown.map_or(Ok(()), |p| Err(format!("level {}: no item, container, person or creature `{}`", level.name, p.id)))
+    unknown.map_or(Ok(()), |p| Err(format!("level {}: no item, container, table, person or creature `{}`", level.name, p.id)))
 }
 
 /// What the level places: the record, its stable id and where.
@@ -173,11 +181,29 @@ pub(crate) fn add(app: &mut App, level: &Level, items: Items) {
         );
 }
 
+/// Whether `thing`, which was seen lying there, still does: [`lay`] follows only later in the frame. One that was put down and
+/// taken is forgotten by the overlay, not marked as removed.
+pub(crate) fn lies(overlay: &PlacementOverlay, authored: &Authored, thing: &Placement) -> bool {
+    match overlay.placed(thing.id) {
+        Some((_, now)) => now == thing,
+        None => !overlay.is_removed(thing.id) && authored.0.iter().any(|a| a.placement == *thing),
+    }
+}
+
 /// A used item leaves the world and goes into the inventory.
-fn take(mut uses: MessageReader<UseApproved>, lying: Query<&Lying>, usables: Res<Usables>, mut overlay: ResMut<WorldOverlay>, mut has: ResMut<Belongings>, mut laid: ResMut<Laid>) {
+#[allow(clippy::too_many_arguments)] // system parameters
+fn take(
+    mut uses: MessageReader<UseApproved>,
+    lying: Query<&Lying>,
+    authored: Res<Authored>,
+    usables: Res<Usables>,
+    mut overlay: ResMut<WorldOverlay>,
+    mut has: ResMut<Belongings>,
+    mut laid: ResMut<Laid>,
+) {
     for used in uses.read().filter(|u| u.verb == Some(TagId::of(TAKE))) {
         let id = PlacementId(used.activation.target.0);
-        let there = lying.iter().any(|l| l.0.id == id) && !overlay.0.read().unwrap_or_else(PoisonError::into_inner).is_removed(id);
+        let there = lying.iter().any(|l| l.0.id == id && lies(&overlay.0.read().unwrap_or_else(PoisonError::into_inner), &authored, &l.0));
         let Some(item) = usables.0.iter().find(|u| u.placement == id).and_then(|u| u.item.clone()).filter(|_| there) else { continue };
         let add = RpgCommand::AddItem { holder: Holder::Player(PlayerId::HOST), item, count: 1, attrs: laid.0.get(&id).cloned().unwrap_or_default() };
         match has.0.apply(add) {
@@ -213,24 +239,22 @@ fn put_down(
         if !character.command.buttons.pressed.contains(ActionClass::Interact) || !puts_down(&focus, user, &has) {
             continue;
         }
-        let Some((stack, id)) = has.held().map(|s| (s.id, s.item.clone())) else { continue };
+        let Some((stack, id, attrs)) = has.held().map(|s| (s.id, s.item.clone(), s.attrs.clone())) else { continue };
         let (Some(item), Some(world)) = (items.0.get(&id), physics.world(ws)) else { continue };
         let (at, yaw) = (body.loco.position, body.loco.motion.yaw);
         // No room anywhere round the character: it stays in the hand.
         let Some(pos) = room(&world.probe(Layer::STATIC), at, yaw, &item.shape, &feel) else { continue };
-        let piece = match has.0.loadout.take(stack, 1) {
-            Ok(piece) => piece,
-            Err(e) => {
-                warn!("put down {id}: {e}");
-                continue;
+        let there = placement(&id, WorldTransform { pos, rotation: Quat::from_rotation_y(yaw), scale: Vec3::ONE });
+        let down = sf_player_bevy::put_down(&mut overlay.0.write().unwrap_or_else(PoisonError::into_inner), &mut has.0.loadout, stack, 1, |overlay| {
+            let id = overlay.spawn(ws.clone(), there.clone());
+            Some(Placement { id, ..there })
+        });
+        if let Some(down) = down {
+            if !attrs.is_empty() {
+                laid.0.insert(down.id, attrs);
             }
-        };
-        let at = WorldTransform { pos, rotation: Quat::from_rotation_y(yaw), scale: Vec3::ONE };
-        let there = overlay.0.write().unwrap_or_else(PoisonError::into_inner).spawn(ws.clone(), placement(&id, at));
-        if !piece.attrs.is_empty() {
-            laid.0.insert(there, piece.attrs);
+            overlay.set_changed();
         }
-        overlay.set_changed();
     }
 }
 
@@ -238,16 +262,14 @@ fn put_down(
 /// is below. `None`: nowhere.
 fn room(probe: &impl GroundProbe, from: WorldPos, yaw: f32, shape: &Shape, feel: &Feel) -> Option<WorldPos> {
     let round = shape.mesh().positions.iter().map(|p| p[0].hypot(p[2])).fold(0.0, f32::max);
-    let hand = from.offset(Vec3::Y * feel.put_height);
-    let reach = feel.radius + round + feel.put_gap;
+    let ahead = feel.radius + round + feel.put_gap;
+    // It stands on the floor, where the engine's place is that of a ball let go above it.
+    let settings = DropSettings { ahead, hand: feel.put_height, room: round, lift: -round, reach: feel.put_depth, spacing: 0.0 };
     ROUND.into_iter().find_map(|turn| {
-        let way = sf_controller::forward(yaw + turn * FRAC_PI_4);
-        if probe.probe_one(ProbeQuery::sphere(hand, way, reach, round)).is_some() {
-            return None;
-        }
-        let over = hand.offset(way * reach);
-        let floor = probe.probe_one(ProbeQuery::sphere(over, Vec3::NEG_Y, feel.put_height + feel.put_depth, round))?;
-        Some(over.offset(Vec3::NEG_Y * (floor.distance + round)))
+        let at = drop_place(probe, from, yaw + turn * FRAC_PI_4, &settings)?;
+        let way = from.delta(at).as_vec3();
+        // Short of the whole way it stopped at a wall or a pit, and what stands there would stand in the character.
+        (way.x.hypot(way.z) > ahead - CLEAR).then_some(at)
     })
 }
 
@@ -284,9 +306,13 @@ pub(crate) fn lay(
         };
         let at = Frame { translation: WorldPos::ORIGIN.delta_f32(p.transform.pos), rotation: p.transform.rotation };
         let place = Transform::from_translation(at.translation).with_rotation(at.rotation);
-        let owner = commands.spawn((Name::new(p.base.id.to_string()), Lying(p.clone()), Look::of(item), place, Visibility::default())).id();
+        // By the pivot the look of what flew here knows that this one is drawn (`sf_shots_bevy::look`).
+        let pivot = ItemPivot { worldspace: ws.clone(), id: p.id, origin: WorldPos::ORIGIN };
+        let owner = commands.spawn((Name::new(p.base.id.to_string()), Lying(p.clone()), pivot, Look::of(item), place, Visibility::default())).id();
         offer(&mut data, &mut index, (ITEM_KIND, &item.interact), p.id, at, owner);
-        let body = solid(&mut physics, ws, &item.shape, p.transform);
+        // What was thrown can end in somebody's feet: it is in nobody's way.
+        let small = overlay.0.read().unwrap_or_else(PoisonError::into_inner).state(p.id, SMALL_STATE_OWNER).is_some();
+        let body = if small { None } else { solid(&mut physics, ws, &item.shape, p.transform) };
         let mut usable = Usable::new(None, p.id, at, &item.shape);
         (usable.item, usable.body, usable.name) = (Some(p.base.id.clone()), body, Some(item.name.clone()));
         usables.0.push(usable);

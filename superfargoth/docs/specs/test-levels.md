@@ -59,6 +59,30 @@ and one object).
 `surface: "stone"` on an object: what its static collider (each triangle) or a prop's body is made of, an open word the host has
 records for; left out: the host's default. An error where nothing can be touched (`collide: false`, not `dynamic`).
 
+`tags: ["material.wood", "fuel"]` on an object: what it is to the host's rules, open words with dots from wide to narrow; left
+out: nothing. A game with `sf_reactions_bevy` lets it react as `sf.effects.reaction` says (magic.md "The world reacts").
+
+### Repeats (2026-12-24)
+
+A piece of the level many times over, so that a big level is a short file (`sf_level/src/repeat.rs`):
+
+```ron
+repeat: [
+    (name: "house", count: (8, 8), spacing: (40.0, 40.0), at: (0.0, 0.0, 0.0), stray: 4.0, turned: true, seed: 1,
+        objects: [(name: "wall", shape: Box(size: (8.0, 2.8, 0.2)), at: (0.0, 0.0, -3.0))],
+        placed: [(id: "sample/chest", at: (-2.8, 0.0, -2.3))]),
+]
+```
+
+`count`: columns along x, rows along z. `spacing`: metres between them. `at`: the middle of them all (default 0). `stray`: each copy
+stands off its place by up to so many metres along x and z (0). `turned`: each copy is turned by 0, 90, 180 or 270 degrees (no). `seed`:
+another number, other places and turns (0). `objects` and `placed` are as in a level, their `at` measured from the middle of the copy.
+
+`Level::parse` writes the copies out behind the level's own `objects` and `placed` and leaves `repeat` empty, so a host needs nothing
+for it. Copies are called `<name>-<copy>-<part>`; a part without a name has none. A part's mistake is reported once. At most a
+million parts in a repeat. The same file gives the same level on every machine: a test pins the numbers. Quarter turns only, because a sine
+is not rounded alike everywhere. Not there: a repeat in a repeat, places left out, trees on land (`land.scatter`).
+
 ### Actors and props (TS1 part 2, 2026-10-18)
 
 ```ron
@@ -144,13 +168,22 @@ The host (an app or a headless test) owns spawning: one render mesh per
 object, one `Fixed` mesh collider on the static layer per `collide` object
 (the same layer world statics use, so the controller's ground and context
 probes see it unchanged), the sky and lighting, and what spawns do.
+For the objects it can call `sf_level_bevy::place::LevelHost`: it builds them
+under the worldspace's root, with a door's leaf and a prop's dynamic body,
+undrawn where the mesh, material and image assets are missing, and returns
+what each object became; marks only the host knows it adds from that list.
+`place::take_down` removes the fixed bodies when the world is left.
+The sample opens such a level by its file and names in its log what it
+leaves out ([sample](sample.md), "Another game's level").
 
 ## Land (RF-6b, 2026-12-16; on terrain C1, 2026-12-19)
 
 `land: (at, size, height, rough: (up and down, width), cell, material, shapes: [..], rock_material, rocks: [..], water: (cell, springs, drains), ground_layer, rock_layer)`, `sf_level::Land`; `objects` may then be empty.
 - `shapes`, applied in file order: `Hollow(at, radius, floor, bank, layer?)`, `Course(points: [(at, bed, half)], bank, layer?)`, `Mound(at, radius, top, bank, layer?)`. `bank` = slope of the sides. `rocks: [(at, up, half: (x, z), yaw)]` stand on the land.
 - `Land::ground(x, z)` is the one function: the drawn ground, the colliders (`mesh`, `rock_mesh`) and the host's water solve read it. `springs` m³/s in, `drains` out (held at `level`, or dropping away).
-- Host: `mw_exterior_bevy::level::land`, for any level with a `land`. Example: `levels/river-lab.ron`.
+- Host: `sf_level_bevy::place::LevelHost::place_land` builds a `Mesh` land's ground, rocks and colliders and removes the colliders with the level; the water and a `Terrain` land are the game's (`mw_exterior_bevy::level::land`), for any level with a `land`. Example: `levels/river-lab.ron`.
+- Changed while one stands in it: `sf_level_edit_bevy` (console `level.` commands, one object built again by `LevelHost::place_one`); saved
+  with `Level::to_text`, a whole level file.
 - `land_draw: Mesh | Terrain` (default `Mesh`, every level unchanged): a `Terrain` level draws its land through `sf_terrain` (`mw_exterior_bevy::level::terrain::LevelTiles`: heights = `Land::ground` at the canonical 0.5 m samples / 256 m tiles, `TerrainCamera` on a camera whose `TerrainWorld` serves the level, streamed physics chunks instead of the greybox meshes and trimesh). Its ground layers are named by record (`ground_layer`, `rock_layer`, a shape's `layer`; `Land::layer_name`): the tile layer map's palette and the macro albedo (`TerrainLayer` mean albedo) follow them, textures from the bake's global `terrain.layers`. `Terrain` needs a `land` and `ground_layer`.
 - `waves: [(up, length, toward, phase)]` (2026-12-22): rolling hills under the shapes, for lands of tens of km. `up` = crest over the plain, `length` = crest to crest, `toward` = the way across the ridges, degrees from +x towards +z, `phase` degrees (90 = a crest at 0, 0). `Land::sag(spacing)` bounds what coarse samples miss of them: a host's tile bounds add it.
 - `scatter: (seed, per_ha, scale: (least, most), species: [(name, height, crown, albedo, side_to_top, share, models: [(model, weight, lift)], fit_height)], clearings: [(at, radius)], highest)` (2026-12-22): trees over the land (`sf_level::Scatter`: `grows`, `pick`). The host makes them (`mw_exterior_bevy::level::scatter::LevelTrees`, an `sf_bigworld::InstanceSource` for every tier). `models` (2026-12-24): what the host finds a model by (a file or a record's id), each at its own size unless `fit_height` names metres; the numbers then only stand in for a missing one. Example: `levels/forest-lab.ron`.
@@ -188,11 +221,16 @@ probes see it unchanged), the sky and lighting, and what spawns do.
   host's own equip rules choose the slots. Validation: no empty ids, counts > 0.
 - `player_known` (2026-12-22, flying-spell scene): abilities the player knows on top of their own when the level starts, once
   (host ids, e.g. spells); the first is the one readied. Left out: the player's own. Validation: no empty ids.
+- `player_view` (2026-12-25, first-person scene): `Some(FirstPerson)` or `Some(ThirdPerson)`, the view the player's camera starts in
+  (`sf_level_bevy::view`); they can still switch it. Left out: the host's own.
 - `effects` (`EffectStands`, 2026-12-22, particle level): `effects: (per_row: 5, spacing: (3.0, 3.0), every_s: 2.5)`, a stand for
   every particle effect the host has loaded. No list: one more effect is one more stand. More fields, all with defaults: `at` (middle of
   the front row, on the ground; rows go toward -z), `size` (front stand), `rise` (each row higher), `lift` (effect over its stand), `speed`
   and `circle` (the upright circle an effect born by the metre is carried on). All play every `every_s`, one that never ends the first half
   of it. Validation: `per_row` 1..=64, sizes and times > 0, `spacing` wider than a stand.
+- `heat` (`[HeatPlace]`, 2026-12-25, heat haze level): `heat: [(source: "campfire", at: (0.0, 0.3, 0.0), size: 2.0)]`, hot air of the host's
+  record `source` (a plume's foot, or the middle of a layer's surface with `area`, its half sides, turned by `yaw`). Left out: size 1, no
+  area, no turn. Validation: a source, a finite place, size > 0, area 0 or more.
 
 ## Water (WL-S, 2026-11-29, water lab; built WL-1)
 
@@ -206,3 +244,19 @@ probes see it unchanged), the sky and lighting, and what spawns do.
   The host gives it to its water query and draws it; the framework only carries the number. Validation: finite.
   Why a plane and not a bounded pool: every lab so far needs one body of still water, and the host's interior path
   already is exactly that (reuse, CONTRIBUTING rule 2); a bounded or wavy body waits for a lab that needs it.
+
+## Cloth and wind
+
+For any level (`sf_level/src/cloth.rs`), all of it plain data, one more is one more line:
+
+- `cloths: [(kind, at, yaw, color, scale, name)]`: `kind` is the host's (opaque), `at` the upper left corner seen from the front, `yaw` 0 = its front
+  toward +z, `color` sRGB (white), `scale` times the kind's size (1), `name` written under it.
+- `wind: Some((speed, toward, gustiness))`: held fast against the host's weather; `toward` in degrees as a spawn's `yaw` (0 = -z, 90 = -x).
+- `shelters: [(at, size, yaw, factor, edge)]`: a box, `at` the middle of its foot, with `factor` of the wind left inside, back to all of it over `edge` metres.
+
+## Movers
+
+`movers: [(name, from, to, speed, shape, firmness, material)]` for any level (`sf_level/src/movers.rs`): things sent on a straight way when asked, one
+more is one more line. `from` and `to` are the middle, metres; `speed` m/s; `shape` is `Ball(radius)` or `Capsule(radius, length, points)`, `length` from
+tip to tip, `points` `Along` its way (default) or `Upright`; `firmness` above 0 to 1 (1). They stop for nothing. The host offers them and decides
+what they push: here a choice row with `options_from: "movers"`, `action: "mover-send"` has a button for each.

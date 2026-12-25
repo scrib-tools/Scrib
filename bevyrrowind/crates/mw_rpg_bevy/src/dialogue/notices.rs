@@ -22,7 +22,7 @@ use sf_records::RecordId;
 use sf_rpg::{Holder, PlayerId, RpgEvent};
 use sf_rpg_ui::{DialogueView, fill};
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, def};
-use sf_ui_bevy::{ScreenStackRes, Toasts};
+use sf_ui_bevy::{ScreenOverPlay, ScreenStackRes, Subtitles, Toasts};
 use sf_ui_screens::{DialogueScreen, ScreenLabels};
 
 use super::{ActiveTalk, Rpg, gmst_text};
@@ -93,6 +93,8 @@ impl Rpg {
 #[derive(SystemParam)]
 pub(super) struct Notices<'w, 's> {
     pub(super) toasts: ResMut<'w, Toasts>,
+    subtitles: Option<ResMut<'w, Subtitles>>,
+    over: Option<Res<'w, ScreenOverPlay>>,
     talk: Option<Res<'w, ActiveTalk>>,
     stack: Option<Res<'w, ScreenStackRes>>,
     screens: Query<'w, 's, &'static mut DialogueScreen>,
@@ -100,6 +102,15 @@ pub(super) struct Notices<'w, 's> {
 }
 
 impl Notices<'_, '_> {
+    /// What a script has somebody say. No subtitle shows over a full screen, and this line belongs to the story: it is a
+    /// notice there.
+    pub(super) fn spoken(&mut self, line: String) {
+        match self.subtitles.as_deref_mut() {
+            Some(subtitles) if !self.over.as_ref().is_some_and(|over| over.0) => subtitles.push(line),
+            _ => self.toasts.push(line),
+        };
+    }
+
     fn log(&mut self, rpg: &Rpg) -> Option<Mut<'_, DialogueScreen>> {
         if !rpg.show_quest_notices {
             return None;

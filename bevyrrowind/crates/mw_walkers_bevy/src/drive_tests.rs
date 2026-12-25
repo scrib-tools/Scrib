@@ -280,7 +280,7 @@ fn a_standing_walker_asks_the_navmesh_once() {
             still += 1;
         } else if let Some(last) = spot.replace(stood) {
             assert_eq!(asked(&app), before + 1);
-            assert!(last.delta_f32(stood).length() > crate::mesh_memo::SAME_PLACE_M, "tick {tick}: asked twice from one spot");
+            assert!(last.delta_f32(stood).length() > sf_people_bevy::mesh_memo::SAME_PLACE_M, "tick {tick}: asked twice from one spot");
         }
     }
     assert!(still > 1000 && asked(&app) > 100, "{still} ticks asked nothing, {} asked", asked(&app));
@@ -351,8 +351,8 @@ fn what_waits_for_a_cause_does_not_run() {
         IntoSystem::into_system(system).system_type()
     }
     let waits = [
-        ("errand::start_errands", id(crate::errand::start_errands)),
-        ("errand::drive_errands", id(crate::errand::drive_errands)),
+        ("errand::start_errands", id(sf_people_bevy::errand::start_errands)),
+        ("errand::drive_errands", id(sf_people_bevy::errand::drive_errands::<Walker, crate::reaction::Reaction>)),
         ("script_ai::apply_script_pushes", id(crate::script_ai::apply_script_pushes)),
         ("script_ai::clear_dead_runs", id(crate::script_ai::clear_dead_runs)),
         ("link_cross::cross_bodies", id(crate::link_cross::cross_bodies)),

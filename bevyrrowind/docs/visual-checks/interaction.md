@@ -125,7 +125,7 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Do: draw the club, hit the crate until it breaks, then the barrel, then the pot; the cup with fists or the bow; take a bottle; save, load.
 - Ask (yes/no): (1) Does each thing break and is it gone at once, so that you can walk where it stood? (2) Do the barrel's bottles lie on the ground, and can you take one? (3) Is the number of hits right? (4) After the load, is all of it still gone and the loot still there?
 - Known, not part of this check: the look and the sound of a blow are first guesses (the sound needs `audio.impact.enabled`); pieces sink as they go, their size kept (BG-155); the crate may be empty.
-- Status: awaiting owner.
+- Status: awaiting owner. Run 2026-12-25 on batch 18 (`tools/play/breaks.py`): crate, barrel and pot break and spill; face the thing, a crate takes 7 blows, a barrel by its health 10. The cup, taking a bottle, save and load were not tried.
 
 ### IN-MOVE: The player moves furniture (`owner_launch.sh scene level-furniture-lab`; IN6)
 - Kind: test scene `level-furniture-lab`, noon, clear, `mw.rules.interaction.move_furniture` on (off in the game until this look). West to east: stool, chair, bench, table, bar counter.
@@ -245,3 +245,10 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Reachable (headless, real install and bake): `mw_exterior_bevy` `level::street_life::tests::every_state_of_the_street_shows_its_gestures` (9 states, idles on and off, awake in the free camera) and `the_kit_offers_the_streets_states`.
 - Ask (yes/no): (1) In the rain, do the people in the open shiver or look up at the sky, while the two under the roof don't shiver? (2) Do the two at the fire turn to it and warm their hands? (3) Late, do people yawn or nod off, and in the morning, do they stretch? (4) Does every gesture start and end without a pop, and do the six look like different people rather than one film?
 - **PASS (owner 2026-12-08, 82ea55fe):** "everything was good. just one small issue": the NPC with a shield keeps it on his arm while he yawns, and it clips with his face (BG-261).
+
+### IN-NIGHT: something breaks off a night outside (`cargo dev scene level-night-camp`, 21:00, visitors switched on)
+- Kind: test scene (`levels/night-camp.ron`, kit `night-camp.kit.ron`), awaiting owner. Built: while the player sleeps somebody may come (`records/visitors.ron`): the sleep ends at that hour, a line says so, they stand 7 to 12 m off and attack. Off in the game (`rest.visitors.enabled`); the panel (Insert) has the switch and how often.
+- Do: pause menu, Rest / Wait, rest eight hours. Fight or run. Again; then with the switch off.
+- Ask (yes/no): (1) Do you see what woke you, and have time to draw your weapon? (2) Is it clear that your sleep was broken off, and what time it is? (3) With the switch off, do you sleep until morning?
+- Log: `visitors: ... after N h`.
+- Reachable (headless): `mw_rpg_bevy` `visitors_tests` (made-up creatures). Not tried: a real body from this placement, over an install.

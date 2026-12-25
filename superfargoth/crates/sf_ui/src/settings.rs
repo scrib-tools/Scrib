@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 use indexmap::IndexMap;
 
 use crate::ids::{ModId, SettingKey};
-use crate::records::{SettingApply, SettingDef, SettingKind, SettingScope};
+use crate::records::{ReplacedBy, SettingApply, SettingDef, SettingKind, SettingScope};
 use crate::registry::{FRAMEWORK_MOD, UiRegistry};
 
 /// Volume buses on the framework's audio settings page, in menu order
@@ -62,6 +62,9 @@ pub const AUDIO_VOLUME_STEP: f64 = 0.05;
 /// Key of the intro videos choice (menus.md §3; label `set-intro-videos`, options
 /// `set-intro-videos-<option>`): when the boot plays the content's intro videos.
 pub const INTRO_VIDEOS_KEY: &str = "sf.intro_videos";
+
+/// The action whose row opens the key bindings screen.
+pub const KEYBINDS_KEY: &str = "sf.keybinds";
 
 /// The values of [`INTRO_VIDEOS_KEY`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -103,11 +106,12 @@ impl IntroVideos {
 }
 
 impl SettingDef {
-    /// The framework's built-in settings, in page order: a volume slider and a
-    /// mute per [`AUDIO_BUSES`] entry (page `audio`, group `volume`; labels
-    /// `set-audio-<bus>-volume` / `-muted`, which the content's strings give),
-    /// then the [`INTRO_VIDEOS_KEY`] choice (page `interface`, group `startup`).
-    /// Each describes itself as `<label>-desc`.
+    /// The framework's built-in settings, in page order: a volume slider per [`AUDIO_BUSES`]
+    /// entry (page `audio`, group `volume`; labels `set-audio-<bus>-volume`, which the
+    /// content's strings give), the [`INTRO_VIDEOS_KEY`] choice (page `interface`, group
+    /// `startup`) and the [`KEYBINDS_KEY`] action (page `controls`, group `keys`).
+    /// Each describes itself as `<label>-desc`. A bus's mute has no row: a volume of 0 is
+    /// silent, and a mute an old file holds becomes that ([`SettingDef::replaced_by`]).
     /// A record with the same id replaces the definition (range, default),
     /// and the value stays in `[settings.sf]`.
     pub fn builtins() -> Vec<(SettingKey, SettingDef)> {
@@ -136,10 +140,17 @@ impl SettingDef {
                     ),
                     (
                         SettingKey::new(audio_muted_key(bus)),
-                        def(
-                            format!("set-audio-{bus}-muted"),
-                            SettingKind::Bool { default: false },
-                        ),
+                        SettingDef {
+                            replaced_by: Some(ReplacedBy {
+                                setting: audio_volume_key(bus),
+                                when: SettingValue::Bool(true),
+                                value: SettingValue::Float(0.0),
+                            }),
+                            ..def(
+                                format!("set-audio-{bus}-muted"),
+                                SettingKind::Bool { default: false },
+                            )
+                        },
                     ),
                 ]
             })
@@ -157,6 +168,15 @@ impl SettingDef {
                             options_from: None,
                         },
                     )
+                },
+            )])
+            .chain([(
+                SettingKey::new(KEYBINDS_KEY),
+                SettingDef {
+                    description: Some("set-keybinds-desc".into()),
+                    page: Some("controls".into()),
+                    group: Some("keys".into()),
+                    ..SettingDef::new("set-keybinds", SettingKind::Action)
                 },
             )])
             .collect()
@@ -234,6 +254,7 @@ struct Slot {
     apply: SettingApply,
     scope: SettingScope,
     value: SettingValue,
+    replaced_by: Option<ReplacedBy>,
 }
 
 impl Slot {
@@ -251,6 +272,7 @@ impl Slot {
             apply: d.def.apply,
             scope: d.def.scope,
             value: default_of(&d.def.kind),
+            replaced_by: d.def.replaced_by.clone(),
         }
     }
 
@@ -267,6 +289,8 @@ pub struct SettingsStore {
     unknown: BTreeMap<String, toml::Table>,
     /// Machine file entries with no registered setting, kept for saving.
     machine_unknown: BTreeMap<String, toml::Table>,
+    /// The machine file did not read: the next save moves it aside, for its values are not in here.
+    machine_unread: bool,
     /// Keys written since the last [`Self::take_changes`], with their value
     /// before the first of those writes.
     changed: IndexMap<SettingKey, SettingValue>,
@@ -289,6 +313,7 @@ impl SettingsStore {
             slots,
             unknown: BTreeMap::new(),
             machine_unknown: BTreeMap::new(),
+            machine_unread: false,
             changed: IndexMap::new(),
             trial: None,
             offered: BTreeMap::new(),
@@ -466,7 +491,18 @@ impl SettingsStore {
         }
         self.unknown.retain(|_, t| !t.is_empty());
         self.machine_unknown.retain(|_, t| !t.is_empty());
+        self.hand_over();
         errors
+    }
+
+    /// Values a file holds for settings without a row go to the setting that says the same now ([`SettingDef::replaced_by`]).
+    fn hand_over(&mut self) {
+        let old: Vec<_> = self.slots.iter().filter_map(|(key, s)| Some((key.clone(), s.replaced_by.clone().filter(|r| r.when == s.value)?))).collect();
+        for (key, to) in old {
+            // A successor that is gone or takes no such value: back to the default all the same.
+            let _ = self.set(&to.setting, to.value);
+            self.reset(key.as_str());
+        }
     }
 
     /// Whether a value changed since the last [`Self::take_changes`] (it may
@@ -593,15 +629,17 @@ impl SettingsStore {
         } else {
             self.unknown = unknown;
         }
+        self.hand_over();
         errors
     }
 
     /// Reads the machine settings file at `path` (`Machine` settings only).
     /// A missing file is a first run: nothing changes, no error. A file that
-    /// can't be read or parsed resets every `Machine` setting to its default
+    /// can't be read or parsed is kept ([`Self::save_machine`]), resets every `Machine` setting to its default
     /// and returns the error; invalid values inside a good file keep the
     /// default and come back as [`SettingError`]s, like the profile's.
     pub fn load_machine(&mut self, path: &Path) -> Result<Vec<SettingError>, MachineFileError> {
+        self.machine_unread = false;
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -633,6 +671,7 @@ impl SettingsStore {
 
     /// Every `Machine` setting back to its default, unknown machine entries dropped.
     fn reset_machine(&mut self) {
+        self.machine_unread = true;
         self.machine_unknown.clear();
         for (key, slot) in self.slots.iter_mut().filter(|(_, s)| s.machine()) {
             let value = default_of(&slot.kind);
@@ -657,8 +696,8 @@ impl SettingsStore {
     /// Writes [`Self::to_machine`] to `path` (parent folders created, written
     /// to a temporary file then renamed over the old one, so a crash mid-save
     /// keeps the previous file). With nothing to store and no file yet, writes
-    /// nothing. Returns whether it wrote.
-    pub fn save_machine(&self, path: &Path) -> Result<bool, MachineFileError> {
+    /// nothing. A file that did not read is moved aside first (`machine.broken.toml`). Returns whether it wrote.
+    pub fn save_machine(&mut self, path: &Path) -> Result<bool, MachineFileError> {
         let io = |source| MachineFileError::Io {
             path: path.to_owned(),
             source,
@@ -670,11 +709,14 @@ impl SettingsStore {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).map_err(io)?;
         }
-        let mut temp = path.as_os_str().to_owned();
-        temp.push(".new");
-        let temp = PathBuf::from(temp);
-        std::fs::write(&temp, table.to_string()).map_err(io)?;
-        std::fs::rename(&temp, path).map_err(io)?;
+        if self.machine_unread && path.exists() {
+            let names = std::iter::once(String::new()).chain((2_u32..).map(|n| n.to_string()));
+            let mut files = names.map(|n| path.with_extension(format!("broken{n}.toml")));
+            let aside = files.find(|file| !file.exists()).expect("a free number");
+            std::fs::rename(path, aside).map_err(io)?;
+        }
+        self.machine_unread = false;
+        sf_mods::write_whole(path, &table.to_string()).map_err(io)?;
         Ok(true)
     }
 

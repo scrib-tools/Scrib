@@ -136,13 +136,13 @@ pub(crate) fn machine_due(
 /// Modal screen takes input (or on exit), like the profile (`Last`).
 pub fn sync_machine_settings(
     machine: Option<ResMut<UiMachineSettings>>,
-    store: Option<Res<UiSettingsStore>>,
+    store: Option<ResMut<UiSettingsStore>>,
     stack: Res<ScreenStackRes>,
     mut exit: MessageReader<AppExit>,
 ) {
     let Some(mut machine) = machine else { return };
     let machine = machine.bypass_change_detection();
-    let Some(store) = store else { return };
+    let Some(mut store) = store else { return };
     if store.is_changed()
         && !store.is_added()
         && store.0.to_machine().to_string() != machine.written
@@ -154,16 +154,20 @@ pub fn sync_machine_settings(
         stack.0.input_target().map(|s| s.layer),
         Some(Layer::Menu | Layer::Modal)
     );
+    machine.dirty |= exiting && machine.last_error.is_some() && store.0.to_machine().to_string() != machine.written; // one more try at the end
     if !machine.dirty || (in_menus && !exiting) {
         return;
     }
     // On failure the flag clears too: the next change retries, not every frame.
     machine.dirty = false;
-    match store.0.save_machine(&machine.path) {
+    match store.bypass_change_detection().0.save_machine(&machine.path) {
         Ok(_) => {
             machine.written = store.0.to_machine().to_string();
             machine.last_error = None;
         }
-        Err(e) => machine.last_error = Some(e.to_string()),
+        Err(e) => {
+            log::warn!("machine settings not saved: {e}");
+            machine.last_error = Some(e.to_string());
+        }
     }
 }

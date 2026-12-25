@@ -149,6 +149,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   which says what it did in `CastStepMessage`; only `run_casts` starts one and lists it in `ActiveCasts`, and it runs only for a command or a
   listed clock (so do the host's `gone` and `aim`; its `report_blows` waits for a blow, `let_go` for a held button); triggers (`fire`, `sf_effects/src/trigger.rs:152`) answer `TriggerFactMessage`s and landings with
   `EffectOp::Release` on the next tick, within `magic.trigger.*`. The dead answer nothing but their death; a load drops both waiting messages (`mw_saves_bevy` `forget_commands`).
+- **The world reacts** (off: `magic.world.enabled`; the records: `bevyrrowind/base/records/world_reacts.ron`, scene `level-world-reacts`; `sf_effects/src/world.rs`, `sf_reactions_bevy/src/lib.rs`; magic.md "The world reacts"): records
+  say which lasting states (`sf.effects.state`) things, ground patches and bodies carry and what meets what (`sf.effects.reaction`). A `Stimulus`
+  meets every `Reacts` near it; only carriers whose states end, give off or pulse are ticked; slippery patches set `MoverParams::grip`, slowing states `MoverParams::pace`.
+  The game (`mw_rpg_bevy/src/cast/world.rs`): a bolt that strikes tells its effects' tags, everyone alive with stats is `body.living`; `read_words` reads the rules;
+  level objects by their `tags` and the rain: `mw_exterior_bevy/src/reacts.rs`.
 - **The effect tick** (`sf_effects_bevy/src/lib.rs` `tick_sets`) goes over the characters listed in `TimedEffects` only, and not at all while
   there is none. At rest only two empty loops of the effect step run (`end_failed_holds`, `publish_requests`); the others wait for their cause. A set reaches a character by `EffectCommand` or by inserting `Effects`; written into the component otherwise it is not ticked.
 - **Worn enchantments** (`mw_rpg_bevy/src/worn.rs`, switch `magic.worn.enabled`, off): each fixed tick `feed_worn` lists the
@@ -288,7 +293,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 `mw_rpg::ATTR_HEALTH`; none means whole. `Rpg::set_carried_local` tells a carried item's script what happened to it.
 
 **Brewing** (`mw_rpg_bevy/src/alchemy.rs`; off, `alchemy.enabled`, on in scene `level-alchemy`; screen `alchemy_screen.rs`, [ui-and-menus](ui-and-menus.md)): Use on a tool in the bag (`item_use.rs`, `AlchemyDoor`)
-opens an `AlchemySession`; `AlchemyRequest` in, `AlchemyEvent` out, `Brewer::plan` tells what the staged stacks would make. Rules:
+opens an `AlchemySession`; `AlchemyRequest` in, `AlchemyEvent` out, `Brewer::plan` tells what the staged stacks would make. Staging is the engine's (`sf_crafting/src/session.rs`
+`Staged`; how many go in: `sf.craft.way` `mw.alchemy` in `brewing.ron`). Rules:
 `mw_crafting/src/alchemy.rs`; looks and sounds: `mw.brewing` in `base/records/brewing.ron`. An open screen stops the fixed tick, so a
 roll must not be seeded by the tick alone. Skill gain lands when the tick runs again.
 
@@ -337,6 +343,8 @@ place (`mw_script` `WorldRead`): `MenuMode` (a talk or message box; pausing scre
 and `ShowMap` leave the RPG host as messages (`dialogue/crime_hooks.rs`, DQ-15b: `MwCrimeScriptCall`, `JailDue` once
 the player closes the window after `GoToJail`, `ShowMapRequest`; `JailStatus` in); `mw_crime_bevy` settles the
 crime calls (`arrest.rs`) and the map marks the places (`map_ui.rs`). The arrest globals (`PCHasCrimeGold`...) are written before each greeting and after each step.
+The window's life is the engine's (`sf_ui_screens/src/talk_host.rs`): `OpenTalk` (the game's `ActiveTalk`), `TalkWindow::answer` (in `host_dialogue`), `TalkEnd::settle` (in `end_closed_talk`: once, whoever closed it),
+`OptionSettings` and `MemorySettings` (the live `dialogue.options.max`, `dialogue.passive.max`, `dialogue.memory.*`, `dialogue.recency_window_s`). The sample uses the same (`sf_sample/src/talk.rs`).
 Other systems open a conversation with `sf_rpg::talk::TalkRequest` (DQ-15c, `dialogue/talk_requests.rs`: crime's arrest
 uses `TalkCause::Arrest`; the guard's ordinary greeting selection is the arrest screen) and hear its end, or an at-once
 refusal, as `TalkClosed`; crime sends one for every arrest that opens (LW14c, `mw_crime_bevy` `arrest_talks`). The speaker of an arrest talk reads the `Alarmed`

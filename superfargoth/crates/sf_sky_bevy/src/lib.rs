@@ -33,6 +33,8 @@ mod env_refresh;
 pub mod exposure;
 mod gpu_culled_casters;
 pub mod lamp_cache;
+pub mod lamp_shadow_switch;
+pub mod local_lights;
 pub mod local_shadows;
 mod night;
 mod path;
@@ -41,6 +43,7 @@ pub mod quality;
 pub mod shadow_atlas;
 mod shadow_budget;
 mod sun_gate;
+mod sun_glare;
 mod sun_step;
 pub mod sun_view;
 mod upscale;
@@ -97,11 +100,12 @@ use bevy_transform::TransformSystems;
 
 pub use sf_sky;
 use sf_calendar::CalendarView;
+use sf_render_order_bevy::SkyIrradiance;
 use sf_sky::{MediumScales, RenderPath, SkyClock, SkyLight, SkySettings, SkyState, Weather};
 use sf_tunables::{AnyDef, Def, Group, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 
-pub use cascade_hold::{bind_tunables as bind_cascade_hold_tunables, CascadeHoldStats, HeldSunCascades, SunCascadeHold};
+pub use cascade_hold::{bind_tunables as bind_cascade_hold_tunables, CascadeHoldStats, HeldSunCascades, MovesInPlace, SunCascadeHold};
 pub use cascades::{cascade_texel_sizes, CascadeSplits};
 pub use path::{GiActive, GiEnabled, GiSkipEmissive, NoRayTracing, RayTracingMesh, RayTracingSupport, RenderPathCamera};
 pub use lamp_cache::{CarriedLight, LampCaptureWarmup, LampCapturesPending, LampFixture, SpawnShadowBias};
@@ -109,16 +113,17 @@ pub use local_shadows::LampEnclosure;
 pub use proxy::{LightProxy, NoLightProxy, PointLightProxy};
 pub use shadow_budget::{
     importance as shadow_importance, pick_shadowed, BudgetedShadow, PointShadowBudget, PointShadowBudgetStats, PointShadowPlugin,
-    ShadowContrastGate, ShadowMapCached, ShadowHeldOffscreen, ShadowReach, ShadowSlot, SteadyIntensity, sky_reference_lux,
-    TUNABLES as SHADOW_BUDGET_TUNABLES, BATCHED_PASS, DAY_GATE, DAY_GATE_CONTRAST, DAY_GATE_RECEIVER, FACE_CULL, LAMP_CONTACT, LAMP_COUNT, LAMP_FADE,
+    ShadowContrastGate, ShadowMapCached, ShadowHeldOffscreen, LampsAskingPlace, ShadowPlace, ShadowReach, ShadowSlot, SteadyIntensity, sky_reference_lux,
+    TUNABLES as SHADOW_BUDGET_TUNABLES, BATCHED_PASS, DAY_GATE, DAY_GATE_BY_SIGHT, DAY_GATE_CONTRAST, DAY_GATE_RECEIVER, FACE_CULL, LAMP_CONTACT, LAMP_COUNT, LAMP_FADE,
     LAMP_FADE_TIME, LAMP_HYSTERESIS, LAMP_MAP_SIZE,
 };
-pub use upscale::{ActiveUpscaling, DlssModel, TemporalHistory, UpscalingSetting, UpscalingSupport};
+pub use upscale::{ActiveUpscaling, DlssModel, FsrSharpness, TemporalHistory, UpscalerChoice, UpscalingSetting, UpscalingSupport};
 pub use env_refresh::EnvMapRefresh;
 pub use background::ExposedBackground;
 pub use exposure::{AutoExposureSupport, CameraExposureConfig, CameraPlace, ExposureCut, ExposureReadout};
 pub use quality::{ShadowQualityPlugin, SunShadowQuality, ViewPrepassBase, ViewQuality, ViewQualityCamera, ViewQualityParam};
 pub use shadow_atlas::{LampShadowAtlas, LampShadowAtlasReports, LampShadowAtlasStats};
+pub use sun_glare::{SunGlare, SunGlareSettings};
 pub use sun_gate::{ShadowGateState, SunLightOcclusion, SunShadowGateStats, SunShadowGating};
 pub use sun_step::{SunDirectionStepping, bind_tunables as bind_sun_step_tunables};
 
@@ -421,6 +426,7 @@ impl Plugin for SkyPlugin {
             .init_resource::<WeatherState>()
             .init_resource::<SkyRenderOptions>()
             .init_resource::<CurrentSky>()
+            .init_resource::<SkyIrradiance>()
             .init_resource::<ActiveRenderPath>()
             .init_resource::<MediumState>()
             .init_resource::<MediumStats>()
@@ -475,6 +481,7 @@ impl Plugin for SkyPlugin {
         sun_gate::build(app);
         sun_step::build(app);
         night::build(app);
+        sun_glare::build(app);
         env_refresh::build(app);
         exposure::build(app);
         background::build(app);
@@ -939,7 +946,7 @@ type GateInputs<'w> = (
 
 #[expect(clippy::float_cmp, reason = "exact: only skips redundant writes")]
 fn apply_lights(
-    (sky, path): (Res<CurrentSky>, Res<ActiveRenderPath>),
+    (sky, path, mut irradiance): (Res<CurrentSky>, Res<ActiveRenderPath>, ResMut<SkyIrradiance>),
     sky_cameras: Query<(), With<SkyCamera>>,
     (gating, occlusion, options, time, mut stats): GateInputs,
     (stepping, mut held): (Res<SunDirectionStepping>, Local<sun_step::HeldDirections>),
@@ -948,6 +955,7 @@ fn apply_lights(
     mut commands: Commands,
 ) {
     let active = !sky_cameras.is_empty();
+    irradiance.set_if_neq(SkyIrradiance(active.then(|| sky.0.sky_irradiance())));
     // Solari's directional lights ignore the atmosphere: give them the
     // transmitted light (and no shadow maps: ray tracing replaces them).
     let raster = path.0 == RenderPath::Raster;

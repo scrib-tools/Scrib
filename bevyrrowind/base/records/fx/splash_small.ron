@@ -1,5 +1,5 @@
 // A small thing falls into water: a low crown of drops and a breath of mist. As it is here for 1 J (100 g from 1 m), up to 3 times as
-// large (`water_fx.ron`).
+// large (`water_fx.ron`). A foot that steps into shallow water or out of it plays it too (`wade` there).
 // (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
 [
   define(kind: "sf.fx.effect", id: "splash_small", value: (

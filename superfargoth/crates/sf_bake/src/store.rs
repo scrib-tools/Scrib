@@ -42,6 +42,8 @@ use crate::{Digest, Input, ProductKey};
 
 const TAG_RAW: u8 = 0;
 const TAG_LZ4: u8 = 1;
+/// The largest ratio an LZ4 block reaches (each length byte stands for at most 255 bytes).
+const LZ4_MOST: usize = 255; // tunables: const (format: LZ4 block format)
 
 /// The trace log's file name under the store root.
 pub(crate) const TRACE_LOG: &str = "traces.log";
@@ -163,7 +165,10 @@ impl Store {
             encoded.push(TAG_RAW);
             encoded.extend_from_slice(bytes);
         }
-        write_atomic(&self.object_path(&digest), &encoded)?;
+        let path = self.object_path(&digest);
+        // Another thread or process stored the same object first: theirs is identical by construction. Of nothing else in the store
+        // is that true, so nothing else goes on over a failed write.
+        write_atomic(&path, &encoded).or_else(|e| if path.is_file() { Ok(()) } else { Err(e) })?;
         self.objects().write().unwrap_or_else(PoisonError::into_inner).insert(digest);
         Ok(digest)
     }
@@ -205,6 +210,10 @@ impl Store {
         let encoded = fs::read(self.object_path(d)).inspect_err(|e| self.forget_lost(d, e))?;
         match encoded.split_first() {
             Some((&TAG_RAW, rest)) => Ok(rest.to_vec()),
+            // No LZ4 block grows by more than this: a damaged length must not ask for gigabytes.
+            Some((&TAG_LZ4, rest)) if rest.len() < 4 || u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize > rest.len().saturating_mul(LZ4_MOST) => {
+                Err(io::Error::new(io::ErrorKind::InvalidData, format!("object {d} has a wrong length")))
+            }
             Some((&TAG_LZ4, rest)) => {
                 lz4_flex::decompress_size_prepended(rest).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
             }
@@ -235,9 +244,21 @@ impl Store {
         })
     }
 
-    /// Reads an object and checks it still hashes to its name.
+    /// Reads an object and checks it still hashes to its name; one that cannot be decoded does not. An error: it could not be read, which
+    /// says nothing about it.
     pub fn verify(&self, d: &Digest) -> io::Result<bool> {
-        Ok(Digest::of(&self.get(d)?) == *d)
+        match retry_transient(|| self.get(d)) {
+            Ok(bytes) => Ok(Digest::of(&bytes) == *d),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Deletes the file of object `d`.
+    pub(crate) fn remove_object(&self, d: &Digest) -> io::Result<()> {
+        retry_transient(|| fs::remove_file(self.object_path(d)))?;
+        self.objects().write().unwrap_or_else(PoisonError::into_inner).remove(d);
+        Ok(())
     }
 
     fn trace_log(&self) -> io::Result<&RwLock<TraceLog>> {
@@ -336,6 +357,31 @@ impl Store {
         write_atomic(&self.manifest_path(profile).with_extension("fingerprint"), &fingerprint.0)
     }
 
+    /// How much is stored of each step of `manifest`. No object is opened, only the folders are listed: a file's length is
+    /// the bytes as stored, mostly compressed. A product whose object is gone counts for nothing. An object several subjects
+    /// of a step share counts once there; one that several steps share counts in each, so the sums may come to more than the
+    /// store.
+    pub fn sizes(&self, manifest: &Manifest) -> BTreeMap<String, StepSize> {
+        let length = |digest: Digest, file: &fs::DirEntry| Some((digest, file.metadata().ok()?.len()));
+        let lengths: HashMap<Digest, u64> = walk_objects(&self.root.join("objects"), length);
+        let mut sizes: BTreeMap<String, StepSize> = BTreeMap::new();
+        let mut seen = HashSet::new();
+        let mut last = "";
+        // Sorted by step.
+        for (key, digest) in &manifest.products {
+            let Some(bytes) = lengths.get(digest) else { continue };
+            if key.step != last {
+                last = &key.step;
+                seen.clear();
+                sizes.insert(last.to_owned(), StepSize::default());
+            }
+            let size = sizes.get_mut(last).expect("put in just above");
+            size.products += 1;
+            size.bytes += if seen.insert(*digest) { *bytes } else { 0 };
+        }
+        sizes
+    }
+
     /// Deletes objects no profile manifest references, oldest first, until
     /// the store is at most `cap_bytes`. Referenced objects are never
     /// deleted. Temporary files from interrupted writes older than an hour
@@ -394,6 +440,13 @@ impl Store {
         }
         Ok(report)
     }
+}
+
+/// What the store holds of a step ([`Store::sizes`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StepSize {
+    pub products: u64,
+    pub bytes: u64,
 }
 
 /// What [`Store::gc`] did.
@@ -475,14 +528,18 @@ impl TraceLog {
         };
         if !bytes.starts_with(LOG_MAGIC) {
             bytes = LOG_MAGIC.to_vec();
-            write_atomic(&path, &bytes)?;
+            if let Err(e) = write_atomic(&path, &bytes) {
+                // Another bake began the log meanwhile and holds it open: go on with that one.
+                bytes = fs::read(&path).ok().filter(|there| there.starts_with(LOG_MAGIC)).ok_or(e)?;
+            }
         }
         let (mut index, mut records, valid) = parse_log(&bytes);
-        if records - index.len() > index.len() {
-            // Mostly superseded records: keep the live ones only. Done before
-            // the append handle opens, so the rename never replaces an open file.
-            bytes = compacted(&bytes, &index)?;
-            write_atomic(&path, &bytes)?;
+        // Mostly superseded records: keep the live ones only. Done before
+        // the append handle opens, so the rename never replaces an open file.
+        // A log that cannot be replaced now goes on as it is: nothing in it is lost.
+        let shorter = if records - index.len() > index.len() { Some(compacted(&bytes, &index)?) } else { None };
+        if let Some(shorter) = shorter.filter(|shorter| write_atomic(&path, shorter).is_ok()) {
+            bytes = shorter;
             (index, records, _) = parse_log(&bytes);
         } else if valid < bytes.len() {
             // A torn or corrupt tail: cut it off so appends follow the last good record.
@@ -570,8 +627,15 @@ fn parse_record(bytes: &[u8], pos: usize) -> Option<(ProductKey, Range<usize>, u
 
 /// Every object digest in the store: one directory listing per shard, in parallel.
 fn list_objects(objects: &Path) -> HashSet<Digest> {
-    let Ok(shards) = fs::read_dir(objects) else { return HashSet::new() };
-    let shards: Vec<(String, PathBuf)> = shards
+    walk_objects(objects, |digest, _| Some(digest))
+}
+
+/// What `each` makes of every object's folder entry. An entry's own length is known from the listing on Windows, and costs
+/// one call elsewhere.
+fn walk_objects<T: Send, C: FromParallelIterator<T>>(objects: &Path, each: impl Fn(Digest, &fs::DirEntry) -> Option<T> + Sync) -> C {
+    let shards: Vec<(String, PathBuf)> = fs::read_dir(objects)
+        .into_iter()
+        .flatten()
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
@@ -583,7 +647,7 @@ fn list_objects(objects: &Path) -> HashSet<Digest> {
                 .into_iter()
                 .flatten()
                 .filter_map(Result::ok)
-                .filter_map(|f| parse_digest(prefix, &f.file_name().to_string_lossy()))
+                .filter_map(|f| each(parse_digest(prefix, &f.file_name().to_string_lossy())?, &f))
                 .collect::<Vec<_>>()
         })
         .collect()
@@ -638,7 +702,7 @@ const TRANSIENT_FIRST_SLEEP: Duration = Duration::from_millis(1);
 const TRANSIENT_MAX_SLEEP: Duration = Duration::from_millis(100);
 
 /// Writes through a uniquely named temporary file and renames it into place.
-/// Both steps retry transient Windows lock errors ([`retry_transient`]).
+/// Both steps retry transient Windows lock errors ([`retry_transient`]). An error: `path` is what it was before.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().expect("store paths have a parent");
@@ -647,17 +711,5 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let file_name = path.file_name().expect("store paths have a file name").to_string_lossy();
     let tmp = dir.join(format!("{file_name}.{}-{n}.tmp", std::process::id()));
     retry_transient(|| fs::write(&tmp, bytes))?;
-    match retry_transient(|| fs::rename(&tmp, path)) {
-        Ok(()) => Ok(()),
-        // Another thread or process stored the same object first; theirs is
-        // identical by construction for objects, and newer for the rest.
-        Err(_) if path.exists() => {
-            let _ = fs::remove_file(&tmp);
-            Ok(())
-        }
-        Err(e) => {
-            let _ = fs::remove_file(&tmp);
-            Err(e)
-        }
-    }
+    retry_transient(|| fs::rename(&tmp, path)).inspect_err(|_| _ = fs::remove_file(&tmp))
 }

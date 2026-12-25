@@ -205,3 +205,54 @@ fn the_ghostfence_surfaces_resolve_to_the_self_lit_forcefield_class() {
         assert_eq!(class, Some("forcefield"), "texture {t:?}");
     }
 }
+
+/// For `sf.fx.stand_in` records (`bevyrrowind/base/records/fx_stand_ins.ron`): the pictures of all emitters of all models, how many models have
+/// each, how high they reach, and what [`mw_assets::gpu_particles::convert`] says of them.
+#[test]
+#[ignore = "measurement: prints the particle emitters of every model by picture"]
+fn every_emitter_of_the_models() {
+    use bevy::prelude::{AlphaMode, StandardMaterial};
+    let Some(game) = mw_testkit::game() else { return };
+    let mut by_picture = std::collections::BTreeMap::<String, (usize, f32, f32, std::collections::BTreeMap<String, usize>, String)>::new();
+    for path in game.vfs.paths().filter(|p| sf_records::glob("*.nif", p.as_str())) {
+        let Ok(bytes) = game.vfs.read(path) else { continue };
+        let Ok(model) = mw_nif::load(&bytes) else { continue };
+        for system in &model.particles {
+            let material = &model.materials[system.material];
+            let picture = material.base_texture.clone().unwrap_or_else(|| "(none)".to_owned());
+            // The blend is the loader's matter: here only what the emitter itself cannot be.
+            let drawn = StandardMaterial { alpha_mode: AlphaMode::Add, ..Default::default() };
+            let told = mw_assets::gpu_particles::convert(system, &drawn, material.base_texture.clone(), None, 200.0).map_or_else(|why| why.to_string(), |_| "taken".to_owned());
+            let high = mw_assets::gpu_particles::height_m(system);
+            let row = by_picture.entry(picture).or_insert_with(|| (0, f32::INFINITY, 0.0, std::collections::BTreeMap::default(), path.to_string()));
+            (row.0, row.1, row.2) = (row.0 + 1, row.1.min(high), row.2.max(high));
+            *row.3.entry(told).or_default() += 1;
+        }
+    }
+    for (picture, (count, low, high, told, first)) in by_picture {
+        eprintln!("{count:4} {picture}: {low:.2} to {high:.2} m high, {told:?}, e.g. {first}");
+    }
+}
+
+/// For writing the records of `records/fx_stand_ins.ron`: each emitter with a picture of fire, sparks or smoke, by model, so one sees
+/// which stand together (a fire and its sparks) and which flame has a colour of its own.
+#[test]
+#[ignore = "measurement: prints each emitter of fire, sparks and smoke by model"]
+fn every_fire_and_smoke_by_model() {
+    let Some(game) = mw_testkit::game() else { return };
+    for path in game.vfs.paths().filter(|p| sf_records::glob("*.nif", p.as_str())) {
+        let Ok(bytes) = game.vfs.read(path) else { continue };
+        let Ok(model) = mw_nif::load(&bytes) else { continue };
+        let told = model.particles.iter().filter_map(|system| {
+            let picture = model.materials[system.material].base_texture.as_deref()?.rsplit('/').next()?.to_owned();
+            ["fire", "smoke", "spark", "alpha10"].iter().any(|w| picture.contains(w)).then_some(())?;
+            let color = system.modifiers.iter().find_map(|m| if let mw_nif::particles::Modifier::Color(keys) = m { Some(format!("{keys:.2?}")) } else { None });
+            let own = if system.emit_from != mw_nif::particles::EmitFrom::Box || system.animated_emitter || !system.emits_at(0.0) { " (stays)" } else { "" };
+            Some(format!("{picture} {:.2} m, {:.1}/s, card {:.2}, {:.2?} {}{own}", mw_assets::gpu_particles::height_m(system), system.birth_rate, system.initial_size, system.initial_color.to_array(), color.unwrap_or_default()))
+        });
+        let told: Vec<_> = told.collect();
+        if !told.is_empty() {
+            eprintln!("{path}: {}", told.join(" | "));
+        }
+    }
+}

@@ -295,8 +295,8 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 ### CB-26: Bow, crossbow and throwing knives (C8b)
 
 - First `bevyrrowind bake` (each weapon's draw, hold and loose are new clip sections). Then `bevyrrowind scene level-archery` (12:00, clear, camera
-  `range`; the scene turns `mw.combat.ranged.enabled` and `magic.bolt.enabled` on, both stay off in the game). A bow and 200 arrows are equipped, a crossbow,
-  200 bolts and 50 throwing knives are in the pack; townspeople stand 5, 15 and 40 m ahead, a wall 5 m ahead on the right.
+  `range`; the scene turns `combat.ranged.enabled` and `magic.bolt.enabled` on, both stay off in the game). A bow and 200 arrows are equipped, a crossbow,
+  200 bolts and 50 throwing knives are in the pack; townspeople stand 5, 15 and 40 m ahead, 5 m ahead on the right a wooden wall (orange) and a stone one (grey).
 - Do: F draws the bow; hold LMB about a second, let go; Tab for first person; shoot at each target and at the wall. Hold RMB to aim, with and without
   LMB; lock a target (middle mouse) and aim past it with RMB. Then Insert, first row ("In hand"): the crossbow (its bolts come with
   it), click once, hold and let go; the knives, click quickly, hold and let go, also at 15 m. X casts. Insert: shooting on/off, the aiming camera (beside the body, distances, blend, first-person narrowing), drop, launch height, wait of a peaceful target, "Drink" (no key drinks yet), "Fill" (health of the living, magicka).
@@ -306,18 +306,30 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
   right? (4) Do the camera's ways over the shoulder, closer with RMB, and back feel right, and do the drink and the spell cast still look right?
 - Log: `level: the pack holds ..`; a hit is `shot: <arrow> flies at <n> m/s, drawn to <s>, <d> damage`, then `shot: <arrow> ends: Character(..)`; the
   wall is `ends: World`. `flight: .. flies as a stick` or `.. does not load` = no model. `shot: nothing flies: ..` says why.
-- New since 2026-12-24, what misses stays and can be taken (awaiting owner). Do: shoot and throw at the wall, straight on and along it, near and from the
+- New since 2026-12-24, what misses stays and can be taken (awaiting owner). Do: shoot and throw at the orange wall, straight on and along it, near and from the
   back; take one with E; F5, walk off, F9. Insert: "What misses stays in the wall" on / off, how many may lie (64).
   Ask: (a) Is it as deep in the wall as you expect? (b) Does it land without a gap, a jump or a second arrow beside it? (c) Does the prompt find the
   thin shaft, also from the side? (d) After save and load, is every one still where it was, once?
   Log: `shot: <arrow> sticks as <id>` (`falls`: in something that moves); `.. breaks: <model> has no body` = nothing to take.
+- New since 2026-12-24, stone turns it away (awaiting owner; same switch). Do: shoot and throw at the grey wall, straight on and along it; take one from the ground.
+  Ask: (a) Does it come off the wall as far and as fast as you expect, and tumble right? (b) Is there a stop or a jump between hit and bounce? (c) Does it
+  come to rest believably? Values are guesses, `projectiles.ron` `Bounce(..)`: a saved file counts at the next shot. Log: `shot: <arrow> bounces as <id>`. Real walls name no surface yet: there everything sticks.
+  Reach: `archery_tests.rs` `the_wooden_wall_keeps_the_arrow_and_the_stone_one_turns_it_away`.
+- New since 2026-12-24, what hits somebody stays in the body (awaiting owner; on in the scene, off in the game). Do: shoot the near one from the front, the side
+  and in a limb; watch it walk; shoot until it dies, search the body. Insert: "What hits somebody stays in the body", "Got back .." (4 = all).
+  Ask: (a) Does it sit in the limb you hit, deep enough, without floating? (b) Does it follow every movement and the fall? (c) Is a quarter got back right?
+  Log: `shot: <arrow> stays in <id>`, `, to be got back`. Reach: `shot_body_tests.rs` (made-up records).
+- New since 2026-12-24, what hits the gate or the box goes along (awaiting owner; on in the scene, off in the game). Do: shoot the yellow gate left of the near
+  one, open and close it; shoot the orange loose box, walk into it; take one off each. Insert: "What hits the gate or the box stays in it".
+  Ask: (a) Does it keep its place while the gate swings and the box slides? (b) Does the prompt still find it after that?
+  Log: `shot: <arrow> sticks as <id>`; switched off `falls`. Reach: `archery_tests.rs` `an_arrow_in_the_gate_or_the_box_goes_along`.
 - Not there yet: arrow on the string, the sound of the flight and of what it hits; a knife that spins (its model flies as an arrow's does). A struck townsperson may fight back; the dead stay dead.
 - Reach: `mw_exterior_bevy` `level/archery_tests.rs` with made-up records and clip lengths; the level's own ids only on an install
   (`real_install_the_ranges_ids_are_what_they_should_be`, ignored). Status: awaiting owner.
 
 ### CB-28: An enemy who shoots (C8e)
 
-- First `bevyrrowind bake` (as CB-26). Then `bevyrrowind scene level-archer` (12:00, clear, camera `start`; the scene turns `mw.combat.ranged.enabled` and
+- First `bevyrrowind bake` (as CB-26). Then `bevyrrowind scene level-archer` (12:00, clear, camera `start`; the scene turns `combat.ranged.enabled` and
   `mw.combat.ranged.npc.enabled` on, both stay off in the game). A sparring partner with a bow and 60 arrows stands 15 m ahead, a wall 2 m ahead on the right.
 - Do: stand still for a few arrows; walk and sprint across; step behind the wall; run up to it. F draws your sword. Insert: it shoots on/off, skill,
   how long it aims at full draw, drop. Nobody dies here, both fill up again.
@@ -354,3 +366,11 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - Known: the arm keeps its own time, so Great Ember leaves after the arm is down (M3); no sound of their own yet.
 - Is each way of casting clear? Does the ward answer whoever strikes you? Do you understand when a cast was broken?
 - Reachable: `mw_exterior_bevy` `level/known_tests.rs` `the_spell_words_level_teaches_its_four_spells`, `level/spell_words_tests.rs` (bolt, attacker, ward, costs); `mw_rpg_bevy` `cast/words_tests.rs`.
+
+## CB-REACTS: the world reacts to magic (magic.md "The world reacts")
+
+- `bevyrrowind scene level-world-reacts` (14:00, clear, camera `row`; the scene turns `magic.world.enabled`, the words, the bolts and the particles on; all stay off in the game).
+- Do: X casts, the next-spell key or the magic window picks. Ember Dart on a crate, wait; Water Dart on one that burns; Frost Dart on the floor, walk over it; stand beside a fire until you burn, step into the puddle; on the panel (Insert) let the one on the right come and strike them with Frost Dart; then rain; "Everything as at the start" begins again.
+- Known: ice and wet ground show by particles only, no surface changes its look; a burnt crate stays whole; no sounds of their own; states are not in saves.
+- Can you tell what burns, is wet, is frozen, has burnt out? Does fire spread at a good pace? Is ice clear and worth using? Do water, puddle and rain put fire out as you expect?
+- Reachable: `mw_exterior_bevy` `level/world_reacts_tests.rs`. Status: awaiting owner.

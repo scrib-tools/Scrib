@@ -11,7 +11,7 @@ use sf_action::{ActionOutput, ActionState, CharacterId, ClassSet, ClockTime, For
 use sf_anim::{JointTracks, SocketTrack};
 use smallvec::SmallVec;
 
-use crate::difficulty::{DifficultyRow, damage_scale};
+use crate::difficulty::{AssistTuning, Assists, DifficultyRow, damage_scale, startup_rate};
 use crate::fighter::{FightState, Fighter, Probe, Reload, SwingState};
 use crate::hitstop::{HitStop, ticks};
 use crate::packet::{DamageType, Dealt, StatusId};
@@ -300,8 +300,10 @@ pub struct CombatCtx<'a> {
     pub movesets: &'a Movesets,
     pub sockets: &'a dyn SocketSource,
     /// The active difficulty row (C28): its damage scales apply to landed hits between a player
-    /// character and a non-player. `None`: no scaling.
+    /// character and a non-player, its `startup_rate` to a non-player's swings. `None`: neither.
     pub difficulty: Option<&'a DifficultyRow>,
+    /// How strong the players' assists ([`Unit::assists`]) are.
+    pub assist: AssistTuning,
     /// What struck someone in flight since the last step, in the bodies' frame.
     pub shots: &'a [ShotContact],
     /// Whether and how fast fighters lean into their swings ([`crate::lean`]); the default: never.
@@ -344,6 +346,10 @@ pub struct Unit<'a> {
     pub swing_pitch: Option<f32>,
     /// A player character (the difficulty's damage scales, C28).
     pub player: bool,
+    /// What a player character asked to be helped with; nothing for everybody else.
+    pub assists: Assists,
+    /// Whom its AI fights: the target its attacks were granted for. `None`: a player, or nobody.
+    pub foe: Option<CharacterId>,
 }
 
 /// Whether a landed hit met a guard (C2b).
@@ -386,6 +392,9 @@ pub enum CombatEvent {
         /// A shot's own note ([`crate::Shot::note`]); a blade has none.
         #[serde(default)]
         note: Option<TagId>,
+        /// The launch a shot came from ([`crate::Shot::token`]); a blade has none.
+        #[serde(default)]
+        token: Option<u64>,
         /// `Outcome::raw`: the blow before the defender's guard, armour and resistances.
         #[serde(default)]
         raw: f32,
@@ -514,8 +523,28 @@ pub fn step<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]
         if u.fight.hit_stop.is_some_and(HitStop::done) {
             u.fight.hit_stop = None;
         }
-        u.action.clock.rate = u.fight.hit_stop.map_or(RATE_ONE, HitStop::rate);
     }
+    for i in 0..units.len() {
+        let slowed = windup_rate(ctx, units, i);
+        let u = &mut units[i];
+        u.action.clock.rate = u.fight.hit_stop.map_or(RATE_ONE, HitStop::rate).min(slowed);
+    }
+}
+
+/// The clock rate of unit `i`'s move by the difficulty and its target's assists ([`startup_rate`]): below one only for who is no player,
+/// from the start of a swing to its first hit row. Its target is [`Unit::foe`].
+fn windup_rate(ctx: &CombatCtx<'_>, units: &[Unit<'_>], i: usize) -> u16 {
+    let u = &units[i];
+    let Some(row) = ctx.difficulty.filter(|_| !u.player && !u.fighter.dead()) else { return RATE_ONE };
+    if u.fight.swing.as_ref().is_none_or(|s| s.mov != u.action.mov) {
+        return RATE_ONE;
+    }
+    let first = ctx.movesets.spec(u.fighter.moveset, u.action.mov).and_then(|m| m.hits.iter().map(|h| h.start).min());
+    if first.is_none_or(|start| u.output.clock.1 >= start) {
+        return RATE_ONE;
+    }
+    let target = u.foe.and_then(|t| units.iter().find(|d| d.player && d.fighter.id == t));
+    startup_rate(row, target.map(|d| d.assists), &ctx.assist)
 }
 
 /// The strength of the draw that let go into `u`'s move; `None`: no draw's. `drawn`: the draw move played last tick and
@@ -996,6 +1025,7 @@ struct Blow {
     feel: TagId,
     ease: f32,
     note: Option<TagId>,
+    token: Option<u64>,
     /// A blade: the attacker freezes with its victim and spends the `(row, defender)` pair.
     blade: bool,
 }
@@ -1021,6 +1051,7 @@ impl Blow {
             feel: s.feel,
             ease: s.ease,
             note: s.note,
+            token: s.token,
             blade: false,
         }
     }
@@ -1066,6 +1097,7 @@ fn resolve<R: CombatRules + ?Sized>(
         feel: sheet.map_or(crate::feel::MEDIUM, |s| s.feel),
         ease: sheet.map_or(0.0, |s| s.hit_stop.ease),
         note: None,
+        token: None,
         blade: true,
     };
     land(ctx, units, rules, &blow, stops, out);
@@ -1193,7 +1225,7 @@ fn land<R: CombatRules + ?Sized>(
     }
     let credit = p.credit;
     let (damage, buildup) = (Dealt::from_packet(&outcome.damage), Dealt::from_packet(&outcome.buildup));
-    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup, region: contact.region, push: outcome.push, raw: outcome.raw, absorbed: outcome.absorbed, note: p.note });
+    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup, region: contact.region, push: outcome.push, raw: outcome.raw, absorbed: outcome.absorbed, note: p.note, token: p.token });
     if killed {
         out.events.push(CombatEvent::Died { who: did, killer: credit });
     }

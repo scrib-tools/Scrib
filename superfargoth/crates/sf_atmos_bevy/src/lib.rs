@@ -41,6 +41,7 @@
 //! (shell, reduced resolution, temporal, LUT lighting, shadow map) is new.
 
 mod aerial_shadow;
+mod env_clouds;
 mod light2;
 mod noise2;
 mod shape2;
@@ -52,6 +53,8 @@ mod shafts;
 mod sun_visibility;
 mod transparent;
 mod weather_map;
+#[cfg(test)]
+mod env_clouds_gpu_tests;
 #[cfg(test)]
 mod far_weather_gpu_tests;
 #[cfg(test)]
@@ -69,6 +72,7 @@ pub use aerial_shadow::{
     aerial_height_shadow, wanted_height_shadow, AerialShadow, FarShadowShape, AERIAL_SHADOW, AERIAL_SHADOW_SWITCH, FAR_SHADOW_BIAS, FAR_SHADOW_BIAS_PER_M,
     FAR_SHADOW_FADE_START, FAR_SHADOW_PENUMBRA_MIN, FAR_SHADOW_PENUMBRA_PER_M,
 };
+pub use env_clouds::{EnvClouds, CLOUDS_ENV, CLOUDS_ENV_SIZE, CLOUDS_ENV_STEPS, CLOUDS_ENV_SWITCH};
 pub use fog_translucents::FogTranslucentsPlugin;
 pub use shafts::{
     track_sun, LightShafts, ShaftsBloomCamera, ShaftsCamera, ShaftsSun, ShaftsViewParams, SHAFTS_BLOOM, SHAFTS_BLOOM_MAX, SHAFTS_BLOOM_RADIUS,
@@ -89,6 +93,7 @@ pub use sun_visibility::{aerial_hook, SunVisCamera, SunVisViewParams, SunVisibil
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &TRANSLUCENT_FOG_REACH,
     &TRANSLUCENT_FAR_MEDIA, &TRANSLUCENT_DEPTH_CUT, &FAR_WEATHER_VOLUME, &CLOUD_NEAR_EDGES, &VALLEY_FADE, &VALLEY_GROUND_RADIUS,
+    &CLOUDS_ENV, &CLOUDS_ENV_SIZE, &CLOUDS_ENV_STEPS,
     &AERIAL_SHADOW,
     &FAR_SHADOW_PENUMBRA_PER_M,
     &FAR_SHADOW_PENUMBRA_MIN,
@@ -596,6 +601,8 @@ pub(crate) struct CloudFrame {
     pub media_depth_cut: bool,
     /// [`TranslucentMedia::far_volume`].
     pub far_volume: bool,
+    /// [`EnvClouds`].
+    pub env: EnvClouds,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -637,6 +644,8 @@ impl Plugin for CloudsPlugin {
         embedded_asset!(app, "shaders/cloud_shadow.wesl");
         embedded_asset!(app, "shaders/fog_light.wesl");
         embedded_asset!(app, "shaders/cloud_irradiance.wesl");
+        embedded_asset!(app, "shaders/cloud_env.wesl");
+        embedded_asset!(app, "shaders/cloud_env_apply.wesl");
         embedded_asset!(app, "shaders/cloud_irradiance_sum.wesl");
         embedded_asset!(app, "shaders/froxel_inject.wesl");
         embedded_asset!(app, "shaders/froxel_integrate.wesl");
@@ -702,6 +711,7 @@ impl Plugin for CloudsPlugin {
         shafts::build(app);
         // A2 (aerial-shadow.md "Architecture review"): the sun-visibility pass and its tunables.
         sun_visibility::build(app);
+        env_clouds::build(app);
         render::build(app);
     }
 
@@ -816,7 +826,7 @@ type FogLightQuery<'w, 's> = Query<'w, 's, (&'static PointLight, &'static Global
 /// The v2 clouds' inputs to [`drive`] (CL-2..CL-5): the bound images, the v2 switch and state, the knobs.
 type CloudV2Inputs<'w> = (Res<'w, CloudImages>, Res<'w, CloudNoise2>, Res<'w, Noise2State>, Res<'w, CloudShape2>, Res<'w, CloudLight2>, (Res<'w, CloudForms>, Res<'w, FormsState>));
 
-type FogSwitches<'w> = (Res<'w, Fog>, Res<'w, FogBankEdges>, Res<'w, FogCloudSplit>, Res<'w, FarStormShape>, (Res<'w, CloudEdgeStable>, Res<'w, CloudNearEdges>), Res<'w, CumulonimbusShape>, Res<'w, FarShadowShape>, Res<'w, FroxelsEnabled>);
+type FogSwitches<'w> = (Res<'w, Fog>, Res<'w, FogBankEdges>, Res<'w, FogCloudSplit>, Res<'w, FarStormShape>, (Res<'w, CloudEdgeStable>, Res<'w, CloudNearEdges>, Res<'w, EnvClouds>), Res<'w, CumulonimbusShape>, Res<'w, FarShadowShape>, Res<'w, FroxelsEnabled>);
 
 /// Advances the wind, computes the texture offsets, places the shadow
 /// light's texture around the camera, and fills [`CloudFrame`]. Runs after
@@ -826,7 +836,7 @@ fn drive(
     mut commands: Commands,
     time: Res<Time>,
     (clouds, glow_reach): (Res<Clouds>, Res<GlowReach>),
-    (fog, bank_edges, cloud_split, storm_shape, (edge_stable, near_edges), cb_shape, far_shape, froxels_on): FogSwitches,
+    (fog, bank_edges, cloud_split, storm_shape, (edge_stable, near_edges, env), cb_shape, far_shape, froxels_on): FogSwitches,
     origin: Res<CloudsOrigin>,
     (images, noise2_want, noise2_state, shape2, look2, (forms_want, forms_state)): CloudV2Inputs,
     mut scroll: ResMut<Scroll>,
@@ -941,6 +951,7 @@ fn drive(
         far_media: media.far_media,
         media_depth_cut: media.depth_cut,
         far_volume: media.far_volume,
+        env: *env,
         images: images.clone(),
         shadow,
     };

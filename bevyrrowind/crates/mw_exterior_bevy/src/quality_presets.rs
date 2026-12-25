@@ -218,6 +218,7 @@ pub fn apply(tunables: &mut Tunables, db: Option<&RecordDb>, quality: Quality, o
 /// that one. `tools/tunables-catalog.mjs --check` reads both lists.
 pub const CATALOG: &[(&str, &[&dyn sf_tunables_bevy::AnyDef])] = &[
     ("mw_exterior_bevy::worldgen", crate::worldgen::TUNABLES),
+    ("sf_world_host_bevy", sf_world_host_bevy::TUNABLES),
     ("mw_exterior_bevy::worldgen_roads", crate::worldgen_roads::TUNABLES),
 ];
 
@@ -237,7 +238,7 @@ fn every_tunable(db: &RecordDb) -> Result<Tunables, String> {
 /// (`mw_boot_bevy::mods::MyTunables`).
 pub fn baked_tunables() -> std::collections::BTreeSet<String> {
     let own = CATALOG.iter().flat_map(|(_, defs)| defs.iter().copied());
-    sf_tunables_bevy::sf_tunables::baked_names(mw_devtools_bevy::perf::tunables::catalog_defs().map(|(_, def)| def).chain(own))
+    sf_tunables_bevy::sf_tunables::baked_names(mw_devtools_bevy::perf::tunables::catalog().defs().map(|(_, def)| def).chain(own))
 }
 
 /// Every tunable of the game at the value a start with `db`'s records gives it: the game settings, what the mods set, then the
@@ -546,6 +547,9 @@ fn bind_terrain_sand(app: &mut App) {
     let _ground_on = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_GROUND_WINDOW)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.ground_window_enabled = on);
+    let _sand_water = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_SAND_WATER_DEPTH)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.sand_water_depth = on);
     let _sand_look = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_SAND_LOOK)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.sand_look = sf_terrain_bevy::SandLook::from_choice(v));

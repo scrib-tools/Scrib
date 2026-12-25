@@ -154,6 +154,16 @@ Positions are `f32` relative to the speaker's feet (no `big_space` precision iss
   FOV narrowed by `fp.zoom_deg`, look input within `fp.look_limit_deg`. `Shots`: third-person grammar (KCD2) with
   the world body (camera.md "Render bodies").
 
+### As built: the first shot (2026-12-25, part of DQ-28a to c)
+
+One shot for the whole talk (`sf_camera::talk`, `CameraTalk` in `sf_camera_bevy`, tunables `camera.talk.*`), so that the talk
+screen's clear middle shows the person talked to. Third person: 1.7 m before their eyes, swung round them until the player's back is
+0.55 m off the line of sight, to the side with more room; a wall holds it closer, under 1 m on both sides it is the player's own eyes.
+Somebody who cannot turn to the player (seated, at work; `CameraTalk::facing`) is shown from at most 50 degrees beside their face, on the
+player's side if there is room, wherever the player stands. First person: the look eases onto them. Off by `camera.talk.on`. The host says who (`mw_rpg_bevy/src/dialogue/talk_camera.rs`).
+Not built: cuts, shot kinds, `Two`, toric angles, the scoring, the narrower view in first person, look input within limits.
+The numbers are guesses, nobody has seen them (decided by the agents, owner to confirm).
+
 ### Camera takeover (camera.md "Framed cameras"; DQ-28a)
 
 ```rust

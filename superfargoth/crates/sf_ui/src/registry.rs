@@ -8,7 +8,7 @@ use sf_records::{Op, RecordDb, SourceId, paths_overlap};
 
 use crate::ids::{ColumnId, ListId, ModId, PresetId, ScreenId, SettingKey, SlotId, ThemeId};
 use crate::records::{
-    ColumnDef, OptionPageDef, PresetDef, ScreenDef, SettingDef, SettingKind, SettingPresetDef, SlotContribution,
+    ColumnDef, MenuEntryDef, OptionPageDef, PresetDef, ScreenDef, SettingDef, SettingKind, SettingPresetDef, SlotContribution,
     ThemeDef,
 };
 use crate::presets::CUSTOM_LEVEL;
@@ -176,6 +176,8 @@ pub struct UiRegistry {
     settings: IndexMap<SettingKey, Def<SettingKey, SettingDef>>,
     setting_presets: IndexMap<String, Def<String, SettingPresetDef>>,
     option_pages: IndexMap<String, Def<String, OptionPageDef>>,
+    /// By menu, in order.
+    menu_entries: BTreeMap<String, Vec<Def<String, MenuEntryDef>>>,
 }
 
 impl UiRegistry {
@@ -273,6 +275,12 @@ impl UiRegistry {
         reg.add_settings(db, &mut conflicts);
         reg.add_setting_presets(db, &mut conflicts);
         reg.set_option_pages(db);
+        for d in collect::<MenuEntryDef, _>(db, String::from) {
+            reg.menu_entries.entry(d.def.menu.clone()).or_default().push(d);
+        }
+        for list in reg.menu_entries.values_mut() {
+            list.sort_by_key(|d| (d.def.order, d.source));
+        }
 
         (reg, conflicts)
     }
@@ -450,10 +458,12 @@ impl UiRegistry {
 
     /// Adds `other`'s screens as a later source (same id: `other` wins). For hosts that
     /// assemble screens from several record sets before content-driven screens land.
+    /// A menu `other` lists entries for is taken whole, so an entry `other` removed is gone.
     pub fn extend_screens(&mut self, other: &UiRegistry) {
         for (id, def) in &other.screens {
             self.screens.insert(id.clone(), def.clone());
         }
+        self.menu_entries.extend(other.menu_entries.clone());
     }
 
     /// Takes `other`'s themes and presets instead of its own: for a host that builds its screens itself and gets the looks
@@ -477,7 +487,12 @@ impl UiRegistry {
         }
     }
 
-    /// Takes the option pages' order (`ui.option_page`) from `db` instead of its own: for a host that builds its settings
+    /// Keeps the settings `keep` says yes to, the built-ins included; it may change what it keeps.
+    pub fn retain_settings(&mut self, mut keep: impl FnMut(&SettingKey, &mut SettingDef) -> bool) {
+        self.settings.retain(|key, d| keep(key, &mut d.def));
+    }
+
+    /// Takes the option pages (`ui.option_page`) from `db` instead of its own: for a host that builds its settings
     /// itself, at the start and after a record reload.
     pub fn set_option_pages(&mut self, db: &RecordDb) {
         self.option_pages = collect::<OptionPageDef, _>(db, String::from).into_iter().map(|d| (d.id.clone(), d)).collect();
@@ -486,6 +501,19 @@ impl UiRegistry {
     /// The record of an option page, by the page's id.
     pub fn option_page(&self, id: &str) -> Option<&Def<String, OptionPageDef>> {
         self.option_pages.get(id)
+    }
+
+    /// The entries of a menu (`ui.menu_entry`), by their order, then load order.
+    pub fn menu_entries(&self, menu: &str) -> &[Def<String, MenuEntryDef>] {
+        self.menu_entries.get(menu).map_or(&[], Vec::as_slice)
+    }
+
+    /// Where the option pages put a setting: page, group, place in the group. `None`: no page names it (its own record says).
+    pub fn option_place(&self, key: &str) -> Option<(&str, &str, usize)> {
+        self.option_pages.values().find_map(|page| {
+            let row = |g: &'_ crate::records::OptionGroupDef| g.rows.iter().position(|r| r == key);
+            page.def.groups.iter().find_map(|g| row(g).map(|at| (page.id.as_str(), g.id.as_str(), at)))
+        })
     }
 
     /// Contributions to a slot, ordered by priority, then load order.

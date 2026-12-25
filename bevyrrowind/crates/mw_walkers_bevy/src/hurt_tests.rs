@@ -1,5 +1,5 @@
 //! `MA15b`: a landed hit ([`HitLanded`], written in `CombatSystems::Apply` as the combat step does)
-//! reaches the defender's perception through [`crate::hurt`] with the game's real sight wiring
+//! reaches the defender's perception through [`sf_ai_bevy::damage`] with the game's real sight wiring
 //! ([`crate::sight::add`] on `sf_physics_bevy::Physics`, the `AI-13` harness): an NPC hit from
 //! behind by a player it never saw is Alerted toward the player on the hit's tick, the player's
 //! feet its last-known position, and its next sight check is forced.
@@ -87,6 +87,7 @@ fn hit(attacker: Entity, defender: Entity, point: WorldPos) -> HitLanded {
         buildup: Dealt::default(),
         push: 0.0,
         note: None,
+        token: None,
         raw: 0.0,
         absorbed: 0.0,
     }

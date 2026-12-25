@@ -37,13 +37,13 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - Status: awaiting owner (built 2026-11-10, not run here: no GPU).
 
 ### FP-4: The new first-person view against the old (`bevyrrowind scene level-first-person`, noon, clear; superfargoth first-person-eye.md FE1/FE2/FE4)
-- Kind: test scene, player mode. Press F11 (drops the player under the start camera, facing north), Tab for first person, Insert for the panel; its first row switches the old and the new view live, the rows below tune the eye and the feel layers (0 is off).
+- Kind: test scene, player mode. You start on the ground in first person, facing north; Insert for the panel; its first row switches the old and the new view live, the rows below tune the eye and the feel layers (0 is off).
 - Look for: walk the course in order (open floor: turn and strafe; hill; stairs up and down; the corridor and its corner, brush the walls; vault the 1 m wall; mantle the 1.6 m block; stairs to the 4 m platform and drop from its edges at 4, 2 and 1 m). Look down at your feet at times. Flip the first row at the same spot.
 - Questions: (1) walking, looking down, strafing and in the corridor, no body part and no cut-open surface in view? (2) the body turns believably with the view? (3) landings, steps and turns have weight without making you sick? (4) the new view is better than the old?
 - Status: owner 2026-12-17: 1 yes ("much better", no clipping), 2 "yeah I guess", 3 no ("not sure what I'm supposed to see"; "the feel of the camera isn't great"), 4 yes; second round: arms, sneak height, speed, status overlays.
 
 ### FP-5: First person, round two: the camera's feel (`bevyrrowind scene level-first-person`, noon, clear; first-person-eye.md "Round two" FR1)
-- Kind: test scene, player mode. F11 drops the player, Tab = first person, Insert = panel (first row: the view before the redesign against the new one; "All camera motion together" turns every layer down, not the sneaking height).
+- Kind: test scene, player mode. You start in first person (Tab switches), Insert = panel (first row: the view before the redesign against the new one; "All camera motion together" turns every layer down, not the sneaking height).
 - Look for: run and sprint on the open floor (each foot lifts and tips the view a little, 2.8 cm and 0.4 deg; a nod when the run starts; the view leans into a strafe; it widens as soon as the sprint starts); the stairs up and down; sneak, also under the 1.9 m beam; jump, then drop from 1, 2, 4 and 8 m.
 - Run 2 (BG-529), first: (a) panel row "Walking and running", as before against calmer: is the calmer view right? (b) stopping, does the view stay where it is? (c) do empty hands show in a sprint only, and far enough apart?
 - Questions: (1) running, do you feel each foot, without it making you sick? (2) running, and drawing or putting away a weapon (F), do you see your hands, and is it clear what they do? (3) dropping from 8 m, no arm in front of the camera, and the landing still heavy enough (it is shallower than before, to stay clear of the arms)? (4) looking down, do arms and body fit together, with no gap and no second sleeve? Also: does the wider view start with the sprint now; attacking, does the blow land when the blade crosses the view; hands while walking empty-handed, wanted or not?
@@ -183,14 +183,14 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Questions: (1) Does every long list and text move? (2) Is the speed right, for lists and for the map? (3) Does the cursor go
   and come back at the right moments?
 
-### KM-6: The menus name the pad's buttons (`cargo dev view "Seyda Neen" --set ui.legend.enabled=true`, player mode)
-- Kind: real place, awaiting owner (built 2026-12-23, not run: no display). Pad only, then the mouse.
+### KM-6: The menus name their keys and the pad's buttons (`cargo dev view "Seyda Neen"`, player mode)
+- Kind: real place, awaiting owner (built 2026-12-23, not run: no display). Mouse and keys, then the pad. Changed 2026-12-25: on by default, left edge, also for mouse and keys, a click on a hint is its key.
 - Do: Start: a line at the bottom says A Select, B Resume. Go to Load, A: select a save, X Delete joins the line. B, B. Select: the map's line has
-  LB and RB for the zoom. Y: the bag has its own line and no second one. Move the mouse in a menu: the line goes; press a pad button: it is back.
+  LB and RB for the zoom. Y: the bag has its own line and no second one. Move the mouse in a menu: the line names keys, without Select; click Back in it; press a pad button: its buttons are back.
   Start, Options: on a slider row there is no Select, on a switch there is. Talk to someone: B says Goodbye. Open a chest: X How many?, Y Take all.
 - Look for: is each word true and clear, does the line hide anything at the bottom of a menu, does it fit on one line in a trade?
-- Reach: `sf_ui_screens` `tests_legend` (`every_stock_screen_names_its_buttons`), `mw_rpg_bevy` `an_override_turns_the_legend_on`. Without the flag there is no line.
-- Questions: (1) Does each button do what the line says? (2) Does the line cover anything you need? (3) Should it be on for everybody?
+- Reach: `sf_ui_screens` `tests_legend` (`every_stock_screen_names_its_buttons`), `mw_rpg_bevy` `an_override_turns_the_legend_off`.
+- Questions: (1) Does each button do what the line says? (2) Does the line cover anything you need?
 
 ### SNK-1: An eye says whether the sneaking player is seen (`bevyrrowind scene level-sneak-eye`, noon, clear)
 - Kind: test level, awaiting owner (built 2026-12-23, not run: no display). F11 drops the player at the start; Insert has the switch and the times.
@@ -345,7 +345,7 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
   disabled reason, "Default: 100%"; hover never moves the keyboard highlight. Fallback colours. Owner 2026-11-11: works; "just a list", keybinds worse (separate window, not centred). Status: confirmed with follow-up.
 
 ### HL-1: HUD layout (in play, 2026-12-23, awaiting owner)
-- Load a save, Esc (Start) > HUD layout, after Options. Sketch to click first: `docs/reviews/hud-layout-2026-12-23.html`.
+- Load a save, Esc (Start) > Options > Interface > Arrange the HUD. Sketch to click first: `docs/reviews/hud-layout-2026-12-23.html`.
 - Do: drag the compass to the middle of the top edge and the bars beside it; wheel over the bars; fade one part and hide another; Keep, and look at the HUD in
   play. Then again by keys or pad: Q / E or the bumpers pick a part, Enter / A takes hold, the directions move it, T / LT shows the grid. Restart: it is still so.
 - Look for: a named box round every part, hidden ones too; the part jumps onto edges, middle and other parts when dragged near; the panel is never over the picked part.
@@ -488,6 +488,15 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
   answer, window); level actors get `AiActor` + `Mover`, so the walkers' greeting runs on them (`walkers.rs:596`).
 - Status: **PASS (owner 2026-12-01: Q1-Q4 yes, "it's a good system")**; the panel is barely visible: UI work, `ui-adapter.md` U-P9
   (readability + gamepad). Source: quick-replies.md (DQ-39).
+
+### DJ-8a: The camera shows who you talk to (2026-12-25)
+- Kind: test scene. `bevyrrowind scene level-talk-lab`; F11 walks; panel (Insert) row "The camera shows who you talk to" (`camera.talk.on`).
+- Do: in third person talk to the trader; again with a wall behind you, and standing very close; then in first person. Switch the row while talking.
+- Questions (yes/no): 1. Does the person stand in the clear middle, with nothing of your own back before them? 2. Is the way in and out
+  calm? 3. In first person, does the look settle on them without a jerk?
+  4. In the game: talk from behind to someone who sits (Arrille). Do you see their face?
+- Proof: `sf_camera` `tests_talk`, `sf_camera_bevy` `tests_talk` (both views, walls, back again), `mw_rpg_bevy` `talk_camera` (the open talk screen).
+- Status: awaiting owner. Source: dialogue-presentation.md "As built: the first shot".
 
 ### DJ-11: Checks and gated options in dialogue (DQ-42b, 2026-12-01)
 - Kind: test scene. `bevyrrowind scene level-talk-lab` (camera `talk`, noon, clear); talk to Arrille, the trader on the
@@ -697,3 +706,23 @@ Questions are in `inventory.kit.ron` (INV-W5). The pack has two helmets, two pai
 - Reach: `mw_rpg_bevy` `admire_moves_the_standing_at_once`, `a_good_deal_moves_it` (made-up records); `mw_exterior_bevy` `the_talk_lab_kit_sends_each_lab_command_and_confirms_it` (the switch is on the panel).
 - Questions: (1) Is it clear without a word that this is how much the person likes you? (2) Does it move at once after Admire, a bribe and a deal? (3) Is it quiet enough, and easy to read? (4) Do you want it on in the game?
 - Not seen by the builder.
+
+### UI-START: the start page (`cargo run -p sf_ui_screens --example start_page`)
+- Kind: test scene over a made-up game, awaiting owner (2026-12-24). No Morrowind needed. The page in the game: UI-START-GAME.
+- Do: Insert opens the panel with one row, State: First time, Preparing, Part left for later, Part failed, Mod added, Everything ready. Click through them and use the page's buttons, also with keys or a pad. Quit ends the example.
+- Look for: one large button (Play, Prepare or Cancel) that Enter presses. Preparing takes about two minutes and moves; Cancel stops it. Details: "Try again" on the failed part, "Leave for later" on Far coast and Night lamps in First time. Mods: "Add mods" brings two more, one press each; moving "Better ropes" under "Full rigging" changes who loses files (Details of a mod).
+- Details starts with the game's folder: "Another folder" takes the next of the file (the second has a long path and lacks something), and every ready part is "To check". No such button in Preparing.
+- What has no place in the example (Play, the mods folder) says so on one line at the bottom.
+- Its texts are in `superfargoth/crates/sf_ui_screens/examples/start_page/harbour.ron`; press a state again after saving the file.
+- Reach: `cargo test -p sf_ui_screens --example start_page` (the panel, all six states, every button).
+- Questions: (1) Is it clear in every state what to press next? (2) Does Details tell you enough about a part that failed or was left for later? (3) Can you add, switch and order mods without being told how? (4) Do you want this page at every start of the game?
+- Not seen by the builder.
+
+### UI-START-GAME: the start page before the real game (`bevyrrowind --setup page`)
+- Kind: the game itself, awaiting owner (2026-12-24). Needs Morrowind; look at UI-START first. Off in the game unless started this way.
+- Do: Details, then Mods. Add a mod's folder, press "Save and play"; when the game asks for it, let it prepare. In the game: main menu, Options, Gameplay, "Prepare the world again" leads to the old screen.
+- To keep it: `ui.setup.start_page = true` in `tunables.toml` of the user data folder. Then every start opens it, "Prepare the world again" too.
+- Look for: the page is there at once and says that it checks; Play leads to the game's main menu and never back to the page; the window closes and opens once in between.
+- Reach: `cargo test -p mw_boot_bevy --lib setup_app`, `cargo test -p bevyrrowind --bin bevyrrowind setup`.
+- Questions: (1) Is the page there at once with your real game? (2) Are your mods listed with the right names, and is the one you switched off gone in the game? (3) Should every start open it?
+- Not seen by the builder, and never run over a real Morrowind.

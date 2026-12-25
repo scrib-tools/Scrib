@@ -36,12 +36,12 @@ use sf_tunables::{AnyDef, Cost, Def, Effect, FeatureSwitch, Group, Id, Lifetime,
 use sf_tunables_bevy::{TunableSystems, Tunables, TunablesAppExt};
 
 use crate::shadow_budget::{
-    BATCHED_PASS, DAY_GATE, DAY_GATE_CONTRAST, DAY_GATE_RECEIVER, FACE_CULL, LAMP_CONTACT, LAMP_COUNT, LAMP_FADE,
+    BATCHED_PASS, DAY_GATE, DAY_GATE_BY_SIGHT, DAY_GATE_CONTRAST, DAY_GATE_RECEIVER, FACE_CULL, LAMP_CONTACT, LAMP_COUNT, LAMP_FADE,
     LAMP_FADE_TIME, LAMP_HYSTERESIS, LAMP_MAP_SIZE,
 };
 use crate::{
     ActiveRenderPath, CascadeSplits, MoonLight, PointShadowBudget, SkyRenderOptions, SkySystems, SunLight, SunShadowGating,
-    UpscalingSetting,
+    FsrSharpness, UpscalerChoice, UpscalingSetting,
 };
 
 /// `shadow.sun.cascades`: [`CascadeSplits::num_cascades`] of the sun. A change reallocates the
@@ -184,10 +184,27 @@ pub const FILTER_STABLE: Def<bool> = def!(bool "shadow.filter.stable" = false)
 /// prepasses and drops MSAA: pipelines re-specialise.
 pub const UPSCALING: Def<&'static str> = def!(choice "render.upscaling" = "off")
     .choices(&["off", "taa", "auto", "native", "dlaa", "quality", "balanced", "performance", "ultra-performance"])
-    .help("Temporal resolve: off (MSAA), taa, or a DLSS mode: auto, native (dlaa), quality, balanced, performance, ultra-performance (TAA without DLSS)")
+    .help("Temporal resolve: off (MSAA), taa, or an upscaler (render.upscaler) at: auto, native (dlaa), quality, balanced, performance, ultra-performance (TAA without one)")
     .source(Source::BevyDefault("bevy_anti_alias: no temporal resolve unless the camera opts in"))
     .group(Group::Post)
     .lifetime(Lifetime::Recompile);
+
+/// `render.upscaler`: which upscaler serves the qualities of [`UPSCALING`] ([`UpscalerChoice`]). `dlss` until the owner
+/// has seen FSR and its cost is measured (upscaler.md, U5 and U6), then `auto`.
+pub const UPSCALER: Def<&'static str> = def!(choice "render.upscaler" = "dlss")
+    .choices(sf_sky::Upscaler::NAMES)
+    .help("Upscaler for the qualities of render.upscaling: dlss, auto (DLSS, else FSR 3.1), fsr (on every card); TAA where the choice cannot run")
+    .source(Source::Owner("2026-12-21: off in the real game until seen and measured; the choice itself: upscaler.md, Recommendation 3"))
+    .group(Group::Post)
+    .lifetime(Lifetime::Recompile);
+
+/// `render.fsr.sharpness`: FSR's own sharpening pass ([`FsrSharpness`]); 0 leaves it out.
+pub const FSR_SHARPNESS: Def<f32> = def!(float "render.fsr.sharpness" = 0.0)
+    .range(0.0, 1.0)
+    .help("FSR: strength of its sharpening, 0 (none) to 1")
+    .source(Source::Guess)
+    .group(Group::Post)
+    .lifetime(Lifetime::Live);
 
 /// `render.dlss.model`: the network DLSS runs ([`DlssModel`]). NVIDIA picks one per mode: `m` for performance, `l` for
 /// ultra-performance, `k` for the others; the heavier ones cost more GPU time for a sharper picture.
@@ -201,14 +218,16 @@ pub const DLSS_MODEL: Def<&'static str> = def!(choice "render.dlss.model" = "def
 /// The feature switch on [`UPSCALING`] (slice FS-2b): `off` drops the temporal resolve (TAA or DLSS)
 /// and its jitter and prepasses; the views go back to MSAA.
 pub const UPSCALING_SWITCH: FeatureSwitch = FeatureSwitch::choice(&UPSCALING, "off")
-    .label("Temporal upscaling (TAA / DLSS)")
+    .label("Temporal upscaling (TAA / DLSS / FSR)")
     .effect(Effect::Skips)
-    .cost(&[Cost::Gpu("taa"), Cost::Gpu("dlss_super_resolution")])
+    .cost(&[Cost::Gpu("taa"), Cost::Gpu("dlss_super_resolution"), Cost::Gpu("fsr_upscaling")])
     .at(file!(), line!());
 
 /// This module's tunables.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &UPSCALING,
+    &UPSCALER,
+    &FSR_SHARPNESS,
     &DLSS_MODEL,
     &SUN_CASCADES,
     &SUN_DISTANCE,
@@ -241,6 +260,7 @@ impl Plugin for ShadowQualityPlugin {
         bind(app, &LAMP_CONTACT, |b: &mut PointShadowBudget, v| b.contact_shadows = v);
         bind(app, &DAY_GATE, |b: &mut PointShadowBudget, v| b.contrast_gate.enabled = v);
         bind(app, &DAY_GATE_RECEIVER, |b: &mut PointShadowBudget, v| b.contrast_gate.receiver_distance = v);
+        bind(app, &DAY_GATE_BY_SIGHT, |b: &mut PointShadowBudget, v| b.contrast_gate.by_sight = v);
         bind(app, &DAY_GATE_CONTRAST, |b: &mut PointShadowBudget, [off, full]| {
             (b.contrast_gate.contrast_off, b.contrast_gate.contrast_full) = (off, full);
         });
@@ -268,6 +288,12 @@ impl Plugin for ShadowQualityPlugin {
                 u.0 = setting;
             }
         });
+        bind(app, &UPSCALER, |u: &mut UpscalerChoice, v| {
+            if let Some(choice) = sf_sky::Upscaler::parse(v) {
+                u.0 = choice;
+            }
+        });
+        bind(app, &FSR_SHARPNESS, |s: &mut FsrSharpness, v| s.0 = v);
         bind(app, &DLSS_MODEL, |m: &mut crate::upscale::DlssModel, v| *m = crate::upscale::DlssModel::parse(v));
         let ids = ViewQualityIds::register(app);
         app.add_feature_switch(&SUN_SOFT_SWITCH)

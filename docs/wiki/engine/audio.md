@@ -41,8 +41,18 @@ is an event and an `info!` line.
   (`swing_door_sounds`, from the door shell's `DoorChanged`, IN33c3; travel doors: `door_sounds`).
 - **A shooter's clips** (`mw_audio_bevy/src/clip_sounds.rs` `anim_sounds`): the `Sound: <id>` keys (`mw_anim::events::SOUND`) of a move's clip play on
   the body whose `Wielded` class shoots (`ArmedClass::shoots`): the pull and the release, as the clip has them. Each key once, whatever the clip's weight
-  (it may still blend in); never those of the first-person arms, a walk or a melee class. An id without a cue is silent. While `mw.combat.ranged.enabled`
-  is off a bow is of the sword's class, so nothing changes. What clips do not say (whoosh, wall) is not built.
+  (it may still blend in); never those of the first-person arms, a walk or a melee class. An id without a cue is silent. While `combat.ranged.enabled`
+  is off a bow is of the sword's class, so nothing changes. What clips do not say (whoosh, wall): "Flights"; the whoosh of a blade: "Blows".
+- **Flights** (`sf_audio_bevy/src/flight.rs`, feature `projectiles`, `FlightAudioPlugin`): any projectile by the record `sf.audio.flight`
+  (`release`, `loop`, `world: {"default": .., "<surface>": ..}`, all optional, `"none"` = silent). Whoever launches it sends the record's
+  `FlightSounds` along as a `FlightSound` message; shots do (`sf_shots_bevy/src/flight.rs`; which: `mw_rpg_bevy/src/shot.rs` `sounds`, own id, else `arrow`, `bolt`, `thrown`; the
+  live records). Release on the shooter; the loop on an entity of its own that follows the flight, not its look, for the nearest
+  `audio.flight.max_loops`; the world's sound once at the point, by surface, for `End::World` alone. A body hit is hit feel's. An unknown cue
+  warns once a run. Nothing runs while no sounding flight is in the air. `bevyrrowind/base/records/flight_sounds.ron` ships without a sound.
+- **Cue records** (`sf.audio.cue`, `sf_audio/src/cue_records.rs`, loaded by `mw_audio_bevy/src/cue_records.rs`): sounds under a name of their
+  own with a range of pitch and volume; bus and reach are the first sound's. A cue nothing can play is one warning (`play_cues`).
+- **Blows** (`mw_player_bevy/src/blow_sounds.rs`): swing, hit by material and weapon, guard; `combat.sound.enabled`, `combat.sound.swing.enabled`
+  (on). Rows: `base/records/{hit_feel,blow_sounds}.ron`. A miss is the swing alone. A wall struck is silent.
 - **Music** (`mw_audio_bevy/src/music.rs`): moods from `bevyrrowind/base/records/music.ron` (explore, battle, death; one more is
   one more record, taken live in dev builds). Each frame `facts` says whether somebody fights the player and whether the
   player is dead (`sf_death_bevy::Dead`); `sf_audio_bevy/src/mood.rs` `choose` asks for the mood. A fighter is an `AiCombat` on the
@@ -63,7 +73,7 @@ is an event and an `info!` line.
   item is made of too, `item_surfaces.ron`: its own record, then its class (`weapon.longblade`), then `weapon`. The game's items ask
   `mw_walkers_bevy/src/item_surfaces.rs`, a table made once for all items (surface ids are given out by the app's `Surfaces`); a level's
   object says `surface: ".."`. Both files are taken live in dev builds, the second for items that come into the world from then on.
-  Walls and floors of the game itself have no surface, so the thing that moves decides. Limp bodies are silent.
+  Models of the game have a surface by their textures' names (`texture_surfaces.ron`, [physics](physics.md)), terrain has none. Limp bodies are silent.
 - **Blows on breakables** (`mw_audio_bevy/src/impacts.rs` `blows`): no contact of the physics, so `ImpactAudio::blow` gives the material's sound at
   `audio.impact.blow_ns` (which band) and `audio.impact.blow_volume`; the same records and switch.
 - **Dev-feature only** (`mw_audio_bevy` `dev`, `VoicePlugin` `lib.rs:525`): NPC voices (the Hello the walker greeting asks
@@ -82,6 +92,8 @@ audio. `audio.music.battle` (off): battle and death music; `audio.music.{battle_
 names a sound the install lacks: `sf.audio.impact names sounds that are not there`. In the game's console: `StreamMusic "Special\MW_Triumph.mp3"`.
 
 ## Known limits
+An arrow on a breakable sounds twice while `audio.impact.enabled` is on and its record has a `world`: the blow's material, and its own. A
+flight's loop is cut, not faded, at its end, and plays on while the game is paused, as every loop does.
 An item dropped from the bag sounds twice while impacts are on: the bag's click, then its landing. No slide loop is known yet, so slides are
 silent; a hit's impulse picks no harder sound yet (one per surface).
 Script lines and tracks are off in the game (AU-8). `SayDone` is 0 from the `Say` until the voice is gone (`ScriptLines`, written by `script_sound.rs` `keep_audible`), 1 when nothing plays: switch off, no file, speaker not loaded. A voice that never ends (a lost sound device) counts until

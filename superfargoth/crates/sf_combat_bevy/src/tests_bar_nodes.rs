@@ -17,7 +17,7 @@ use sf_camera_bevy::PlayerCamera;
 use crate::bar_nodes::{BarKind, EnemyBarNode, EnemyBarStyle};
 use crate::bars::{BossBar, CombatHudSettings};
 use crate::lock::{LockOn, Lockable};
-use crate::tests_bars::{app, frame, hit, player, spawn};
+use crate::tests_bars::{app, blow, frame, health, hit, player, spawn};
 use crate::Combatant;
 
 const VIEW: Vec2 = Vec2::new(1280.0, 720.0);
@@ -199,4 +199,27 @@ fn the_target_bar_keeps_its_place_at_another_interface_size_and_fades_with_the_l
     app.world_mut().resource_mut::<HudLayout>().set_player(HudLayoutDef::default());
     frame(&mut app, 2);
     assert_eq!(part(&app, bar.health).1.0, theme);
+}
+
+/// The lit part lies on the bar from the health left up to the health before, standing out of it; dark, it has no width.
+#[test]
+fn what_a_blow_took_is_drawn_where_it_was() {
+    let Scene { mut app, me, dummy, .. } = scene();
+    app.world_mut().entity_mut(me).insert(LockOn(dummy));
+    frame(&mut app, 1);
+    let (bar, ..) = root(&mut app, BarKind::Target);
+    assert!(percent(part(&app, bar.taken).0.width).abs() < 1e-3, "nothing struck");
+    blow(&mut app, me, dummy, 20.0, sf_combat::GuardResult::Unguarded);
+    health(&mut app, dummy, 40.0);
+    frame(&mut app, 2);
+    let style = *app.world().resource::<EnemyBarStyle>();
+    let (node, colour) = part(&app, bar.taken);
+    assert!((percent(node.left) - 40.0).abs() < 1e-3 && (percent(node.width) - 20.0).abs() < 1e-3, "{node:?}");
+    assert_eq!((node.top, node.height, colour.0), (Val::Px(-style.taken_out), Val::Px(style.target_height + 2.0 * style.taken_out), style.taken));
+    assert_eq!(app.world().get::<Name>(bar.taken).unwrap().as_str(), "sf-enemy-target-taken");
+    frame(&mut app, 2 + 33);
+    let alpha = part(&app, bar.taken).1.0.alpha();
+    assert!((0.05..0.95).contains(&alpha), "fading: {alpha}");
+    frame(&mut app, 2 + 40);
+    assert!(percent(part(&app, bar.taken).0.width).abs() < 1e-3, "dark again");
 }

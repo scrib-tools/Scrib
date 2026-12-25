@@ -90,10 +90,13 @@ sf_scenekit_bevy.workspace = true
 sf_travel.workspace = true
 sf_map.workspace = true
 sf_tunables_bevy.workspace = true
+sf_ui_bevy.workspace = true
 sf_controller.workspace = true
 # console.rs `off foot_placement`: the foot probes switch (`ControllerSettings::foot_probes`, key K).
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true
+# The perf and Features panels, `ab` / `sweep`.
+sf_devpanel_bevy.workspace = true
 sf_diag_bevy = { workspace = true, features = ["assets", "pipelines", "views"] }
 # perf/tunables.rs CATALOG: the texture streaming tunables (BG-118).
 sf_texture.workspace = true
@@ -104,10 +107,16 @@ sf_texview_bevy.workspace = true
 # console.rs `render.gi_intensity` / `render.gi_ambient`: they write `GiVolume`.
 sf_audio.workspace = true
 sf_effects.workspace = true
+sf_cloth.workspace = true
 sf_fx.workspace = true
 sf_gi_bevy.workspace = true
+sf_heat.workspace = true
+sf_wildlife.workspace = true
+sf_lamp_place_bevy.workspace = true
 sf_lod_bevy.workspace = true
 sf_physics_bevy = { workspace = true }
+# perf/tunables.rs CATALOG: `magic.world.*`.
+sf_reactions_bevy.workspace = true
 sf_records.workspace = true
 # perf/tunables.rs CATALOG: the rockgen boulder, material and LOD lists.
 sf_rockgen.workspace = true
@@ -117,6 +126,7 @@ sf_bigworld.workspace = true
 sf_groundcover.workspace = true
 sf_groundcover_bevy.workspace = true
 # perf/tunables.rs CATALOG: the AI perception, executor, light, noise and wander tunables; crime stealth.
+sf_people_bevy.workspace = true
 mw_walkers_bevy.workspace = true
 sf_ai_bevy.workspace = true
 sf_crime_bevy.workspace = true
@@ -136,6 +146,8 @@ sf_stats_bevy.workspace = true
 sf_surface_bevy.workspace = true
 sf_terrain_bevy.workspace = true
 sf_weather_bevy.workspace = true
+# Its tunables, for the catalog.
+sf_weathermap_bevy.workspace = true
 sf_world.workspace = true
 sf_world_bevy.workspace = true
 tes3 = { workspace = true, features = ["esp"] }
@@ -146,8 +158,6 @@ workspace-hack.workspace = true
 mw_boot_bevy.workspace = true
 # The shipped records, for tests.
 mw_base.workspace = true
-# The screen stack a menu is open on, for tests.
-sf_ui_bevy.workspace = true
 
 [lints]
 workspace = true

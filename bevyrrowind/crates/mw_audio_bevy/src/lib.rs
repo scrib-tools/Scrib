@@ -30,6 +30,7 @@
 //! - Boots: an NPC's footsteps follow the boots it wears (`mw_actors` auto-equip, weight class).
 
 mod clip_sounds;
+mod cue_records;
 mod impacts;
 mod music;
 mod script_sound;
@@ -96,6 +97,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Arc<Vfs>) {
     // The volume sliders of the options screen (`sf_ui` audio page) feed the mixer live.
     let files = Some(sf_vfs::SharedVfs::new(Arc::clone(vfs)));
     app.add_plugins((SfAudioPlugin { bank: sounds.bank, playback: true, vfs: files }, sf_audio_bevy::settings::SettingsAudioPlugin))
+        // What a shot sounds like: `sf.audio.flight`, sent along by whoever launches it (`mw_rpg_bevy::shot`).
+        .add_plugins(sf_audio_bevy::flight::FlightAudioPlugin)
         .insert_resource(AudioCues(sounds.cues))
         .insert_resource(MwAudio { doors: sounds.doors, footsteps: sounds.footsteps })
         .add_message::<sf_interaction_bevy::UseApproved>()
@@ -116,6 +119,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Arc<Vfs>) {
                 .before(sf_audio_bevy::AudioSystems),
         );
     if let Some(db) = &db {
+        cue_records::add(app, db);
         impacts::add(app, db);
         music::add(app, db, vfs);
         script_sound::add(app, db, vfs);

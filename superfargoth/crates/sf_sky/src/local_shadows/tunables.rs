@@ -57,5 +57,12 @@ pub const QUEUE_FLOOR: Def<f32> = def!(float "shadow.lamp.queue_floor" = 0.02)
     .source(Source::Guess)
     .group(Group::Shadows);
 
+/// `shadow.lamp.mover_redraw.enabled`: off, what moves near a lamp that stands still is drawn into its shadow once and
+/// stays there as it was ([`super::LocalShadows::hold_movers`]). To measure what the redraw costs, not a look.
+pub const MOVER_REDRAW: Def<bool> = def!(bool "shadow.lamp.mover_redraw.enabled" = true)
+    .help("Lamp shadows follow what moves, redrawn every frame; off: the shadow of a mover stays as first drawn until it leaves that side of the lamp (to measure the redraw)")
+    .source(Source::Owner("2026-11-23"))
+    .group(Group::Shadows);
+
 /// Every def above, for registration.
-pub const TUNABLES: &[&dyn AnyDef] = &[&V2, &DRAWS_PER_FRAME, &STATIC_FACES_PER_FRAME, &FIT_FILL, &FIT_HYSTERESIS, &QUEUE_FLOOR];
+pub const TUNABLES: &[&dyn AnyDef] = &[&V2, &DRAWS_PER_FRAME, &STATIC_FACES_PER_FRAME, &FIT_FILL, &FIT_HYSTERESIS, &QUEUE_FLOOR, &MOVER_REDRAW];

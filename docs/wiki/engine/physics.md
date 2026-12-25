@@ -43,7 +43,13 @@ layer meets no static). Proxies: `proxies.rs`. Carry: `carry.rs`.
 **Collision from NIF** (`mw_bake/src/collision.rs:1-30`, `collision.cook`): OpenMW `bulletnifloader.cpp` rules (commit
 4e718b50): skinned models none; `NC` markers; non-empty `RootCollisionNode` subtree; models `mesh.cook` skips and
 markers use the rest-pose geometry; everything else all NIF triangles (not the render LOD). `.glb` derives from LOD0.
-`StaticProbe` reads the products. Generated library rocks (`rockgen/<class>/<index>`) have no cook: the game's shape
+`StaticProbe` reads the products. Beside each mesh lies `collision.surface` (`sf_controller/src/surface_sheet.rs` `SurfaceSheet`): its textures'
+file stems and one place in them per triangle, after weld and dedupe; a mod's `.sfcol` takes a `.sfsheet`, else it is unnamed where the counts differ. The bake
+prints the unnamed triangles by origin (`mw_bake/src/collision.rs` `report`). In play the
+shape source gives each name its surface word (`mw_walkers_bevy/src/texture_surfaces.rs`, records `sf.surface.texture`,
+`sf_controller/src/surface_table.rs` `SurfaceTable`): one shared number per texture name, which a cast or a contact reads through
+`TriangleSurfaces` and a saved file rewrites, so no shape is rebuilt. No sheet, a damaged or an unfitting one: all `default`; so are
+`support.cook` meshes, rocks and capsule casts. Generated library rocks (`rockgen/<class>/<index>`) have no cook: the game's shape
 source answers them with the variant's convex hull (`mw_walkers_bevy/src/physics_rocks.rs`, RG-P5b). A scaled static
 uses a scaled copy of its model's mesh (`MeshShape`, `sf_physics/src/shape.rs`), built off-thread and cached while a
 body holds it: `PhysicsWorld::remove` releases it (`release_scale`), so the cache is bounded by the live bodies.
@@ -85,6 +91,14 @@ squares, 8 m each way (`mw_delirium/src/sim.rs` `FLOOR_HALF_M`; 50 m cost 5.7 ms
 `mw_delirium_bevy/src/ground.rs`, core `mw_delirium/src/ground.rs`) adopts a collision world built off the frame from the static
 triangles around its pelvis (`PhysicsWorld::static_triangles`, `sf_physics/src/near.rs`: fixed `Layer::WORLD` bodies in a box, 3 m
 each way and up/down), asked again once the pelvis is half a patch away; on it a takeover's floor is the ground under the pelvis.
+
+**Riders:** an item can ride another placement, body and drawn (`sf_physics/src/ride.rs` `PhysicsWorld::ride`; streaming and
+save: `sf_physics_bevy/src/rides.rs`). To put one in: `PhysicsStreaming::ride_on(physics, overlay, worldspace, body, pose)` gives
+the `Ride`; write it as the item's `physics.rides` blob before it loads. Held, on `DEBRIS`, no contacts, seen by queries; written
+only when its host moves (`PhysicsWorld::rides_moved` counts). Host not loaded: it waits; host gone or hidden: it falls and the word
+goes; grabbed or given an impulse: it rides no more. `GroundHit::struck` names the body a cast hit also when that never moves
+(`body` only one that can). For an item that comes later than the hit: `host_of` at the hit, `RideHost::ride` when its pose is known
+(shots: `sf_shots_bevy/src/stick.rs`, `combat.ranged.stick.movers.enabled`, off).
 
 ## Bevy features used
 

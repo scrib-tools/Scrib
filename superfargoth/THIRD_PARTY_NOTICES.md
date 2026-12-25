@@ -494,6 +494,12 @@ SOFTWARE.
 - Licence: MIT OR Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0).
 - Adapted into: `crates/sf_weather/src/bolt.rs`, with the changes its module docs list.
 
+## bevy_elements (heat haze)
+
+- Source: https://github.com/bevy-coven/bevy_elements, commit `2502eac` (0.8.1), `src/heat_haze/{mod,gpu}.rs`, `src/heat_haze/haze.wesl`, `src/noise.wesl` (`pcg3d`, `lattice_gradient`, `perlin3`).
+- Licence: MIT OR Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+- Adapted into: `crates/sf_heat/src/choose.rs` and `crates/sf_heat_bevy/src/{gather,pass}.rs`, `src/shaders/haze.wesl`, with the changes the docs of `sf_heat` and the head of the shader list.
+
 ## Sierra Water (soft waterline, river ripples, river current)
 
 - Source: https://git.patch.gg/rehan/sierra-water.git, commit `f154e614c21097bb628c3a3f6ab4616e44db8ed8`, `src/waterline.js` (`glassLine`), `src/water.js` (`flowGain`, `shadeRiver`), `src/hydro.js` (`updateConveyance`, `solve`).
@@ -659,3 +665,80 @@ SOFTWARE.
   `base/framework/ui/fonts/fallback/DejaVuSans.ttf`: the font asked for signs a theme's font lacks (`crates/sf_ui_bevy/src/font_fallback.rs`).
 - Licence: the Bitstream Vera and Arev font licences (free to use, copy, embed and sell as part of a larger package, not by
   itself); DejaVu's own changes are in the public domain. Full text: `base/framework/ui/fonts/DejaVuSans-LICENSE.txt`.
+
+## Hookshot (the mods page's rules)
+
+- Source: Hookshot (https://github.com/ItsNotRexed/hookshot), commit `38b90df`, `builder/HookshotBuilder/ModList.cs`. Its rules for order,
+  switches, clashes, new mods and copying a mod in, written anew in Rust over our manifests and profiles: `crates/sf_mods/src/list.rs`.
+- Licence: GPL-3.0-or-later, as this repository.
+
+## bevy_framegen, sp-fidelity, AMD FidelityFX SDK (temporal upscaler)
+
+- Sources: `bevy_framegen` 0.1.2 (crates.io; `src/fsr/`, `tests/fsr.rs`), whose backend comes from `sp-fidelity-wgpu` 0.3.3
+  (https://github.com/stevepryde/sp-fidelity), a port of AMD's FidelityFX SDK 1.1.4 (FSR 3.1.4).
+- Licence: MIT, all three.
+- Ported into: `crates/sf_upscale/src/backend.rs`, `fsr.rs`, `fsr_tests.rs`, with the changes listed in each file's header; the input copy
+  (`src/inputs.wgsl`) and the wait before a rebuild (`src/camera.rs`) into `crates/sf_upscale_bevy/src/`. The shaders
+  and AMD's host code are the unmodified crate `sp-fidelity` 0.3.3, compiled into the game: its notices are here too.
+
+```text
+MIT License
+
+Copyright (c) 2026 vanlueckn
+Copyright (c) 2026 Steve Pryde
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+```text
+This file is part of the FidelityFX SDK.
+
+Copyright (C) 2024 Advanced Micro Devices, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files(the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions :
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+## GNM (Google) face points
+
+`superfargoth/base/framework/records/human.ron` holds 24 of the 68 face points (vertex numbers and weights) of
+[google/GNM](https://github.com/google/GNM), `gnm/shape/data/landmarks/head_sparse_68.txt`, commit
+`69a73d4e70c0daacdb2af9e71cc8e52260868781`, rewritten as records. Copyright Google LLC, Apache License 2.0
+(<https://www.apache.org/licenses/LICENSE-2.0>). The model itself is not in this repository.
+
+## Renzora engine (sun glare)
+
+- Source: https://github.com/renzora/engine, commit `b16ad202f`, `crates/renzora_atmosphere/src/glare.{rs,wesl}`.
+- Licence: MIT OR Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0); Copyright (c) 2025 Nixi Studios.
+- Adapted into: `crates/sf_sky_bevy/src/sun_glare.rs`, `src/shaders/sun_glare.wesl`, with the changes the head of the shader lists.

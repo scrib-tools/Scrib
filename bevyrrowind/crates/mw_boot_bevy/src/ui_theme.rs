@@ -111,6 +111,7 @@ pub fn source(ini: Option<&MorrowindIni>) -> MemSource {
     MemSource::new("builtin:mw_ui_theme")
         .with(STYLESHEET, sheet)
         .with(crate::ui_frames::FRAMES_CSS, "/* Menu frames: generated at start (mw_boot_bevy::ui_frames). */\n")
+        .with(crate::ui_frames::GOLDEN_CSS, "/* Menu frames: generated at start (mw_boot_bevy::ui_frames). */\n")
         .with(FONT, include_bytes!("../ui/morrowind/fonts/MysticCards.ttf").as_slice())
         .with(FONT_LICENSE, include_str!("../ui/morrowind/fonts/MysticCardsFontLicense.txt"))
 }
@@ -243,7 +244,7 @@ mod tests {
         let dead = sheet.find(".sf-button.disabled {").expect("a rule for dead rows");
         assert!(!sheet[dead + 1..].contains("\n.sf-button"), "a later button rule wins over it");
         let opaque = sheet.split('}').find(|r| r.contains(".sf-dialogue-submenu-panel")).expect("the opaque popups");
-        for question in [".sf-main-menu-confirm", ".sf-options-confirm", ".sf-pause-confirm", ".sf-saveload-confirm", ".sf-service-confirm"] {
+        for question in [".sf-question", ".sf-main-menu-confirm", ".sf-options-confirm", ".sf-pause-confirm", ".sf-saveload-confirm", ".sf-service-confirm"] {
             assert!(opaque.contains(question), "{question} shows the rows behind it");
         }
         assert!(opaque.contains("background-color: rgb(0, 0, 0)"));

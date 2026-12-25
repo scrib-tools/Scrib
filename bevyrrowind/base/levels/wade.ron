@@ -1,0 +1,45 @@
+// Wading (superfargoth docs/specs/particles.md "Who asks"; check WA-48; controls wade.kit.ron). One still pool, its surface at y 0, over
+// terraces side by side, each 6 m wide and 30 m long from north to south, so that one can run in one depth: ankle (0.1 m), shin (0.3 m), knee
+// (0.5 m), hip (0.9 m), chest (1.3 m). No step is higher than 0.45 m, so one walks from the dry deck in the west down to the chest. Two people go to
+// and fro: one walks in the shin water, one runs in the ankle water.
+// Meters, y up, x east, z south; `at` = footprint center at the bottom; yaw -90 faces east.
+// The scene names no camera: it starts as the player on the deck.
+(
+    name: "wade",
+    description: "Wading: a still pool over terraces from ankle to chest depth, one person who walks and one who runs through it",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    player_view: Some(ThirdPerson),
+    cameras: [
+        // The player starts under this camera.
+        (name: "start", eye: (-3.0, 1.9, 10.0), target: (8.0, 0.4, 10.0)),
+        (name: "ankle", eye: (0.5, 0.9, 6.0), target: (3.0, 0.1, 0.0)),
+        (name: "shin", eye: (6.5, 0.9, 6.0), target: (9.0, 0.1, 0.0)),
+        (name: "overview", eye: (-8.0, 9.0, 18.0), target: (12.0, 0.0, 0.0)),
+    ],
+    spawns: [
+        (name: "start", at: (-3.0, 0.2, 10.0), yaw: -90.0),
+        (name: "runner", at: (3.0, -0.1, 10.0)),
+        (name: "walker", at: (9.0, -0.3, 10.0)),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (50.0, 40.0)), at: (10.0, -2.0, 0.0), material: Floor),
+        (name: "deck", shape: Box(size: (10.0, 2.2, 30.0)), at: (-5.0, -2.0, 0.0), material: Grey),
+        (name: "ankle", shape: Box(size: (6.0, 1.9, 30.0)), at: (3.0, -2.0, 0.0), material: Green),
+        (name: "shin", shape: Box(size: (6.0, 1.7, 30.0)), at: (9.0, -2.0, 0.0), material: Blue),
+        (name: "knee", shape: Box(size: (6.0, 1.5, 30.0)), at: (15.0, -2.0, 0.0), material: Yellow),
+        (name: "hip", shape: Box(size: (6.0, 1.1, 30.0)), at: (21.0, -2.0, 0.0), material: Orange),
+        (name: "chest", shape: Box(size: (6.0, 0.7, 30.0)), at: (27.0, -2.0, 0.0), material: Red),
+        (name: "wall_n", shape: Box(size: (40.0, 3.5, 0.5)), at: (10.0, -2.0, -15.25), material: Grey),
+        (name: "wall_s", shape: Box(size: (40.0, 3.5, 0.5)), at: (10.0, -2.0, 15.25), material: Grey),
+        (name: "wall_e", shape: Box(size: (0.5, 3.5, 30.0)), at: (30.25, -2.0, 0.0), material: Grey),
+        (name: "wall_w", shape: Box(size: (0.5, 3.5, 30.0)), at: (-10.25, -2.0, 0.0), material: Grey),
+    ],
+    actors: [
+        (id: "fargoth", spawn: "walker",
+         path: Some((points: [(9.0, -0.3, 10.0), (9.0, -0.3, -10.0)], mode: PingPong, speed: 1.4, wait: 1.5))),
+        (id: "elone", spawn: "runner",
+         path: Some((points: [(3.0, -0.1, 10.0), (3.0, -0.1, -10.0)], mode: PingPong, speed: 4.0, run: true, wait: 1.0))),
+    ],
+    water: Some((level: 0.0)),
+)

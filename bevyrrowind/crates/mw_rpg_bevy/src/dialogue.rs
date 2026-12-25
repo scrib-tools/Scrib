@@ -40,21 +40,24 @@ use sf_interaction_bevy::{ActivationSystems, UseApproved};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{
     ActorKey, CharacterRpg, ConversationCtx, DialogueOutput, DialogueSession,
-    HeardLine, Holder, JournalEntry, PlayerId, RpgCommand, RpgEvent, SessionState, TopicKind, WorldRpg,
+    Holder, JournalEntry, PlayerId, RpgCommand, RpgEvent, SessionState, WorldRpg,
 };
 use sf_rpg::service::{ServiceEvent, ServiceSessions, WorldServices};
-use sf_rpg::talk::{TalkCause, TalkClosed};
+use sf_rpg::talk::TalkCause;
 use sf_rpg_ui::{DialogueRequest, DialogueView, JournalLabels, JournalSeen};
 use sf_script_bevy::{PLAYER, ScriptPlacements};
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, def};
 use sf_ui::Layer;
 use sf_ui_bevy::{
     MessageBoxConfig, MessageBoxes, ScreenStackRes, SfUiPlugin, UiRegistryRes,
-    UiScreenRoot, UiTextPlugin,
+    UiTextPlugin,
 };
+#[cfg(test)]
+use sf_ui_screens::DialogueRequestEvent;
 use sf_ui_screens::{
-    DialogueRequestEvent, DialogueScreen, JournalSeenChanged, JournalSource,
+    JournalSeenChanged, JournalSource,
     JournalUiPlugin, QuestLinePlugin, ScreenSystems, SfScreensPlugin,
+    talk_host::{Conversation, DIALOGUE_SCREEN, OpenTalk, TalkEnd, TalkWindow},
 };
 use tes3::esp::{FilterComparison, FilterFunction, FilterType, FilterValue, GlobalValue, GlobalVariable, Npc, Script};
 use sf_world::PlacementId;
@@ -147,6 +150,7 @@ pub mod spellmaking_screen;
 mod sheet_change_tests;
 #[cfg(test)]
 mod standing_tests;
+mod talk_camera;
 pub mod talk_requests;
 pub mod trade_screen;
 mod travel;
@@ -409,6 +413,8 @@ pub struct Rpg {
     /// AI package pushes scripts made (`MA2c2`), sent as [`ScriptAiPush`] messages by
     /// `send_ai_pushes`; the walkers stack them on the next fixed tick.
     ai_pushes: Vec<ScriptAiPush>,
+    /// What answers asked of the world outside the talk, sent as [`checks::WorldEffect`] messages.
+    world_effects: Vec<sf_rpg::rules::DialogueEffect>,
     /// Fights scripts started and stopped, in call order, sent as [`ScriptFight`] messages by `send_ai_pushes`.
     fights: Vec<ScriptFight>,
     /// Whom and what scripts hid or showed, for their bodies in the loaded cells ([`crate::hidden`]).
@@ -882,6 +888,7 @@ impl Rpg {
             stat_commands: Vec::new(),
             paid_spells: Vec::new(),
             ai_pushes: Vec::new(),
+            world_effects: Vec::new(),
             fights: Vec::new(),
             toggled: Vec::new(),
             new_game_toggles: Vec::new(),
@@ -1285,12 +1292,7 @@ impl Rpg {
                     DialogueOutput::Learned(t) if rules.speaker_answers(&ctx, t) => {
                         commands.push(RpgCommand::AddTopic(t.clone()));
                     }
-                    DialogueOutput::Line { topic, response, text }
-                        if dlg.db.topic(topic).is_some_and(|t| t.kind == TopicKind::Conversation) =>
-                    {
-                        let line = HeardLine { source: response.clone(), speaker: v.c.actors[&ctx.speaker].facts.name.clone(), text: text.clone() };
-                        commands.push(RpgCommand::HearLine { topic: topic.clone(), line });
-                    }
+                    DialogueOutput::Line { .. } => commands.extend(o.heard(&dlg.db, &v.c.actors[&ctx.speaker].facts.name)),
                     DialogueOutput::RunResult { topic, response } => {
                         let Some(info) = dlg.info(response) else { continue };
                         let call = ResultCall { ctx: &ctx, topic, response, script: &info.script_text };
@@ -1556,12 +1558,13 @@ impl Rpg {
 #[derive(Component)]
 pub struct Talkable;
 
-/// The open conversation, its screen and why it was opened (sent back in [`TalkClosed`]).
-#[derive(Resource)]
-struct ActiveTalk {
-    talk: Talk,
-    screen: Entity,
-    cause: TalkCause,
+/// The open conversation, its screen and why it was opened (sent back in [`sf_rpg::talk::TalkClosed`]).
+type ActiveTalk = OpenTalk<Talk>;
+
+impl Conversation for Talk {
+    fn session(&self) -> &DialogueSession {
+        &self.session
+    }
 }
 
 /// Whether the open talk is with `actor`.
@@ -1651,6 +1654,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     script_uses::add(app);
     in_combat::add(app);
     talk_requests::add(app);
+    talk_camera::add(app);
     crate::hidden::add(app);
     look::add(app);
     journal_open::add(app);
@@ -1664,6 +1668,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
         .add_message::<GoodsSold>()
         .add_message::<ScriptAiPush>()
         .add_message::<ScriptFight>()
+        .add_message::<checks::WorldEffect>()
         .add_message::<CharacterDied>()
         .insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()))
         .insert_resource(rpg)
@@ -1694,7 +1699,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
                 (questions::take_answers, show_events.in_set(ScriptSaysSent), questions::show).chain(),
                 send_stat_commands,
                 services::teach_spells,
-                send_ai_pushes,
+                (send_ai_pushes, checks::send_world_effects).chain(),
                 services::relist_services,
                 services::send_service_events,
                 services::advance_sky,
@@ -1987,7 +1992,7 @@ fn talk_on_activate(
 }
 
 /// Opens the dialogue window on `speaker` for `cause`. `false`: no conversation (an unknown
-/// speaker); otherwise its [`TalkClosed`] follows when it ends (at once if the window could not go
+/// speaker); otherwise its [`sf_rpg::talk::TalkClosed`] follows when it ends (at once if the window could not go
 /// on the stack: `end_closed_talk` settles it on the next pass).
 fn open_dialogue(
     commands: &mut Commands,
@@ -2000,9 +2005,8 @@ fn open_dialogue(
 ) -> bool {
     let Some((talk, view)) = rpg.open(speaker, sheets) else { return false };
     info!("dialogue: talking to {} ({cause:?})", rpg.actor_name(talk.speaker).unwrap_or("?"));
-    let screen = commands.spawn((UiScreenRoot("dialogue".into()), DialogueScreen::new(view))).id();
-    commands.insert_resource(ActiveTalk { talk, screen, cause });
-    if let Err(e) = stack.0.push(&registry.0, "dialogue") {
+    ActiveTalk::show(commands, talk, view, cause);
+    if let Err(e) = stack.0.push(&registry.0, DIALOGUE_SCREEN) {
         warn!("dialogue: {e:?}");
     }
     true
@@ -2060,87 +2064,61 @@ fn keep_journal_seen(mut changes: MessageReader<JournalSeenChanged>, mut store: 
 /// [`Rpg::pick_option`]), then the passives and option rows ([`Rpg::options_tick`]); a closed
 /// conversation closes its window. The fixed tick (`StatTick`, 0 without the stats plugin)
 /// seeds persuasion rolls.
-#[allow(clippy::too_many_arguments)]
 fn host_dialogue(
-    mut requests: MessageReader<DialogueRequestEvent>,
+    mut window: TalkWindow<Talk>,
     mut rpg: ResMut<Rpg>,
-    active: Option<ResMut<ActiveTalk>>,
-    mut screens: Query<&mut DialogueScreen>,
     sheets: DialogueSheets,
-    mut stack: ResMut<ScreenStackRes>,
     tick: Option<Res<StatTick>>,
     mut options: checks::OptionHost,
 ) {
-    let Some(mut active) = active else {
-        requests.clear();
-        return;
-    };
     let tick = tick.map_or(0, |t| t.0);
-    let screen = active.screen;
-    let Ok(mut window) = screens.get_mut(screen) else { return };
-    if active.talk.sheets_sent.is_some_and(|sent| sent != tick) {
-        active.talk.sheets_sent = None;
-        rpg.refresh_view(&active.talk, &mut window.view, &sheets);
-    }
     let now = options.tick.as_deref().copied().unwrap_or_default();
-    let settings = options.settings.as_deref().copied().unwrap_or_default();
-    for event in requests.read() {
-        if event.screen != screen {
-            continue;
+    let settings = options.settings();
+    window.answer(|mut active, mut window, requests| {
+        if active.talk.sheets_sent.is_some_and(|sent| sent != tick) {
+            active.talk.sheets_sent = None;
+            rpg.refresh_view(&active.talk, &mut window.view, &sheets);
         }
-        match (&event.request, options.mem.as_deref_mut()) {
-            (DialogueRequest::PickOption(value), Some(mem)) => {
-                if let Err(e) = rpg.pick_option(&mut active.talk, &mut window.view, *value, mem, now, &settings, &sheets) {
-                    warn!("dialogue: option {value} refused: {e}");
+        for request in requests {
+            match (request, options.mem.as_deref_mut()) {
+                (DialogueRequest::PickOption(value), Some(mem)) => {
+                    if let Err(e) = rpg.pick_option(&mut active.talk, &mut window.view, *value, mem, now, &settings, &sheets) {
+                        warn!("dialogue: option {value} refused: {e}");
+                    }
                 }
+                (request, _) => rpg.request_at(&mut active.talk, &mut window.view, request, &sheets, u64::from(tick)),
             }
-            (request, _) => rpg.request_at(&mut active.talk, &mut window.view, request, &sheets, u64::from(tick)),
         }
-    }
-    if let Some(mem) = options.mem.as_deref_mut()
-        && *active.talk.session.state() != SessionState::Ended
-    {
-        rpg.options_tick(&mut active.talk, &mut window.view, mem, now, &settings, &sheets);
-    }
-    // The Persuasion odds follow the sheet as the option rows do (BG-130).
-    if *active.talk.session.state() != SessionState::Ended {
-        rpg.refresh_actions(&active.talk, &mut window.view, &sheets);
-    }
-    if window.view.is_closed() {
-        stack.0.close("dialogue");
-    }
+        if *active.talk.session.state() == SessionState::Ended {
+            return;
+        }
+        if let Some(mem) = options.mem.as_deref_mut() {
+            rpg.options_tick(&mut active.talk, &mut window.view, mem, now, &settings, &sheets);
+        }
+        // The Persuasion odds follow the sheet as the option rows do (BG-130).
+        if *active.talk.session.state() != SessionState::Ended {
+            rpg.refresh_actions(&active.talk, &mut window.view, &sheets);
+        }
+    });
 }
 
 /// The conversation ends with its window, settled as goodbye settles it ([`Rpg::end_talk`];
-/// Back closes it without one): once `dialogue` is off the stack, whenever in the frame it was
-/// closed (a close after this system is settled on the next frame's pass). Keyed on the stack,
-/// not on the window's root, which the router despawns in `PostUpdate` (`sf_ui_bevy`
-/// `despawn_closed_roots`); `ActiveTalk` goes, so it settles once. Tells whoever opened it
-/// ([`TalkClosed`] with its cause, when the app registers the message: `talk_requests::add`).
+/// Back closes it without one), once, whoever closed it ([`TalkEnd::settle`]). Tells whoever opened it
+/// ([`sf_rpg::talk::TalkClosed`] with its cause, when the app registers the message: `talk_requests::add`).
 fn end_closed_talk(
-    mut commands: Commands,
-    stack: Res<ScreenStackRes>,
-    active: Option<ResMut<ActiveTalk>>,
+    mut ending: TalkEnd<Talk>,
     mut rpg: ResMut<Rpg>,
     sheets: DialogueSheets,
-    closed: Option<ResMut<Messages<TalkClosed>>>,
 ) {
-    let Some(mut active) = active else { return };
-    if stack.0.is_open("dialogue") {
-        return;
-    }
-    rpg.end_talk(&mut active.talk, &sheets);
-    rpg.talk_closed(&active.talk);
-    if active.cause == TalkCause::Arrest {
-        rpg.content.alarmed.remove(&active.talk.speaker);
-    }
-    if let Some(mut closed) = closed {
-        let player = active.talk.session.ctx().player;
-        closed.write(TalkClosed { speaker: active.talk.speaker, player, cause: active.cause, opened: true });
-    }
-    commands.remove_resource::<ActiveTalk>();
-    // A script that asks until the talk changes something asked during it too. If it still wants a talk, it asks again.
-    rpg.script_uses.greetings.retain(|who| *who != active.talk.speaker);
+    ending.settle(|active| {
+        rpg.end_talk(&mut active.talk, &sheets);
+        rpg.talk_closed(&active.talk);
+        if active.cause == TalkCause::Arrest {
+            rpg.content.alarmed.remove(&active.talk.speaker);
+        }
+        // A script that asks until the talk changes something asked during it too. If it still wants a talk, it asks again.
+        rpg.script_uses.greetings.retain(|who| *who != active.talk.speaker);
+    });
 }
 
 /// Test apps: the framework's router (`SfUiPlugin`, as [`add`] adds it), which despawns closed
@@ -2275,7 +2253,7 @@ fn show_events(
     let added = rpg.take_journal_added();
     notices.journal(&rpg, &added);
     for event in rpg.take_events() {
-        let Some(event) = audio.send(event, &mut notices.toasts) else { continue };
+        let Some(event) = audio.send(event, &mut |line| notices.spoken(line)) else { continue };
         match event {
             ResultEffect::MessageBox { text, buttons, .. } if buttons.is_empty() => {
                 notices.say(&rpg, keys.expand(&text));

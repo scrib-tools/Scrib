@@ -63,6 +63,8 @@ sf_tunables.workspace = true
 sf_tunables_bevy.workspace = true
 # `GameView`: the camera that shows the game, next to off-screen ones.
 sf_view_bevy.workspace = true
+# FSR 3.1 on a camera (`Upscaling::Fsr`).
+sf_upscale_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]

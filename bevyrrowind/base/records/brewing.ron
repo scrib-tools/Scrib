@@ -2,6 +2,9 @@
 // the same name, weight, value and effects; one more look is one more line. `made` and `failed` are sounds of the game's
 // data. The six looks are the ones OpenMW picks from (ca5e2576 apps/openmw/mwmechanics/alchemy.cpp 316-325).
 [
+  // How ingredients go in (`sf.craft.way`; crafting.md): four places, two at least, none twice. No `otherwise`: the potion
+  // is worked out by Morrowind's formulas.
+  define(kind: "sf.craft.way", id: "mw.alchemy", value: (label: "alchemy-title", places: 4, least: 2, twins: false)),
   define(kind: "mw.brewing", id: "potion", value: (
     looks: [
       (mesh: "m\\misc_potion_standard_01.nif", icon: "m\\tx_potion_standard_01.dds"),

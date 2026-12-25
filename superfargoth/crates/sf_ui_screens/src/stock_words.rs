@@ -1,5 +1,5 @@
 //! Which Fluent message says each fixed word of the stock screens: one table per label struct ([`ScreenLabels`],
-//! [`ServiceLabels`], [`LegendLabels`], [`SetupLabels`]). [`localize`] fills them from [`UiLocalizer`] whenever it changes; a message no mod ships leaves
+//! [`ServiceLabels`], [`LegendLabels`], [`SetupLabels`], [`StartLabels`]). [`localize`] fills them from [`UiLocalizer`] whenever it changes; a message no mod ships leaves
 //! the word as it is (at first the English of the struct's `Default`).
 //!
 //! One more word: a field with its English, its row here, its line in the game's `.ftl`. A field without a row does not
@@ -14,6 +14,7 @@ use sf_ui_bevy::UiLocalizer;
 use crate::labels::ScreenLabels;
 use crate::legend::LegendLabels;
 use crate::setup_labels::SetupLabels;
+use crate::start_labels::StartLabels;
 use crate::trade::ServiceLabels;
 
 macro_rules! stock_words {
@@ -50,6 +51,8 @@ stock_words!(ScreenLabels {
     all: "journal-quests-all",
     track: "journal-track",
     untrack: "journal-untrack",
+    journal_empty: "journal-empty",
+    journal_none: "journal-none",
     tracked: "journal-tracked",
     prev: "book-prev",
     next: "book-next",
@@ -61,8 +64,10 @@ stock_words!(ScreenLabels {
     cancel: "keybinds-cancel",
     reset: "keybinds-reset",
     reset_all: "keybinds-reset-all",
+    confirm_reset_all: "keybinds-confirm-reset-all",
     hold: "keybinds-hold",
     toggle: "keybinds-toggle",
+    needed: "keybinds-needed",
     unbound: "keybinds-unbound",
     kbm: "keybinds-kbm",
     gamepad: "keybinds-gamepad",
@@ -87,7 +92,15 @@ stock_words!(ScreenLabels {
     take_all_owned: "container-take-all-owned",
     container_owned: "container-owned",
     take_count: "container-take-count",
+    count_split: "count-split",
+    count_drop: "count-drop",
+    count_take: "count-take",
+    count_put: "count-put",
+    count_of: "count-of",
     inventory: "container-inventory",
+    verb_take: "container-verb-take",
+    verb_put: "container-verb-put",
+    container_other_side: "container-other-side",
     save_title: "saveload-save-title",
     load_title: "saveload-load-title",
     save: "saveload-save",
@@ -107,9 +120,6 @@ stock_words!(ScreenLabels {
     pause_magic: "pause-magic",
     pause_journal: "pause-journal",
     pause_rest: "pause-rest",
-    pause_hud_layout: "pause-hud-layout",
-    pause_stuck: "pause-stuck",
-    confirm_stuck: "pause-confirm-stuck",
     pause_save: "pause-save",
     pause_load: "pause-load",
     options: "pause-options",
@@ -143,6 +153,7 @@ stock_words!(LegendLabels {
     next: "legend-next",
     zoom_in: "legend-zoom-in",
     zoom_out: "legend-zoom-out",
+    find_me: "legend-find-me",
     less: "legend-less",
     more: "legend-more",
     clear: "legend-clear",
@@ -154,22 +165,20 @@ stock_words!(LegendLabels {
 
 // `texts` are the host's, by the label keys its rows carry.
 stock_words!(ServiceLabels, not texts {
-    item: "service-item",
-    count: "service-count",
+    trade_title: "trade-title",
     price: "service-price",
     buying: "trade-buying",
     selling: "trade-selling",
+    nothing_chosen: "trade-nothing-chosen",
+    several: "trade-several",
     not_traded: "trade-not-traded",
     all_staged: "trade-all-staged",
-    buy_total: "trade-buy-total",
-    sell_total: "trade-sell-total",
     your_gold: "service-your-gold",
-    merchant_gold: "trade-merchant-gold",
+    purse: "trade-purse",
     unlimited: "trade-unlimited",
     you_pay: "trade-you-pay",
     you_receive: "trade-you-receive",
     even: "trade-even",
-    after: "trade-gold-after",
     reset_offer: "trade-reset",
     accept: "trade-accept",
     cancel: "service-cancel",
@@ -183,6 +192,11 @@ stock_words!(ServiceLabels, not texts {
     bought: "service-bought",
     too_expensive: "service-too-expensive",
     hours: "service-hours",
+    travel_time: "service-travel-time",
+    level: "service-level",
+    level_change: "service-level-change",
+    condition: "service-condition",
+    gold_left: "service-gold-left",
     no_entries: "service-empty",
     close: "service-close",
 });
@@ -243,6 +257,69 @@ stock_words!(SetupLabels {
     quit: "setup-quit",
 });
 
+stock_words!(StartLabels {
+    play: "start-play",
+    prepare: "start-prepare",
+    cancel: "start-cancel",
+    details: "start-details",
+    quit: "start-quit",
+    again: "start-again",
+    retry: "start-retry",
+    leave: "start-leave",
+    take_back: "start-take-back",
+    other_folder: "start-other-folder",
+    ready: "start-ready",
+    looking: "start-looking",
+    first: "start-first",
+    some_missing: "start-some-missing",
+    failed_one: "start-failed-one",
+    failed_many: "start-failed-many",
+    changed: "start-changed",
+    later: "start-later",
+    percent: "start-percent",
+    missing: "start-missing",
+    to_check: "start-to-check",
+    waiting: "start-waiting",
+    running: "start-running",
+    done: "start-done",
+    left: "start-left",
+    failed: "start-failed",
+    without: "start-without",
+    more_failures: "start-more-failures",
+    folder_lacks: "start-folder-lacks",
+    mods: "start-mods",
+    mods_note: "start-mods-note",
+    no_mods: "start-no-mods",
+    mods_changed: "start-mods-changed",
+    mods_prepare: "start-mods-prepare",
+    add_mods: "start-add-mods",
+    open_folder: "start-open-folder",
+    reload: "start-reload",
+    undo: "start-undo",
+    save: "start-save",
+    save_and_play: "start-save-and-play",
+    on: "start-on",
+    off: "start-off",
+    up: "start-up",
+    down: "start-down",
+    mod_new: "start-mod-new",
+    mod_missing: "start-mod-missing",
+    mod_needs: "start-mod-needs",
+    mod_refuses: "start-mod-refuses",
+    mod_version: "start-mod-version",
+    mod_files: "start-mod-files",
+    mod_loses: "start-mod-loses",
+    add_mods_note: "start-add-mods-note",
+    no_mod_there: "start-no-mod-there",
+    mods_there: "start-mods-there",
+    mods_unread: "start-mods-unread",
+    mods_not_saved: "start-mods-not-saved",
+    folder_shut: "start-folder-shut",
+    folder_by_hand: "start-folder-by-hand",
+    megabytes: "start-megabytes",
+    gigabytes: "start-gigabytes",
+});
+
 /// The names in braces of a label's English, which the screens fill in.
 fn holes(english: &str) -> Vec<&str> {
     english.split('{').skip(1).filter_map(|rest| rest.split_once('}')).map(|(name, _)| name).collect()
@@ -250,9 +327,10 @@ fn holes(english: &str) -> Vec<&str> {
 
 /// In `PreUpdate`, so what a host words for itself in `Update` stays.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn localize(strings: Res<UiLocalizer>, mut screens: ResMut<ScreenLabels>, mut services: ResMut<ServiceLabels>, mut legend: ResMut<LegendLabels>, mut setup: ResMut<SetupLabels>) {
+pub(crate) fn localize(strings: Res<UiLocalizer>, mut screens: ResMut<ScreenLabels>, mut services: ResMut<ServiceLabels>, mut legend: ResMut<LegendLabels>, mut setup: ResMut<SetupLabels>, mut start: ResMut<StartLabels>) {
     screens.localize(&strings.0);
     services.localize(&strings.0);
     legend.localize(&strings.0);
     setup.localize(&strings.0);
+    start.localize(&strings.0);
 }

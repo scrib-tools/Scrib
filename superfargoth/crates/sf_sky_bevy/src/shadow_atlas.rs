@@ -80,7 +80,7 @@ pub(crate) fn add(app: &mut App) {
         .init_resource::<LampShadowAtlasStats>()
         .init_resource::<PointShadowAtlasConfig>()
         .init_resource::<PointShadowAtlasFeedback>()
-        .add_systems(PostUpdate, sync_atlas_render_config.before(budget_shadows));
+        .add_systems(PostUpdate, sync_atlas_render_config.run_if(resource_changed::<LampShadowAtlas>).before(budget_shadows));
 }
 
 pub(crate) fn finish(app: &mut App) {

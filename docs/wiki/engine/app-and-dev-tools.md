@@ -13,6 +13,8 @@ a console and BRP for agents.
   (profiles, load order). Viewers: `view "<cell>"`, `character`, `scene <name>`. `clip-preview` only with feature `dev`.
 - **What the player carries and wears in a level**: `player_items` (the pack) and `player_worn` (on, each at its condition), given once by
   `mw_exterior_bevy/src/level/pack.rs`; `player_held` is only shown in the hands, until the player has something of their own there.
+- **A level that starts with a body on the ground**: its scene in `scenes.ron` names no `camera` (`SceneDef::fixed_camera`), the player drops
+  under the level's first camera; `player_view: Some(FirstPerson)` in the level file starts them in first person (`sf_level_bevy/src/view.rs`).
 - **What the player knows in a level**: `player_known` of the level file (host ids, the first readied), taught once by
   `mw_exterior_bevy/src/level/known.rs`, which also has the kit action `fill_pools` (health and magicka of everyone alive).
   What they carry: `player_items` (the pack), `player_equipped` (equipped by the game's rules) and `player_worn` (on, each at its condition), once, by `mw_exterior_bevy/src/level/pack.rs`.
@@ -34,6 +36,9 @@ a console and BRP for agents.
   `<out>/<tag>/`; `--bench` runs take `--bench-out`, `--bench-baseline`, `--bench-seconds`, `--resolution WxH`. Run the profiling build
   from the repo root. A scenario's `budgets` name one gate file per graphics preset (`sf_diag` `Scenario::load`, `gates_at`;
   `benchmarks/budget.<level>.json`). Frame sections: see frame-and-views. Counters come from `sf_diag_bevy`.
+- **Sample benchmark** (no game data): `sf_sample --bench <name>` flies `benchmarks/<name>.ron`'s way through its level, writes `sf_diag`'s
+  report and exits (`superfargoth/crates/sf_sample/src/bench.rs`); `--mod <folder>` measures a mod's; `--ab <name>=<A>,<B>` compares two values in one run, not on a
+  benchmark with a way. Spec: sample.md "Benchmark".
 - **Nightly check:** `bevyrrowind/tools/nightly_bench.mjs` benches the built profiling exe against the last good night and logs a confirmed
   loss over 0.5 ms (`frame-budget.md` section 6). Nothing starts it by itself yet.
 - **Work without a cause:** `sf_diag_bevy::still::Still` watches the systems of the main and fixed schedules (not `RunFixedMainLoop`, state transitions or the render world) in a headless app and counts those
@@ -92,8 +97,9 @@ a console and BRP for agents.
   (bevy_dev_tools) only shows the camera's prepass buffers full-screen.
 
 ## Perf panel (F3, OpenMW's F3 / UE `stat unitgraph` + `stat unit`)
-`mw_devtools_bevy/src/perf_panel.rs` (pure halves `perf_panel_model.rs` numbers + text, `perf_panel_graph.rs` history,
-columns, pixels; `bevy_ui` tree `perf_panel_ui.rs`), in every interactive run incl. release (added by `live_ab::add`).
+`sf_devpanel_bevy/src/perf_panel.rs` (pure halves `perf_panel_model.rs` numbers + text, `perf_panel_graph.rs` history,
+columns, pixels; `bevy_ui` tree `perf_panel_ui.rs`), in every interactive run incl. release (the game adds it in `live_ab::add`;
+what it hands the engine's panels, camera, scene name, controls pause, is `live_ab::host_panels`).
 F3 cycles off / compact / full (top right); console/BRP `flip perfpanel`. Numbers are means over `diag.panel.window_s`
 (1 s), rewritten every `diag.panel.refresh_s` (0.25 s); the graph is per frame, redrawn every `diag.panel.graph_refresh_s`.
 - **Compact**: frame line (mean ms/fps, median, p99, max: `Time<Real>` delta), "bound by" in its colour, the frame-time
@@ -145,7 +151,7 @@ Live A/B and console variables as above.
 
 **Tunables** (spec `superfargoth/docs/specs/tunables.md`; index: not in git, `bevyrrowind tunables --md`
 writes a current one, `--json` for tools): `view`/`scene` (so benches) take `--set name=value` (repeatable) and
-`--tunables <file.toml>` at the command-line layer (`PerfFlags`, `mw_devtools_bevy/src/perf/tunables.rs`), applied in
+`--tunables <file.toml>` at the command-line layer (`PerfFlags`, `mw_devtools_bevy/src/perf/tunables.rs`; the engine's `sf_devpanel_bevy/src/run_tunables.rs` over a game's `sf_tunables_bevy/src/catalog.rs`), applied in
 `Plugin::finish` once every plugin registered; a refused name or value logs and exits 2 before the first frame.
 Interactive runs (no `--bench`/`--screenshot`, `main.rs` `is_interactive`) also read `<user data>/tunables.toml`
 (logged); benches only the files they are passed. To find and keep values, edit the generated folder
@@ -194,6 +200,11 @@ fixed ticks, a red run once more with the same seed, exit code 1 if it is not gr
 `bevyrrowind/crates/mw_playtest_bevy/src/lib.rs`. A file travels by `Jump` (default: next to its goal in one step, by a door's
 travel, `bevyrrowind/crates/mw_playtest_bevy/src/jump.rs`) or says `travel: Walk`. A window closed before the last
 step is a red run; `--stay` leaves it open after the end. Files and verbs: `superfargoth/docs/specs/playtest.md`. Every run writes what its frames cost per step: `target/playtest/<name>-<seed>-frames.md` (`superfargoth/crates/sf_playtest/src/frames.rs`).
+
+## A level changed from the console
+With `LevelEditPlugin` (`superfargoth/crates/sf_level_edit_bevy/src/lib.rs`; the sample has it, the Morrowind game not yet) a click with the console open selects an object
+of the standing level; `level.move x y z`, `level.turn`, `level.scale`, `level.copy`, `level.delete`, `level.undo` build only that object again, with its body, and
+`level.save <name>` writes the whole as a new level file. Refused: objects with an interaction def and held ones. A navmesh is not built again.
 
 ## Known limits
 Live A/B, console and BRP exist only in interactive `view`/`scene` runs, not screenshot or bench runs. Agents judge no

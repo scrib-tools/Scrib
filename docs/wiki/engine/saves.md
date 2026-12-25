@@ -31,11 +31,11 @@ screen and Continue.
 - **A place that is gone** (a save or door into a worldspace without an index, `Streaming::is_unavailable`): `mw_saves_bevy`
   `gate_place` holds saves until streaming knows the active place, then refuses every one there, the exit save too; `mw_exterior_bevy/src/phase.rs` goes back
   to the main menu, from play at once (`place_gone`), from the loading screen after the fade, and says why (`place-gone`). A door or trip brings the player
-  back to where they stood instead (`ArrivalSpot::has_way_back`, `mw_player_bevy` `await_ground`).
+  back to where they stood instead (`ArrivalSpot::has_way_back`, `mw_player_bevy` `await_ground`); saves only wait meanwhile, so quitting then keeps an exit save.
 - **Save on quit** (`sf_save_bevy/src/leave.rs`): `LeaveRequest(FrontEnd|Desktop)` -> an `Exit` save -> `LeaveEvent::Go`
   (Desktop: `AppExit` next frame). Refused: leaves unsaved, logged. Failed: stays once, the next request leaves. Bounded by
   `save.exit_wait_s` (10 s real time). Loads are refused meanwhile. Without an exit save it still
-  waits, as long, for a save being written (an autosave without its picture) and a quick or manual one asked for before. Game: `mw_exterior_bevy/src/leave.rs` (pause menu,
+  waits, as long, for a save being written (an autosave without its picture) and a quick or manual one asked for before. Game: `sf_menu_bevy/src/leave.rs` (pause menu,
   window close; a promised save that did not happen is told in the menu; release start only).
 - **Pictures** (`sf_save_bevy/src/picture.rs`; `save.thumbnail.on`, off until the owner has seen it): optional section `sf/thumbnail`, an RGB PNG, 16:9, `save.thumbnail.width` 256, `.color_bits` 6. `start_save`
   snapshots, asks (`SavePictures`) and holds the write; `start_held` starts it with the answer, or without one: declined, no
@@ -44,8 +44,8 @@ screen and Continue.
   Here that is `mw_saves_bevy/src/capture.rs` (once a frame, both sides of `SaveSystems`) over `sf_view_picture_bevy`
   ([frame-and-views](frame-and-views.md#a-picture-of-the-view)); without a renderer there is no source. When no save `waits_for(id)` it gives up.
   A load skips the section, so it is never dormant. The list (`mw_saves_bevy/src/pictures.rs`): `read_picture` per row on the
-  IO pool (`read_section`: the file's head and that section only), kept while the screen is open; no or a bad one: the
-  empty frame; switched off, the rows have no frame (`SaveLoadModel::pictures`).
+  IO pool (`read_section`: the file's head and that section only), kept while the screen is open; no or a bad one: no
+  room is kept. Shown beside the list for the chosen save only, never enlarged; switched off, not at all (`SaveLoadModel::pictures`).
 - **Game sections** (`mw_saves_bevy/src/lib.rs:1-60`): `sf/overlay` (taken/removed placements by `PlacementId`; v2:
   each may carry a reset stamp, class + born game ms, that a cell load's `reconcile` expires; v3: the hidden ones,
   `set_disabled`, none in an older save; `sf_world/src/overlay.rs`),
@@ -65,8 +65,11 @@ screen and Continue.
   it), then `arrive` puts the saved action and mover state on it and hands back a restored physics-held move (a
   knockdown saved mid-fall gets up; BG-342). A fresh run takes the newest quicksave of any world that loads.
 - **At rest** neither the list's nor the death screen's systems run: `menu.rs` `menu_waits` (an unread `OpenSaveLoad`,
-  `SaveLoadEvent`, `VerifyDone` or `SaveDone`, the open screen, reads of a closed one), `death.rs` `death_waits` (dead, or dead a
+  `SaveLoadEvent`, `VerifyDone` or `SaveDone`, the open screen, reads of a closed one), `sf_death_bevy/src/screen.rs` `death_screen_waits` (dead, or dead a
   frame ago, the open screen, its answer). A new message or cause of theirs goes into these conditions too.
+- **Look**: `sf_ui_screens/src/saveload.rs` is a full screen (`kit.rs`): rows (place, in-game date, kind) at the left, the chosen save's
+  `SaveEntryView::facts` and the buttons at the right. `SaveMeta::character_name` comes from `PlayerIdentity` (`menu.rs` `display`; empty in
+  saves before 2026-12-25) and stands in the rows when the list holds several characters.
 - **Screens**: `mw_saves_bevy/src/menu.rs` (`OpenSaveLoad`, `LoadChosen`, `DeferLoads`) serves the pause and main
   menus, both lists in `newest_first` order, a `.bak` beside its save no row (`Folder::list`); damage behind the
   head is marked later (`checks.rs`: whole files through `sf_save::is_damaged` on the IO pool, top row first, one at a time, a verdict
@@ -82,8 +85,8 @@ Counters (with `SfDiagPlugin`): `save/snapshot_ms`, `save/encode_ms`, `save/writ
 `load/total_ms`. No `--off` part.
 
 ## Player death (D1, 2026-12-18)
-A dead player refuses every save (`SaveGate`, `sf_death_bevy`); `mw_saves_bevy::death` hosts the death screen (Load most
-recent save = `LoadRequest::latest(None)`). A door's arrival writes `Travel` (`autosave_on_arrival`), a finished rest `Rest`
+A dead player refuses every save (`SaveGate`, `sf_death_bevy`); `sf_death_bevy/src/screen.rs` opens and closes the death screen, `mw_saves_bevy::death`
+fills it (Load most recent save = `LoadRequest::latest(None)`). A door's arrival writes `Travel` (`autosave_on_arrival`), a finished rest `Rest`
 (`autosave_on_rest`, not when dead; a load drops a rest still pending). Spec `superfargoth/docs/specs/player-death.md`.
 
 ## Dead actors (2026-12-20)

@@ -272,6 +272,7 @@ pub(crate) fn sync_profile(
         stack.0.input_target().map(|s| s.layer),
         Some(Layer::Menu | Layer::Modal)
     );
+    profile.dirty |= exiting && profile.last_error.is_some(); // one more try at the end
     if !profile.dirty || (in_menus && !exiting) {
         return;
     }
@@ -281,4 +282,7 @@ pub(crate) fn sync_profile(
     // On failure the flag clears too: the next change retries, not every frame.
     profile.dirty = false;
     profile.last_error = profile.profile.save(&dir).err().map(|e| e.to_string());
+    if let Some(e) = &profile.last_error {
+        log::warn!("settings and keys not saved: {e}");
+    }
 }

@@ -1,0 +1,23 @@
+// The controls of the world that reacts to magic (scene `level-world-reacts`; test-scene-kit.md). Open the panel with Insert (pad L3+R3).
+Kit(
+  title: "The world reacts to magic",
+  sections: [
+    ( name: "World", rows: [
+      Toggle( id: "reacts", label: "Things burn, get wet and freeze (off: as before)", tunable: "magic.world.enabled" ),
+      Choice( id: "weather", label: "Weather", action: "weather", options: ["Clear", "Rain"] ),
+      Button( id: "over", label: "Everything as at the start", action: "start_over" ),
+    ]),
+    ( name: "People", rows: [
+      Button( id: "fill", label: "Fill magicka and health, theirs too", action: "fill_pools" ),
+      Toggle( id: "attacker", label: "The one on the right comes at you", tunable: "mw.combat.sparring.enabled" ),
+    ]),
+  ],
+  checks: [
+    ( id: "CB-REACTS", look_for: "X casts, the next-spell key or the magic window picks Ember, Water or Frost Dart. Light a crate and watch the row; water on a burning crate; frost on the floor, then walk over it; stand beside a fire until you burn, then step into the puddle; frost on the one who comes at you; then rain", questions: [
+      "Can you tell at a glance what burns, what is wet, what is frozen and what has burnt out?",
+      "Does the fire spread at a good pace: time to stop it, not a wait?",
+      "Is the ice slippery in a way you can play with, and clear before you step on it?",
+      "Do water, puddle and rain put a fire out as you expect?",
+    ]),
+  ],
+)

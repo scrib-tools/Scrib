@@ -110,6 +110,8 @@ const ROWS: &[(&str, Open, Told, Moved)] = &[
     ("rest", Open::Rest, Told::Rest, Moved::Rest),
     ("level up", Open::LevelUp, Told::LevelUp, Moved::LevelUp),
     ("sheet", Open::Sheet, Told::Sheet, Moved::Sheet),
+    ("list", Open::List, Told::List, Moved::List),
+    ("list empty", Open::List, Told::List, Moved::List),
     ("map", Open::Map, Told::Map, Moved::Map),
     ("hud edit", Open::HudEdit, Told::HudEdit, Moved::HudEdit),
     ("creation text", Open::Chargen, Told::Chargen, Moved::Chargen),
@@ -131,6 +133,10 @@ const ROWS: &[(&str, Open, Told, Moved)] = &[
     ("setup ready", Open::Setup, Told::Setup, Moved::Setup),
     ("setup working", Open::Setup, Told::Setup, Moved::Setup),
     ("setup failed", Open::Setup, Told::Setup, Moved::Setup),
+    ("start home", Open::Start, Told::Start, Moved::Start),
+    ("start running", Open::Start, Told::Start, Moved::Start),
+    ("start details", Open::Start, Told::Start, Moved::Start),
+    ("start mods", Open::Start, Told::Start, Moved::Start),
 ];
 
 /// `case` open over the HUD, standing still.
@@ -284,6 +290,10 @@ fn a_chest_glides_after_the_wheel_and_rests() {
 fn a_resting_setup_page_hears_its_own_words() {
     let mut ui = resting("setup ready");
     ui.world_mut().resource_mut::<SetupLabels>().prepare = "Go".into();
+    ui.frames(2);
+    assert!(ui.world_mut().query::<&Text>().iter(ui.world()).any(|t| t.0 == "Go"));
+    let mut ui = resting("start home");
+    ui.world_mut().resource_mut::<StartLabels>().play = "Go".into();
     ui.frames(2);
     assert!(ui.world_mut().query::<&Text>().iter(ui.world()).any(|t| t.0 == "Go"));
 }

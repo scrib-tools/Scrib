@@ -96,7 +96,7 @@ impl Finishing {
         Ok(None)
     }
 
-    /// The last act of a bake whose manifest is saved. `failed`: it ends with an error. Returns whether the next may skip.
+    /// The last act of a bake whose manifest is saved. `failed`: it ends with an error, or left something for later. Returns whether the next may skip.
     pub fn end(self, failed: bool) -> io::Result<bool> {
         for line in &self.left.passing {
             eprintln!("  may pass, so the next bake looks again: {line}");

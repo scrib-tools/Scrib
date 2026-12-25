@@ -48,12 +48,16 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   frames (`sf_sky_bevy/src/env_refresh.rs:24`), so it costs ~0.09 ms a frame. Bevy timings appear only on frames a pass
   runs: the perf report shows `GPU ms/run` and `runs/frame` and sums the per-frame share (`sf_diag` `PassTiming`).
   A run still lands on one frame (a ~0.7 ms spike every 8th); spreading it over frames (UE-style) is not done.
+- **Clouds in the env map** (off, `sky.clouds.env.enabled`): `superfargoth/crates/sf_atmos_bevy/src/env_clouds.rs` marches one cube face a frame into a kept
+  layer and blends it over the sky's cube before each filtering; spec sky-lighting.md "Clouds in the environment map".
 - **Night sky.** Stars, textured moons and sun glare are drawn after the water and before the cloud composite (`night.rs`); the moon
   light is separate from the drawn disks. Morrowind's moons follow OpenMW's path model (`mw_weather/src/moons.rs`) under
   `MoonHorizon::Rise` (default since 2026-11-17): opaque and textured from the horizon, dimmed by the atmosphere's
   transmittance; `OpenMwFade` (hidden below 30-40°) is the classic rule. Each moon also draws its own small glow under
   its disk (`sf_sky::Moon::glow`, NS-3c), hued by its texture's average colour on the GPU and scaled by its own light at
   its phase and the transmittance; the single moonlight (and its white atmosphere halo) is unchanged. Raster or Solari path switch: `path.rs`; DLSS/TAA: `upscale.rs`.
+- **Sun glare over silhouettes** (off, `sky.sun_glare.enabled`): after the upscaler a one-pixel measurement of how much of the disk is seen, then
+  light added over what stands before the sun (`superfargoth/crates/sf_sky_bevy/src/sun_glare.rs`; spec sky-lighting.md "Glare over silhouettes").
 - **Clouds and fog.** `CloudsPlugin` (`sf_atmos_bevy/src/lib.rs:229`): a half-res raymarch lit through the atmosphere
   LUTs, temporal resolve, depth-aware composite after the water (Bevy's transmissive pass) and `render_sky`, before
   transparents; the trace and composite read a depth that holds the water, so weather covers sea like land (W-ORDER,
@@ -105,6 +109,17 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   mean transmittance), froxels on or off (BG-16; Hillaire 2020 EGSR 5.4). Cloud taps and sun visibility are read once per column (`CloudColumn`, `sun_vis_column`). `sky.translucent_fog.depth_cut` (on, BG-357): each column stops one slice past the furthest solid pixel of its tile and the 8 around it (`column_end`; off with MSAA), so **texels behind the scene depth hold old data: only depth-tested fragments may read the volume**. Switch `sky.translucent_fog.far_media` (Features
   panel; off = the froxels alone). Blended `StandardMaterial`s are swapped to `FroxelFogMaterial` (`transparent.rs`,
   `fog_translucents.rs`).
+- **Weather that travels (`weather.moving`, off).** `moving_switch` in `sf_weather_bevy/src/lib.rs` calls `WeatherBook::set_moving` (`superfargoth/crates/sf_weather/src/regime.rs`): one main weather for
+  a world, and rain, storms and fog as patches that drift over it, from records (`bevyrrowind/base/weather/moving.ron`). The map of it:
+  `sf_weather/src/chart.rs`, `bevyrrowind weather map`; in the running game: `sf_weathermap_bevy/src/lib.rs` (switch `weather.map.enabled`, off; pixels from `sf_weather/src/picture.rs`). Spec: `superfargoth/docs/specs/weather/patches.md`.
+  Test level: `weather-lab` (`mw_exterior_bevy/src/level/weather_lab.rs`), climates drawn as letters (`sf_weather/src/drawing.rs`, level field `climates`).
+  The resolve pass blends the patches too (`sf_weather/src/map.wgsl`, `WeatherMap::gpu_patches`); redrawn when they have moved enough to show.
+  The land steers them (`superfargoth/crates/sf_weather/src/ground.rs`: slopes, rain shadow, valleys, way inland; heights from
+  `bevyrrowind/crates/mw_exterior_bevy/src/strike_land.rs`, or a drawn land's `relief`).
+  Live factors on the patches: `weather.patches.amount/size/speed/land`; one put over a place for a time: `WeatherRequest`
+  (`sf_weather_bevy/src/request.rs`), from a rule file's effect `Weather(..)`, the console's `weather.park` or the lab's panel.
+  Where the player stands: `WorldWeatherMap::under_patches`. A patch's own lightning: `sf_weather/src/storm.rs`; the ground its
+  rain wets: `sf_surface/src/rained.rs` (128 m nodes, not saved: a loaded game steps the last hours again).
 - **Weather.** `WeatherPlugin` (`superfargoth/crates/sf_weather_bevy/src/lib.rs:184`): `evaluate` into
   `CurrentWeather` (`:223`), then `apply_sky` (`:318`), `apply_clouds` (`:354`), `apply_fog` (`:379`), `apply_wind` (`:427`),
   precipitation, lightning flash and sound cues (`fx.rs`). Distant weather: a world weather map mirrored to
@@ -114,6 +129,7 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   `mw_weather::EXTRA_PRESETS`, `bevyrrowind/base/weather/extra-presets.ron`); `--weather`, the C key and BRP `set weather` take
   any preset name or record id (`mw_environment_bevy::weather::parse_weather`).
   A redraw counts only once its meshes were drawn (`sf_sky_bevy` sun_view.rs `SunViewReport`: Bevy skips meshes whose shadow pipeline is building).
+  `weather.precip.enabled` off (live): what falls is not drawn and its map not redrawn, the weather goes on (`sf_precip_bevy` `PRECIP`).
   Shelter (`sf_surface_bevy` shelter.rs, exposure.rs) and precip occlusion (`sf_precip_bevy` occlusion.rs) are top-down caster maps
   around a world-texel-snapped centre; every caster draws its level at a fixed LOD distance (vendored `bevy_render`
   `RenderViewLodDistances`: 0 m near, 150 m far level), whatever the camera, and cover exposure eases toward each redraw (~2 s,
@@ -126,6 +142,13 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   A shelter redraw with more than `surface.shelter.casters_per_frame` casters (700; 0: whole) is drawn in parts (at most 12 for all maps of a level together, `shelter_slices.rs` `MAX_PARTS`), one view a frame,
   the near maps first (`sf_surface_bevy/src/shelter_slices.rs`, `sun_view.rs` `ViewPart`: the first part clears, the rest load);
   the pack takes the map in after the last part. A new mesh redraws a level only if it can cast into it (BG-356).
+- **Wind.** One field (`sf_wind`; `WindField`, `superfargoth/crates/sf_wind_bevy/src/lib.rs:65`): the weather's gusty wind plus
+  local sources, stepped in `PostUpdate` and uploaded with last frame's copy. Shaders call `wind_sample*`
+  (`superfargoth/crates/sf_wind_bevy/src/wind.wesl:64`), the CPU `WindField::sample`. **Shelter:** a `WindShelterVolume`
+  (`superfargoth/crates/sf_wind_bevy/src/lib.rs:176`) is a box that follows its entity and leaves only `factor` of the weather's wind inside, back to full over `edge` meters outside;
+  overlaps take the calmest, local sources blow on, the 16 nearest the origin count
+  (`superfargoth/crates/sf_wind/src/shelter.rs:48`). Felt by what samples the field: mesh groundcover and particles. Rain lean,
+  blade grass (`GrassWindFrame`), fog and cloud drift read the weather's mean wind, so no shelter there.
 - **Blocked sky light (on by default since 2026-12-14, `gi.sky.enabled`).** `sf_surface_bevy` sky_visibility.rs/.wesl marches those heights, and the near
   columns' undersides from a capture from below (shelter.rs `UndersideFrame`, only while it is on), and dims the sky's light where
   little sky is seen. Limits (one interval per column, near map only): `superfargoth/docs/specs/gi.md` "Outdoors" O1.

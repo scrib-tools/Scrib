@@ -22,6 +22,8 @@
 //!   (`menu_saves.rs`, off the frame). No Credits (no credits screen yet).
 //! - **Look** (`ui.main_menu.look`, the option "Main menu style"): classic or modern, one menu, two presentations
 //!   (`sf_ui_screens` `MainMenuLook`, `theme.css` `.classic` / `.modern`). A change applies at once ([`follow_look`]).
+//! - **Name**: the modern look writes the game's name over the entries, from the content's Fluent file (`main-menu-title`),
+//!   so the menu is whole without any picture.
 //! - **Art**, in the classic look only (in the modern one every entry is text; `OpenMW`'s `ImageButton`): New game, Load, Options and Quit show
 //!   `textures/menu_<newgame|loadgame|options|exitgame>.dds` with `_over` and `_pressed` instead
 //!   of their labels when all three files are in the VFS (else the label, never an empty entry);
@@ -32,7 +34,7 @@
 //!   over the menu (`mw_saves_bevy::menu`; its Back pops it, back to the menu), whose Load
 //!   choices come back as `LoadChosen` while the front end holds `DeferLoads`. New game closes the
 //!   menu and play begins; Options opens the options screen on top as the pause menu does
-//!   ([`crate::pause_menu::open_options`]); Quit asks (the screen), then exits.
+//!   ([`open_options`]); Quit asks (the screen), then exits.
 //!   Labels come from the builtin mod's Fluent file (`main-menu-<id>`).
 //! - **Backdrop**: `menu_backdrop.rs`.
 
@@ -50,7 +52,8 @@ use crate::menu_saves::{MenuSaves, Offer, follow_saves};
 use crate::phase::LoadingSave;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_ui::MainMenuLook;
-use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot, UiSettingsStore};
+use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui_screens::open_options::open_options;
 use sf_ui_screens::{MainMenuEntry, MainMenuEvent, MainMenuImages, MainMenuModel, MainMenuScreen, SaveLoadMode, ScreenSystems};
 use sf_vfs::{Vfs, VfsPath};
 
@@ -63,6 +66,9 @@ pub const NEW_GAME: &str = "new";
 pub const LOAD: &str = "load";
 pub const OPTIONS: &str = "options";
 pub const QUIT: &str = "quit";
+
+/// The Fluent message with the game's name.
+const TITLE: &str = "main-menu-title";
 
 /// The start has a front end, so a game can go back to it; dev runs have none.
 #[derive(Resource, Clone, Copy, Debug)]
@@ -196,8 +202,8 @@ impl MenuArt {
 }
 
 /// The menu's model: the entries in `OpenMW`'s title order, labels localized (English
-/// fallbacks), Continue and Load as `saves` offers them, art where `art` has it; the version.
-pub(crate) fn model(localizer: Option<&UiLocalizer>, saves: &Offer, art: &MenuArt) -> MainMenuModel {
+/// fallbacks), Continue and Load as `saves` offers them, art where `art` has it; the game's name as `look` has it; the version.
+pub(crate) fn model(look: MainMenuLook, localizer: Option<&UiLocalizer>, saves: &Offer, art: &MenuArt) -> MainMenuModel {
     let label = |id: &str, fallback: &str| {
         let key = format!("main-menu-{id}");
         match localizer {
@@ -218,8 +224,18 @@ pub(crate) fn model(localizer: Option<&UiLocalizer>, saves: &Offer, art: &MenuAr
         entries.extend([entry(OPTIONS, "Options"), entry(QUIT, "Quit")]);
     }
     let mut model = MainMenuModel::new(entries).with_quit(QUIT);
+    model.title_text = name(look, localizer);
     model.version = format!("Bevyrrowind {}", env!("CARGO_PKG_VERSION"));
     model
+}
+
+/// The game's name over the entries, the content's own words (`main-menu-title`): in the modern look only, the classic one
+/// has it in its picture. A content without the message shows none.
+fn name(look: MainMenuLook, localizer: Option<&UiLocalizer>) -> String {
+    match localizer {
+        Some(l) if look == MainMenuLook::Modern && l.0.has(TITLE) => l.0.format(TITLE, None).into_owned(),
+        _ => String::new(),
+    }
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
@@ -234,7 +250,7 @@ fn open_main_menu(
 ) {
     let saves = MenuSaves::new(look.0, storage.as_deref(), config.as_deref());
     let art = MenuArt::of(look.0, vfs.as_deref(), assets.as_deref());
-    let screen = MainMenuScreen::new(model(localizer.as_deref(), &saves.offer(None, None), &art)).with_look(look.0);
+    let screen = MainMenuScreen::new(model(look.0, localizer.as_deref(), &saves.offer(None, None), &art)).with_look(look.0);
     spawn_menu(&mut commands, screen, art, saves);
     if let Err(e) = stack.0.push(&registry.0, MAIN_MENU) {
         warn!("main menu: {e:?}");
@@ -253,6 +269,7 @@ fn spawn_menu(commands: &mut Commands, screen: MainMenuScreen, art: MenuArt, sav
 fn follow_look(
     mut commands: Commands,
     look: Res<Look>,
+    localizer: Option<Res<UiLocalizer>>,
     (vfs, assets): (Option<Res<mw_assets::SharedVfs>>, Option<Res<AssetServer>>),
     mut menus: Query<(Entity, &MainMenuScreen, &mut MenuSaves)>,
 ) {
@@ -263,6 +280,7 @@ fn follow_look(
         info!("main menu: the {} look", look.0.id());
         let art = MenuArt::of(look.0, vfs.as_deref(), assets.as_deref());
         let mut screen = screen.clone().with_look(look.0);
+        screen.model.title_text = name(look.0, localizer.as_deref());
         for entry in &mut screen.model.entries {
             entry.images = art.get(&entry.id);
         }
@@ -309,9 +327,6 @@ fn host_main_menu(
     mut commands: Commands,
     mut choices: MessageReader<MainMenuEvent>,
     mut stack: ResMut<ScreenStackRes>,
-    registry: Res<UiRegistryRes>,
-    store: Option<Res<UiSettingsStore>>,
-    localizer: Option<Res<UiLocalizer>>,
     (mut verify, mut pending): (MessageWriter<VerifyRequest>, ResMut<ContinuePending>),
     mut phase: ResMut<NextState<AppPhase>>,
     stats: Option<Res<MwStats>>,
@@ -336,7 +351,7 @@ fn host_main_menu(
                 info!("main menu: load (the save list over the menu)");
                 open_saves.write(OpenSaveLoad(SaveLoadMode::Load));
             }
-            OPTIONS => crate::pause_menu::open_options(&mut commands, &mut stack, &registry, store.as_deref(), localizer.as_deref(), sf_ui::PHASE_FRONTEND),
+            OPTIONS => commands.run_system_cached_with(open_options, sf_ui::PHASE_FRONTEND),
             QUIT => {
                 info!("main menu: quit");
                 exit.write(AppExit::Success);
@@ -1039,7 +1054,8 @@ pub(crate) mod tests {
     /// 1600x1000.
     fn release_with_sheet(look: &str) -> App {
         let framework = sf_vfs::DirSource::scan("framework", concat!(env!("CARGO_MANIFEST_DIR"), "/../../../superfargoth/base")).expect("the framework's files");
-        let vfs = std::sync::Arc::new(Vfs::builder().mount(framework).mount(mw_boot_bevy::ui_theme::source(None)).build());
+        let game = sf_vfs::DirSource::scan("game", concat!(env!("CARGO_MANIFEST_DIR"), "/../../base")).expect("the game's files");
+        let vfs = std::sync::Arc::new(Vfs::builder().mount(framework).mount(game).mount(mw_boot_bevy::ui_theme::source(None)).build());
         app_with_first(
             |app| mw_boot_bevy::ui_theme::add_source(app, vfs),
             |app| {
@@ -1052,9 +1068,7 @@ pub(crate) mod tests {
                 let _ = mw_environment_bevy::shadow_tunables::apply_mod_records(&mut tunables, &db);
                 app.add_plugins(AppPhasePlugin::default());
                 add(app, true);
-                if look != "classic" {
-                    set_look(app, look);
-                }
+                set_look(app, look);
             },
         )
     }
@@ -1099,7 +1113,9 @@ pub(crate) mod tests {
             assert!((new.min.x, new.max.x) == (736.0, 864.0) && (new.max.y - 880.0).abs() < 1.0, "{from}: {new:?}");
             let version = rect(&app, app.world().get::<MainMenuParts>(root).expect("drawn").version());
             assert_eq!(version, Rect::new(1320.0, 950.0, 1600.0, 1000.0), "{from}");
-            assert_eq!(app.world_mut().query::<&BackgroundGradient>().iter(app.world()).count(), 0, "{from}");
+            // A button of the quiet look has a gradient at rest that draws nothing.
+            let drawn = |g: &&BackgroundGradient| !g.0.iter().all(|g| matches!(g, Gradient::Linear(line) if line.stops.iter().all(|s| s.color.alpha() == 0.0)));
+            assert_eq!(app.world_mut().query::<&BackgroundGradient>().iter(app.world()).filter(drawn).count(), 0, "{from}");
         }
     }
 
@@ -1166,8 +1182,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The modern look under the shipped sheet: no rule is refused, and the menu's `--menu-*` tokens (shares of the screen's
-    /// height) reach the text, the padding and the scrim.
+    /// The modern look under the shipped sheets (`quiet`): no rule is refused, and the kit's text sizes, the grid's edge and the scrim reach the menu.
     #[test]
     fn the_shipped_sheet_sizes_the_entries_and_draws_the_scrim() {
         use bevy::text::RemSize;
@@ -1181,25 +1196,25 @@ pub(crate) mod tests {
         // The sheet loads on the IO pool.
         for _ in 0..1000 {
             app.update();
-            if (font_px(&app) - 37.0).abs() < 1e-3 {
+            if (font_px(&app) - 36.0).abs() < 1e-3 {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        assert!((font_px(&app) - 37.0).abs() < 1e-3, "3.7vh, not {}", font_px(&app));
+        assert!((font_px(&app) - 36.0).abs() < 1e-3, "--text-title, not {}", font_px(&app));
         frames(&mut app, 3);
 
         let node = |e: Entity| app.world().get::<ComputedNode>(e).expect("laid out");
-        assert!((node(entry).size().y - 55.6).abs() < 1.0, "an entry is 5.56vh high: {}", node(entry).size());
+        assert!((node(entry).size().y - 48.0).abs() < 1.0, "an entry is 48 px high: {}", node(entry).size());
         let inset = node(root).padding;
-        assert!((inset.min_inset.x - 89.0).abs() < 0.01 && (inset.max_inset.y - 50.0).abs() < 0.01, "var() in the padding: {inset:?}");
+        assert!((inset.min_inset.x - 96.0).abs() < 0.01 && (inset.max_inset.y - 56.0).abs() < 0.01, "the grid's edge, room for the keys: {inset:?}");
 
         // A long second line wraps in the column; the picture is 42vh of 16:9, clear of the column and of the version text.
         let picture = app.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
         let line = "A Town With A Long Name, The House Behind The Old Mill \u{b7} Day 24 - 16 Last Seed 7 p.m. \u{b7} Played 12 h 34 min 56 s";
         {
             let mut screen = app.world_mut().get_mut::<MainMenuScreen>(root).expect("the menu");
-            let new = screen.model.entries[0].clone().detail(line).picture(Some(picture));
+            let new = screen.model.entries[0].clone().detail(format!("{line} \u{b7} {line}")).picture(Some(picture));
             screen.model.entries[0] = new;
         }
         frames(&mut app, 5);
@@ -1208,16 +1223,21 @@ pub(crate) mod tests {
         let rect = |e: Entity| rect(&app, e);
         let (shot, column, version, detail) = (rect(parts.picture()), rect(entry), rect(parts.version()), rect(detail));
         assert!((shot.size() - Vec2::new(420.0, 236.25)).abs().max_element() < 1.0, "{shot:?}");
-        assert!((shot.max.x - 1511.0).abs() < 1.0 && shot.max.y < version.min.y, "above the version: {shot:?} {version:?}");
+        assert!((shot.max.x - 1504.0).abs() < 1.0 && shot.max.y < version.min.y, "above the version: {shot:?} {version:?}");
         assert!(shot.min.x > column.max.x && detail.max.x <= column.max.x, "beside the column: {shot:?} {column:?} {detail:?}");
         assert!(detail.height() > 40.0 && column.height() > detail.height(), "two lines, inside the entry: {detail:?} {column:?}");
 
         let mut parts = app.world_mut().query::<(&Name, &BackgroundGradient)>();
         let mut gradient = |name: &str| parts.iter(app.world()).find(|(n, _)| n.as_str() == name).map_or_else(|| panic!("{name}: no gradient"), |(_, g)| g.0.clone());
         let [Gradient::Linear(scrim)] = &gradient("sf-main-menu-scrim")[..] else { panic!("the scrim is one linear gradient") };
-        assert_eq!(scrim.stops.iter().map(|s| s.point).collect::<Vec<_>>(), [Val::Vh(0.0), Val::Vh(69.0), Val::Vh(110.0)]);
-        let alpha: Vec<f32> = scrim.stops.iter().map(|s| s.color.alpha()).collect();
-        assert!((alpha[0] - 0.84).abs() < 0.01 && (alpha[1] - 0.84).abs() < 0.01 && alpha[2].abs() < 0.01, "{alpha:?}");
+        let at = |s: &ColorStop| if let Val::Vh(vh) = s.point { vh } else { panic!("in vh, as the column: {:?}", s.point) };
+        let stops: Vec<(f32, f32)> = scrim.stops.iter().map(|s| (at(s), s.color.alpha())).collect();
+        assert!(stops[..2].iter().zip([0.0, 69.0]).all(|(s, vh)| (s.0 - vh).abs() < 0.01 && (s.1 - 0.84).abs() < 0.01), "whole under the column: {stops:?}");
+        assert!(stops.last().is_some_and(|s| s.1.abs() < 0.01), "{stops:?}");
+        // It leaves the column slowly, is steepest on its way and ends slowly: a straight fade shows an edge at its start.
+        let slopes: Vec<f32> = stops[1..].windows(2).map(|s| (s[0].1 - s[1].1) / (s[1].0 - s[0].0)).collect();
+        let steepest = slopes.iter().copied().fold(0.0, f32::max);
+        assert!(slopes.iter().all(|s| *s > 0.0) && slopes[0] < steepest && slopes[slopes.len() - 1] < steepest, "{slopes:?}");
         let issues = &app.world().resource::<sf_ui_css::UiCssReport>().issues;
         assert!(issues.is_empty(), "{issues:?}");
     }
@@ -1281,7 +1301,7 @@ pub(crate) mod tests {
         let mut app = release_with_vfs(&[]);
         let screen = menu(&mut app);
         assert!(screen.model.entries.iter().all(|e| e.images.is_none()));
-        let saves = model(None, &Offer::Saves { line: String::new(), picture: None }, &MenuArt::default());
+        let saves = model(MainMenuLook::Modern, None, &Offer::Saves { line: String::new(), picture: None }, &MenuArt::default());
         assert_eq!(saves.ids(), [CONTINUE, NEW_GAME, LOAD, OPTIONS, QUIT]);
         assert!(saves.entries.iter().all(|e| e.enabled && e.images.is_none()));
     }

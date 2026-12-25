@@ -1,0 +1,29 @@
+// What a herd does, for the planner of `sf_ai` (`sf_wildlife::mind`). A kind names one of the compound tasks as its `mind`.
+// The highest method whose conditions hold wins. One more mind needs: one more compound task and its methods here.
+//
+// Conditions (bits): afraid (something it fears came near), prey (something it hunts is near), thirsty (and water is in
+// reach), asleep (outside its waking hours).
+// Operators: flee, chase, drink, rest, wander.
+(
+    tasks: {
+        "grazer": Compound,
+        "hunter": Compound,
+        "do_flee": Primitive(operator: "flee"),
+        "do_chase": Primitive(operator: "chase"),
+        "do_drink": Primitive(operator: "drink"),
+        "do_rest": Primitive(operator: "rest"),
+        "do_wander": Primitive(operator: "wander"),
+    },
+    methods: {
+        "grazer_flees": (task: "grazer", priority: 40, pre: [Bit(key: "afraid", value: true)], subtasks: [Task("do_flee")]),
+        "grazer_sleeps": (task: "grazer", priority: 30, pre: [Bit(key: "asleep", value: true)], subtasks: [Task("do_rest")]),
+        "grazer_drinks": (task: "grazer", priority: 20, pre: [Bit(key: "thirsty", value: true)], subtasks: [Task("do_drink")]),
+        "grazer_wanders": (task: "grazer", priority: 10, subtasks: [Task("do_wander")]),
+
+        "hunter_flees": (task: "hunter", priority: 40, pre: [Bit(key: "afraid", value: true)], subtasks: [Task("do_flee")]),
+        "hunter_sleeps": (task: "hunter", priority: 30, pre: [Bit(key: "asleep", value: true)], subtasks: [Task("do_rest")]),
+        "hunter_hunts": (task: "hunter", priority: 20, pre: [Bit(key: "prey", value: true)], subtasks: [Task("do_chase")]),
+        "hunter_drinks": (task: "hunter", priority: 15, pre: [Bit(key: "thirsty", value: true)], subtasks: [Task("do_drink")]),
+        "hunter_wanders": (task: "hunter", priority: 10, subtasks: [Task("do_wander")]),
+    },
+)
