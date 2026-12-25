@@ -36,7 +36,9 @@ their numbers: spec "Slices and tests", 8. Any object can carry one: `StandingFx
 
 ## Not done, limits
 - Rain cut by the budget stays away until asked again; drip splashes do not wait for their drop.
-- Tests ran by name only, but for `sf_fx` and `sf_fx_bevy`; `cargo deny` never.
+- 25th, 09:30, on the merge of `main` 238dcb31e, green: `sf_fx`, `mw_fx_bevy` in full; `standing_tests` (also `--ignored`, llvmpipe), `gpu_particles`, `level::burning`;
+  clippy of the five crates touched. Not run: `rich_tests`, the rest. `cargo deny` never. The cloud needs `apt-get install mesa-vulkan-drivers libwayland-dev libasound2-dev libudev-dev`.
+- Merges clean with `main`; against `claude/ui` six files: `sf_fx/src/settings.rs`, `sf_fx_bevy/src/{lib,app_tests}.rs`, wiki, ledger and spec of the particles.
 
 ## Next
 1. On a machine with the install: `cargo test -p mw_assets --test emitters_install every_emitter_of_the_models -- --ignored --nocapture` lists every
