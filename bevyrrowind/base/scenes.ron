@@ -1385,7 +1385,7 @@
             hour: 12.0,
             description: "Greybox room for having a spell made: a spellmaker (Estirdalin) 3 m in front of the player, who has 5,000 gold and knows Fire Damage, Fortify Attribute and Restore Health; spellmaking and target spells switched on (camera: room; talk to them, then Spellmaking; Insert kit panel: Spellmaking on / off)",
             look_for: "the conversation offers Spellmaking; the screen lists the effects you know, the ones in the spell with their values, what it costs to cast, the price and a name; Buy takes the gold and teaches the spell, or says what is missing",
-            flags: ["--set", "spellmaking.enabled=true", "--set", "magic.bolt.enabled=true"],
+            flags: ["--set", "spellmaking.enabled=true", "--set", "magic.bolt.enabled=true", "--set", "ui.typing.enabled=true"],
             checks: ["SPM-1"],
         ),
         (
@@ -2153,6 +2153,15 @@
             description: "Stumble lab: five people in a row, each pushed every 4 s, harder from left to right: stand, step, stumble, fall (cameras row, side)",
             look_for: "the left one only gives way, the next take steps, the right one falls and gets up",
             checks: ["PH-STUMBLE"],
+        ),
+        (
+            name: "level-brush-lab",
+            level: "brush-lab",
+            hour: 12.0,
+            flags: ["--weather", "clear", "--set", "body.brush.enabled=true", "--set", "body.stumble.enabled=true"],
+            description: "Brush lab: people walk, run and sprint into others, two pass shoulder to shoulder, one goes through a crowd (cameras row, crowd)",
+            look_for: "a touch turns the shoulder, a walk costs a step, a sprint a stumble or a fall",
+            checks: ["PH-BRUSH"],
         ),
         (
             name: "level-knockdown-lab",
