@@ -27,7 +27,7 @@ use sf_rpg::loot::{LootAsk, LootTables, seed};
 use sf_rpg::rest::RestPlan;
 use sf_rpg::rules::{FactKey, FactTable, FactValue, NoResolver};
 use sf_rpg::visitors::VisitorTables;
-use sf_sky_bevy::GameClock;
+use sf_sky_bevy::{GameClock, SkyConfig};
 use sf_sky_bevy::sf_ids::clock::MS_PER_HOUR;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -127,7 +127,8 @@ pub fn expect(world: &mut World, plan: &mut RestPlan) -> Option<Expected> {
     let settings = world.get_resource::<VisitorSettings>().copied().filter(|s| s.enabled)?;
     let db = world.get_resource::<ItemRecords>()?.0.clone();
     let worldspace = world.get_resource::<ActiveWorldspace>()?.0.clone()?;
-    let (now, day_ms) = world.get_resource::<GameClock>().map(|c| (c.now, c.day_ms()))?;
+    let now = world.get_resource::<GameClock>()?.now;
+    let day_ms = world.get_resource::<SkyConfig>().map_or_else(|| SkyConfig::default().day_ms(), SkyConfig::day_ms);
     let level = player_level(&WorldSheets(world));
     let here = world.get_resource::<PlayerCell>().and_then(|c| c.0.clone());
     let (feet, yaw) = {

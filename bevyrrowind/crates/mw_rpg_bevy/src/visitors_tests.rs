@@ -116,7 +116,7 @@ fn the_regions_creature_breaks_off_a_sleep_and_comes_to_fight_once_it_has_a_body
     let orders = |app: &mut App| app.world_mut().resource_mut::<Messages<ScriptFight>>().drain().collect::<Vec<_>>();
     app.update();
     assert!(orders(&mut app).is_empty(), "no body yet");
-    app.world_mut().spawn((AiActor(ActorKey(id.0)), AiAwareness::default(), PerceivablePose::default()));
+    app.world_mut().spawn((AiActor(ActorKey(id.0)), AiAwareness::default(), PerceivablePose { feet: WorldPos::ORIGIN, velocity: Vec3::ZERO }));
     app.update();
     assert!(matches!(orders(&mut app)[..], [ScriptFight::Start { actor, .. }] if actor == ActorKey(id.0)));
     // Gone again (another game was loaded): forgotten.
