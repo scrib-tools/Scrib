@@ -514,6 +514,7 @@ fn thunder_delay_and_strokes_are_pure() {
 }
 
 mod map;
+mod land;
 mod moving;
 
 #[test]
