@@ -52,6 +52,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_physics", sf_physics_bevy::sf_physics::TUNABLES),
     ("sf_physics_bevy::body_block", sf_physics_bevy::body_block::TUNABLES),
     ("sf_controller::balance", sf_controller::balance::TUNABLES),
+    ("sf_controller::brush", sf_controller::brush::TUNABLES),
     ("sf_physics_bevy::stream", sf_physics_bevy::stream::TUNABLES),
     ("sf_physics_bevy::knockdown", sf_physics_bevy::knockdown::TUNABLES),
     ("sf_water_bevy", mw_environment_bevy::water::WATER_TUNABLES),

@@ -2154,6 +2154,15 @@
             checks: ["PH-STUMBLE"],
         ),
         (
+            name: "level-brush-lab",
+            level: "brush-lab",
+            hour: 12.0,
+            flags: ["--weather", "clear", "--set", "body.brush.enabled=true", "--set", "body.stumble.enabled=true"],
+            description: "Brush lab: people walk, run and sprint into others, two pass shoulder to shoulder, one goes through a crowd (cameras row, crowd)",
+            look_for: "a touch turns the shoulder, a walk costs a step, a sprint a stumble or a fall",
+            checks: ["PH-BRUSH"],
+        ),
+        (
             name: "level-knockdown-lab",
             level: "knockdown-lab",
             spec: "superfargoth/docs/specs/knockdown.md",
