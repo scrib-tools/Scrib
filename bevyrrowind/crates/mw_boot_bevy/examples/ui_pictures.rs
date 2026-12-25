@@ -4,7 +4,7 @@
 //! `cargo run -p mw_boot_bevy --example ui_pictures -- <folder> [--theme quiet] [--screen <part of a name>] [--state <name>] [--jobs 4] [--list]`
 //!
 //! Writes `<folder>/<theme>/<screen>/<state>.png` and `<folder>/<theme>/<screen>/findings.tsv`: what a program can say of them (a text cut, a text over
-//! another, a part that changes its place or size under the mouse). Whether a screen is beautiful it does not say.
+//! another, a list that stands still with half a line at its edge, a part that changes its place or size under the mouse). Whether a screen is beautiful it does not say.
 //!
 //! The screens and their made-up content are `sf_ui_screens::demo::sizes`; a screen added there is in the pictures too. The original's art is not
 //! here: frames, book pages and item icons are drawn stand-ins.
@@ -34,7 +34,7 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::text::{FontSource, TextLayoutInfo};
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::ComputedStackIndex;
-use bevy::ui_widgets::Button;
+use bevy::ui_widgets::{Button, ScrollArea};
 use bevy::window::{ExitCondition, PrimaryWindow};
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use mw_bake::textures::Rgba8;
@@ -425,6 +425,30 @@ fn broken_words(world: &mut World) -> Vec<String> {
     broken
 }
 
+/// Lists that stand still with half a line at an edge. A line of more than half the list (a long text) may be cut.
+fn cut_lines(world: &mut World) -> Vec<String> {
+    let mut lines: Vec<Entity> = shown_texts(world);
+    let mut buttons = world.query_filtered::<(Entity, &InheritedVisibility), With<Button>>();
+    lines.extend(buttons.iter(world).filter(|(_, shown)| shown.get()).map(|(e, _)| e));
+    let ends = |e: Entity| {
+        let (at, node) = (world.get::<UiGlobalTransform>(e)?, world.get::<ComputedNode>(e)?);
+        (!node.is_empty()).then(|| Rect::from_center_size(at.translation, node.size()))
+    };
+    let mut cut: BTreeMap<(Entity, &str), String> = BTreeMap::new();
+    for line in lines {
+        let list = std::iter::successors(Some(line), |e| world.get::<ChildOf>(*e).map(ChildOf::parent)).skip(1).find(|e| world.get::<ScrollArea>(*e).is_some());
+        let Some((list, (part, room))) = list.and_then(|list| Some((list, (ends(line)?, ends(list)?)))) else { continue };
+        let over = |edge: f32| (part.max.y - edge).min(edge - part.min.y) > 2.0;
+        for (edge, name) in [(room.min.y, "upper"), (room.max.y, "lower")] {
+            if part.height() <= room.height() / 2.0 && over(edge) {
+                let words = world.get::<Text>(line).map_or("a row", |text| text.0.as_str());
+                cut.entry((list, name)).or_insert_with(|| format!("{words:?} at the {name} edge of its list, {:.0} of {:.0} px in sight", part.intersect(room).height(), part.height()));
+            }
+        }
+    }
+    cut.into_values().collect()
+}
+
 /// Whether the upper of two texts stands on a solid ground of its own that hides the lower one in `shared`.
 fn is_covered(world: &World, one: Entity, other: Entity, shared: Rect) -> bool {
     let depth = |e| world.get::<ComputedStackIndex>(e).map_or(0, |i| i.0);
@@ -486,6 +510,9 @@ fn pictures(folder: &Path, theme: &str, case: &SizeCase, only: Option<&str>) {
         }
         for broken in broken_words(stage.app.world_mut()) {
             let _ = writeln!(findings, "{}\tword broken\t{broken}", state.name);
+        }
+        for cut in cut_lines(stage.app.world_mut()) {
+            let _ = writeln!(findings, "{}\tlist ends in a line\t{cut}", state.name);
         }
         for over in stage.texts_over_texts() {
             let _ = writeln!(findings, "{}\ttext over text\t{over}", state.name);

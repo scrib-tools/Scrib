@@ -151,7 +151,8 @@ fn model(brewer: &Brewer, brew: &Brew) -> CraftScreenModel {
         result: result(brewer, &plan),
         name_label: tr("alchemy-name"),
         name: brew.name.clone(),
-        amount: say(brewer.words(), "alchemy-amount", &[("count", i64::from(brew.count).into()), ("most", i64::from(plan.most).into())]),
+        // Too little chosen: no "1 of 0", the note says what to choose.
+        amount: if plan.most == 0 || plan.refusal == Some(Refusal::TooFew) { String::new() } else { say(brewer.words(), "alchemy-amount", &[("count", i64::from(brew.count).into()), ("most", i64::from(plan.most).into())]) },
         less: brew.count > 1,
         more: brew.count < plan.most,
         note: note(brewer, brew, &plan),
