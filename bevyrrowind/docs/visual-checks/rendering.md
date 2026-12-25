@@ -520,7 +520,7 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
   ground about as bright as such a sky should make it?
 - Log: no shader error. Cost: `ab sky.clouds.env.enabled false,true`, camera still (GPU spans `clouds_env`, `clouds_env_apply`). Status: awaiting owner.
 
-## Sun glare (superfargoth `sky-lighting.md` "Glare over silhouettes")
+## Sun glare (superfargoth `docs/specs/sun-glare.md`)
 
 ### GLARE-1: A low sun bleeds over what stands before it (2026-12-25)
 - Kind: test scene. Run: `bevyrrowind scene level-sun-glare` (19:00, clear, camera `tree`; the scene turns `sky.sun_glare.enabled` on, it stays off

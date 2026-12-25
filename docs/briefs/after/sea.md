@@ -32,6 +32,21 @@ Slice 6, the test of BG-351 (`sf_shore_bevy` `sea_drive_tests`): five sets of ph
 
 On Linux: `apt-get install mesa-vulkan-drivers libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev pkg-config`.
 
+## Research, begun 25 December by lane playtest (`COMMON.md` 12 d); the spec is not written yet
+- **Rare's own talk was not read.** "The Technical Art of Sea of Thieves" (Ang and others, SIGGRAPH 2018) is at `history.siggraph.org` and `dl.acm.org`; both are
+  blocked from the cloud machines. Search summaries say: a Tessendorf FFT sea, foam at the peaks from the sideways push, blurred and fed back, other foam in calm and in
+  storm. Not a source. The owner can allow `history.siggraph.org` in the environment's network settings, or the laptop session reads it.
+- Opened, code: Crest (github.com/wave-harmonic/crest `03cad683`), Unity's HDRP water (Unity-Technologies/Graphics `09e812d2`), GarrettGunnell/Water `main`.
+- Slice 3 (far waves): Crest draws a wave only into the detail rings whose spacing can hold its length and fades the longest over the last two (`LodDataMgrAnimWaves.cs`
+  `FilterWavelength`). Same idea as our mips by vertex spacing.
+- Slice 4 (room for a storm): Crest's storm sea is Pierson-Moskowitz, a sea that is as high as its wind can hold (`FFTSpectrum.compute`), as our cap. HDRP lets the longest
+  tile be 250 to 5000 m (`WaterSystemDef.cs` `k_SwellMinPatchSize`, `k_SwellMaxPatchSize`); ours is 512 m. So whether 512 m repeats visibly is the thing to look at.
+- Slice 1 (whitecaps): all three take foam from the fold of the surface (Jacobian). Crest keeps it, carries it with the current and fades it by a rate (`UpdateFoam.compute`);
+  Gunnell adds over a threshold and decays by `exp` (`FFTWater.compute`).
+- Slice 5 (the join at the beach): nothing comparable opened yet.
+- Next: a spec `superfargoth/docs/specs/storm-sea.md` with the three sections, `// spec:` at the switches in `sf_water_bevy` and in `levels/open-sea.ron`, then a page if
+  Rare's talk shows a look (foam, colour in storms) that ours does not have.
+
 ## Lines to add
 CHANGELOG (BG-325, storm sea): `Foam on the open sea no longer vanishes past the shore square with the Swash look.` `Waves stand out to 900 m (water.sea_far_waves, off).` `A storm sea has room for its long waves (water.sea_long_swell, off).` `The sea keeps its height around the simulated shore and breaks white before it (water.sea_even_join, water.sea_outer_surf, off).`
 ROADMAP: storm sea slices 2 to 5 built, not seen. `visual-checks`: WA-47 also "Waves far out", "Room for a storm"; WA-43 also the two rows of slice 5.

@@ -590,47 +590,6 @@ fn a_go_to_and_a_wander_stand_at_a_tile_being_built_and_walk_on() {
     }
 }
 
-/// The tile under somebody who stands where its investigation led goes and comes back: it asks each time, stops being
-/// served without a floor, and is served again on the new one.
-#[test]
-fn a_tile_that_goes_and_comes_back_under_a_stander_is_asked_for() {
-    use sf_nav::{AgentClass, BuildConfig, LinkRules, TileInput};
-
-    let mut app = app_with(|_| {});
-    let (e, _) = spawn(&mut app, 1, vec![DirectiveKind::Investigate(Location::new(nav_ws(), home().offset(TRAVEL)))]);
-    for _ in 0..(20 * HZ) {
-        app.update();
-    }
-    let asked = |app: &App| app.world().get::<DirectiveDrive>(e).unwrap().stats.navmesh_asked;
-    let walks = |app: &App| app.world().get::<sf_people_bevy::performer::WalkerBody>(e).unwrap().asked(sf_people_bevy::performer::Part::Walk).is_some();
-    let before = asked(&app);
-    app.update();
-    assert_eq!((asked(&app), walks(&app)), (before, true), "it stands");
-
-    let meshes = &mut app.world_mut().resource_mut::<NavMeshes>().0;
-    let key = meshes.tile_summaries()[0].key.clone();
-    assert!(meshes.remove_tile(&key));
-    app.update();
-    assert_eq!((asked(&app), walks(&app)), (before + 1, false), "the floor is gone");
-
-    let class = AgentClass { id: key.class, radius: 0.3, height: 1.8, max_climb: 0.5, max_slope_deg: 45.0, can_swim: false, links: LinkRules::NONE };
-    let floor = TileInput {
-        tile_x: key.x,
-        tile_z: key.z,
-        verts: vec![Vec3::ZERO, Vec3::Z * 40.0, Vec3::new(40.0, 0.0, 40.0), Vec3::X * 40.0],
-        tris: vec![[0, 1, 2], [0, 2, 3]],
-        tri_areas: vec![mw_bake::nav::GROUND; 2],
-        volumes: Vec::new(),
-    };
-    let meshes = &mut app.world_mut().resource_mut::<NavMeshes>().0;
-    let cfg = BuildConfig { class, cell_size: 1.0, cell_height: 0.1, tile_cells: 40, detail_spacing: 6.0, detail_error: 0.1 };
-    let blob = meshes.build_tile(&floor, &cfg, &mw_bake::nav::areas()).unwrap();
-    meshes.add_tile(key, &blob).unwrap();
-    let gone = asked(&app);
-    app.update();
-    assert_eq!((asked(&app), walks(&app)), (gone + 1, true), "the floor is back");
-}
-
 /// Three people with one goal beyond a tile being built, `queue_m` for `ai.nav.corridor.wait_queue_m`: who gave up in 30 s.
 fn people_at_a_tile_being_built(queue_m: f32) -> (App, Vec<(u128, DirectiveId)>, Vec<u128>) {
     let mut app = app_with(|_| {});
@@ -671,4 +630,45 @@ fn people_behind_the_first_at_a_tile_being_built_wait_too() {
 
     let (.., failed) = people_at_a_tile_being_built(0.0);
     assert!(!failed.is_empty(), "the setting changes nothing");
+}
+
+/// The tile under somebody who stands where its investigation led goes and comes back: it asks each time, stops being
+/// served without a floor, and is served again on the new one.
+#[test]
+fn a_tile_that_goes_and_comes_back_under_a_stander_is_asked_for() {
+    use sf_nav::{AgentClass, BuildConfig, LinkRules, TileInput};
+
+    let mut app = app_with(|_| {});
+    let (e, _) = spawn(&mut app, 1, vec![DirectiveKind::Investigate(Location::new(nav_ws(), home().offset(TRAVEL)))]);
+    for _ in 0..(20 * HZ) {
+        app.update();
+    }
+    let asked = |app: &App| app.world().get::<DirectiveDrive>(e).unwrap().stats.navmesh_asked;
+    let walks = |app: &App| app.world().get::<sf_people_bevy::performer::WalkerBody>(e).unwrap().asked(sf_people_bevy::performer::Part::Walk).is_some();
+    let before = asked(&app);
+    app.update();
+    assert_eq!((asked(&app), walks(&app)), (before, true), "it stands");
+
+    let meshes = &mut app.world_mut().resource_mut::<NavMeshes>().0;
+    let key = meshes.tile_summaries()[0].key.clone();
+    assert!(meshes.remove_tile(&key));
+    app.update();
+    assert_eq!((asked(&app), walks(&app)), (before + 1, false), "the floor is gone");
+
+    let class = AgentClass { id: key.class, radius: 0.3, height: 1.8, max_climb: 0.5, max_slope_deg: 45.0, can_swim: false, links: LinkRules::NONE };
+    let floor = TileInput {
+        tile_x: key.x,
+        tile_z: key.z,
+        verts: vec![Vec3::ZERO, Vec3::Z * 40.0, Vec3::new(40.0, 0.0, 40.0), Vec3::X * 40.0],
+        tris: vec![[0, 1, 2], [0, 2, 3]],
+        tri_areas: vec![mw_bake::nav::GROUND; 2],
+        volumes: Vec::new(),
+    };
+    let meshes = &mut app.world_mut().resource_mut::<NavMeshes>().0;
+    let cfg = BuildConfig { class, cell_size: 1.0, cell_height: 0.1, tile_cells: 40, detail_spacing: 6.0, detail_error: 0.1 };
+    let blob = meshes.build_tile(&floor, &cfg, &mw_bake::nav::areas()).unwrap();
+    meshes.add_tile(key, &blob).unwrap();
+    let gone = asked(&app);
+    app.update();
+    assert_eq!((asked(&app), walks(&app)), (gone + 1, true), "the floor is back");
 }
