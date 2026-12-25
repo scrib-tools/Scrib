@@ -62,7 +62,7 @@ fn body(parts: bool, out: f32) -> Sim {
     };
     let still = ClipRules { looping: Looping::Whole, ..ClipRules::default() };
     let mut clips = ["Jump", "Jump@head", "SneakForward"].map(|name| Clips::cook(&skeleton, name, &still, |_| 0.0)).to_vec();
-    for walk in ["WalkForward", "WalkForward1h"] {
+    for walk in ["WalkForward", "WalkForward1h", "WalkForward2w"] {
         clips.push(Clips::cook(&skeleton, walk, &ClipRules { looping: Looping::Range(PART.0, PART.0 + 1.0), ..ClipRules::default() }, way));
         for (part, range, curve) in [("head", (0.0, PART.0), DistanceCurve::Start), ("tail", (PART.0 + 1.0, 1.0 + 2.0 * PART.0), DistanceCurve::Stop)] {
             // The rules the bake and the tools cook such a part by.
@@ -129,7 +129,7 @@ const ONSETS: std::ops::Range<usize> = 90..150;
 
 #[test]
 fn a_walk_begins_and_ends_with_its_own_steps() {
-    for (stance, name) in [(Stance::None, "none"), (Stance::OneHand, "1h")] {
+    for (stance, name) in [(Stance::None, "none"), (Stance::OneHand, "1h"), (Stance::TwoWide, "2w")] {
         let (off, out) = (format!("walk_off.{name}"), format!("walk_out.{name}"));
         let mut taken = 0;
         for onset in ONSETS {

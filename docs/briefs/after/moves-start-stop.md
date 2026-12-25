@@ -10,18 +10,21 @@ Designs 1, 2 and 3 of `superfargoth/docs/specs/foot-steps.md`, every animated bo
 - Stops: `sf_anim_graph/src/foot_steps.rs`, `anim.steps.on`, `min_m`, `time_s`, `height`, `height_max_m`.
 - Starts: `sf_anim_graph/src/instance/starts.rs`, `anim.steps.start_phase`, `start_swing`.
 - First and last step: `anim.steps.clip_parts`. Engine `sf_anim_graph/src/instance/parts.rs`; metres `sf_controller_bevy/src/way.rs`; curves `mw_anim::distance_rules`;
-  rows `walk_off.*`, `walk_out.*` in `mw_humanoid.animgraph.ron`, stances `none` and `1h`. One more stance: its states, nodes and `optional_clips`, in that file.
+  rows `walk_off.*`, `walk_out.*` in `mw_humanoid.animgraph.ron`, stances `none`, `1h`, `2w`, `2c` (first step only). One more stance: its states, nodes and `optional_clips`, in that file.
 
 Nobody has seen any of it; proven on made-up bodies only. Known limits: about one stop in four finds the right foot (made-up clip); the women's last
 step goes backwards in the data and is refused; the player stops in 12 cm, too short for the clip's last step; no parts for a run (never entered).
 
 ## What was tested
-Being run on the merged head; the numbers follow.
+Head with the rows for `2w` and `2c` (merge 02862fda2 and the commit after it): `check -p bevyrrowind`; `mw_graphs` `step_tests` 4, `mw_player_bevy` `tests_avatar` 22,
+`sf_controller_bevy` `a_walker` 3, all pass. Merge 7c0988c94: `mw_bake` `anim` 7 of 8; `the_climb_and_use_slots_cook_from_the_bundled_pack` fails without
+the LFS files (`UAL1_RM.glb` is a pointer there). Merge 06be6af42: `sf_controller_bevy` whole 16 (1 ignored), `mw_graphs` lib 30, `sf_anim_graph` `parts` 7.
+Before the merges: `sf_anim_graph` with `bake` 180 (3 ignored), `mw_walkers_bevy` `foot_steps_tests` 3. Censuses, catalog, wiki refs green.
+**Not run:** `mw_devtools_bevy`, `mw_exterior_bevy` `foot_steps_tests`, clippy, CI.
 
 ## What is next
 1. The owner's look, then the cost in the running game (`ab anim.steps.on true,false`, the same for `start_phase` and `clip_parts`).
-2. Rows for `2c`, `2w` once their clips are measured (below).
-3. `moves-slope`, `moves-first-person`, `moves-slide`: **not begun and free**. Slope: stairs have no test yet. `moves-slide` touches `people`'s parkour.
+2. `moves-slope`, `moves-first-person`, `moves-slide`: **not begun and free**. Slope: stairs have no test yet. `moves-slide` touches `people`'s parkour.
 
 ## Lines for the shared files
 - CHANGELOG: `2026-12-25 (animation): a body that stops or turns on its spot can step into its stance instead of sliding (anim.steps.on), one that sets off starts on the foot that stands (anim.steps.start_phase), and the walk's own first and last step play where they fit (anim.steps.clip_parts); all off; scene level-steps, ANIM-24.`
@@ -31,7 +34,7 @@ Being run on the merged head; the numbers follow.
 ## For the laptop
 1. `bevyrrowind bake` (every humanoid graph compiles anew), then `bash bevyrrowind/tools/owner_launch.sh scene level-steps` (questions: `visual-checks/anim.md`, ANIM-24).
 2. `bash bevyrrowind/tools/cargo_turn.sh test -p mw_exterior_bevy --lib foot_steps_tests -- --nocapture`: every NPC must begin steps; the test skips without the files.
-3. Do `WalkForward2c` and `WalkForward2w` begin and end in the standing pose of their stance (feet within 5 cm)? Metres and seconds of their way in and out?
+3. Answered: the stances' clips (`docs/research/realdata/9-first-last-step.md`). Khajiit and Argonians go 0.7 m in 0.07 s on their way out: does their last step look like a jerk?
 4. Do starts and stops in first person look calm with all three on?
 
 MERGED: claude/after-moves-start-stop

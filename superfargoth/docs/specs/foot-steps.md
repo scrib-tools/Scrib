@@ -74,8 +74,8 @@ Decided by the agents, owner to confirm. The game's half is below.
 - Metres: `sf_controller_bevy/src/way.rs` `WayMeter`, one for walkers (`feed_animators`) and the player (`mw_player_bevy/src/avatar.rs`): gone since the body
   stood; left = `stop_offset` with the ground's springs, and what the drawn root is behind the mover. It counts only while the intent asks for no motion.
 - Curves: `mw_anim::distance_rules`, for the `@head` and `@tail` of walk, run and sneak groups. The next bake cooks them (both rule versions 5).
-- Rows: `mw_humanoid.animgraph.ron`, states `walk_off.*` and `walk_out.*` for the stances `none` and `1h`, whose walks begin and end in the standing pose
-  (`3-clips.md`). `hh` does not; `2c`, `2w` were not measured. One more stance is four rows in the file. Not while strafing, sneaking or with the new loops.
+- Rows: `mw_humanoid.animgraph.ron`, states `walk_off.*` and `walk_out.*` for the stances `none`, `1h`, `2w` and the first step of `2c`, whose walks begin and end in
+  the standing pose (`docs/research/realdata/9-first-last-step.md`). `hh` begins 5 cm off it, `2c` ends 16 cm off. One more stance is rows in the file. Not while strafing, sneaking or with the new loops.
 - No rows for a run: a body sets off and comes to rest below the run's speed, so such a state would never be entered.
 - The player stops within 12 cm, shorter than the clip's last step: the settle steps do it. A first step plays.
 - A last step that travels backwards (the women's) is refused by the direction.
