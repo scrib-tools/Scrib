@@ -1088,6 +1088,8 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             look: m.look,
             eye_follow: None,
             move_scale: m.move_scale.unwrap_or(1.0),
+            drive: None,
+            breaks: Vec::new(),
             layer: m.layer,
         });
         moves.moves.insert(
@@ -1257,6 +1259,8 @@ fn forced_rule(id: &str, moveset: &str, slot: &str, owner: Owner, exits: Vec<Exi
         look: None,
         eye_follow: None,
         move_scale: 1.0,
+        drive: None,
+        breaks: Vec::new(),
         layer: Layer::Full,
     }
 }
