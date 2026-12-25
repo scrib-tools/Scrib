@@ -1,13 +1,14 @@
 # Handoff: mods as they are downloaded (`mod-install`, lane `mods`)
 
 **To try:** drop a mod's `.zip`, `.7z` or folder on the start page (or put it into the mods folder, or "Add mods" and paste its path). It appears in the list, new and on.
-A download with parts (`00 Core`, `01 ...`) gives one row per part: the first on, the others off; choices in folders inside folders too (`02 Options/01 Snow`). No test scene: the start page is the place.
+A download with parts (`00 Core`, `01 ...`) or several content files is one row; "Show parts" opens it: the first on, the others off; choices in folders inside folders too
+(`02 Options/01 Snow`). A mod with scripts for MWSE is off; its switch asks and is pressed twice. `.rar` files are read. No test scene: the start page is the place.
 
-**What to look for:** Tamriel Rebuilt: a row for `TR_Mainland.esm (00 Core)`, on, with "Not used: scripts for MWSE ..." under it; the other parts off. Ashfall: on, with
-the same warning. Graphic Herbalism is a 7z.
+**What to look for:** Tamriel Rebuilt: one row, "Parts on: 1 of 3", or off with "Not used: scripts for MWSE ..." if its core has some. Ashfall: off, with the warning; its
+switch then says "Switch on anyway". Graphic Herbalism is a 7z. Any real `.rar`: none was tried yet.
 
-Spec: `superfargoth/docs/specs/mod-install.md`. Page, waiting for its answer: `docs/reviews/sheet-mod-install-2026-12-25.html` (parts as rows, a question or a row
-that opens; RAR; mods that lean on MWSE). Only what all three options need is built.
+Spec: `superfargoth/docs/specs/mod-install.md`. Page `docs/reviews/sheet-mod-install-2026-12-25.html`, answered on 25 December (C, try RAR, MWSE off until
+confirmed); all three are built. Three small choices of ours are in the spec under "Owner".
 
 **New, second run:** choices inside folders; `.omwaddon` is loaded (beside an `.esp` it starts off); a needed file that is not installed is named:
 "Missing: OAAB_Data.esm. Add the mod it belongs to." To look at: Beautiful Cities (its `Patches` and `02 Options`), Ashfall without OAAB_Data.
@@ -17,7 +18,7 @@ does nothing here. Morrowind's side: `mw_mods/src/folder.rs` `parts`, `unused`; 
 The order by masters and the names of missing masters were there already (`declare_order`, `ModRow::needs`): row `mod-order` has little left.
 
 **Limits**
-- RAR is refused with a sentence. `fomod` installers are not run.
+- RAR in several volumes or with a password is refused with a sentence. `fomod` installers are not run.
 - Of the same content file in two parts the first keeps the usual id; files that name it as master need that one.
 - The words of `NotUsed` and of an archive's errors are English in the code, like the other reasons of `sf_mods`; not Fluent.
 - A zip that is still being copied in is refused and read again at the next change of the folder.
@@ -32,7 +33,7 @@ To build on a cloud machine: `apt-get update`, then `libwayland-dev libasound2-d
 Seen on the way, not ours: `design-census --check` named `move.freerun.enabled` and `mw.combat.classic.hit_roll.enabled` without a spec.
 
 ## Next (lane `mods`)
-1. The owner's answers to the page.
+1. A real `.rar` and a real download with parts on the laptop.
 2. `fomod`, the download's own list of choices: `superfargoth/docs/specs/mod-install.md`, "Next". Researched, no code.
 3. Lit windows and picked plants (BG-592): `superfargoth/docs/specs/model-states.md`. Researched, no code; the page for the owner comes first for the plants.
 4. `mod-check`: a page per mod (files, records changed, conflicts, ignored); the data is in `ModReport` / `ModSummary` (`sf_mods/src/report.rs`) after a load, the

@@ -929,6 +929,8 @@ fn start_mod(long: bool, i: usize) -> StartMod {
         loses_to: vec![name(long, i + 1, "Best knots")],
         errors: Vec::new(),
         unused: if i == 1 { vec![if long { description() } else { "Not used: songs for the pipe (3 files)".into() }] } else { Vec::new() },
+        asks: false,
+        parts: Vec::new(),
     }
 }
 
