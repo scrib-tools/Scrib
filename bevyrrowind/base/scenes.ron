@@ -1186,6 +1186,16 @@
             checks: ["CB-REACTS"],
         ),
         (
+            name: "level-fire-things",
+            level: "fire-things",
+            spec: "superfargoth/docs/specs/fire-and-things.md",
+            hour: 20.0,
+            description: "Greybox at dusk for fire on things that can be used: a row of wooden crates, a fire pit, two lamps on posts and one on the ground; the player has a club and knows a fire and a water bolt (cameras: row, side; the use key on a thing, X cast, Tab view, Insert kit panel)",
+            look_for: "Set alight on a crate: it burns, falls apart after about 8 s and the next one catches; a burning one offers no Set alight; Water Dart puts out a crate or a lamp; Snuff and Light on a lamp change its flame; the lit lamp on the ground, broken with the club, lights the crate beside it, an unlit one does not",
+            flags: ["--weather", "clear", "--set", "magic.bolt.enabled=true", "--set", "magic.words.enabled=true", "--set", "magic.world.enabled=true", "--set", "fx.enabled=true", "--set", "fx.spells.enabled=true"],
+            checks: ["IN-FIRE"],
+        ),
+        (
             name: "level-archery",
             level: "archery",
             hour: 12.0,
@@ -1631,6 +1641,16 @@
             checks: ["WA-29", "WA-37", "WA-36", "WA-35", "WA-34", "WA-33"],
         ),
         (
+            name: "level-source-sea",
+            level: "source-sea",
+            camera: "fall",
+            hour: 11.0,
+            description: "A river from its spring to the sea (water-falls-rapids.md): rapids over stones, a 9 m fall into a pool to dive in, a riffle, a mouth in the surf and a sea that gets 16 m deep; falls and rapids are words on the river's course (cameras overview, rapids, fall, under-fall, riffle, mouth, under, deep; Insert kit panel)",
+            look_for: "one water from the spring to the sea: white over the stones, falling at the cliff, no gap or step at the mouth; dive in the pool and in the sea and look up",
+            flags: ["--weather", "clear", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.reactive=true"],
+            checks: ["WA-50"],
+        ),
+        (
             name: "level-beach",
             level: "beach-lab",
             camera: "beach",
@@ -1867,6 +1887,17 @@
             flags: ["--weather", "clear"],
             checks: ["ANIM-22"],
         ),
+        // ---- Settle steps (levels/steps.ron; controls levels/steps.kit.ron) ----
+        (
+            name: "level-steps",
+            level: "steps",
+            camera: "row",
+            hour: 12.0,
+            description: "Settle steps: four NPCs walk a short way and stop, over and over, at 1.0, 1.7 and 1.4 m/s and at a run; F11 takes the player onto the same floor. Insert opens the panel: the steps on or off, their time and lift. Cameras row, feet",
+            look_for: "when somebody stops, no foot slides on the ground: one after the other is lifted and set down in the stance",
+            flags: ["--weather", "clear", "--set", "anim.steps.on=true"],
+            checks: ["ANIM-24"],
+        ),
         // ---- First-person look (levels/first-person.ron; controls levels/first-person.kit.ron; FP-4) ----
         (
             name: "level-first-person",
@@ -1887,6 +1918,16 @@
             look_for: "a soft blur at the edges in a first-person sprint; red on the side of a blow, a faint ring at low health; dark grey edges while sneaking unseen, gone when the guard sees you; nothing in the middle of the picture",
             flags: ["--weather", "clear", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5", "--set", "crime.report.walk=true"],
             checks: ["FR-1"],
+        ),
+        (
+            name: "level-break-in",
+            level: "break-in",
+            camera: "start",
+            hour: 22.0,
+            description: "Break-in: a trader's house at night, his locked chest in a back room with a way in from behind, a guard under a street lamp, a passer-by, and a blue pen that is the jail. The scene opens on the free camera at the start: press F11 to drop the player under it. Insert opens the panel: the eye, whether witnesses report and walk, picking by hand, the bounty a guard warns and arrests at",
+            look_for: "sneaking round behind the house nobody sees the lock picked or the cuirass taken; the sword taken from the counter under the trader's eyes is reported: a witness walks to the guard, the guard comes and opens the talk; paying takes gold and the stolen things, jail moves you to the pen and a day passes, resisting makes him fight",
+            flags: ["--weather", "clear", "--set", "ui.stealth.enabled=true", "--set", "crime.report.walk=true", "--set", "ai.flight.enabled=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5"],
+            checks: ["LW-10"],
         ),
         (
             name: "level-sneak-eye",
@@ -2029,6 +2070,15 @@
             look_for: "a thrown thing that hits the guard costs him health and he turns on the player; one that misses, is held against him or lies on the ground does nothing to him; the player is not hurt by their own throw",
             flags: ["--weather", "clear", "--set", "interact.impact.hurts_people=true"],
             checks: ["IN-THROW"],
+        ),
+        (
+            name: "level-stumble-lab",
+            level: "stumble-lab",
+            hour: 12.0,
+            flags: ["--weather", "clear", "--set", "body.stumble.enabled=true"],
+            description: "Stumble lab: five people in a row, each pushed every 4 s, harder from left to right: stand, step, stumble, fall (cameras row, side)",
+            look_for: "the left one only gives way, the next take steps, the right one falls and gets up",
+            checks: ["PH-STUMBLE"],
         ),
         (
             name: "level-shapes-bench",

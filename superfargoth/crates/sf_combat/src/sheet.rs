@@ -162,6 +162,9 @@ pub struct MoveDef {
     pub from: Vec<Prev>,
     #[serde(default)]
     pub rank: i32,
+    /// How far its swing counts as drawn, `0..=1`, for rules that ask ([`crate::Contact::drawn`]); a real draw goes first.
+    #[serde(default)]
+    pub drawn: Option<f32>,
     pub slots: Vec<String>,
     #[serde(default = "one")]
     pub rate: f32,
@@ -534,6 +537,10 @@ pub struct MoveSpec {
     pub draw: Option<DrawSpec>,
     /// The body's thuds (`MoveDef::thuds`), move time.
     pub thuds: Vec<(ClockTime, f32)>,
+    /// [`MoveDef::drawn`].
+    pub drawn: Option<f32>,
+    /// A knockdown, or the get-up from one.
+    pub down: bool,
 }
 
 impl MoveSpec {
@@ -1104,6 +1111,8 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
                 release,
                 draw,
                 thuds,
+                drawn: m.drawn.map(|d| d.clamp(0.0, 1.0)),
+                down: false,
             },
         );
     }
@@ -1138,7 +1147,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             let exits = vec![Exit { on: ExitOn::HandBack, to: ExitTo::Rule(up_id.clone()) }];
             rules.push(forced_rule(&id, &def.id, slot, Owner::Physics, exits));
             let down = vec![(ClockTime::ZERO, ClockTime(u32::MAX), HitMask::ALL)];
-            moves.moves.insert(RuleKey::of(&id), forced_spec(id.clone(), TimeWarp::uniform(1.0), slot, ClockTime::from_secs(clip), down, ClockTime::ZERO));
+            moves.moves.insert(RuleKey::of(&id), MoveSpec { down: true, ..forced_spec(id.clone(), TimeWarp::uniform(1.0), slot, ClockTime::from_secs(clip), down, ClockTime::ZERO) });
             // Get-up: invulnerable to the roll-out, a dodge from there, the free point's classes after.
             let warp = TimeWarp::uniform(g.rate);
             let len = ClockTime::from_secs(warp.move_len(0.0, up_clip));
@@ -1155,7 +1164,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             played.push((g.slot.clone(), SlotInfo { length: Some(len), windows }, format!("{name}.get_up")));
             rules.push(forced_rule(&up_id, &def.id, &g.slot, Owner::Clip { root_scale: 1.0, square_up: SquareUp::Keep, warp }, Vec::new()));
             let up = vec![(ClockTime::ZERO, roll, HitMask::ALL)];
-            moves.moves.insert(RuleKey::of(&up_id), forced_spec(up_id, warp, &g.slot, len, up, free.unwrap_or(len)));
+            moves.moves.insert(RuleKey::of(&up_id), MoveSpec { down: true, ..forced_spec(up_id, warp, &g.slot, len, up, free.unwrap_or(len)) });
         } else {
             let warp = TimeWarp::uniform(r.rate);
             let len = ClockTime::from_secs(warp.move_len(0.0, clip));
@@ -1275,6 +1284,8 @@ fn forced_spec(id: String, warp: TimeWarp, slot: &str, len: ClockTime, iframes: 
         release: None,
         draw: None,
         thuds: Vec::new(),
+        drawn: None,
+        down: false,
     }
 }
 

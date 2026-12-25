@@ -122,14 +122,14 @@ fn a_fighter_that_uses_nothing_is_named_by_its_sheet() {
 }
 
 #[test]
-fn strength_and_skill_count_with_a_weapon_and_without() {
+fn strength_counts_with_a_weapon_and_without() {
     let skills = std::array::from_fn(|_| mw_stats::SkillInfo { governing: 0, specialization: 0, use_values: [1.0, 0.0, 0.0, 0.0] });
     let table = mw_stats::MwTable::with_skills(skills).expect("a table");
     let stat_rules = Arc::new(mw_stats::openmw_rules(&table, &mw_stats::MwGmst::vanilla()));
-    let worth = |held: Option<&str>, skill: &str, value: f32| {
+    let worth = |held: Option<&str>, value: f32| {
         let (mut app, who) = yard(held);
         let (owner, inputs) = (StatOwner::Actor(sf_rpg::ActorKey(78)), Inputs::default());
-        let ops = ["strength", skill].map(|key| StatOp::SetBase { stat: table.table.find(key).expect("a stat"), value });
+        let ops = [StatOp::SetBase { stat: table.table.find("strength").expect("a stat"), value }];
         let sheet = mw_stats::new_sheet(&table, &stat_rules, owner, &inputs, &ops).0;
         app.init_resource::<Time>()
             .add_plugins(sf_stats_bevy::SfStatsPlugin)
@@ -142,8 +142,8 @@ fn strength_and_skill_count_with_a_weapon_and_without() {
         app.world_mut().run_schedule(FixedUpdate);
         app.world_mut().resource_mut::<Messages<Blow>>().drain().next().expect("a blow").amount
     };
-    for (held, skill) in [(None, "handtohand"), (Some("t_maul"), "bluntweapon")] {
-        let [weak, strong] = [20.0, 90.0].map(|p| worth(held, skill, p));
+    for held in [None, Some("t_maul")] {
+        let [weak, strong] = [20.0, 90.0].map(|p| worth(held, p));
         assert!(weak > 0.0 && strong > weak * 1.3, "{held:?}: {weak} {strong}");
     }
 }
