@@ -3,6 +3,8 @@
 //!
 //! An object counts by the top of its model's bounds; the bolt's foot is the ground under its middle, so the object hides
 //! the end of the channel. Objects that scripts move, enable or disable stay where the data puts them.
+//!
+//! The same ground goes to the weather map: rain and storms that travel follow it (`sf_weather::GroundEffect`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -14,7 +16,7 @@ use sf_bake::{Manifest, Store};
 use sf_coords::WorldPos;
 use sf_terrain_bevy::sf_terrain::bake::BakedTerrain;
 use sf_terrain_bevy::sf_terrain::{ResidentTile, TerrainHeights};
-use sf_weather_bevy::StrikeGroundLand;
+use sf_weather_bevy::{StrikeGroundLand, WorldWeatherMap};
 use sf_weather_bevy::sf_weather::{StrikeLand, StrikePoint};
 use sf_world::{IndexReader, WorldspaceId, placement_bounds};
 use sf_world_bevy::{WorldIndexSource, WorldspaceRecords};
@@ -67,6 +69,13 @@ impl Land {
         self.terrain.height(WorldPos::from_f64(DVec3::new(at.x, 0.0, at.y))).map_or(self.sea, |h| h.max(self.sea))
     }
 
+    /// Gives `map` its heights over the sea, if it is the exterior's (a level draws its own).
+    pub fn lay_under(&self, map: &mut WorldWeatherMap) {
+        if map.worldspace.as_ref() == Some(&mw_world::ids::exterior().0) {
+            map.map.set_heights(|p| self.ground(p) - self.sea);
+        }
+    }
+
     pub fn tall_objects(&self) -> usize {
         self.tall.values().map(Vec::len).sum()
     }
@@ -115,12 +124,15 @@ impl Plugin for StrikeLandPlugin {
     }
 }
 
-fn hand_over(mut commands: Commands, mut reading: ResMut<Reading>) {
+fn hand_over(mut commands: Commands, mut reading: ResMut<Reading>, map: Option<ResMut<WorldWeatherMap>>) {
     let Some(read) = block_on(poll_once(&mut reading.0)) else { return };
     commands.remove_resource::<Reading>();
     match read {
         Ok(land) => {
             info!("lightning: {} tall objects to strike", land.tall_objects());
+            if let Some(mut map) = map {
+                land.lay_under(&mut map);
+            }
             commands.insert_resource(StrikeGroundLand(Arc::new(land)));
         }
         Err(e) => warn!("lightning: no targets on the land, the flashes stay in the clouds: {e}"),
