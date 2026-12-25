@@ -17,7 +17,13 @@ Designs 1, 2 and 3 of `superfargoth/docs/specs/foot-steps.md`, every animated bo
 Nobody has seen any of it; proven on made-up bodies only. Known limits: on the made-up clip 16 of 60 stops find the right foot by chance, 30 after a 1.5 m walk to a known place, 60 after 5 m; the women's last
 step goes backwards in the data and is refused; the player stops in 12 cm, too short for the clip's last step; no parts for a run (never entered).
 
+## Red in the last cut (`ci/after24`, d938c2221), repair ready
+`level::foot_steps_tests::the_panel_has_the_switch_and_its_sliders_and_no_key` (`mw_exterior_bevy`) lists six rows, the panel has seven since `fit_pace` came in.
+Only the test is wrong. Repair: `git cherry-pick 272f2a85d` (one line, on `claude/after-moves-start-stop`; not in `claude/after` or the cut yet).
+
 ## What was tested
+25 December, 20:55, on 83fb7ef95: `mw_exterior_bevy` `foot_steps_tests`, `kit::tests`, `gait_lab` 7; `mw_walkers_bevy` `foot_steps_tests` 3 and its drive, moves, performer,
+directives, crossing and follow tests 76, all pass. The rest of both crates not run.
 Fitted strides, on cdb3bcb8f: clippy of the whole workspace with `--all-targets`; `sf_anim_graph` with `bake` 181 (3 ignored), `sf_controller` 134, `mw_walkers_bevy` `foot_steps_tests` 3; one merge
 earlier `sf_controller_bevy` 16, `mw_graphs` `step_tests` 4. Not run: the rest of `mw_walkers_bevy`, `sf_nav_bevy`, `sf_people_bevy`, CI, hakari, deny. No test over a real person or in the level.
 74c017522 and the clippy fixes after it: `sf_controller_bevy` 16 (1 ignored), `mw_graphs` `step_tests` 4, `sf_anim_graph` `parts` 7, `mw_player_bevy`
