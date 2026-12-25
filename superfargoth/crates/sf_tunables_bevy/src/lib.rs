@@ -6,7 +6,8 @@
 //!   `app.register_tunables(TUNABLES)`, or `app.add_tunable(&DEF)` and **bind** it into a field
 //!   of a settings resource or component the systems already read
 //!   (`.bind_resource(|b: &mut Budget, v| b.fade_start = v)`). A binding writes only when the
-//!   effective value changed, so Bevy's change detection fires once per change.
+//!   effective value changed, so Bevy's change detection fires once per change. In a frame with no change the
+//!   resource bindings do not run at all (one condition on their set).
 //! - Anyone writes [`SetTunable`] / [`PeelTunable`] (a layer's value by name, as text); they apply
 //!   in `PreUpdate` ([`TunableSystems::Apply`]), then every effective change of the last frame goes
 //!   out as [`TunableChanged`], then bindings run ([`TunableSystems::Bind`]). A refused request is
@@ -19,6 +20,7 @@
 //!   [`TunablesAppExt::add_feature_switch`], the [`feature_on`] run condition and
 //!   [`FeatureToggled`] (`docs/specs/feature-switches.md`).
 //! - [`overrides`]: `--set name=value` and `--tunables <file.toml>` parsing (pure; app wiring is T3).
+//! - [`catalog`]: every tunable of a game without starting it, from the lists it hands in; what a run was given.
 //! - [`brp`]: the `sf.tunables/list|get|set|reset` handlers as pure JSON functions; the `remote`
 //!   feature registers them with Bevy Remote.
 //! - [`presets`]: presets as data (slice T5b): [`PresetsPlugin`] applies the `sf.graphics_preset` /
@@ -37,10 +39,12 @@ pub use sf_tunables;
 pub use sf_tunables::{AnyDef, Def, Id, SetBy, SetOutcome, TunableId, Type, Value};
 
 pub mod brp;
+pub mod catalog;
 mod feature;
 pub mod overrides;
 pub mod presets;
 
+pub use catalog::Catalog;
 pub use feature::{FeatureSwitches, FeatureToggled, feature_on};
 pub use presets::{PresetApplied, Presets, PresetsPlugin};
 pub use sf_tunables::{
@@ -49,6 +53,8 @@ pub use sf_tunables::{
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_place;
 
 /// Adds the [`Tunables`] resource, the request and change messages and their systems.
 pub struct TunablesPlugin;
@@ -488,15 +494,21 @@ struct BoundResource {
     waiting: bool,
 }
 
+/// The copying of tunables into resources: in a frame with nothing to copy ([`binds_due`]) it does not run.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct ResourceBinding;
+
+/// Run condition of [`ResourceBinding`]: the store changed since the last run, or a binding waits and its resource is there.
+fn binds_due(world: &World) -> bool {
+    let (Some(tunables), Some(bound)) = (world.get_resource::<Tunables>(), world.get_resource::<BoundResources>()) else { return false };
+    bound.revision != tunables.revision() || bound.list.iter().any(|b| b.waiting && (b.exists)(world))
+}
+
 /// Runs the bindings of every resource type after a change of the store, and those that wait for their resource. Never through
 /// `resource_scope`: putting a resource back marks it changed (`bevy_ecs` 0.20.1), and much waits for a change of [`Tunables`].
 fn run_all_resource_binds(world: &mut World) {
     let Some(revision) = world.get_resource::<Tunables>().map(|t| t.revision()) else { return };
-    let bound = world.resource::<BoundResources>();
-    let changed = bound.revision != revision;
-    if !changed && !bound.list.iter().any(|b| b.waiting && (b.exists)(world)) {
-        return;
-    }
+    let changed = world.resource::<BoundResources>().revision != revision;
     let mut list = std::mem::take(&mut world.resource_mut::<BoundResources>().list);
     for b in list.iter_mut().filter(|b| changed || b.waiting) {
         b.waiting = !b.run.run((), world).unwrap_or(false);
@@ -540,7 +552,8 @@ impl<T: Type + Sync + Send> TunableBuilder<'_, T> {
         if !self.app.world().contains_resource::<BoundResources>() {
             self.app
                 .init_resource::<BoundResources>()
-                .add_systems(PreUpdate, run_all_resource_binds.in_set(TunableSystems::Bind));
+                .configure_sets(PreUpdate, ResourceBinding.in_set(TunableSystems::Bind).run_if(binds_due))
+                .add_systems(PreUpdate, run_all_resource_binds.in_set(ResourceBinding));
         }
         let world = self.app.world_mut();
         if world.contains_resource::<ResourceBinds<R>>() {

@@ -27,13 +27,26 @@ impl PartialEq for RevealGrid {
     }
 }
 
+/// The most cells a side: a cover is drawn as one texture, a texel a cell, and every graphics card holds one this wide.
+// tunables: const (a graphics limit)
+const MAX_SIDE: u32 = 8192;
+
 impl RevealGrid {
+    /// Cell size, width and height of the grid of `bounds` with cells of `cell_m`, at least one cell each way. A land too
+    /// wide for one texture gets cells twice the size, as often as it needs.
+    pub fn dims(bounds: &Rect2, mut cell_m: f32) -> (f32, u32, u32) {
+        let size = bounds.size();
+        while cell_m > 0.0 && size.max_element().is_finite() && size.max_element() / cell_m > MAX_SIDE as f32 {
+            cell_m *= 2.0;
+        }
+        // tunables: const (a grid always has a cell)
+        let cells = |m: f32| ((m / cell_m).ceil() as u32).max(1);
+        (cell_m, cells(size.x), cells(size.y))
+    }
+
     /// An all-fog grid covering `bounds` with cells of `cell_m` (at least one cell each way).
     pub fn new(bounds: &Rect2, cell_m: f32) -> Self {
-        let size = bounds.size();
-        // tunables: const (a grid always has a cell)
-        let w = ((size.x / cell_m).ceil() as u32).max(1);
-        let h = ((size.y / cell_m).ceil() as u32).max(1);
+        let (cell_m, w, h) = Self::dims(bounds, cell_m);
         Self::with_dims(bounds.min, cell_m, w, h)
     }
 

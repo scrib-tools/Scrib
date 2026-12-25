@@ -122,13 +122,13 @@ fn travel(
     }
 }
 
-/// A start script that writes the journal, and a chest whose script counts its runs.
+/// A start script that writes the journal and has a call that does not run yet, and a chest whose script counts its runs.
 fn content() -> sf_records::RecordDb {
     use tes3::esp::{Cell, Container, Dialogue, DialogueInfo, DialogueType2, Reference, Script, StartScript};
     let mut db = Arc::into_inner(test_records::db(&[])).expect("the only handle");
     let src = db.add_source("test", &[]);
     let script = |id: &str, body: &str| Script { id: id.into(), text: format!("Begin {id}\n{body}\nEnd\n"), ..default() };
-    let start = script("mill_start", "short done\nif ( done == 0 )\nJournal \"mill_wheel\" 10\nset done to 1\nendif");
+    let start = script("mill_start", "short done\nif ( done == 0 )\nJournal \"mill_wheel\" 10\nset done to 1\nendif\nif ( GetWeaponDrawn == 1 )\nendif");
     db.define(src, RecordId::new("mill_start"), start).unwrap();
     db.define(src, RecordId::new("mill_chest_script"), script("mill_chest_script", "short n\nset n to n + 1")).unwrap();
     db.define(src, RecordId::new("0"), StartScript { id: "0".into(), script: "mill_start".into(), ..default() }).unwrap();
@@ -224,6 +224,14 @@ pub(crate) fn play(app: &mut App) {
 
     // `mw/greetings`: a script sent the miller to talk to the player.
     restore_greetings(w, vec![MILLER]);
+
+    // `mw/questions`: the miller's talk asked something, the answer to an earlier question is still to be read, and the start
+    // script did not hear the answer to its own.
+    let ask = |text: &str| mw_rpg::Question { text: text.into(), buttons: vec!["Yes".into(), "No".into()] };
+    let kept = vec![(mw_rpg::Asker::Global("mill_start".into()), ask("Start the mill?"))];
+    let mut scripts = w.resource_mut::<GlobalScripts>();
+    scripts.restore_questions(vec![(None, ask("Pay the miller?"))], vec![(None, ask("Stay the night?"), 1)], kept.clone());
+    assert_eq!(scripts.kept_questions(), kept);
 
     // `sf/overlay`: one thing taken, one moved, one with a state of its own.
     {

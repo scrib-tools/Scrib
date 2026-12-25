@@ -138,7 +138,7 @@ impl Rig {
         let mut rig = Self::with(true, "blunt_twig", |app, db| {
             crate::stats::add(app, Some(db.clone()));
             app.init_resource::<Heard>().add_message::<AiDamaged>();
-            mw_walkers_bevy::hurt::add(app);
+            sf_ai_bevy::damage::add_hits(app);
             app.add_systems(FixedUpdate, hear.after(AiPerceptionSystems::Damage));
         });
         rig.app.world_mut().despawn(rig.target);

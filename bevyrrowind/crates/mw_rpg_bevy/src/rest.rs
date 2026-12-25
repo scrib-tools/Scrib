@@ -36,6 +36,7 @@ use sf_controller::MoverMode;
 use sf_interaction_bevy::RestRequested;
 use sf_rpg::rest::{RestConditions, RestKind, RestPlan, RestRefusal, rest_offer};
 use sf_sky_bevy::GameClock;
+use sf_sky_bevy::sf_ids::clock::{MS_PER_HOUR, MS_PER_MINUTE};
 use sf_stats_bevy::StatCommand;
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_tunables_bevy::TunablesAppExt;
@@ -47,6 +48,7 @@ use sf_world_bevy::{FadeCutHooks, FadeTransition, StartBlackout};
 
 use crate::dialogue::Rpg;
 use crate::use_outcome::{UseScreenAsked, add_screen};
+use crate::window_work::{WindowWork, came};
 
 /// The rest screen's id, and its name in a record's `opens`.
 pub const REST: &str = "rest";
@@ -150,11 +152,32 @@ pub fn add(app: &mut App) {
     app.add_systems(
         Update,
         (
-            (ask_rest, open_rest).chain().before(ScreenSystems::Spawn).run_if(resource_exists::<UiRegistryRes>),
-            (hours_line, host_rest).chain().after(ScreenSystems::Input).before(ScreenSystems::Sync),
+            (ask_rest, open_rest).chain().before(ScreenSystems::Spawn).in_set(WindowWork::RestAsk).run_if(asked),
+            (hours_line, host_rest).chain().after(ScreenSystems::Input).before(ScreenSystems::Sync).in_set(WindowWork::Rest).run_if(at_work),
             apply_pending_rest.run_if(not(resource_exists::<FadeTransition>)).after(host_rest),
         ),
     );
+}
+
+/// Whether something asked for a rest: a message, or a script ([`crate::window_work`]). Without the screens' registry every ask
+/// waits unread.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn asked(
+    registry: Option<Res<UiRegistryRes>>,
+    rpg: Option<Res<Rpg>>,
+    mut beds: MessageReader<RestRequested>,
+    mut objects: MessageReader<UseScreenAsked>,
+    mut asks: MessageReader<RestOpen>,
+) -> bool {
+    if registry.is_none() {
+        return false;
+    }
+    (came(&mut beds) | came(&mut objects) | came(&mut asks)) || rpg.is_some_and(|r| r.script_uses.rest.is_some())
+}
+
+/// Whether the screen is there, or its answer came.
+fn at_work(screens: Query<(), With<RestScreen>>, mut choices: MessageReader<RestScreenEvent>) -> bool {
+    came(&mut choices) || !screens.is_empty()
 }
 
 fn tr(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {
@@ -206,17 +229,14 @@ pub fn measure<'a>(
     RestConditions { underwater, in_air, enemies_near, sleep_allowed: place.sleep_allowed, bed }
 }
 
-/// The screen's model for an offer or a refusal.
-fn model(l: Option<&Localizer>, clock: Option<&GameClock>, offer: &Result<sf_rpg::rest::RestOffer, Vec<RestRefusal>>, max_hours: u32) -> RestScreenModel {
-    let heading = clock.map_or_else(
-        || tr(l, "rest-title", &[]),
-        |c| {
-            let hour = c.now.hour_of_day(sf_sky_bevy::sf_ids::clock::MS_PER_HOUR * 24);
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "an hour of the day")]
-            let hour = hour.floor() as i64;
-            tr(l, "rest-heading", &[("hour", hour.into())])
-        },
-    );
+/// The time of day `hours` from now, as "14:50"; whole minutes, as a clock shows them.
+fn time_in(clock: &GameClock, hours: u32) -> String {
+    let minutes = clock.now.plus(u64::from(hours) * MS_PER_HOUR).0 / MS_PER_MINUTE % (24 * 60);
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// The screen's model for an offer or a refusal; the time and the hours come from [`hours_line`].
+fn model(l: Option<&Localizer>, offer: &Result<sf_rpg::rest::RestOffer, Vec<RestRefusal>>, max_hours: u32) -> RestScreenModel {
     let (note, can_sleep, refused) = match offer {
         Ok(o) if o.can_sleep => (tr(l, "rest-note-sleep", &[]), true, false),
         Ok(_) => (tr(l, "rest-note-wait-only", &[]), false, false),
@@ -232,12 +252,13 @@ fn model(l: Option<&Localizer>, clock: Option<&GameClock>, offer: &Result<sf_rpg
         }
     };
     RestScreenModel {
-        heading,
+        title: tr(l, "rest-title", &[]),
+        heading: String::new(),
         note,
         hours_line: String::new(),
         rest_label: tr(l, "rest-rest", &[]),
         wait_label: tr(l, "rest-wait", &[]),
-        cancel_label: tr(l, if refused { "rest-ok" } else { "rest-cancel" }, &[]),
+        ok_label: tr(l, "rest-ok", &[]),
         can_sleep,
         refused,
         max_hours,
@@ -258,7 +279,6 @@ fn open_rest(
     actors: Query<(&AiActor, &GlobalTransform), Without<Dead>>,
     hostilities: Option<Res<AiHostilities>>,
     localizer: Option<Res<UiLocalizer>>,
-    clock: Option<Res<GameClock>>,
 ) {
     let Some(ask) = asks.read().last().copied() else { return };
     if stack.0.is_open(REST) {
@@ -268,28 +288,34 @@ fn open_rest(
     let offer = rest_offer(&c);
     info!("rest: asked ({}), {c:?} -> {offer:?}", if ask.bed { "bed" } else { "menu" });
     open_for.bed = ask.bed;
-    let model = model(localizer.as_deref().map(|l| &l.0), clock.as_deref(), &offer, settings.max_hours);
+    let model = model(localizer.as_deref().map(|l| &l.0), &offer, settings.max_hours);
     commands.spawn((UiScreenRoot(REST.into()), RestScreen::new(model, 1)));
     if let Err(e) = stack.0.push(&registry.0, REST) {
         bevy_log::warn!("rest screen: {e:?}");
     }
 }
 
-/// The hours line follows the screen's hours.
+/// The time now, and the hours line: how many, and until when.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn hours_line(localizer: Option<Res<UiLocalizer>>, mut screens: Query<&mut RestScreen>) {
+fn hours_line(localizer: Option<Res<UiLocalizer>>, clock: Option<Res<GameClock>>, mut screens: Query<&mut RestScreen>) {
+    let l = localizer.as_deref().map(|l| &l.0);
     for mut screen in &mut screens {
-        if screen.model.refused {
-            continue;
+        let hours = screen.hours();
+        let count = ("hours", i64::from(hours).into());
+        let (heading, line) = match clock.as_deref() {
+            Some(c) => (tr(l, "rest-heading", &[("time", time_in(c, 0).into())]), tr(l, "rest-until", &[count, ("time", time_in(c, hours).into())])),
+            None => (String::new(), tr(l, "rest-hours", &[count])),
+        };
+        if screen.model.heading != heading {
+            screen.model.heading = heading;
         }
-        let line = tr(localizer.as_deref().map(|l| &l.0), "rest-hours", &[("hours", i64::from(screen.hours()).into())]);
-        if screen.model.hours_line != line {
+        if !screen.model.refused && screen.model.hours_line != line {
             screen.model.hours_line = line;
         }
     }
 }
 
-/// A choice: Cancel closes; Rest or Wait closes and starts the fade (or applies at once with no fade).
+/// A choice: OK on a refusal closes; Rest or Wait closes and starts the fade (or applies at once with no fade).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn host_rest(
     mut choices: MessageReader<RestScreenEvent>,

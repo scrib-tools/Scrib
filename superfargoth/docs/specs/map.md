@@ -207,7 +207,7 @@ zoom range, compass rule (`Never | Discovered | NearHint`), whether discovering 
   the player asked. A right press at the pointer, or confirm at the middle of the map, adds one; the same on a pin (nearest
   within 0.75 x `map.screen.mark_px`) removes it; off the layer's bounds nothing happens. No snapping cursor, no text, no icon
   choice, no tracking yet: every pin looks the same. The ring at the middle and the confirm hint are shown only while the
-  player last moved the map by keys or pad, or is in gamepad mode; with a mouse the hint names the right button (decided by the agents,
+  player last moved the map by keys or pad, or is in gamepad mode; with a mouse the line of keys names the right button, last in the line (decided by the agents,
   owner to confirm). The right button does not drag the map, so a pin's press never moves it.
 - **Script hooks:** availability flag (a game's "map menu enabled" switch), open/close, centre on a place.
 - **Frame budget** (ui.md "Performance"): map screen CPU <= 1 ms (heavy menu), UI GPU <= 0.3 ms at 1440p with ~70
@@ -286,6 +286,7 @@ Tunables (prefix `map.`; a game sets defaults by base-mod record, per preset whe
 | `map.compass.fade_m` | 100 | 0-1000 | m | Presentation | Guess |
 | `map.compass.hint_range_m` (preset) | 150 | 0-1000 | m | Presentation | Guess (Skyrim undiscovered hint) |
 | `map.guide.reroute_m` | 15 | 1-200 | m | Presentation | Guess |
+| `map.cover.enabled` | true | bool | none | Presentation | Guess (off: the cover is not drawn, `MapReveal` stays as it is) |
 | `map.coop.shared_reveal` | false | bool | none | Gameplay | Guess (owner question 2) |
 
 `const`: tile size 256 px, BC7 format, save version, pin text capacity (64 chars), hillshade maths. The light

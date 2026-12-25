@@ -226,7 +226,7 @@ impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
             .init_resource::<crate::AiActorConcerns>()
             .init_resource::<crate::AiLoiterConfig>()
             .init_resource::<crate::AiPersonalSpaceConfig>()
-            .configure_sets(FixedUpdate, AiConcernSystems.after(AiPerceptionSystems::Sight))
+            .configure_sets(FixedUpdate, AiConcernSystems.in_set(crate::AiThinkSystems).after(AiPerceptionSystems::Sight))
             .add_systems(
                 FixedUpdate,
                 (
@@ -256,6 +256,7 @@ impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
         crate::barks::add(app);
         crate::glance::add(app);
         crate::combat::add(app);
+        crate::on_sight::add(app);
         crate::fighter::add(app);
         crate::chase::add(app);
         crate::flight::add(app);

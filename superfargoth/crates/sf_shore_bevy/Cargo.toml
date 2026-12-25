@@ -23,7 +23,9 @@ bevy_pbr.workspace = true
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 bevy_render.workspace = true
 bevy_shader.workspace = true
+bevy_tasks = { workspace = true, features = ["futures-lite"] }
 bevy_time = { workspace = true, features = ["std"] }
+glam.workspace = true
 log.workspace = true
 sf_audio = { path = "../sf_audio", version = "0.1.0" }
 sf_audio_bevy = { path = "../sf_audio_bevy", version = "0.1.0" }
@@ -41,7 +43,6 @@ workspace-hack.workspace = true
 [dev-dependencies]
 bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts"] }
 futures-lite.workspace = true
-glam.workspace = true
 sf_level.workspace = true
 sf_water.workspace = true
 sf_world.workspace = true

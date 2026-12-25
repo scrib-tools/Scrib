@@ -84,9 +84,11 @@ pub fn base_folders() -> Result<[PathBuf; 2], sf_base::MissingBase> {
     Ok([sf_base::FRAMEWORK.dir()?.to_path_buf(), mw_base::GAME.dir()?.to_path_buf()])
 }
 
-/// Registers the tunables record kinds (`sf.tunable`, `sf.tunable_preset`).
+/// Registers the tunables record kinds (`sf.tunable`, `sf.tunable_preset`) and the console's names (`sf.console.alias`).
 pub fn register_tunable_kinds(db: &mut RecordDb) -> Result<(), sf_records::RecordError> {
     use sf_tunables::presets::{PRESET_KIND, PresetRecord, TUNABLE_KIND, TunableRecord};
+    // Other names for the dev console's commands (`sf.console.alias`; any mod may add or patch them, console.md).
+    db.register_serde::<sf_console::AliasRecord>(sf_console::ALIAS_KIND)?;
     db.register_serde::<TunableRecord>(TUNABLE_KIND)?;
     db.register_serde::<PresetRecord>(PRESET_KIND)
 }
@@ -104,9 +106,11 @@ pub fn register_projectile_kind(db: &mut RecordDb) -> Result<(), sf_records::Rec
     db.register_serde::<ProjectileSpec>(PROJECTILE_KIND)
 }
 
-/// Registers the hit feel rows (`sf.combat.hit_feel`).
+/// Registers the hit feel rows (`sf.combat.hit_feel`) and the sounds of the weapons (`sf.combat.weapon_sound`).
 pub fn register_hit_feel_kind(db: &mut RecordDb) -> Result<(), sf_records::RecordError> {
-    db.register_serde::<sf_combat::HitFeelRowDef>(sf_combat::HIT_FEEL_KIND)
+    db.register_serde::<sf_combat::HitFeelRowDef>(sf_combat::HIT_FEEL_KIND)?;
+    db.register_serde::<sf_combat::sounds::SurfaceSoundDef>(sf_combat::sounds::SURFACE_SOUND_KIND)?;
+    db.register_serde::<sf_combat::sounds::WeaponSoundDef>(sf_combat::sounds::WEAPON_SOUND_KIND)
 }
 
 /// [`base_record_db`] with what could not be read, a line each, for a host that must say so instead of ending (the first start). The base
@@ -162,6 +166,7 @@ fn base_kinds() -> RecordDb {
     sf_terrain::ground_shapes::register_kinds(&mut db).expect("ground shape kind registers once");
     sf_water::network::world::register_kinds(&mut db).expect("water network kind registers once");
     mw_world::changes::register_kinds(&mut db).expect("placement change kind registers once");
+    mw_world::start::register_kinds(&mut db).expect("start place kind registers once");
     mw_world::item_surfaces::register_kinds(&mut db).expect("item surface kind registers once");
     sf_world::terrain_blend::register_kinds(&mut db).expect("terrain blend kind registers once");
     register_map_kinds(&mut db).expect("map kinds register once");
@@ -176,6 +181,9 @@ fn base_kinds() -> RecordDb {
     mw_crafting::brewing::register_kind(&mut db).expect("brewing kind registers once");
     register_hit_feel_kind(&mut db).expect("hit feel kind registers once");
     sf_fx::register_kinds(&mut db).expect("effect kind registers once");
+    sf_cloth::register_kinds(&mut db).expect("cloth kind registers once");
+    sf_heat::register_kinds(&mut db).expect("hot air kind registers once");
+    mw_world::light_heat::register_kinds(&mut db).expect("light heat kind registers once");
     sf_audio::register_kinds(&mut db).expect("audio kinds register once");
     db
 }
@@ -531,6 +539,8 @@ impl ContentAdapter for MwAdapter {
             // The extra presets' patches (`mw_weather::EXTRA_PRESETS`, a base content file) need the generated records.
             weather.content.records.push(mw_weather::EXTRA_PRESET_RECORDS.into());
             weather.content.records.push(mw_weather::CLOUD_RECORDS.into());
+            weather.content.records.push(mw_weather::MOVING_RECORDS.into());
+            weather.content.records.push(mw_weather::LEVEL_CLIMATES.into());
         }
         let mut mods: Vec<ModManifest> = std::iter::once(builtin).chain(plugins).chain([data, weather]).collect();
         for manifest in &mut mods {
@@ -607,6 +617,8 @@ impl ContentAdapter for MwAdapter {
         sf_water::network::world::register_kinds(db).expect("water network kind registers once");
         // Placements of the content files left out or moved (`mw.world.placement`).
         mw_world::changes::register_kinds(db).expect("placement change kind registers once");
+        // Where a new game begins (`mw.start_place`; any mod may move it or add one).
+        mw_world::start::register_kinds(db).expect("start place kind registers once");
         // What an item is made of, by its class or its id (`mw.item.surface`; any mod may add or patch them, audio.md "Impacts").
         mw_world::item_surfaces::register_kinds(db).expect("item surface kind registers once");
         // What breaks, as what (`mw.break.class` / `.object` / `.whole`; any mod may add or patch them, interaction-adapter.md "Breakables").
@@ -643,6 +655,12 @@ impl ContentAdapter for MwAdapter {
         sf_ui::register_screen_kind(db).expect("screen kind registers once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
         sf_fx::register_kinds(db).expect("effect kind registers once");
+        // Kinds of cloth (`sf.cloth.kind`, a file each in `records/cloth/`; any mod may add or patch them, cloth.md).
+        sf_cloth::register_kinds(db).expect("cloth kind registers once");
+        // Hot air that bends the picture (`sf.heat.source`; any mod may add or patch them, heat-haze.md).
+        sf_heat::register_kinds(db).expect("hot air kind registers once");
+        // Which placed fires have it (`mw.light.heat`; any mod may add or patch them, heat-haze.md).
+        mw_world::light_heat::register_kinds(db).expect("light heat kind registers once");
         // Which music when, how a surface sounds when it is hit (`sf.audio.music`, `sf.audio.impact`; any mod may add or patch
         // them, audio.md "Moods", "Impacts").
         sf_audio::register_kinds(db).expect("audio kinds register once");

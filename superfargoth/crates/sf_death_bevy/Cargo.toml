@@ -1,13 +1,13 @@
 [package]
 name = "sf_death_bevy"
-description = "The player death cycle (player-death.md): a dead local player's input lock, third-person death view, beat and fade, the save refusal, the load of the most recent save, and revive"
+description = "The player death cycle (player-death.md): a dead local player's input lock, third-person death view, beat and fade, the save refusal, the load of the most recent save, and revive; the death screen's life"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
-# Minimal Bevy (ARCHITECTURE §8b rule 6): no rendering; the death screen is `sf_ui_screens`', the
-# game hosts it from [`PlayerDeath`].
+# Minimal Bevy (ARCHITECTURE §8b rule 6): no rendering; the death screen is `sf_ui_screens`', `src/screen.rs` opens and
+# closes it.
 [lib]
 doctest = false
 
@@ -33,6 +33,9 @@ sf_save_bevy.workspace = true
 # `death.beat_s`, `death.fade_s`.
 sf_tunables.workspace = true
 sf_tunables_bevy.workspace = true
+# The death screen's place on the stack, its model and its choices (`src/screen.rs`).
+sf_ui_bevy.workspace = true
+sf_ui_screens.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
@@ -41,6 +44,7 @@ sf_action.workspace = true
 sf_combat.workspace = true
 sf_controller.workspace = true
 sf_coords.workspace = true
+sf_ui.workspace = true
 tempfile.workspace = true
 
 [lints]

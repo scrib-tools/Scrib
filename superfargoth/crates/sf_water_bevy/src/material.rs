@@ -206,6 +206,9 @@ pub struct WaterParams {
     pub join: Vec4,
     /// Waves out to the clipmap's end (`far_waves::slot`): (the displacement's coarsest mip a vertex reads, 0 = off; 0, 0, 0).
     pub far_waves: Vec4,
+    /// The look of the held water the ocean draws from the map (`water.join.look`, BG-350), as one entry of `looks`; its
+    /// last number 1 = on. All 0 on every other body.
+    pub held_look: [Vec4; 3],
 }
 
 /// The water draw's pipeline key: which vertex path (`WATER_MESH`: a host mesh body,

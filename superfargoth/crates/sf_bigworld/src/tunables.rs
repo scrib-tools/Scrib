@@ -102,6 +102,24 @@ pub const IMPOSTOR_DEPTH_EQUAL: Def<bool> = def!(bool "bigworld.impostor.depth_e
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
+pub const IMPOSTOR_MESH_LIGHT: Def<bool> = def!(bool "bigworld.impostor.mesh_light" = false)
+    .help("Tree pictures take the light as the near trees do: the roughness, the shine and the light through leaves of their materials; off, all of a picture is one matt surface")
+    .source(Source::Owner("2026-12-24"))
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const IMPOSTOR_CROWN_SHADE: Def<bool> = def!(bool "bigworld.impostor.crown_shade" = false)
+    .help("Tree pictures take the shade their own leaves and branches throw on them, for any height of the sun; off, a pictured crown is lit all through. The shade is pictured when this is first switched on")
+    .source(Source::Owner("2026-12-24"))
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const IMPOSTOR_WET: Def<bool> = def!(bool "bigworld.impostor.wet" = false)
+    .help("Tree pictures get wet in the rain as the near trees do: darker, richer in colour and shinier, and dry again after it; off, they stay dry between wet near trees and a wet far forest")
+    .source(Source::Owner("2026-12-24"))
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
 pub const IMPOSTOR_MAX_CLUSTERS: Def<u32> = def!(count "bigworld.impostor.max_clusters" = 20_480)
     .range(32, 131_072)
     .unit(Unit::Count)
@@ -155,6 +173,12 @@ pub const FADE_BAND: Def<f32> = def!(float "bigworld.fade_band" = 0.1)
     .unit(Unit::Ratio)
     .help("Share of each switch distance over which two tiers crossfade (dithered) so there is never a hole; 0 is a hard switch")
     .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const MESH_FADE_OUT: Def<bool> = def!(bool "bigworld.mesh.fade_out" = false)
+    .help("A near tree leaves pixel by pixel as its picture comes in, over bigworld.fade_band; off, the picture comes in under it and the tree is gone at once")
+    .source(Source::Industry("dithered LOD crossfade, Bevy VisibilityRange"))
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
@@ -268,10 +292,89 @@ pub const CANOPY_TINT: Def<f32> = def!(float "bigworld.canopy.tint" = 0.25)
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
+pub const WIND_ENABLED: Def<bool> = def!(bool "bigworld.wind.enabled" = false)
+    .help("The wind moves the trees, near ones and their pictures alike; off, they stand still and cost nothing more")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const WIND_LEAN: Def<f32> = def!(float "bigworld.wind.lean" = 0.004)
+    .range(0.0, 0.03)
+    .unit(Unit::Ratio)
+    .help("How far a tree's top leans with the wind: share of its height per metre a second of wind")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const WIND_SWAY: Def<f32> = def!(float "bigworld.wind.sway" = 0.35)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("How far a tree's top swings about its lean, as a share of the lean")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const WIND_SWAY_HZ: Def<f32> = def!(float "bigworld.wind.sway_hz" = 0.25)
+    .range(0.02, 2.0)
+    .unit(Unit::None)
+    .help("Hz: how often a tree swings to and fro")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const WIND_BRANCH: Def<f32> = def!(float "bigworld.wind.branch" = 0.003)
+    .range(0.0, 0.05)
+    .unit(Unit::Ratio)
+    .help("How far branches swing up and down: share of the tree's height per metre a second of wind, for one as long as the tree at its top")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const WIND_BRANCH_HZ: Def<f32> = def!(float "bigworld.wind.branch_hz" = 0.6)
+    .range(0.05, 4.0)
+    .unit(Unit::None)
+    .help("Hz: how often branches swing")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const WIND_LEAF: Def<f32> = def!(float "bigworld.wind.leaf" = 0.01)
+    .range(0.0, 0.1)
+    .unit(Unit::Ratio)
+    .help("How far leaf cards flutter about their stalk: share of the card's size per metre a second of wind")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const WIND_LEAF_HZ: Def<f32> = def!(float "bigworld.wind.leaf_hz" = 2.5)
+    .range(0.1, 10.0)
+    .unit(Unit::None)
+    .help("Hz: how often leaf cards flutter")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const WIND_FULL_MPS: Def<f32> = def!(float "bigworld.wind.full_mps" = 20.0)
+    .range(2.0, 60.0)
+    .unit(Unit::None)
+    .help("m/s: the wind trees give way to at most; a storm above it bends them hardly more")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const WIND_MIN_PX: Def<f32> = def!(float "bigworld.wind.min_px" = 40.0)
+    .range(0.0, 400.0)
+    .unit(Unit::Pixels)
+    .help("A tree smaller than this on screen stands still; it comes to rest over bigworld.fade_band before that size")
+    .source(Source::Industry("UE r.Skinning.DefaultAnimationMinScreenSize 0.1"))
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &TILE_M,
     &MESH_SWITCH_PX,
     &MESH_ENABLED,
+    &MESH_FADE_OUT,
     &MESH_MAX_INSTANCES,
     &MESH_UPDATE_M,
     &TREES_IN_FLIGHT,
@@ -282,6 +385,9 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &IMPOSTOR_FRAME_PX,
     &IMPOSTOR_ALPHA_CUTOFF,
     &IMPOSTOR_DEPTH_EQUAL,
+    &IMPOSTOR_MESH_LIGHT,
+    &IMPOSTOR_CROWN_SHADE,
+    &IMPOSTOR_WET,
     &IMPOSTOR_MAX_CLUSTERS,
     &IMPOSTOR_CLUSTERS_PER_FRAME,
     &IMPOSTOR_UPDATE_M,
@@ -303,4 +409,14 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &CANOPY_HOTSPOT_DEG,
     &CANOPY_ROUGHNESS,
     &CANOPY_TINT,
+    &WIND_ENABLED,
+    &WIND_LEAN,
+    &WIND_SWAY,
+    &WIND_SWAY_HZ,
+    &WIND_BRANCH,
+    &WIND_BRANCH_HZ,
+    &WIND_LEAF,
+    &WIND_LEAF_HZ,
+    &WIND_FULL_MPS,
+    &WIND_MIN_PX,
 ];

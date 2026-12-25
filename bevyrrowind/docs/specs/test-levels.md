@@ -55,6 +55,7 @@ navmesh only where something walks (`level::needs_nav`: actors or spawns other t
 |---|---|---|
 | `flat-slopes` | 80 m floor; 10/20/30/40° ramps (2 m rise) onto a 2 m plateau; stairs 0.15/0.30 (12), 0.18/0.28 (10), 0.25/0.22 (8) with landings; a 2 m post | `level-flat-slopes` |
 | `cloud-lab` | 8 km plate, 50 m marker towers every km; clouds old/new key, cloud type keys | `level-cloud-lab` |
+| `weather-lab` | 8 km plate with marker towers and climates of its own (`climates`: `weather-lab.climates.ron`); rain, storms and fog drift over it, a button jumps to the next | `level-weather-lab` |
 | `ledges` | boxes 0.3/0.5/0.9/1.2/1.6/2.0/2.5 m (1 × 1.5 m); thin 0.3 m walls at 0.9/1.2 m vs a deep 1.2 m block (vault vs mantle); 1 m platforms with 1/2/3/4 m gaps; a 0.3 m beam (top 1 m, 8 m long); a 3.5 m wall; a pole | `level-ledges` |
 | `coast-lab` | the coast test level (`water-seams.md` J1): terrain land (sand/rock/grass layer records) 400 m 1:40 beach turning round a rocky headland, sea at 0 m from the west, shore window on the beach, lake at 5 m and a 12 m river network to its mouth in the window (cameras mouth, upstream, along-beach, headland, under, open-sea, overview; kit: shore, sea wind, river show) | `level-coast` |
 
@@ -724,6 +725,12 @@ Scene `level-impact-sounds` (`levels/impact-sounds.ron` + `.kit.ron`): a 20 m fl
 a wooden and a metal box on a plinth, seven other kinds of things in the pack; `audio.impact.enabled` on. No Rust of its own. A prop
 (`dynamic`) may name its `surface` now, as static objects do. Proof: `level/impact_sounds_tests.rs`.
 
+## Upscaler level (upscaler.md U5, 2026-12-25; awaiting owner, UP-1)
+
+Scene `level-upscale` (`levels/upscale-lab.ron` + `.kit.ron`): fences at 5, 16 and 40 m, wires, cables, thin steps, two trees, a runner behind the near
+fence, the effect stands at the right; FSR at Quality on. Panel: which upscaler, quality, FSR's sharpening, camera; the kit value `upscaler` (`level/kit.rs`) says
+what runs, for any kit. Proof: `level/upscale_lab_tests.rs`.
+
 ## Particle level (CHAIN-2b, 2026-12-22; awaiting owner, FX-1)
 
 Scene `level-particles` (`levels/particles.ron` + `.kit.ron`): 26 m floor at dusk, `fx.enabled` on. `level/effects.rs`, for any level with the
@@ -732,3 +739,24 @@ adds one at once (the level file itself is not reloaded). Every round each effec
 wait for a shader never pile up over `fx.max_instances`; what is born by the metre goes round a circle for half the round. Panel: on / off,
 camera, amount, limits, what runs (`fx-load`). Proof: `level/effects_tests.rs`; more or longer effects than the budget holds fail
 `the_shipped_effects_fit_the_games_budget`.
+
+## Fire level (2026-12-24; awaiting owner, FX-2)
+
+Scene `level-fire` (`levels/fire-lab.ron` + `.kit.ron` + `.emitters.ron`): 60 m floor at dusk. `level/burning.rs`, for any level with the word
+`standing`: a loaded effect by its name (needs `fx.enabled`), or with `as_model` an emitter of `levels/<name>.emitters.ron` made into a
+model's own (`mw_assets::gpu_particles::as_model`), so `mw.particles.gpu` compares the two paths without the game's data. Panel: the switch,
+camera, limits, what stands (`burning-load`). Proof: `level/burning_tests.rs`. Rain: a roof, a pool (the level's water 0.1 m below the floor)
+and a weather row from drizzle to storm. Any level gets rain by such a row (`action: "weather"`, options by name; `level/weather_pick.rs`).
+
+## Cloth level (2026-12-24; awaiting owner, CLO-1)
+
+Scene `level-cloth-lab` (`levels/cloth-lab.ron` + `.kit.ron`): one row before a low western sun (18:30), `cloth.enabled` on: a flag, a banner, a tent
+wall, a sail, a booth with a lamp behind its cloth, and the same flag in a corner whose two walls stand before the wind. Cloths, wind and shelters
+are lines of the level file, for any level (superfargoth test-levels.md "Cloth and wind"). Panel: on / off, camera, strength, how many hang; wind
+speed, gustiness, direction, back to the level's own. Proof: `level/cloth_tests.rs`.
+
+## Heat haze level (HH-2, 2026-12-25; awaiting owner, HAZE-1)
+
+Scene `level-heat-haze` (`levels/heat-haze.ron` + `.kit.ron`): four plumes before a barred wall, a post before the largest, a 30 m hot slab
+seen at a flat angle; `heat.enabled` on. `level/heat.rs`, for any level with the word `heat`: a `HeatSource` at each place. The kinds of hot
+air are `records/heat.ron`, live in a dev build. Panel: on / off, camera, strength, speed. Proof: `level/heat_tests.rs`.

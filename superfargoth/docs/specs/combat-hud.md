@@ -78,6 +78,13 @@ Rules, per local player (the first `PlayerControls` fighter; co-op later gives e
 3. **Trail**: on a drop, `trail` stays at the old fraction for `combat.hud.trail.delay_s` (s, 0-2, Guess 0.6) after the
    latest drop, then falls at `combat.hud.trail.rate` (fraction/s, 0.1-5, Guess 0.6) to health; a rise (healing) moves
    `trail` with health at once. Kept per entity while it is the focus or the boss.
+   **Taken** (2026-12-24, owner: a player must know when a blow hit): a landed blow of the player that took health lights
+   exactly the part it took, `taken: Option<Taken { from, to, light }>`, at its tick: `combat.hud.taken.hold_s` (s, 0-2,
+   Guess 0.45), then a fade into the trail over `.fade_s` (s, 0-1, Guess 0.15). The trail waits for the longer of its own
+   delay and the light. Without a lock the struck one has the bar while it is lit, though the swing was aimed at another
+   (both struck: the one aimed at); a bar that was not up takes the health before from `HitLanded.damage`. Nothing is lit
+   by a miss, a blow that took nothing, one a guard held (what came through moves bar and trail; a guard is not a hit), or a
+   loss without a blow of the player. Switch `combat.hud.taken.enabled`, on. The aim may still bring the bar up (1b).
 4. **Boss**: a fighter with `BossBar { name, engaged }` (component, content-set; C31 `Encounter` will set `engaged`
    from its trigger and reset) and `engaged` and alive. The nearest engaged one to the player wins. The boss never also
    shows as the target bar (one readout per enemy).
@@ -100,6 +107,8 @@ option the review row asks for). Read into a `CombatHudSettings` resource by the
   bottom centre (`UiTargetCamera` = the player camera).
 - Order: the view-model system runs in `PostUpdate` before the node system, which runs where the marker does (after
   transform propagation and the camera update, before the UI layout).
+- The lit part: a node `taken` over both fills, standing out of the bar by `EnemyBarStyle::taken_out` (2 px), named
+  `#sf-enemy-<target|boss>-taken` for themes; its colour is the poise strip's pale white until a theme has one.
 - Look: `EnemyBarStyle` (colours, sizes in logical px: layout consts, not tunables), copying the HUD bar colours when
   the host tags a template node, as `LockMarkerTemplate`.
 

@@ -168,7 +168,7 @@ only when no stack exists yet (`directives.rs` 378-436), so the seed call happen
   topmost `Record` or `Schedule` entry, below everything else** (scripts, quests, fights keep OpenMW's rules). A
   script push still cancels the pair (`cancelOther`), and the next edge brings the routine back.
 - **No vanilla travel-range rule on schedule walks.** A tier-2 `GoTo` whose target (goal, or its leg's door) is past
-  `mw.ai.travel.max_range_m` (102.4 m, OpenMW `isWithinMaxRange`) stands still (`directive_drive.rs` 699-706). A
+  `ai.travel.max_range_m` (102.4 m, OpenMW `isWithinMaxRange`) stands still (`directive_drive.rs` 699-706). A
   shopkeeper's home door across Balmora can be past that, so `Schedule`-source `GoTo`s skip the check; script
   `AiTravel` keeps it (vanilla).
 - **Patterns that tile the day.** In a gap the record directives serve again, and a tier-2 `StayNear` keeps the home it
@@ -209,7 +209,7 @@ define(kind: "sf.ai.offer_group", id: "regatta", value: (on: false)),   // no re
   The length is rolled from the actor and the minute of its choice, so nothing more is saved; after a load it is
   counted from the new arrival.
 - **Out of view** it is its stay and keeps its choice (LF-12 gives it progress: `LogicalTransitions::transition`, `Do` arm).
-- **As built in a game** (pass B1, `mw_walkers_bevy/src/doing.rs`). `decide` runs on the fixed tick after the schedule edges and
+- **As built in a game** (pass B1, `sf_people_bevy/src/doing.rs`). `decide` runs on the fixed tick after the schedule edges and
   before the directives serve, only for drawn bodies in view whose `Do` has something to decide. The crowd is read off the
   stacks, the offer table is built once per animation asset (again on a records reload or a change of `perform.stand_ins`),
   an area's slots and things are counted when somebody asks. The activity host (`activity.rs`) performs the choice as it does a

@@ -62,6 +62,11 @@ pub(crate) fn armed_with(more: impl FnOnce(&mut App)) -> (App, Entity) {
 
 /// [`armed_with`] on the level `text`.
 pub(crate) fn armed_on(text: &str, more: impl FnOnce(&mut App)) -> (App, Entity) {
+    armed_as(text, [35.0, 50.0, 200.0], more)
+}
+
+/// [`armed_on`], the player with these pools (health, magicka, fatigue).
+pub(crate) fn armed_as(text: &str, pools: [f32; 3], more: impl FnOnce(&mut App)) -> (App, Entity) {
     let sheet_def = sf_combat::load(&mw_combat::SWORD_1H, &tests_combat::slot_len).expect("sheet compiles");
     let (mut app, player) = app_on(&sf_level::Level::parse(text).expect("the level parses"), 60, &mw_controls_bevy::keymap(), |app| {
         add_stats(app);
@@ -73,7 +78,7 @@ pub(crate) fn armed_on(text: &str, more: impl FnOnce(&mut App)) -> (App, Entity)
     });
     app.insert_resource(rules(&[], Some(&sheet_def)));
     tests_sparring::slash_tracks(&mut app);
-    let stats = sheet(&app, StatOwner::Player(HOST_KEY), [35.0, 50.0, 200.0]);
+    let stats = sheet(&app, StatOwner::Player(HOST_KEY), pools);
     app.world_mut().spawn((PlayerCharacter { key: HOST_KEY }, stats));
     app.world_mut().entity_mut(player).insert(PlayerBody);
     frames(&mut app, 30);
@@ -96,7 +101,12 @@ pub(crate) fn tap_f(app: &mut App) {
 
 /// A wandering `NPC_` walker `dist` m ahead of the player (+Z), facing it: a dressed root with a mover and its sheet.
 pub(crate) fn walker(app: &mut App, player: Entity, dist: f32) -> Entity {
-    let feet = app.world().get::<ActionBody>(player).unwrap().loco.position.offset(Vec3::new(0.0, 0.0, dist));
+    walker_at(app, player, Vec3::new(0.0, 0.0, dist), NPC_POOLS)
+}
+
+/// [`walker`] with its feet `off` the player's, and these pools.
+pub(crate) fn walker_at(app: &mut App, player: Entity, off: Vec3, pools: [f32; 3]) -> Entity {
+    let feet = app.world().get::<ActionBody>(player).unwrap().loco.position.offset(off);
     let cell = app.world_mut().spawn(Transform::IDENTITY).id();
     let body = app.world_mut().spawn(Transform::IDENTITY).id();
     let key = OutfitCacheKey { skeleton: "human".into(), outfit: OutfitKey(0), lod: 0, shape: 0, bodies: SmoothBodies::default(), roles: false };
@@ -106,7 +116,7 @@ pub(crate) fn walker(app: &mut App, player: Entity, dist: f32) -> Entity {
         .world_mut()
         .spawn((Character::record(mw_actors::NPC_KIND, RecordId::new("fargoth")), character, mover, Transform::IDENTITY, ChildOf(cell)))
         .id();
-    let stats = sheet(app, StatOwner::Actor(ActorKey(u128::from(root.to_bits()))), NPC_POOLS);
+    let stats = sheet(app, StatOwner::Actor(ActorKey(u128::from(root.to_bits()))), pools);
     app.world_mut().entity_mut(root).insert(stats);
     root
 }
@@ -140,7 +150,7 @@ fn seat_asset() -> Arc<sf_anim_bevy::AnimAsset> {
 #[allow(clippy::default_trait_access, reason = "empty verb and disabled lists: this crate has no smallvec dependency")]
 fn a_sitter_near_a_drawn_sword_leaves_its_chair() {
     use mw_walkers_bevy::directive_drive::DirectiveDrive;
-    use mw_walkers_bevy::slot_use::WalkerSlotUse;
+    use sf_people_bevy::slot_use::WalkerSlotUse;
     use sf_ai::slot_use::SlotPhase;
     use sf_ai::{DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, SlotWant};
     use mw_walkers_bevy::walkers::ActorSpace;
@@ -416,7 +426,7 @@ fn the_player_locks_on_to_a_fighter() {
     app.world_mut().write_message(SetTunable::new("combat.soft_aim.cone_deg", "45", SetBy::Console));
     let npc = walker(&mut app, player, 4.0);
     let press = |app: &mut App| {
-        app.world_mut().get_mut::<PlayerInput>(player).unwrap().sampler.request_lock(sf_action::LockRequest::Toggle);
+        app.world_mut().get_mut::<sf_action_bevy::PlayerInput>(player).unwrap().sampler.request_lock(sf_action::LockRequest::Toggle);
         frames(app, 3);
         app.world().get::<ActionCharacter>(player).unwrap().state.lock
     };

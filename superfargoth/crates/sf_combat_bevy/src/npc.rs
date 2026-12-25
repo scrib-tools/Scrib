@@ -17,7 +17,7 @@
 //! it dodges out of the draw.
 //!
 //! Tables: [`TacticsBook`] by sheet id (content RON; [`load_tactics`] parses and logs the telegraph lint, C6d).
-//! Tunables: [`NpcTuning`], rebuilt by the host from the store (`combat.npc.*`, declared in `sf_combat`).
+//! Tunables: [`NpcTuning`], rebuilt from the store by `tuning.rs` (`combat.npc.*`, declared in `sf_combat`).
 
 use std::collections::HashMap;
 
@@ -174,7 +174,7 @@ impl TokenLedger {
     }
 }
 
-/// The NPC fight tunables (`combat.npc.*`, declared in `sf_combat`; the host rebuilds them from the store).
+/// The NPC fight tunables (`combat.npc.*`, declared in `sf_combat`; live by `tuning.rs`).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct NpcTuning {
     pub pick: PickTuning,
@@ -264,18 +264,23 @@ pub fn load_tactics(path: &str, text: &str, sheet: &CompiledSheet, floors: &Tele
     Some(tactics)
 }
 
+/// What presses the fighters' buttons, in `ActionSystems::Command`: a host that pauses it empties their commands.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct NpcFightSystems;
+
 /// The NPC fight glue (module docs). Needs `SfCombatPlugin`.
 pub struct NpcFightPlugin;
 
 impl Plugin for NpcFightPlugin {
     fn build(&self, app: &mut App) {
+        crate::tuning::add(app);
         app.init_resource::<NpcTuning>()
             .init_resource::<TacticsBook>()
             .init_resource::<TokenLedger>()
             .add_message::<TokenNote>()
             .configure_sets(FixedUpdate, CombatSystems::Tokens.after(ActionSystems::Command).before(CombatSystems::Gate))
             .configure_sets(FixedUpdate, FightStage.run_if(fights_awake))
-            .add_systems(FixedUpdate, (let_go, fight).chain().in_set(ActionSystems::Command).in_set(FightStage))
+            .add_systems(FixedUpdate, (let_go, fight).chain().in_set(NpcFightSystems).in_set(ActionSystems::Command).in_set(FightStage))
             .add_systems(FixedUpdate, step_tokens.in_set(CombatSystems::Tokens).in_set(FightStage));
     }
 }

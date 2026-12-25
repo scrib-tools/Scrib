@@ -1,5 +1,5 @@
 use bevy::MinimalPlugins;
-use bevy_app::{App, Update};
+use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use serde_json::json;
 use sf_tunables::{AnyDef, Def, Unit, def};
@@ -95,6 +95,39 @@ fn a_set_per_layer_reaches_the_bound_resource_once() {
         assert!((app.world().resource::<Budget>().fade_start - v).abs() < 1e-6);
     }
     assert_eq!(app.world().resource::<Budget>().count, 4, "other binding untouched");
+}
+
+/// Frames in which the resource bindings ran.
+#[derive(Resource, Default)]
+struct BindRuns(u32);
+
+#[test]
+fn resource_bindings_run_only_when_something_is_due() {
+    #[derive(Resource, Default)]
+    struct Late(u32);
+
+    let mut app = app();
+    let _ = app.add_tunable(&COUNT).bind_resource(|l: &mut Late, v| l.0 = v);
+    app.init_resource::<BindRuns>()
+        .add_systems(PreUpdate, (|mut runs: ResMut<BindRuns>| runs.0 += 1).in_set(crate::ResourceBinding));
+    let runs = |app: &App| app.world().resource::<BindRuns>().0;
+    app.update();
+    assert_eq!(runs(&app), 1, "the starting values");
+    for _ in 0..100 {
+        app.update();
+    }
+    assert_eq!(runs(&app), 1, "a hundred frames with nothing changed, one bound resource still missing");
+
+    set(&mut app, "test.lamp.count", "7", SetBy::Console);
+    assert_eq!((runs(&app), app.world().resource::<Budget>().count), (2, 7), "a changed value");
+    app.init_resource::<Late>();
+    app.update();
+    assert_eq!((runs(&app), app.world().resource::<Late>().0), (3, 7), "the missing resource appeared, with the value of now");
+    let _ = app.add_tunable(&CONTACT).bind_resource(|b: &mut Budget, v| b.fade_start = if v { 1.0 } else { 0.0 });
+    app.update();
+    assert_eq!((runs(&app), app.world().resource::<Budget>().fade_start), (4, 1.0), "a binding added while running");
+    app.update();
+    assert_eq!(runs(&app), 4);
 }
 
 #[test]
@@ -492,7 +525,7 @@ fn record_kinds_apply_at_the_mod_layer_in_load_order() {
     let values = crate::presets::mod_values(&db);
     let mut app = app();
     let mut t = app.world_mut().resource_mut::<Tunables>();
-    let refused = sf_tunables::presets::apply_mod_values(&mut t, values.iter().map(|(n, r, m)| (n.as_str(), r, m.as_str())));
+    let refused = sf_tunables::presets::apply_mod_values(&mut t, values.iter().map(|(n, r, m)| (n.as_str(), r, m)));
     assert!(refused.is_empty(), "{refused:?}");
     let count = t.id("test.lamp.count").expect("count");
     assert_eq!((t.int(count), t.var(count).set_by()), (2, SetBy::Mod), "the later mod wins");
@@ -500,7 +533,7 @@ fn record_kinds_apply_at_the_mod_layer_in_load_order() {
     assert!(!t.flag(t.id("test.contact").expect("contact")));
     let presets = crate::presets::preset_records(&db);
     assert_eq!(presets.len(), 1);
-    assert_eq!((presets[0].0.driver.as_str(), presets[0].1.as_str()), ("sg.shadows", "base"));
+    assert_eq!((presets[0].0.driver.as_str(), presets[0].1.name.as_str()), ("sg.shadows", "base"));
     app.update();
     assert!((app.world().resource::<Budget>().fade_start - 35.0).abs() < f32::EPSILON, "bound from the mod layer");
 }
@@ -614,4 +647,39 @@ fn a_switch_without_its_tunable_panics() {
     static ORPHAN: FeatureSwitch = FeatureSwitch::new(&CONTACT);
     let mut app = App::new();
     app.add_plugins(TunablesPlugin).add_feature_switch(&ORPHAN);
+}
+
+const LAMPS: &[&dyn AnyDef] = &[&FADE, &COUNT];
+
+/// Two made-up crates; one def comes from a table, and one is listed twice.
+fn lamp_catalog() -> crate::Catalog {
+    crate::Catalog::new(&[("lamps", LAMPS)]).with("table", [&CONTACT as &'static dyn AnyDef, &COUNT])
+}
+
+#[test]
+fn a_catalog_knows_names_and_ranges_without_the_game() {
+    let catalog = lamp_catalog();
+    assert_eq!(catalog.store().unwrap().len(), 3, "listed twice counts once");
+    assert!(catalog.check_set("test.lamp.count=5").is_ok());
+    assert!(catalog.check_set("test.lamp.count=99").is_err(), "out of range");
+    assert!(catalog.check_set("test.lamp.count").is_err(), "no value");
+    assert!(catalog.check_set("feature.of.the.run=on").is_ok(), "an unknown name is the run's to judge");
+}
+
+#[test]
+fn a_catalog_store_takes_a_runs_sets_and_says_what_they_changed() {
+    use crate::catalog::{non_default_label, run_overrides};
+    let catalog = lamp_catalog();
+    let store = |arg: &str| catalog.store_with(&run_overrides(&[arg.to_owned()], &[], false, None).unwrap());
+    let changed = store("test.lamp.count=5").unwrap();
+    assert!(non_default_label(&changed).starts_with("test.lamp.count=5 ("), "{}", non_default_label(&changed));
+    assert_eq!(non_default_label(&catalog.store().unwrap()), "none");
+    assert!(store("test.lamp.cuont=5").unwrap_err().contains("no such tunable"));
+}
+
+#[test]
+fn a_registered_tunable_no_list_holds_is_named() {
+    let store = lamp_catalog().store().unwrap();
+    assert!(lamp_catalog().uncatalogued(&store).is_empty());
+    assert_eq!(crate::Catalog::new(&[("lamps", LAMPS)]).uncatalogued(&store), ["test.contact"]);
 }

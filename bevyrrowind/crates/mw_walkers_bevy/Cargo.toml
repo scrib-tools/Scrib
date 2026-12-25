@@ -68,6 +68,7 @@ sf_nav.workspace = true
 sf_nav_bake.workspace = true
 sf_nav_bevy = { workspace = true }
 sf_nav_recast.workspace = true
+sf_people_bevy.workspace = true
 sf_physics = { workspace = true }
 sf_physics_bevy = { workspace = true, features = ["controller", "ragdoll"] }
 sf_ragdoll.workspace = true

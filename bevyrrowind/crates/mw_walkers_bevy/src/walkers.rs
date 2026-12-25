@@ -82,8 +82,12 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, U
 use sf_world::{IndexedPlacement, Level, Location, PlacementClass, PlacementId, WorldspaceId};
 use sf_world_bevy::coords::WorldPosOf;
 
-use crate::mesh_memo::{MeshMemo, MeshRevision};
-use crate::performer::{HostSystems, Part, WalkerBody};
+use sf_people_bevy::mesh_memo::{MeshMemo, MeshRevision};
+use bevy_ecs::lifecycle::HookContext;
+use bevy_ecs::world::DeferredWorld;
+use sf_people_bevy::{HandLimits, Person};
+use sf_physics_bevy::sf_physics::HolderLimits;
+use sf_people_bevy::performer::{HostSystems, Part, WalkerBody};
 use crate::reaction::Reaction;
 use sf_world_bevy::{
     ActivateCx, ActiveWorldspace, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx,
@@ -392,11 +396,6 @@ pub(crate) struct WalkerContent {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct ActionDriven;
 
-/// A character whose moves a script of the host's plays (a test level's actor): no directive gives it a [`Walker`], so it
-/// neither wanders nor makes gestures of its own.
-#[derive(Component, Clone, Copy, Debug, Default)]
-pub struct Scripted;
-
 /// The shared Morrowind wander HTN vocabulary (`MA3`).
 #[derive(Resource, Clone)]
 pub struct WanderVocab(pub Arc<WanderVocabulary>);
@@ -404,7 +403,8 @@ pub struct WanderVocab(pub Arc<WanderVocabulary>);
 /// A wandering character's HTN wander driver (`mw_ai`, `MA3`), a routine: the perception-reaction
 /// layer ([`crate::reaction::Reaction`], `AI8i`: the search, `AI8f2`) pauses it while it owns the actor.
 #[derive(Component)]
-#[require(Reaction)]
+#[require(Reaction, Person, HandLimits(walker_limits()))]
+#[component(on_remove = no_person)]
 pub struct Walker {
     pub driver: WanderDriver,
     variant: Option<u8>,
@@ -420,6 +420,11 @@ pub struct Walker {
     mesh: MeshMemo,
 }
 
+/// A body no walker moves any more is no [`Person`] for the hands' host either (a fight took it, a script plays it).
+fn no_person(mut world: DeferredWorld, ctx: HookContext) {
+    world.commands().entity(ctx.entity).try_remove::<Person>();
+}
+
 impl Walker {
     /// Drops the stand [`apply_held_intent`] would restore (a reaction owns the intent).
     pub(crate) fn release_held_intent(&mut self) {
@@ -427,148 +432,68 @@ impl Walker {
     }
 }
 
+impl sf_people_bevy::slot_use::Routine for Walker {
+    fn release(&mut self) {
+        self.release_held_intent();
+    }
+
+    fn face(&mut self, yaw: f32) {
+        self.driver.face(sf_ai::FaceTarget::Yaw(yaw), 0.0);
+    }
+
+    fn walk_speed(&self) -> Option<f32> {
+        Some(self.driver.walk_speed)
+    }
+}
+
+impl sf_people_bevy::errand::Fights for Reaction {
+    fn fights(&self) -> bool {
+        self.phase() == crate::reaction::Phase::Combat
+    }
+}
+
 /// The worldspace a mover lives in (NPCs never change worldspace in M3).
 pub use sf_physics_bevy::body_block::BodySpace as ActorSpace;
 
-/// NPC held props (IN9, `npc_hold.rs`): the shared host, the asks, the link and the walkers' drawn bodies.
+/// NPC held props (IN9): the engine's host ([`sf_people_bevy::npc_hold`]) and what the walkers' other hosts do to it.
 pub fn add_held(app: &mut App) {
-    use sf_interaction_bevy::{ObjectUseData, ObjectUseSystems};
-    use sf_physics_bevy::PhysicsSystems;
-    crate::held_host::add(app);
-    // LF-2: stand-ins for moves with no clip (`perform.stand_ins`).
-    crate::stand_in::add(app);
-    app.add_message::<crate::npc_hold::HoldProp>()
-        .add_message::<crate::npc_hold::LetGo>()
-        .add_message::<crate::npc_hold::GiveProp>()
-        .add_message::<crate::npc_hold::UseHeld>()
-        .add_message::<sf_interaction_bevy::InterruptUse>()
-        .add_message::<sf_physics_bevy::CarryInput>()
-        .add_systems(
-            Update,
-            (
-                crate::npc_hold::use_held.run_if(on_message::<crate::npc_hold::UseHeld>),
-                crate::npc_hold::hold,
-                crate::npc_hold::give.run_if(on_message::<crate::npc_hold::GiveProp>.or_else(any_with_component::<crate::npc_hold::PendingGive>)),
-                crate::body_lost::empty_hands.run_if(any_with_component::<crate::body_lost::EmptyHands>),
-            )
-                .chain()
-                .before(PhysicsSystems::Carry),
-        )
-        // A walker carrier's eye, after the movers (the next step's hands record it: `sf_physics_bevy::carry`).
-        .add_systems(FixedUpdate, crate::npc_hold::walker_tick_view.after(ControllerSystems::Step).after(sf_action_bevy::ActionSystems::Move))
-        // A held use's stand pose (reach and place): the walker aligns onto it before the use starts.
-        .add_systems(
-            FixedUpdate,
-            crate::npc_hold::align_uses
-                .before(ControllerSystems::Step)
-                .run_if(resource_exists::<sf_interaction_bevy::InteractionSettings>)
-                .run_if(any_with_component::<crate::npc_hold::UseAlign>),
-        )
-        .add_systems(
-            FixedUpdate,
-            (crate::npc_hold::follow_through, crate::npc_hold::turn_at_once).after(ControllerSystems::Drive).before(ControllerSystems::Step),
-        )
-        .add_systems(Update, crate::npc_hold::place_released.after(PhysicsSystems::Carry).run_if(any_with_component::<crate::npc_hold::PendingPlace>))
-        .add_systems(
-            Update,
-            crate::npc_hold::link
-                .after(PhysicsSystems::Carry)
-                .after(crate::held_host::ends)
-                .before(ObjectUseSystems::Step)
-                .run_if(resource_exists::<ObjectUseData>),
-        )
-        .add_systems(PostUpdate, crate::held_host::walker_drawn.in_set(crate::held_host::HeldHostSystems::Drawn))
-        // The use's hands into the walker's graph, on the frame drawn now (reach and place).
-        .add_systems(
-            PostUpdate,
-            crate::held_host::walker_hands
-                .in_set(sf_anim_bevy::AnimSystems::Probe)
-                .after(ControllerSystems::Feed)
-                .run_if(resource_exists::<sf_interaction_bevy::InteractionSettings>),
-        );
+    sf_people_bevy::npc_hold::add(app);
+    sf_people_bevy::body_lost::add_empty_hands(app);
+    app.add_systems(FixedUpdate, crate::performer::turn_at_once.after(ControllerSystems::Drive).before(ControllerSystems::Step));
 }
 
-/// NPC errands over a held prop (`AI31`, `errand.rs`): the asks, the `ai.errand.*` tunables and the stages on the
-/// fixed tick, after the directives serve and before the wander (which they pause while they own the actor).
+/// The limits of a walker's carrier (the pack's default Strength until NPC attributes reach physics).
+#[must_use]
+pub fn walker_limits() -> HolderLimits {
+    mw_physics::holder_limits(mw_physics::DEFAULT_STRENGTH)
+}
+
+/// NPC errands over a held prop (`AI31`, [`sf_people_bevy::errand`]), after the directives serve and before the wander
+/// (which they pause while they own the actor).
 pub fn add_errands(app: &mut App) {
     crate::performer::add(app);
     crate::mannerism::add(app);
-    sf_ai_bevy::add_errand_tunables(app);
-    // The asks the stages write (registered again by `add_held` and the interaction shell: idempotent).
-    app.add_message::<crate::errand::StartErrand>()
-        .add_message::<crate::errand::ErrandDone>()
-        .add_message::<crate::npc_hold::HoldProp>()
-        .add_message::<crate::npc_hold::LetGo>()
-        .add_message::<crate::npc_hold::GiveProp>()
-        .add_message::<sf_interaction_bevy::InterruptUse>()
-        .add_systems(
-        FixedUpdate,
-        (
-            crate::errand::start_errands.run_if(on_message::<crate::errand::StartErrand>),
-            crate::errand::drive_errands.run_if(any_with_component::<crate::errand::WalkerErrand>),
-        )
-            .chain()
-            .in_set(HostSystems::Errand),
-    );
+    sf_people_bevy::errand::add::<Walker, Reaction>(app);
 }
 
-/// Slot uses (`AI14d`, `slot_use.rs`): the host of a `UseNear` and of an activity's slot on the fixed tick (with the
+/// Slot uses (`AI14d`, `sf_people_bevy::slot_use`): the host of a `UseNear` and of an activity's slot on the fixed tick (with the
 /// interaction shell's claim table), after the directives serve and before the wander, which it pauses while it owns the
-/// actor; and their end when the body leaves the walker's hands (`body_lost.rs`).
+/// actor; and their end when the body leaves the walker's hands (`sf_people_bevy::body_lost`).
 pub fn add_slot_uses(app: &mut App) {
     crate::performer::add(app);
-    sf_ai_bevy::add_slot_tunables(app);
-    app.add_message::<crate::activity::ActivityOver>()
-        .add_message::<crate::activity::ActivityInPlace>()
-        .init_resource::<crate::slot_use::SeatListsRead>()
-        .add_observer(crate::slot_use::release_on_remove)
-        .add_observer(crate::body_lost::on_mover_gone)
-        .add_observer(crate::body_lost::on_loan_over)
-        .add_observer(crate::body_lost::on_held)
-        .add_systems(
-            FixedUpdate,
-            (crate::slot_use::drive_slot_uses, crate::performer::ask_slots.run_if(any_with_component::<crate::slot_use::WalkerSlotUse>))
-                .chain()
-                .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
-                .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
-                .in_set(HostSystems::Slot),
-        );
+    sf_people_bevy::slot_use::add::<Walker, sf_people_bevy::activity::WalkerActivity>(app);
+    sf_people_bevy::body_lost::add::<Walker>(app);
+    app.add_observer(crate::mannerism::body_lost);
 }
 
-/// Activities (`activity.rs`, ACT2): the host on the fixed tick, after the directives serve and before the slot uses (which it
+/// Activities (`sf_people_bevy::activity`, ACT2): the host on the fixed tick, after the directives serve and before the slot uses (which it
 /// directs), the other directive hosts and the wander (which it pauses).
 fn add_activities(app: &mut App) {
     crate::performer::add(app);
-    app.init_resource::<crate::activity::FramesDone>()
-        .init_resource::<crate::activity::ActivityBodiesRead>()
-        .init_resource::<crate::activity::LifeProps>()
-        .init_resource::<crate::doing::LifePlaces>()
-        .add_message::<crate::npc_hold::HoldProp>()
-        .add_message::<crate::npc_hold::UseHeld>()
-        .add_message::<crate::npc_hold::LetGo>()
-        .add_message::<sf_interaction_bevy::InterruptUse>()
-        .add_message::<crate::activity::ActivityOver>()
-        .add_message::<crate::activity::ActivityInPlace>()
-        .add_observer(crate::standing::stop_on_remove)
-        .add_systems(Last, crate::activity::count_frames)
-        .add_systems(
-            FixedUpdate,
-            (crate::activity::drive_activities, crate::standing::play_spot_clips.run_if(any_with_component::<crate::activity::WalkerActivity>))
-                .chain()
-                .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
-                .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
-                .in_set(HostSystems::Activity),
-        )
-        .add_systems(
-            FixedUpdate,
-            // LF-3: what a `Do` window's actors are at, before the directives serve it.
-            crate::doing::decide
-                .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
-                .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
-                .run_if(resource_exists::<sf_sky_bevy::GameClock>)
-                .after(sf_ai_bevy::AiScheduleSystems::Edges)
-                .before(crate::directive_drive::drive_directives),
-        );
+    sf_people_bevy::activity::add::<Walker, crate::directive_drive::PackageEnds>(app);
+    // LF-3: what a `Do` window's actors are at, before the directives serve it.
+    sf_people_bevy::doing::add::<crate::doing::RecordFacts>(app);
+    app.configure_sets(FixedUpdate, sf_people_bevy::doing::DecideSystems.before(sf_people_bevy::directive_drive::DirectiveSystems));
 }
 
 /// Mover and walker setup for a dressed character's base record.
@@ -945,7 +870,7 @@ fn terrain_missing(heights: &TerrainHeightsMap, ws: &WorldspaceId, pos: WorldPos
 
 /// Steps each awake [`Walker`] (`MA3`): on a resident navmesh tile, steps HTN + [`NavCorridor`]
 /// before [`NavSystems::Corridor`]; off the navmesh (fliers or unbaked cells), runs the pathgrid
-/// fallback route. While a perception reaction owns the actor ([`crate::performer::Part::Reaction`], `AI8i`: a search
+/// fallback route. While a perception reaction owns the actor ([`sf_people_bevy::performer::Part::Reaction`], `AI8i`: a search
 /// or the walk back to its post, [`crate::reaction`], which runs before this) the wander is paused.
 ///
 /// Tiers (`AI9g`, `ai.md` "Tiers and budget"): the HTN planner decides on the actor's [`AiTier`]
@@ -963,7 +888,7 @@ fn terrain_missing(heights: &TerrainHeightsMap, ws: &WorldspaceId, pos: WorldPos
     clippy::too_many_lines,
     clippy::type_complexity
 )]
-fn drive(
+pub(crate) fn drive(
     time: Res<Time>,
     mut tick: ResMut<AiExecTick>,
     exec_settings: Option<Res<AiExecSettings>>,
@@ -1018,7 +943,7 @@ fn drive(
         let walker = &mut *walker;
         // Somebody on post is not pushed off it: the others go round, as round a follower beside its leader. A reaction's
         // stands step aside, as before one had a post.
-        let beside_leader = directive.and_then(|d| d.following()).is_some_and(crate::follow::Following::holds);
+        let beside_leader = directive.and_then(|d| d.following()).is_some_and(sf_people_bevy::follow::Following::holds);
         let holds = (walker.driver.planner.keeps_post() || beside_leader) && body.driver(Channel::Pose) != Some(Part::Reaction);
         if avoider.holds != holds {
             avoider.holds = holds;
@@ -1188,16 +1113,16 @@ fn drive(
 /// [`NavCorridor`] had no active goal: pathgrid fallback walks, and navmesh stands holding the
 /// executor's facing.
 #[allow(clippy::type_complexity)]
-fn apply_held_intent(
+pub(crate) fn apply_held_intent(
     mut walkers: Query<
-        (&Walker, &mut MoveIntent, Option<&crate::slot_use::WalkerSlotUse>, Option<&crate::activity::WalkerActivity>, &WalkerBody),
+        (&Walker, &mut MoveIntent, Option<&sf_people_bevy::slot_use::WalkerSlotUse>, Option<&sf_people_bevy::activity::WalkerActivity>, &WalkerBody),
         (Without<Dormant>, Without<Held>),
     >,
 ) {
     for (walker, mut intent, slot, activity, body) in &mut walkers {
-        // A slot use walking round its furniture ([`crate::slot_use`]) and an activity's turn before a use
-        // ([`crate::activity`]) have no corridor goal either; a reaction that owns the body wins over both.
-        let own = slot.and_then(crate::slot_use::WalkerSlotUse::round_intent).or_else(|| activity.and_then(crate::activity::WalkerActivity::intent));
+        // A slot use walking round its furniture ([`sf_people_bevy::slot_use`]) and an activity's turn before a use
+        // ([`sf_people_bevy::activity`]) have no corridor goal either; a reaction that owns the body wins over both.
+        let own = slot.and_then(sf_people_bevy::slot_use::WalkerSlotUse::round_intent).or_else(|| activity.and_then(sf_people_bevy::activity::WalkerActivity::intent));
         let own = own.filter(|_| !body.aborted());
         if let Some(fb) = own.or(walker.held_intent) {
             intent.0 = fb;
@@ -1247,12 +1172,7 @@ fn camera_obstacle(
 /// `Shift+J` toggles the mover gizmos (capsule ring, velocity, trajectory; `J` is the journal),
 /// `K` foot placement.
 #[allow(clippy::needless_pass_by_value)]
-fn gizmos(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut g: ResMut<ControllerGizmos>,
-    mut settings: ResMut<ControllerSettings>,
-    grid: Query<&sf_world_bevy::big_space::prelude::Grid>,
-) {
+fn gizmo_keys(keys: Res<ButtonInput<KeyCode>>, mut g: ResMut<ControllerGizmos>, mut settings: ResMut<ControllerSettings>) {
     if keys.just_pressed(KeyCode::KeyJ) && keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
         g.enabled = !g.enabled;
         info!("walker gizmos {}", if g.enabled { "on" } else { "off" });
@@ -1265,6 +1185,10 @@ fn gizmos(
             if settings.foot_probes { "on" } else { "off" }
         );
     }
+}
+
+/// The gizmos are drawn about the floating origin's cell.
+fn gizmo_origin(mut g: ResMut<ControllerGizmos>, grid: Query<&sf_world_bevy::big_space::prelude::Grid>) {
     if let Some(grid) = grid.iter().next() {
         let c = grid.local_floating_origin().cell();
         g.origin = WorldPos::new(IVec3::new(c.x, c.y, c.z), Vec3::ZERO);
@@ -1340,6 +1264,9 @@ pub fn add_body_tunables(app: &mut App) {
 /// The tunables of [`add_join_tunables`].
 pub const JOIN_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::JOIN_TUNABLES;
 
+/// The style layer's smoothing and chooser tunables, for the game catalog.
+pub use sf_anim_graph::style::TUNABLES as STYLE_TUNABLES;
+
 /// Binds the joins' tunables (`anim.join.*`) to every animated character's graph updates (the player's too): a blend time at
 /// its default leaves each graph its own.
 pub fn add_join_tunables(app: &mut App) {
@@ -1392,7 +1319,7 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
     // NPCs turn their heads to the player (AN8b): the look target of their `AnimDrive`.
     crate::head_track::add(app, &db);
     // The tier allocator's `AiInView` from every player's view frustum (`MA20a`).
-    crate::in_view::add(app);
+    sf_people_bevy::in_view::add(app);
     let refused = sf_ai_bevy::load_perception_states(app.world_mut(), &db);
     if refused > 0 {
         warn!("walkers: {refused} perception records refused (out of range)");
@@ -1490,7 +1417,7 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
             PostUpdate,
             stride_monitor.after(sf_anim_bevy::AnimSystems::Evaluate),
         )
-        .add_systems(Update, (gizmos, report))
+        .add_systems(Update, (gizmo_keys.in_set(mw_game_core::dev_keys::DevLetterKeys), gizmo_origin, report))
         .add_systems(
             Update,
             log_fell_out.run_if(resource_exists::<Messages<sf_physics_bevy::CharacterFellOut>>),
@@ -1533,24 +1460,17 @@ pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
         (
             // MA2c2: script AI pushes onto the stacks, before the drive serves them.
             crate::script_ai::apply_script_pushes
-                .before(crate::directive_drive::drive_directives)
+                .before(sf_people_bevy::directive_drive::DirectiveSystems)
                 .run_if(on_message::<crate::script_ai::ScriptAiPush>),
             // AI12e2: a body that crossed a door leaves for its arrival, bodiless (exclusive).
             crate::link_cross::cross_bodies
-                .after(crate::directive_drive::drive_directives)
+                .after(sf_people_bevy::directive_drive::DirectiveSystems)
                 .run_if(on_message::<sf_ai_bevy::AiLinkCrossed>),
             // MA2c3a: the dead run no package (`GetCurrentAIPackage` -1).
             crate::script_ai::clear_dead_runs
-                .after(crate::directive_drive::drive_directives)
+                .after(sf_people_bevy::directive_drive::DirectiveSystems)
                 .run_if(any_match_filter::<Added<crate::physics::Dead>>),
-            crate::follow_ends::settle_ends.after(crate::directive_drive::drive_directives),
-            // MA2d2: the directive stack's serving directive, between the reactions and the wander.
-            crate::directive_drive::drive_directives
-                .in_set(ControllerSystems::Drive)
-                .after(NavSystems::Publish)
-                .after(crate::reaction::ReactionSystems::React)
-                .before(drive)
-                .before(NavSystems::Corridor),
+            crate::follow_ends::settle_ends.after(sf_people_bevy::directive_drive::DirectiveSystems),
             // AI27e: a free-time `Use` (the lamp round): walk to the lamp, relight, finish; after
             // the directives serve and before the wander, which it pauses while it walks.
             crate::lamp_round::drive_lamp_uses
@@ -1559,22 +1479,19 @@ pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
                 .in_set(HostSystems::Lamp),
             (crate::post::attend, drive)
                 .chain()
-                .in_set(ControllerSystems::Drive)
+                .in_set(sf_ai_bevy::AiThinkSystems).in_set(ControllerSystems::Drive)
                 .after(NavSystems::Publish)
                 .after(crate::reaction::ReactionSystems::React)
                 .after(HostSystems::Gesture)
                 .before(NavSystems::Corridor),
             apply_held_intent
-                .in_set(ControllerSystems::Drive)
+                .in_set(sf_ai_bevy::AiThinkSystems).in_set(ControllerSystems::Drive)
                 .after(NavSystems::Corridor)
-                .before(crate::reaction::ReactionSystems::Apply),
-            crate::follow::face_leaders
-                .in_set(ControllerSystems::Drive)
-                .after(apply_held_intent)
                 .before(crate::reaction::ReactionSystems::Apply),
             // AI14f: a closed swing door on the path: stand clear, open, pass, release (after the
             // corridor and the held intents, whose walk it overrides while it waits).
             crate::door_pass::drive_door_passes
+                .in_set(sf_ai_bevy::AiThinkSystems)
                 .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
                 .in_set(ControllerSystems::Drive)
                 .after(apply_held_intent)
@@ -1585,6 +1502,7 @@ pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     .add_systems(
         FixedUpdate,
         crate::door_pass::fighters_make_way
+            .in_set(sf_ai_bevy::AiThinkSystems)
             .run_if(resource_exists::<sf_interaction_bevy::DoorSweeps>)
             .after(sf_ai_bevy::AiFighterSystems)
             .after(sf_ai_bevy::chase::chase_targets),
@@ -1607,7 +1525,7 @@ pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
         add_exec_tunables(app);
     }
     add_wander_tunables(app);
-    crate::directive_drive::add_travel_tunables(app);
+    crate::directive_drive::add(app);
     crate::follow_doors::add(app);
     crate::hidden::add(app);
     sf_ai_bevy::add_follow_tunables(app);
@@ -1693,7 +1611,7 @@ pub const WANDER_POST_WAIT_MAX_S: Def<f32> = def!(float "mw.ai.wander.post_wait_
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
-/// The wander drive's live tunables (`mw.ai.wander.*`) and its `GoTo` executor's (`mw.ai.travel.*`).
+/// The wander drive's live tunables (`mw.ai.wander.*`).
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &WANDER_WALK_BACKSTOP_MULT,
     &WANDER_WALK_SLACK_S,
@@ -1702,11 +1620,6 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &WANDER_GIVE_UP_PAUSE_JITTER_S,
     &WANDER_POST_M,
     &WANDER_POST_WAIT_MAX_S,
-    // MA2d2: the `GoTo` executor (`crate::directive_drive`).
-    &crate::directive_drive::TRAVEL_END_TOLERANCE_M,
-    &crate::directive_drive::TRAVEL_FINISH_S,
-    &crate::directive_drive::TRAVEL_MAX_RANGE_M,
-    &crate::directive_drive::TRAVEL_RETRY_S,
     // AI12f: promotion's door approaches (`crate::logical`).
     &crate::logical::PROMOTE_DOOR_RADIUS_M,
     // AI14h: the `ai.use` verb's default radius (`crate::use_verb`).
@@ -2095,7 +2008,7 @@ fn graph_state(character: Option<&Character>, a: &Animator, lod: Option<&AnimLod
 /// that turned the motion aside), or nothing the mover hit (crowding, ORCA).
 /// `BEVYRROWIND_STRIDE_TRACE=1` logs each with the ground along the edge.
 #[derive(Resource, Default)]
-struct GiveUps {
+pub(crate) struct GiveUps {
     steep: u64,
     wall: u64,
     other: u64,
@@ -2322,7 +2235,7 @@ mod follow_tests;
 
 #[cfg(test)]
 #[path = "slot_use_tests.rs"]
-mod slot_use_tests;
+pub(crate) mod slot_use_tests;
 #[cfg(test)]
 #[path = "slot_use_real_tests.rs"]
 mod slot_use_real_tests;

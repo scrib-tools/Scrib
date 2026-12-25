@@ -10,7 +10,8 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use bevy_transform::components::Transform;
-use mw_game_core::player::{ButtonEdges, InteractButtons, PlayerBody, PlayerMode};
+use mw_game_core::player::{PlayerBody, PlayerMode};
+use sf_player_bevy::{ButtonEdges, InteractButtons};
 use mw_player_bevy::{Focus, FocusHit, FocusTarget, PromptExtras};
 use sf_coords::WorldTransform;
 use sf_interaction::{Button, ChangeOwner, GestureInput, TagId};
@@ -23,7 +24,7 @@ use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_world_bevy::{ActiveWorldspace, from_grid};
 
 use crate::carry::{class_second, hide_focus, put_down};
-use crate::input::InteractLatch;
+use sf_player_bevy::InteractLatch;
 use crate::tests::{app, tick};
 
 /// A def-less loose item.

@@ -329,3 +329,29 @@ fn rock_layer_tile_alone() {
     assert_eq!(alone.rocks, rocks, "rocks: tile alone == larger build");
     assert_eq!(alone.plants, plants, "plants: tile alone == larger build");
 }
+
+/// Rocks (key, place, size, class, pose) in thousandths, hashed: a digest of the exact bits would differ between
+/// platforms, whose maths functions round their last bit differently (BG-399).
+fn rocks_digest(file: &SpeciesFile, rocks: &[RockCandidate]) -> String {
+    let mut h = blake3::Hasher::new();
+    let prm = Params { seed: SEED, ..Params::default() };
+    for c in rocks {
+        let p = crate::scatter_rocks::pick(file, &prm, &Ground, c).expect("every context lists a class");
+        h.update(format!("{:?} {} {:?} {}", c.key, c.tiebreak, p.entry, p.variant).as_bytes());
+        for v in [c.pos[0], c.pos[1], c.size_m, c.source[0], c.source[1], p.scale, p.yaw_rad, p.up[0], p.up[1], p.up[2], p.sink] {
+            #[allow(clippy::cast_possible_truncation)] // metres and ratios of a fixture
+            h.update(&((v * 1e3).round() as i64).to_le_bytes());
+        }
+    }
+    h.finalize().to_hex()[..16].to_owned()
+}
+
+/// A species file without size tiers or a unit size scale: the rocks of all three contexts as they were before those
+/// existed (recorded on the code of 2026-12-24 before the change).
+#[test]
+fn rocks_without_tiers_are_as_before_them() {
+    let fx = Fixture::new();
+    let won = fx.build(&WaterMask::new(&network(), MARGIN), &excluded, true, [-256.0, -256.0, 512.0, 512.0]);
+    let n = [RockContext::Talus, RockContext::Outcrop, RockContext::Field].map(|k| won.rocks.iter().filter(|c| c.key.context == k).count());
+    assert_eq!((n, rocks_digest(&fx.file, &won.rocks).as_str()), ([1662, 2631, 9932], "8762303fb335111c"));
+}

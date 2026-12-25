@@ -5,7 +5,7 @@
 //!    between, what their bodies do, the words on the screens); the verb of the step that is on decides; its [`Hands`] go where a
 //!    device's input goes: `PlayerInput`'s sampler and the camera's look for the body, key messages for the screens. Nothing
 //!    else is written.
-//! 2. `FixedLast`: the tick's hits and deaths into the [`EventLog`]; `Last`: the screens and their words, once per frame.
+//! 2. `FixedLast`: the tick's hits and deaths into the [`EventLog`]; `PictureSeen`, before `Last`: the screens and their words, once per frame.
 //!
 //! The fixed tick stands still while a screen pauses the game, the person before it does not. So the player has a clock of their own:
 //! one tick per fixed tick in `FixedPreUpdate`, before every gameplay system, and while `Time<Virtual>` is paused as many of them by
@@ -31,7 +31,7 @@ use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::time::Duration;
 
-use bevy_app::{App, AppExit, First, FixedLast, FixedPreUpdate, Last, Plugin, PreUpdate};
+use bevy_app::{App, AppExit, First, FixedLast, FixedPreUpdate, Last, MainScheduleOrder, Plugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ScheduleLabel;
 use bevy_enhanced_input::prelude::ContextActivity;
@@ -58,6 +58,11 @@ pub use play::{Host, LOADS_MOST, Line, Listed, Outcome, Play, Run, batch};
 /// One tick of the player: before every gameplay system of a fixed tick, or while the game is paused, by real time.
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PlayerTick;
+
+/// The screens are read, between `PostUpdate`, which has laid the frame out, and `Last`. A schedule of its own: in `Last`, unordered,
+/// others change screens for the next frame (a load closes the menus), and which of the two came first was the threads' chance.
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+struct PictureSeen;
 
 /// What a verb decides by.
 #[derive(Clone, Copy)]
@@ -248,6 +253,12 @@ impl Playtest {
         self.note_failure();
     }
 
+    /// The game itself broke: that is red even after the last step.
+    pub fn broke(&mut self, why: &str) {
+        self.runner.break_off(self.sight.tick, why.to_owned());
+        self.note_failure();
+    }
+
     fn note_failure(&mut self) {
         if let State::Failed(f) = self.runner.state()
             && self.failed.is_none()
@@ -425,7 +436,10 @@ impl<G: GroundProbe + Resource> Plugin for PlaytestPlugin<G> {
             .add_systems(FixedPreUpdate, (|world: &mut World| world.run_schedule(PlayerTick)).run_if(plays))
             .add_systems(PreUpdate, (paused.run_if(plays), keys::type_keys).chain().before(InputSystems).run_if(begun))
             .add_systems(FixedLast, (blows, by_rule).chain().run_if(begun))
-            .add_systems(Last, (screen::read, ends).run_if(begun));
+            .init_schedule(PictureSeen)
+            .add_systems(PictureSeen, screen::read.run_if(begun))
+            .add_systems(Last, ends.run_if(begun));
+        app.world_mut().resource_mut::<MainScheduleOrder>().insert_before(Last, PictureSeen);
     }
 }
 

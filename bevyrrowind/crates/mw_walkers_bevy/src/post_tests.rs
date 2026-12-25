@@ -3,6 +3,7 @@
 //! gestures, rolls its idles with them off, is walked round, and goes back to its placement and the yaw it has there,
 //! whatever took it away or turned it.
 
+use sf_people_bevy::Scripted;
 use std::sync::Arc;
 
 use bevy_app::{App, Update};
@@ -38,11 +39,11 @@ use super::mannerism_tests::{dress, gesture, give_torch, light, replaced, run, s
 use super::performer_tests::meet;
 use super::search_tests::planar;
 use super::slot_use_tests::{asset, asset_of, chair, chairs_app};
-use super::{Scripted, Walker, WalkerContent, attach};
+use super::{Walker, WalkerContent, attach};
 use crate::directive_drive::DirectiveDrive;
 use crate::greeting::Greeting;
 use crate::mannerism::{Falling, Mannerisms};
-use crate::performer::{Part, WalkerBody, displace};
+use sf_people_bevy::performer::{Part, WalkerBody, displace};
 use crate::post::Placed;
 
 const HZ: usize = 60;
@@ -497,6 +498,11 @@ fn a_scripted_body_is_given_no_walker() {
         assert_eq!(given, Some(radius));
         assert!(app.world().get::<Walker>(scripted).is_none() && app.world().get::<Avoider>(scripted).is_none());
     }
+    // The hands' host follows: with its walker a body is a person's, and no longer once a script takes it over.
+    let person = |app: &App| app.world().get::<sf_people_bevy::Person>(free).is_some();
+    assert!(person(&app));
+    app.world_mut().entity_mut(free).remove::<Walker>().insert(Scripted);
+    assert!(!person(&app));
 }
 
 /// `Arrille` in his shop as the install's records have him, on the last bake's body (skips without them): a gesture of his

@@ -109,8 +109,8 @@ moves the concern (it may sit one over its new cell's cap until expiry); 3D cell
 
 `sf_ai_bevy::damage`: the host writes `AiDamaged { victim, by, at }`; `apply_damage` (set `AiPerceptionSystems::Damage`,
 after Hearing, free of `Drive` so the host orders it after its damage source) applies `Stimulus::Damage` with `by`
-mapped through `Perceivable` or `AiActor` at the source's feet (pose, else mover, else `at`), and forces the timer.
-Game bridge `mw_walkers_bevy::hurt`: `HitLanded` (credit) after `CombatSystems::Apply`, so the hit tick alerts.
+mapped through `Perceivable` or `AiActor` at the source's feet (pose, else mover or action body, else `at`), and forces
+the timer. Weapon hits (`add_hits`, the engine's since 2026-12-25): `HitLanded` (credit) after `CombatSystems::Apply`, so the hit tick alerts.
 
 ## MA15a: a landed notify forces a sight check (2026-12-01)
 

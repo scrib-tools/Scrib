@@ -54,6 +54,11 @@ pub(crate) fn struck(hits: Res<Messages<HitLanded>>) -> bool {
     !hits.is_empty()
 }
 
+/// Somebody swings.
+pub(crate) fn swinging(fighters: Query<&Combatant>) -> bool {
+    fighters.iter().any(|c| c.fight.swing.is_some())
+}
+
 /// Something that can rumble.
 pub(crate) fn rumbles(gamepads: Query<(), With<Gamepad>>) -> bool {
     !gamepads.is_empty()

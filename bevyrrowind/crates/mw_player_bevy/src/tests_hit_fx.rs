@@ -3,6 +3,7 @@
 
 use bevy_app::Last;
 use mw_boot_bevy::hot_reload::LiveRecords;
+use sf_console_bevy::sf_tunables_bevy::{SetBy, Tunables};
 use sf_combat::feel::{FLESH, HEAVY, LIGHT, MEDIUM, UNARMED};
 use sf_combat::{GuardResult, HitFeelTable, Tier};
 use sf_audio_bevy::PlaySound;
@@ -19,15 +20,18 @@ use crate::tests_npc::{Log, armed_with, creature, creature_asset, frames, strike
 struct Asked(Vec<PlayFx>);
 
 /// The shipped effects and rows with `text` on top, and the weapon records a guard is looked up in.
-fn records(text: &str) -> Arc<RecordDb> {
+pub(crate) fn records(text: &str) -> Arc<RecordDb> {
     let mut db = RecordDb::new();
     sf_fx::register_kinds(&mut db).unwrap();
     db.register_serde::<sf_combat::HitFeelRowDef>(sf_combat::HIT_FEEL_KIND).unwrap();
+    db.register_serde::<sf_combat::sounds::SurfaceSoundDef>(sf_combat::sounds::SURFACE_SOUND_KIND).unwrap();
+    db.register_serde::<sf_combat::sounds::WeaponSoundDef>(sf_combat::sounds::WEAPON_SOUND_KIND).unwrap();
+    sf_audio_bevy::sf_audio::register_kinds(&mut db).unwrap();
     db.register::<tes3::esp::Weapon>("WEAP").unwrap();
     db.register::<tes3::esp::Creature>(mw_actors::CREATURE_KIND).unwrap();
     db.register::<tes3::esp::LeveledCreature>(mw_actors::LEVELED_CREATURE_KIND).unwrap();
     let source = db.add_source("base", &[]);
-    for file in mw_base::GAME.files("records/fx/", "ron").into_iter().chain(["records/hit_feel.ron".into()]) {
+    for file in mw_base::GAME.files("records/fx/", "ron").into_iter().chain(["records/hit_feel.ron", "records/blow_sounds.ron"].map(Into::into)) {
         let applied = apply_record_file(&mut db, source, &mw_base::GAME.text(&file), RecordFormat::Ron).unwrap();
         assert!(applied.errors.is_empty(), "{file}: {:?}", applied.errors);
     }
@@ -48,13 +52,13 @@ fn records(text: &str) -> Arc<RecordDb> {
 }
 
 /// The armed player, its sword drawn, and an NPC fighter before it.
-fn fight() -> (App, Entity, Entity) {
+pub(crate) fn fight() -> (App, Entity, Entity) {
     let (mut app, player) = armed_with(|app| {
         hit_feel::add(app, Some(records("[]")));
         app.init_resource::<Asked>().add_systems(Last, |mut m: MessageReader<FxRequest>, mut asked: ResMut<Asked>| {
             asked.0.extend(m.read().map(|r| match r {
                 FxRequest::Play(p) => p.clone(),
-                FxRequest::Stop(_) => panic!("a hit's effect ends by itself"),
+                FxRequest::Stop(_) | FxRequest::Amount(..) => panic!("a hit's effect ends by itself"),
             }));
         });
     });
@@ -96,6 +100,58 @@ fn feel_row_picks_the_effect() {
     assert_eq!((hits.len(), two.len(), two[0].effect.as_str()), (2, 1, "hit_metal"), "hit feel off hides no effect");
 }
 
+/// `fx.hits.enabled` off: the blow lands and shows nothing; on again, the next one does.
+#[test]
+fn switched_off_a_blow_shows_nothing() {
+    use sf_console_bevy::sf_tunables_bevy::Value;
+    let (mut app, _, npc) = fight();
+    for (on, n) in [(false, 0), (true, 1)] {
+        set(&mut app, "fx.hits.enabled", Value::Bool(on));
+        frames(&mut app, 2);
+        assert_eq!((strike(&mut app, npc, 1, 6).len(), asked(&mut app).len()), (1, n), "{on}");
+        frames(&mut app, 60);
+        app.world_mut().resource_mut::<Log>().hits.clear();
+    }
+}
+
+/// Sets a tunable as a mod or the console does.
+pub(crate) fn set(app: &mut App, name: &str, value: sf_console_bevy::sf_tunables_bevy::Value) {
+    let mut t = app.world_mut().resource_mut::<Tunables>();
+    let id = t.id(name).unwrap_or_else(|| panic!("{name} is registered"));
+    t.set_by(id, value, SetBy::Console).unwrap();
+}
+
+/// BG-415: the declared numbers and the switch of the hit feel reach the fight, and stay when the rows are read again.
+#[test]
+fn hit_feel_overrides_reach_the_cue() {
+    use sf_console_bevy::sf_tunables_bevy::Value;
+    #[derive(Resource, Default)]
+    struct Cues(Vec<HitFeelCue>);
+    let (mut app, _, npc) = fight();
+    app.init_resource::<Cues>().add_systems(Last, |mut m: MessageReader<HitFeelCue>, mut out: ResMut<Cues>| out.0.extend(m.read()));
+    let hit = HitLanded { feel: MEDIUM, tier: Tier::Small, ..strike(&mut app, npc, 1, 6)[0].1 };
+    let felt = |app: &mut App| {
+        app.world_mut().resource_mut::<Cues>().0.clear();
+        blow(app, hit, GuardResult::Unguarded);
+        std::mem::take(&mut app.world_mut().resource_mut::<Cues>().0)
+    };
+    let shipped = felt(&mut app)[0].feel;
+    assert_eq!(shipped, app.world().resource::<CombatData>().movesets.feel.feel(MEDIUM, Tier::Small, FLESH));
+    assert!((shipped.trauma_attacker - 0.16).abs() < 1e-6 && (shipped.stop_s - 0.045).abs() < 1e-6, "the declared numbers: {shipped:?}");
+    set(&mut app, "combat.feel.trauma.small", Value::Float(0.5));
+    set(&mut app, "combat.feel.stop.small", Value::Float(0.2));
+    frames(&mut app, 2);
+    let over = felt(&mut app)[0].feel;
+    assert!((over.trauma_attacker - 0.5).abs() < 1e-6 && (over.stop_s - 0.2).abs() < 1e-6, "{over:?}");
+    // The rows are read again (a saved file).
+    app.insert_resource(LiveRecords(records("[]")));
+    frames(&mut app, 2);
+    assert_eq!(felt(&mut app)[0].feel, over, "the override survives a reload");
+    set(&mut app, "combat.feel.enabled", Value::Bool(false));
+    frames(&mut app, 2);
+    assert!(felt(&mut app).is_empty(), "switched off by its tunable");
+}
+
 /// The weapon the defender holds, by its type; bare hands: the body.
 #[test]
 fn guard_uses_its_material() {
@@ -113,7 +169,7 @@ fn guard_uses_its_material() {
 }
 
 /// `npc`'s drawn body carries `items`, nothing was given: what dressing a record with its own loadout leaves on it.
-fn carries(app: &mut App, npc: Entity, items: &[&str]) {
+pub(crate) fn carries(app: &mut App, npc: Entity, items: &[&str]) {
     use sf_character::{Hand, HeldItem};
     let item = |id: &&str| HeldItem { item: RecordId::new(id), model: sf_vfs::VfsPath::new("a.nif").unwrap(), hand: Hand::Main, drawn: None, sheathed: None, light: None };
     let props = items.iter().map(|i| sf_character_bevy::HeldProp::bare(item(i), Entity::PLACEHOLDER)).collect();
@@ -243,12 +299,12 @@ fn shipped_rows_change_no_number() {
     assert_ne!(*table, plain, "they are loaded");
     let db = records("[]");
     for (_, row) in db.iter::<sf_combat::HitFeelRowDef>() {
-        assert!(db.get::<EffectDef>(&RecordId::new(row.feel.vfx.as_deref().unwrap())).is_some());
+        assert!(row.feel.vfx.as_deref().is_none_or(|v| db.get::<EffectDef>(&RecordId::new(v)).is_some()));
         for class in [LIGHT, MEDIUM, HEAVY, UNARMED] {
             for tier in [Tier::Additive, Tier::Small, Tier::Medium, Tier::Large, Tier::Knockdown, Tier::Death] {
                 for material in [FLESH, sf_action::TagId::of(&row.material)] {
                     let feel = table.feel(class, tier, material);
-                    assert_eq!(sf_combat::HitFeel { vfx: plain.builtin(class, tier).vfx, ..feel }, plain.feel(class, tier, material));
+                    assert_eq!(sf_combat::HitFeel { vfx: plain.builtin(class, tier).vfx, sound: plain.builtin(class, tier).sound, ..feel }, plain.feel(class, tier, material));
                 }
                 assert!((table.stop_s(class, tier) - plain.stop_s(class, tier)).abs() < 1e-9);
             }

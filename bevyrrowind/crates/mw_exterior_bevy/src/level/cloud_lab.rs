@@ -367,7 +367,7 @@ fn start(world: &mut World) {
     let launched = world.get_resource::<sf_weather_bevy::WorldWeather>().and_then(|w| {
         w.0.overrides.iter().find_map(|o| match o {
             sf_weather_bevy::sf_weather::Override::Force { preset, .. } => Some(preset.clone()),
-            sf_weather_bevy::sf_weather::Override::Weights { .. } => None,
+            sf_weather_bevy::sf_weather::Override::Weights { .. } | sf_weather_bevy::sf_weather::Override::Park(_) => None,
         })
     });
     let id = launched.unwrap_or_else(|| START.preset_id());
@@ -433,7 +433,7 @@ fn line(world: &mut World) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use bevy::prelude::*;
@@ -447,7 +447,7 @@ mod tests {
     use super::{genus_options, hold, is_edited, live_text, register, track, weather_options, CloudLab, Looks, ACTIONS, GENERA, LOOKS, WEATHERS};
 
     /// The shipped weather records (the book's presets, and the clouds file's text) over one test region.
-    fn db_with(clouds: &str) -> RecordDb {
+    pub(crate) fn db_with(clouds: &str) -> RecordDb {
         let mut db = RecordDb::new();
         db.register::<tes3::esp::Region>("REGN").unwrap();
         db.register::<tes3::esp::Cell>("CELL").unwrap();
@@ -464,7 +464,7 @@ mod tests {
         db
     }
 
-    fn shipped() -> String {
+    pub(in crate::level) fn shipped() -> String {
         mw_base::GAME.text(mw_weather::CLOUD_RECORDS)
     }
 

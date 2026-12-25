@@ -29,10 +29,7 @@ use sf_world::{IndexedPlacement, Level, PlacementClass};
 // Moved to `mw_game_core` (app-split.md slice 1); the old paths keep working.
 pub use mw_game_core::perf::{Off, Part};
 
-pub mod console_ab;
-pub mod console_ab_model;
-pub mod flip_ab;
-pub mod machine;
+pub use sf_devpanel_bevy::{build_label, console_ab, flip_ab, machine};
 pub mod tunables;
 
 /// Default benchmark window, physical pixels (the stored baselines).
@@ -73,7 +70,7 @@ pub struct PerfFlags {
     pub hitch_ms: Option<f64>,
     /// Set a tunable for this run, `name=value` (repeatable; the command-line layer, above mods,
     /// presets and the options, under the console). An unknown name or bad value fails the run.
-    /// `bevyrrowind tunables --md` lists them (`docs/tunables-index.md`).
+    /// `bevyrrowind tunables --md` writes a list of them.
     #[arg(long = "set", value_name = "NAME=VALUE")]
     pub set: Vec<String>,
     /// Tunables file (TOML, `name = value`; `[section]` tables prefix their keys), applied before
@@ -133,7 +130,7 @@ impl Perf {
         let resolution = flags.resolution.or(bench.map(|_| DEFAULT_RESOLUTION));
         let bench = match bench {
             Some(path) => {
-                let mut scenario = Scenario::from_json(&std::fs::read_to_string(path)?)?;
+                let mut scenario = Scenario::load(path)?;
                 adjust(&mut scenario);
                 let specs = flip_ab::specs(scenario.ab.as_ref(), &flags.ab, flags.ab_phase_s, flags.ab_phases, flags.ab_settle_s)?;
                 let ab = flip_ab::schedules(&specs, &flags.set)?;
@@ -260,10 +257,6 @@ impl Perf {
         app.insert_resource(self.off);
         Ok(())
     }
-}
-
-pub fn build_label() -> &'static str {
-    if cfg!(debug_assertions) { "dev" } else { "release" }
 }
 
 /// Puts the GPU and the actual window size into the report's metadata
@@ -531,6 +524,27 @@ pub fn render_size() -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every benchmark file loads, and the three of the frame budget have a gate per line at High and Medium.
+    #[test]
+    fn the_benchmark_files_load_with_their_budgets() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks");
+        let is_json = |p: &Path| p.extension().is_some_and(|e| e == "json");
+        let files = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path());
+        let mut budgeted = 0;
+        for path in files.filter(|p| is_json(p) && !p.file_name().unwrap().to_string_lossy().starts_with("budget.")) {
+            let scenario = Scenario::load(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            if scenario.budgets.is_empty() {
+                continue;
+            }
+            budgeted += 1;
+            let own = scenario.gates_at(Some("custom")).len();
+            for level in ["high", "medium"] {
+                assert_eq!(scenario.gates_at(Some(level)).len() - own, 18, "{} at {level}: two floors, ten GPU lines and the passes without one, five of the main thread", path.display());
+            }
+        }
+        assert_eq!(budgeted, 3);
+    }
 
     #[test]
     fn env_flags_are_on_only_for_explicit_yes_values() {

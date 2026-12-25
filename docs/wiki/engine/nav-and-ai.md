@@ -18,11 +18,20 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   tiles; door volumes get own polygons) and `nav.links` (off-mesh links). Backend-agnostic. One tile at a time over a finished
   bake: `TileBuilder` (`sf_nav_bake/src/builder.rs`), opened by `tile_builder` (`mw_bake/src/nav/live.rs`) from what the bake
   stored for it (`mw.nav.space`, `mw.nav.agents`, every `mw.nav.cell`); the ring's builder threads call it.
+  With `ai.nav.bake.start_first` (off) the bake makes the tiles near the start places (`mw.start_place`, `base/records/start.ron`; New Game takes the last whose place is there)
+  and lists those still valid, then the game may start and the rest follows: `sf_nav_bake/src/area.rs`, `mw_bake/src/nav/first.rs`.
+  One tile costs about 3 ms over deep water, 4 on land and 9.5 in a town on one thread (made-up ground, cloud machine), the grid
+  stages most of it, no single one over a third. How closely a tile follows the ground is in the agent's record
+  (`detail_spacing` 0.9 m, `detail_error` 0.2 m; at most 127 points a polygon). Read by `nearest`, corridor ends, surface moves,
+  debug lines and who has no body yet; feet stand on physics. Stage by stage:
+  `sf_nav_recast/src/stage_tests.rs` `measure_tile_stages`; gathering its triangles, 0.03 to 0.5 ms: `mw_bake/src/nav/gather_tests.rs`.
+  `tile_bytes_are_the_ones_the_tag_names` fails when tiles hold other bytes under the same `BAKE_TAG`.
 - **Morrowind adapter** (`mw_bake/src/nav.rs`): `MwNavSource` feeds the cooked collision of the mover's solid set
   (`is_solid`, `:140`, over `mw_world::source::MOVER_SOLID`: statics, items, doors, containers, activators, generated library rocks; the
   physics hook uses the same list) and baked terrain heights;
   `bake_nav` (`:960`) runs inside `bevyrrowind bake` (`mw_boot_bevy/src/bake.rs:73`). Water is a flat swim-level quad,
-  as in OpenMW.
+  as in OpenMW; terrain a body's height or more under it is left out (`push_terrain`), so the seabed has no navmesh, what stands
+  on it does (a sunken deck).
 - **Test levels** (`mw_exterior_bevy/src/level/nav.rs`, AI47b): `level:` scenes bake their own tiles at load from the
   level's static colliders (props and `collide: false` left out) through the same `nav.tiles` step: one region at the
   origin, humanoid only, no links, cached in `<store>/level-nav` keyed by the geometry digest; log `nav: level tiles N
@@ -35,7 +44,10 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   thread in the scheduler's activate/deactivate budgets (shared with cells, cells first, at least one tile a frame; x20 in burst, the read cap not). `sf_nav::NavRing`
   (`ring.rs`) keeps each tile's outcome for ring-edge coverage and `nav.stats`. A tile the bake left out is built off the frame when
   `NavRingPlugin::live` has a builder (`sf_nav_bevy/src/rebuild.rs`, `ai.nav.rebuild.*`: own threads that live only while one is missing,
-  nearest first; `TileState::Building`, not covered meanwhile). A path that ends beside such a tile is "not yet":
+  nearest first; `TileState::Building`, not covered meanwhile; `ai.nav.rebuild.enabled` off = holes, on again = built). A disk that
+  doesn't answer (`NoTile::Later`) rests them for `retry_s`, `retries` times in a row; a damaged worldspace, a broken kept tile or an
+  agent with another tile size costs only itself. The loading screen and the door/save fade wait for the tiles near the arrival
+  (`sf_nav_bevy/src/arrival.rs`, hold `"nav"` in `RevealHolds`; `ai.nav.arrival.wait_m` 64, `max_wait_s` 5, 0 = never). A path that ends beside such a tile is "not yet":
   `NavCorridor::awaits_tiles` (`sf_nav_bevy/src/corridor.rs`, from `PathReply::near_end`), `failed` stays unset, an executor's `MoveTo` that stands there gets `NavMoveState::Waiting` (`sf_ai_bevy::nav_move_state`, the game's walks too; no stuck timer), and a change of a tile
   round the path's end or under the goal asks for another path at once; any other mesh change does so once per
   `ai.nav.corridor.far_retry_s` (10 s) at most, on the walker's own tick of that period. Activities and chases wait on it; an activity no longer than
@@ -86,7 +98,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   wanderers over the resident navmesh via `NavCorridor` (`walkers.rs:703`), recording decisions into `AiTraces`
   (`AiActor` from `CharacterPlacement`), and falling back to PGRD polyline `PathFollower` walks only for fliers/swimmers
   or unbaked cells (`PathWalkScaffold` removed in MA3).
-  A served `Follow` (`AI_F`, `AIFollow`) walks with its leader, the player or an actor (`mw_walkers_bevy/src/follow.rs`; pace and
+  A served `Follow` (`AI_F`, `AIFollow`) walks with its leader, the player or an actor (`sf_people_bevy/src/follow.rs`; pace and
   speed `sf_ai/src/follow.rs`, tunables `ai.follow.*` in `sf_ai_bevy/src/follow.rs`): stands within 3.66 m and turns to them, runs past
   6.43 m and as long as the leader is faster than its walk, at most 7.5 m/s; the second follower on 2.74 m farther out. Beside a leader who stands it
   stops early by its glide and keeps its place (`Following::holds`), so the next one behind does not push it on. The corridor
@@ -108,7 +120,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   not `over`; no fare either), and one a script hid (`hidden.rs`); hidden on the way, they are left at the landing without a body.
   A paid trip is the same move (`TripStarter`: `party` = the plan's `with_followers`); `travel_company` tells the counter whom to charge
   for (`mw_rpg_bevy/src/dialogue/travel.rs`): a fare per head, by route, for who stays outside pays for no trip that lands inside.
-  A served `Escort` (`AI_E`, `AIEscort`) is the `GoTo` walk (`directive_drive.rs`) without its range: it stands once the one it leads is
+  A served `Escort` (`AI_E`, `AIEscort`) is the `GoTo` walk (`sf_people_bevy/src/directive_drive.rs`) without its range: it stands once the one it leads is
   over `ai.escort.wait_m` (6.43 m plus half its size) behind, goes on within `ai.escort.resume_m` (3.57 m), waits when the place is in
   another worldspace (no doors), and finishes at the place with them near. At tier 0 it holds while it leads a player.
   An `AI_W` distance of 0 (shopkeepers, guards: 705 of `Morrowind.esm`'s 2675 NPCs) is a post (`WanderPlanner::keeps_post`,
@@ -127,7 +139,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `mw_exterior_bevy/src/ai_schedules.rs`: `mw_ai::schedules::ScheduleIndex` built at load, report in the log): shops
   08-20, commoners 07-21, then home to an owned bed (a shopkeeper has an evening there, 20-22, before it lies down);
   publicans, guards and quest NPCs stay vanilla. Those hours are `Do` windows (LF-3): the NPC does one thing after another that
-  its place offers for the window's occasion (`work`, `evening`), or stays when nothing fits (`mw_walkers_bevy/src/doing.rs`
+  its place offers for the window's occasion (`work`, `evening`), or stays when nothing fits (`sf_people_bevy/src/doing.rs`
   chooses, `activity.rs` performs; a stay counts from when the body is in place, `ActivityInPlace`). Places and offers are `places.ron`: `mw.ai.place_rule` gives an interior its kind by who is
   placed in it, its furniture and its town, and a street around posts (`mw_ai/src/places.rs`, loaded by
   `mw_exterior_bevy/src/ai_places.rs`); log lines start with `life:`. Nothing refills an emptied cup, so drinks run out.
@@ -160,13 +172,13 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   **Dark by day** (AI27g, `mw.rules.ai.lamps_dark_by_day`, on in Modern): at dawn the lamplighter walks a round of its
   lit lamps and snuffs them (`VERB_SNUFF`); the verb is read from the clock at each lamp (`sf_ai::lamp_act`), each night
   edge ends the previous round. Off: lamps stay lit all day (vanilla).
-- **Errands** (AI31, ai.md "Errands"; `sf_ai/src/errand.rs` stages, `mw_walkers_bevy/src/errand.rs` host): `StartErrand
+- **Errands** (AI31, ai.md "Errands"; `sf_ai/src/errand.rs` stages, `sf_people_bevy/src/errand.rs` host, the game says who fights: `Fights`): `StartErrand
   { holder, prop, to: Place | Give }` walks to the navmesh point nearest the prop, picks it up through the one held-prop
   link (`npc_hold::HoldProp`), carries it at walk speed x its carry class's `speed_mul`, and puts it down upright on the
   spot `pick_spot` chose near the anchor (`LetGo { at }`) or hands it over (IN45); `ErrandDone` says `Delivered`,
   `Missing`, `Refused` (Give waited `ai.errand.give_wait_s`) or `Blocked` (no path, no carry use). A fight interrupts the
   carry use (its `on_interrupt` drops it); back in the routine the prop is fetched again. Tier 0 runs none yet (AI32).
-- **Slot use** (AI14d, `superfargoth/docs/specs/ai-slots.md`; `mw_walkers_bevy/src/slot_use.rs`): a serving `UseNear`
+- **Slot use** (AI14d, `superfargoth/docs/specs/ai-slots.md`; `sf_people_bevy/src/slot_use.rs`): a serving `UseNear`
   claims a chair through the interaction claim table (`sf_interaction::npc::pick_slot`, only families the body's graph
   loops), walks to its entrance, is pinned on the slot frame with the loop on the `full` montage slot (wander paused,
   senses on), and gets up and releases at the directive's end, a pre-emption or tier 0. A movable chair whose class
@@ -211,14 +223,14 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   before `ControllerSystems::Drive`: profiles resolve, light is sampled (`AiLightInputs` from `light_inputs.rs`: sky
   with a twilight floor down to -6° sun (MA17), interior AMBI, LIGH lamps, dropped when their placement leaves R0), sight rays batch under `max_rays_per_tick`, `NoiseEvent`s are heard (AI8c3: tier-2
   listeners by `WorldGraph::path_distance` through doors and into other worldspaces, closed doors + `closed_door_m`,
-  `hearing.rs` `PortalPaths`; tier 1 straight line in its space; no `NavWorldGraph`: straight line, same space only). A landed hit (`HitLanded`, `mw_walkers_bevy/src/hurt.rs`) is an `AiDamaged` (`sf_ai_bevy/src/damage.rs`, set
+  `hearing.rs` `PortalPaths`; tier 1 straight line in its space; no `NavWorldGraph`: straight line, same space only). A landed hit (`HitLanded`) is an `AiDamaged` (`sf_ai_bevy/src/damage.rs` `add_hits`, set
   `AiPerceptionSystems::Damage`, after combat's `Apply`): the defender is Alerted toward the hit's credit at its feet on
   that tick (MA15b). A body whose chest and head are covered is still seen by a shoulder, hip or knee (`AiSightPoints`, `sf_ai/src/sight.rs` `RayRequest::partial`; only a
   concerned observer within `ai.perception.partial_m` tries them, at `partial_gain` of the gain, BG-378). A target an observer looks for (`AiSeeks` on the observer) concerns it and is noticed `ai.awareness.sought_alertness` times as fast. Until their look both are neutral in the game (gain 0, times 1: `bevyrrowind/base/records/tunables.ron`); the scenes `level-perception*`, `level-ai` and `level-screen-edges` switch them on. Damage and a landed notify (MA15a) force the next tick's sight check. An Alerted actor keeps contact with its target behind its back within `ai.perception.keep_m` of where it last saw it (`AwarenessMeter::keeps`, BG-419). Hostility (AI15a2, `sf_ai_bevy/src/combat.rs`, `AiCombatSystems` after Damage): the victim's temperament answers the hit through the `attacked` concern row: fight back = an `Attacked` entry in `AiHostilities` (by actor key, threat += `AiDamaged::harm`, the game's damage / max health), flee = an `AiFleeRequest` (read by `flight.rs`, next bullet), freeze = nothing; an entry the meter does not place again for `ai.combat.forget_s` is dropped; a hostile target's sight and footsteps are concerned (climb to Alerted); saved in `sf/ai` v6, rebased to the clock on load. The combat drive (AI15b, `decide_combat`, weight 5 in `drives.ron`) acts on it: an NPC with an Alerted or Searching hostile carries `AiCombat` (target, engage/search/hold, LKP, ring radius) and `AiPin(Combat)`, cues one `bark.attack`; walkers run it as `Phase::Combat` (`reaction.rs`: walk to ring range and face, wait on no path, search, Return when the drive drops). Fighters (C17a) are driven by AI15c (`sf_ai_bevy/src/fighter.rs`): inside its ring a walker gets combat's `NpcEngage` (the game promotes it and keeps it while engaged), a fighter is steered to C6's standoff (`NpcSteer`, arrival `ai.combat.arrive_m`) and C6 presses the buttons; sight, hearing and the drive read a `Mover` or an `ActionBody` (`body.rs`). A walker whose strongest entry is Searching stops wandering and searches (`search.rs`: LKP, look,
   widening rings) while the band is held, until the ttl gives up, then decays and wanders again.
 - **Who attacks on sight** (BG-428): only a *concerned* observer's awareness rises (`AiWatchful`, `AiConcerning`, or hostile already). The game puts an actor on watch
-  while its Fight rating would make it attack from where it stands (`mw_walkers_bevy/src/fight_sight.rs` `watch_whom_it_would_fight`, mark `Aggressive`); once Alerted,
-  `hostile_on_sight` makes it hostile. The rating is the *modified* Fight of the actor's sheet, a creature's too, so `SetFight`, `ModFight` and a taunt count from
+  while its Fight rating would make it attack from where it stands (`mw_walkers_bevy/src/fight_sight.rs` `watch_whom_it_would_fight`, mark `Aggressive`) and marks it `AiFightsOnSight`; once Alerted,
+  the engine makes it hostile (`sf_ai_bevy/src/on_sight.rs` `hostile_on_sight`; not one in flight from the target). The rating is the *modified* Fight of the actor's sheet, a creature's too, so `SetFight`, `ModFight` and a taunt count from
   the next tick on (`mw_rpg_bevy/src/dialogue/fight_disposition.rs`, set `FightSettingSystems`, before Sight); no sheet = the record's. Both read walkers and fighters. A fighter with no fight turns to what it notices (`sf_ai_bevy/src/fighter.rs` `wary_fighters`,
   the walkers' `ReactState` rule, through `NpcLook`).
 - **Fights by script** (`StartCombat` / `StopCombat`; `mw_walkers_bevy/src/script_fights.rs`, one message `ScriptFight`, after Damage and before the
@@ -241,7 +253,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   queue on `ViewsEnv` (the `AiViewer` frusta in the active worldspace, `NavMeshes` nearest) and moves each placed
   body (position, zero velocity, `Mover::snap`, corridor goal cleared, wander re-chosen, `GoTo` restarted); a
   placement in another worldspace puts the state back (AI10c3 moves bodies). A marked body stays rendered where it
-  stood: `drive` stands it first (`walkers.rs:809`), `drive_directives` skips it (`directive_drive.rs:318`); script
+  stood: `drive` stands it first (`walkers.rs:809`), `drive_directives` skips it (`sf_people_bevy/src/directive_drive.rs`); script
   pushes and late packages `wake` it; a script push to a bodiless tier-0 actor lands on its stored stack (MA2c3a,
   `script_ai.rs` `apply_script_pushes`), and a dead actor reads `GetCurrentAIPackage` -1 (`clear_dead_runs`); the reads' `AiRuns` ride saves as `mw/ai_runs`
   (MA2c3b, `mw_saves_bevy` `AiRunsSave`).
@@ -332,6 +344,10 @@ and a line in `drive_tests.rs` `what_waits_for_a_cause_does_not_run`, which read
 Resources and console commands only; gizmos behind feature `debug`. No Bevy navmesh crate (surveyed in the spec).
 
 ## Switches and counters
+- **AI off**: console `ai.run [on|off]` (`tai`) turns `AiThinking` on the fixed tick (`sf_ai_bevy/src/think.rs`). Every set that senses, decides
+  or steers is in `AiThinkSystems` (one run condition; order nothing against it): a new AI set or drive joins it with `.in_set`. In the
+  game: directives, wander, reactions, greetings, activities, lamps, errands, gestures, door passes, tier 0. Outside: slot uses (who sits
+  down sits; an approach whose claim lapses picks again), script orders, link crossings in their move, head tracking. console.md "AI off".
 `nav.stats` (tiles per class, polys, MiB, queue/tick stats, and a `ring` part: pending, empty, unbaked, waiting, building, built, failed, loaded, dropped, last ms),
 `nav.draw tiles|paths|links|off` (outlines along the detail mesh, `TileGeometry::for_each_edge`; `links` = variable `nav.draw.links`,
 the generated links and why there is none elsewhere, `sf_nav_bevy/src/link_view.rs`, levels only: the host gives `NavLinkReports`,

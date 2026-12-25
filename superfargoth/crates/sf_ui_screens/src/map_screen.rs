@@ -1,8 +1,9 @@
 //! A full-screen map: baked tiles, a cover over the land nobody explored, the player's arrow, one target mark, the player's pins,
 //! names. The app fills [`MapScreen`]; where the camera is and which tiles it needs is `sf_map::MapView`'s work, so another surface (a
 //! paper in the hands) can show the same map without this screen. Drag, the directions and the left stick move the map; the
-//! wheel zooms at the pointer, the tab actions at the middle. A right press puts a pin at the pointer, confirm in the ring at
-//! the middle (drawn only for a player without a mouse); where one is, it is taken away ([`MapIntent`]: the app does it). Back closes it like any stack screen. Nothing runs while it is
+//! wheel zooms at the pointer, the tab actions at the middle, the first context action goes back to the player. A right press puts a pin at the pointer, confirm in the ring at
+//! the middle (drawn only for a player without a mouse); where one is, it is taken away ([`MapIntent`]: the app does it). The line of keys
+//! (`legend.rs`) names all of it, the right button too, and the map ends above it. Back closes it like any stack screen. Nothing runs while it is
 //! closed.
 
 use std::collections::{HashMap, HashSet};
@@ -24,11 +25,12 @@ use bevy_ui::prelude::*;
 use bevy_ui::{ComputedNode, ComputedUiTargetCamera, UiScale};
 use sf_map::{MapLayer, MapLayerId, MapParams, MapView, PinId, RevealGrid, TileId, TileSource, VisibleTile, declutter};
 use sf_records::RecordId;
-use sf_ui_bevy::{Device, GamepadFamily, InputMode, UiAction, UiActionEvent, UiKeymap, UiNavEvent, UiOwnsFocus, UiScreenRoot};
+use sf_ui_bevy::{Device, InputMode, UiAction, UiActionEvent, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
-use crate::carry::{glyphs, spawn_key};
+use crate::kit::{EDGE, GAP, KEYS_ROOM};
 use crate::labels::ScreenLabels;
-use crate::widgets::{ScreenColors, label, part, set_label};
+use crate::legend::{LegendLabels, Words, words};
+use crate::widgets::{ScreenColors, label, part, set_label, text_px};
 
 /// Pixels of a trackpad's scroll that count as one wheel notch.
 // tunables: const (a unit conversion, as the inventory's wheel)
@@ -36,6 +38,9 @@ const NOTCH_PX: f32 = 40.0;
 /// Edge of the arrow's picture, in texels.
 // tunables: const (a picture's resolution)
 const ARROW_PX: u32 = 64;
+/// How much of the land a name's strip hides, until a theme says.
+// tunables: const (fallback look; a theme sheet sets the colour)
+const NAME_PLATE: f32 = 0.8;
 
 type HasTile = dyn Fn(TileId) -> bool + Send + Sync;
 type LoadTile = dyn Fn(&AssetServer, TileId) -> Handle<Image> + Send + Sync;
@@ -179,6 +184,37 @@ impl MapScreen {
         (at.cmpge(land.min).all() && at.cmple(land.max).all()).then_some(MapIntent::Pin(at))
     }
 
+    /// Whether pins go to the middle: for a pad, and for keys once they moved the map.
+    pub(crate) fn pins_middle(&self, on_pad: bool) -> bool {
+        on_pad || self.by_keys
+    }
+
+    /// What pinning does at the middle, or where the mouse is.
+    pub(crate) fn pin_word<'a>(&self, middle: bool, labels: &'a ScreenLabels) -> &'a str {
+        let at = if middle { Some(self.viewport * 0.5) } else { self.mouse };
+        let there = matches!(at.and_then(|at| self.pin_at(at)), Some(MapIntent::Unpin(_)));
+        if there { &labels.map_unpin } else { &labels.map_pin }
+    }
+
+    /// What its keys do now. The pin's word stands last: it changes over a pin, and nothing beside it may move.
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels, on_pad: bool) -> Words {
+        words([
+            (true, UiAction::TabPrev, &own.zoom_out),
+            (true, UiAction::TabNext, &own.zoom_in),
+            (self.here.is_some(), UiAction::Context1, &own.find_me),
+            (true, UiAction::Back, &labels.back),
+            (self.pins_middle(on_pad), UiAction::Confirm, self.pin_word(true, labels)),
+        ])
+    }
+
+    /// Back to the player, at the zoom it has.
+    pub fn find_me(&mut self) {
+        if let (Some((at, _)), true) = (self.here, self.viewport != Vec2::ZERO) {
+            self.view.centre = at;
+            self.view.clamp(&self.layer, self.viewport, &self.params);
+        }
+    }
+
     /// Moves the map by UI pixels, as a drag does.
     pub fn pan(&mut self, delta: Vec2) {
         if self.viewport != Vec2::ZERO {
@@ -221,8 +257,6 @@ pub struct MapScreenParts {
     pinned: HashMap<PinId, Entity>,
     /// Around the spot confirm pins; not there for a mouse.
     pub ring: Entity,
-    /// The key and the word of what confirm does at the middle.
-    hint: (Entity, Entity),
     drawn: HashMap<TileId, Entity>,
     /// Loaded or loading tiles, and the frame each was last needed.
     resident: HashMap<TileId, (Handle<Image>, u32)>,
@@ -240,12 +274,6 @@ impl MapScreenParts {
     /// The pins' nodes.
     pub fn pins(&self) -> impl Iterator<Item = (PinId, Entity)> + '_ {
         self.pinned.iter().map(|(id, e)| (*id, *e))
-    }
-
-    /// The texts of the hint: the key, then what it does.
-    #[must_use]
-    pub fn hint(&self) -> (Entity, Entity) {
-        self.hint
     }
 
     /// The tiles drawn now.
@@ -296,17 +324,24 @@ fn cover() -> Node {
     Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), overflow: Overflow::clip(), ..Node::default() }
 }
 
-pub(crate) fn spawn_map_screen(mut commands: Commands, colors: Res<ScreenColors>, mut images: ResMut<Assets<Image>>, roots: Query<(Entity, &MapScreen), Added<MapScreen>>) {
-    for (root, screen) in &roots {
+fn cover_display(params: &MapParams) -> Display {
+    if params.cover_enabled { Display::Flex } else { Display::None }
+}
+
+pub(crate) fn spawn_map_screen(mut commands: Commands, colors: Res<ScreenColors>, mut images: ResMut<Assets<Image>>, roots: Query<(Entity, &MapScreen, Has<UiTargetCamera>), Added<MapScreen>>) {
+    for (root, screen, on_page) in &roots {
         commands.entity(root).insert((part("sf-map"), cover(), BackgroundColor(colors.panel.with_alpha(1.0))));
-        let surface = commands.spawn((part("sf-map-surface"), cover(), ChildOf(root))).id();
+        // The line of keys is the window's: a page in the world is the map's alone.
+        let keys = if on_page { Val::Px(0.0) } else { text_px(KEYS_ROOM) };
+        let room = Node { height: Val::Auto, top: Val::Px(0.0), bottom: keys, ..cover() };
+        let surface = commands.spawn((part("sf-map-surface"), room, ChildOf(root))).id();
         let tiles = commands.spawn((part("sf-map-tiles"), cover(), Pickable::IGNORE, ChildOf(surface))).id();
         // Above the tiles, below what the player knows: a name or a mark on unexplored land is still read.
         let cover_image = ImageNode { image: images.add(cover_picture(screen.explored())), color: colors.map_cover, ..ImageNode::default() };
         let covering = commands
             .spawn((
                 part("sf-map-cover"),
-                Node { position_type: PositionType::Absolute, ..Node::default() },
+                Node { position_type: PositionType::Absolute, display: cover_display(&screen.params), ..Node::default() },
                 cover_image,
                 Pickable::IGNORE,
                 ChildOf(surface),
@@ -334,8 +369,10 @@ pub(crate) fn spawn_map_screen(mut commands: Commands, colors: Res<ScreenColors>
         let target = commands
             .spawn((
                 part("sf-map-target"),
-                Node { border: UiRect::all(Val::Px(size * 0.15)), ..mark.clone() },
-                BorderColor::all(colors.new),
+                Node { border: UiRect::all(Val::Px(2.0)), ..mark.clone() },
+                // Filled, with a dark edge, as the pins: on the pale paper its colour alone is lost.
+                BackgroundColor(colors.new),
+                BorderColor::all(colors.ink),
                 UiTransform { rotation: Rot2::degrees(45.0), scale: Vec2::splat(std::f32::consts::FRAC_1_SQRT_2), ..UiTransform::IDENTITY },
                 Pickable::IGNORE,
                 ChildOf(surface),
@@ -351,29 +388,10 @@ pub(crate) fn spawn_map_screen(mut commands: Commands, colors: Res<ScreenColors>
                 ChildOf(surface),
             ))
             .id();
-        let notice = commands.spawn((label("sf-map-notice", "", &colors), Pickable::IGNORE, ChildOf(root))).id();
+        let notice = commands.spawn((label("sf-map-notice", "", &colors), Pickable::IGNORE, ChildOf(surface))).id();
         // On a plate: the cover behind it is as light as its text.
-        let plate = Node { position_type: PositionType::Absolute, left: Val::Percent(5.0), bottom: Val::Percent(5.0), padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)), ..Node::default() };
+        let plate = Node { position_type: PositionType::Absolute, left: Val::Vw(EDGE[0]), bottom: text_px(GAP[2]), padding: UiRect::axes(text_px(GAP[1]), text_px(GAP[0])), ..Node::default() };
         commands.entity(notice).insert((plate, BackgroundColor(colors.panel)));
-        let hint_row = commands
-            .spawn((
-                part("sf-map-hint"),
-                Node {
-                    position_type: PositionType::Absolute,
-                    right: Val::Percent(5.0),
-                    bottom: Val::Percent(5.0),
-                    padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
-                    column_gap: Val::Px(8.0),
-                    align_items: AlignItems::Center,
-                    ..Node::default()
-                },
-                BackgroundColor(colors.panel),
-                Pickable::IGNORE,
-                ChildOf(root),
-            ))
-            .id();
-        let (_, key) = spawn_key(&mut commands, hint_row, &colors);
-        let word = commands.spawn((label("sf-map-verb", "", &colors), Pickable::IGNORE, ChildOf(hint_row))).id();
         commands.entity(root).insert(MapScreenParts {
             surface,
             tiles,
@@ -386,7 +404,6 @@ pub(crate) fn spawn_map_screen(mut commands: Commands, colors: Res<ScreenColors>
             pins,
             pinned: HashMap::new(),
             ring,
-            hint: (key, word),
             drawn: HashMap::new(),
             resident: HashMap::new(),
             frame: 0,
@@ -396,9 +413,14 @@ pub(crate) fn spawn_map_screen(mut commands: Commands, colors: Res<ScreenColors>
     }
 }
 
-/// Run condition: the pointer is elsewhere (the hint tells what the right button does there).
+/// Run condition: the pointer is elsewhere (the line of keys tells what the right button does there).
 pub(crate) fn pointer_moved(pointers: Query<(), Changed<PointerLocation>>, scale: Option<Res<UiScale>>) -> bool {
     !pointers.is_empty() || scale.is_some_and(|s| s.is_changed())
+}
+
+/// Run condition: a map learned which camera draws it. Until then a page's map cannot tell the window's pointer from its own.
+pub(crate) fn camera_found(maps: Query<(), (With<MapScreen>, Changed<ComputedUiTargetCamera>)>) -> bool {
+    !maps.is_empty()
 }
 
 /// Whether the pointer is on the picture this screen's camera draws: a map on a page in the world has the mouse only there, one
@@ -466,14 +488,16 @@ pub(crate) fn map_screen_input(
         }
         for action in actions.read().filter(|a| a.screen == root.0) {
             match action.action {
+                // Also by a click on the line of keys: no sign of a player without a mouse.
                 UiAction::TabPrev => screen.zoom(-1.0, None),
                 UiAction::TabNext => screen.zoom(1.0, None),
+                UiAction::Context1 => screen.find_me(),
                 UiAction::Confirm => {
+                    screen.by_keys = true;
                     out.write_batch(screen.pin_at(screen.viewport * 0.5).map(|intent| MapScreenEvent { screen: entity, intent }));
                 }
-                _ => continue,
+                _ => {}
             }
-            screen.by_keys = true;
         }
     }
 }
@@ -506,34 +530,6 @@ pub(crate) fn on_map_right_press(
     {
         let at = press.pointer.position / scale.map_or(1.0, |s| s.0);
         out.write_batch(screen.pin_at(at).map(|intent| MapScreenEvent { screen: root, intent }));
-    }
-}
-
-/// The key and the verb of the hint: the right button at the pointer, or confirm in the ring for a player without a mouse.
-#[derive(bevy_ecs::system::SystemParam)]
-pub(crate) struct HintWords<'w> {
-    labels: Res<'w, ScreenLabels>,
-    keymap: Option<Res<'w, UiKeymap>>,
-    mode: Option<Res<'w, InputMode>>,
-    family: Option<Res<'w, GamepadFamily>>,
-}
-
-impl HintWords<'_> {
-    /// Whether the middle is where pins go.
-    fn ring(&self, screen: &MapScreen) -> bool {
-        screen.by_keys || self.mode.as_ref().is_some_and(|m| m.0 == Device::Gamepad)
-    }
-
-    fn of(&self, screen: &MapScreen) -> (String, String) {
-        let (key, at) = if self.ring(screen) {
-            (glyphs(self.keymap.as_deref(), self.mode.as_deref(), self.family.as_deref())(UiAction::Confirm), Some(screen.viewport * 0.5))
-        } else {
-            let family = self.family.as_ref().map(|f| f.0).unwrap_or_default();
-            let button = self.keymap.as_ref().and_then(|k| k.0.input_glyph("mouse:Right", family));
-            (button.map(|b| b.label).unwrap_or_default(), screen.mouse)
-        };
-        let there = matches!(at.and_then(|at| screen.pin_at(at)), Some(MapIntent::Unpin(_)));
-        (key, if there { self.labels.map_unpin.clone() } else { self.labels.map_pin.clone() })
     }
 }
 
@@ -641,15 +637,24 @@ pub(crate) fn sync_map_screen(
                 parts.drawn.insert(v.tile, commands.spawn(bundle).id());
             }
         }
-        if parts.covered != screen.explored_changes
+        // Switched off, its picture and place wait until it is back.
+        let covers = screen.params.cover_enabled;
+        if covers
+            && parts.covered != screen.explored_changes
             && let Ok(node) = pictures.get(parts.cover)
             && images.insert(node.image.id(), cover_picture(&screen.explored)).is_ok()
         {
             parts.covered = screen.explored_changes;
         }
         if let Ok((mut node, ..)) = nodes.get_mut(parts.cover) {
-            let rect = screen.view.fog_rect(&screen.explored, screen.viewport);
-            put(&mut node, rect.min, Some(rect.max - rect.min));
+            if covers {
+                let rect = screen.view.fog_rect(&screen.explored, screen.viewport);
+                put(&mut node, rect.min, Some(rect.max - rect.min));
+            }
+            let display = cover_display(&screen.params);
+            if node.display != display {
+                node.display = display;
+            }
         }
         let at = |world: Vec2| screen.view.world_to_screen(world, screen.viewport);
         let half = Vec2::splat(screen.params.mark_px * 0.5);
@@ -672,11 +677,12 @@ pub(crate) fn sync_map_screen(
             }
             parts.labels = screen.labels.iter().map(|l| {
                 let min = at(l.at);
-                let node = Node { position_type: PositionType::Absolute, left: Val::Px(min.x), top: Val::Px(min.y), ..Node::default() };
+                let node = Node { position_type: PositionType::Absolute, left: Val::Px(min.x), top: Val::Px(min.y), padding: UiRect::horizontal(text_px(GAP[0])), ..Node::default() };
                 // Centred on its place, whatever its width; hidden until it has one.
                 let centred = UiTransform { translation: Val2::percent(-50.0, -50.0), ..UiTransform::IDENTITY };
                 let entity = commands.spawn((label("sf-map-name", "", &colors), TextLayout::no_wrap(), Pickable::IGNORE, ChildOf(parts.names))).id();
-                commands.entity(entity).insert((node, centred, Visibility::Hidden));
+                // On a strip of the paper: the land behind it may be as dark as the ink.
+                commands.entity(entity).insert((node, centred, BackgroundColor(colors.map_cover.with_alpha(NAME_PLATE)), Visibility::Hidden));
                 set_label(&mut commands, entity, l.text.clone(), colors.ink);
                 entity
             }).collect();
@@ -699,14 +705,15 @@ pub(crate) fn sync_map_screen(
     }
 }
 
-/// The pins, the ring at the middle and the hint; after [`sync_map_screen`], which lays the view out.
+/// The pins and the ring at the middle; after [`sync_map_screen`], which lays the view out.
 pub(crate) fn sync_map_pins(
     mut commands: Commands,
     colors: Res<ScreenColors>,
-    words: HintWords,
+    mode: Option<Res<InputMode>>,
     mut nodes: Query<&mut Node>,
     mut screens: Query<(&MapScreen, &mut MapScreenParts)>,
 ) {
+    let on_pad = mode.is_some_and(|m| m.0 == Device::Gamepad);
     for (screen, mut parts) in &mut screens {
         let parts = &mut *parts;
         if screen.viewport == Vec2::ZERO {
@@ -739,13 +746,10 @@ pub(crate) fn sync_map_pins(
             parts.pinned.insert(*id, commands.spawn((part("sf-map-pin"), node, look, Pickable::IGNORE, ChildOf(parts.pins))).id());
         }
         if let Ok(mut node) = nodes.get_mut(parts.ring) {
-            let display = if words.ring(screen) { Display::Flex } else { Display::None };
+            let display = if screen.pins_middle(on_pad) { Display::Flex } else { Display::None };
             if node.display != display {
                 node.display = display;
             }
         }
-        let (key, verb) = words.of(screen);
-        set_label(&mut commands, parts.hint.0, key, colors.ink);
-        set_label(&mut commands, parts.hint.1, verb, colors.text);
     }
 }

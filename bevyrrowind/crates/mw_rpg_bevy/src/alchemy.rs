@@ -20,28 +20,33 @@
 //! Behaviour from `OpenMW` `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f` `apps/openmw/mwmechanics/alchemy.cpp` (`create`,
 //! `createSingle`, `getReadyStatus`) and `apps/openmw/mwworld/actionalchemy.cpp` (not in a fight).
 
+use std::borrow::Cow;
+use std::ops::{Deref, DerefMut};
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{SystemParam, SystemState};
 use bevy_log::{info, warn};
-use mw_crafting::alchemy::{self, EffectArg, EffectUse, MIN_INGREDIENTS, PotionIn, PotionOut, SLOTS, Tools};
+use mw_crafting::alchemy::{self, EffectArg, EffectUse, PotionIn, PotionOut, Tools};
 use mw_crafting::brewing::{Brewing, POTION};
 use mw_effects::{effect_label, flag};
 use mw_game_core::player::{HOST_KEY, PlayerCharacter};
 use mw_stats::attr;
 use sf_audio_bevy::{PlaySound, SoundAt};
+use sf_crafting::{Refusal as NotStaged, Staged, Way};
 use sf_effects_bevy::sf_effects::{RollSeed, roll};
 use sf_records::RecordId;
-use sf_rpg::{Attrs, PlayerId, StackId};
+use sf_rpg::{Attrs, Inventory, PlayerId, StackId};
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatTick, Stats};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 use sf_ui::Localizer;
-use sf_ui_bevy::UiLocalizer;
-use sf_ui_screens::{InventoryOutcome, ScreenSystems};
+use sf_ui_bevy::{ScreenStackRes, UiLocalizer};
+use sf_ui_screens::{CraftScreenEvent, InventoryOutcome, ListPicture, ScreenSystems};
 use tes3::esp::{Apparatus, Ingredient};
 
+use crate::alchemy_screen;
 use crate::character_sheet::{stat_name, text};
 use crate::dialogue::Rpg;
 use crate::effects::MwEffectsRes;
@@ -50,6 +55,7 @@ use crate::inventory_ui::CarryRecords;
 use crate::magic_window::{say, unmarked};
 use crate::stats::MwStats;
 use crate::use_outcome::{Texts, UseScreenAsked, add_screen, toast};
+use crate::window_work::{WindowWork, came};
 
 /// Salt bit of a brew's rolls, apart from a drink's and a meal's (`item_use`).
 const BREW_SEED_SALT: u64 = 1 << 61; // tunables: const (seed layout)
@@ -130,17 +136,29 @@ pub struct AlchemySession {
     tries: u32,
 }
 
-/// What is staged.
+/// What is staged ([`Staged`]: the stacks in slot order, and how many to brew), and the potion's name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Brew {
-    /// The staged stacks, in slot order (at most [`SLOTS`]).
-    pub slots: Vec<StackId>,
+    pub staged: Staged,
     pub name: String,
     /// The player typed the name: it no longer follows the ingredients.
     typed: bool,
-    pub count: u32,
     /// What came of the last request.
     pub note: Option<AlchemyEvent>,
+}
+
+impl Deref for Brew {
+    type Target = Staged;
+
+    fn deref(&self) -> &Staged {
+        &self.staged
+    }
+}
+
+impl DerefMut for Brew {
+    fn deref_mut(&mut self) -> &mut Staged {
+        &mut self.staged
+    }
 }
 
 /// What the staged ingredients would make.
@@ -171,8 +189,33 @@ pub fn add(app: &mut App) {
         .add_message::<AlchemyEvent>()
         .add_message::<PlaySound>()
         .add_message::<StatCommand>()
-        .add_systems(Update, (use_station, open_session, apply_requests).chain().after(crate::item_use::apply_item_use).after(ScreenSystems::Input).before(crate::inventory_ui::sync_open));
+        .add_message::<CraftScreenEvent>()
+        .configure_sets(Update, WindowWork::Alchemy.run_if(at_work))
+        .add_systems(
+            Update,
+            (use_station, open_session, apply_requests)
+                .chain()
+                .after(crate::item_use::apply_item_use)
+                .after(ScreenSystems::Input)
+                .before(crate::inventory_ui::sync_open)
+                .in_set(WindowWork::Alchemy),
+        );
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut AlchemySettings, v| s.enabled = v);
+}
+
+/// Whether the window's systems, the screen's too, have something to do: a session or its screen is there, or something came
+/// for them ([`crate::window_work`]).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn at_work(
+    session: Res<AlchemySession>,
+    stack: Option<Res<ScreenStackRes>>,
+    mut stations: MessageReader<UseScreenAsked>,
+    mut asks: MessageReader<AlchemyOpen>,
+    mut events: MessageReader<CraftScreenEvent>,
+    mut requests: MessageReader<AlchemyRequest>,
+) -> bool {
+    let asked = came(&mut stations) | came(&mut asks) | came(&mut events) | came(&mut requests);
+    asked || session.open.is_some() || stack.is_some_and(|s| s.0.is_open(alchemy_screen::ALCHEMY))
 }
 
 /// Who may start brewing: `item_use` asks it when the player uses a tool.
@@ -220,15 +263,23 @@ impl Brewer<'_, '_> {
         self.records.db()
     }
 
+    fn bag(&self) -> &Inventory {
+        self.rpg.state.pc.loadout.inventory()
+    }
+
+    /// How ingredients go in; without a record, as in Morrowind.
+    pub(crate) fn way(&self) -> Cow<'_, Way> {
+        self.db().get(&RecordId::new(alchemy::WAY)).map_or_else(|| Cow::Owned(alchemy::usual_way()), Cow::Borrowed)
+    }
+
     /// The bag's ingredients: stack, record, pieces.
     pub(crate) fn ingredients(&self) -> impl Iterator<Item = (StackId, &RecordId, &Ingredient, u32)> {
-        let stacks = self.rpg.state.pc.loadout.inventory().stacks();
-        stacks.iter().filter_map(|s| Some((s.id, &s.item, self.db().get::<Ingredient>(&s.item)?, s.count)))
+        self.bag().stacks().iter().filter_map(|s| Some((s.id, &s.item, self.db().get::<Ingredient>(&s.item)?, s.count)))
     }
 
     fn tools(&self) -> Tools {
         let mut tools = Tools::default();
-        for stack in self.rpg.state.pc.loadout.inventory().stacks() {
+        for stack in self.bag().stacks() {
             if let Some(tool) = self.db().get::<Apparatus>(&stack.item) {
                 tools.offer(tool.data.apparatus_type, tool.data.quality);
             }
@@ -285,6 +336,11 @@ impl Brewer<'_, '_> {
         }
     }
 
+    /// The effect's picture.
+    pub(crate) fn effect_picture(&self, key: EffectUse) -> Option<ListPicture> {
+        crate::magic_window::effect_picture(&self.effects.as_ref()?.0.info(key.effect)?.presentation.icon)
+    }
+
     /// Whether the effect has a strength and a time worth telling.
     pub(crate) fn measured(&self, key: EffectUse) -> (bool, bool) {
         let info = self.effects.as_ref().and_then(|fx| fx.0.info(key.effect));
@@ -298,7 +354,7 @@ impl Brewer<'_, '_> {
         let tools = self.tools();
         let mut plan = Plan {
             ingredients: staged.iter().map(|(_, item, ..)| (*item).clone()).collect(),
-            most: alchemy::most(staged.iter().map(|(.., count)| *count)),
+            most: brew.most(self.bag()),
             ..Plan::default()
         };
         let (Some(fx), Some(stats), Some((skill, intelligence, luck))) = (&self.effects, &self.stats, self.skill()) else {
@@ -316,7 +372,7 @@ impl Brewer<'_, '_> {
         };
         plan.refusal = if tools.mortar.is_none() {
             Some(Refusal::NoMortar)
-        } else if staged.len() < MIN_INGREDIENTS {
+        } else if brew.ready(&self.way(), self.bag()).is_err() {
             Some(Refusal::TooFew)
         } else if plan.shared.is_empty() {
             Some(Refusal::NothingInCommon)
@@ -331,7 +387,7 @@ impl Brewer<'_, '_> {
 
 /// The player used an object that opens [`STATION`] (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn use_station(mut asked: MessageReader<UseScreenAsked>, mut door: AlchemyDoor, mut texts: Texts) {
+pub(crate) fn use_station(mut asked: MessageReader<UseScreenAsked>, mut door: AlchemyDoor, mut texts: Texts) {
     let Some(ask) = asked.read().filter(|a| a.screen == STATION).last() else { return };
     let outcome = if door.enabled() { door.open(ask.player) } else { InventoryOutcome::Refused("inventory-refuse-cannot".to_owned()) };
     if let InventoryOutcome::Refused(why) = outcome {
@@ -343,7 +399,7 @@ fn use_station(mut asked: MessageReader<UseScreenAsked>, mut door: AlchemyDoor, 
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn open_session(mut asks: MessageReader<AlchemyOpen>, mut session: ResMut<AlchemySession>) {
     if asks.read().any(|a| a.player == PlayerId::HOST) && session.open.is_none() {
-        session.open = Some(Brew { count: 1, ..Brew::default() });
+        session.open = Some(Brew::default());
     }
 }
 
@@ -366,29 +422,25 @@ pub fn apply_requests(
         match request {
             AlchemyRequest::Fill(stack) => {
                 let Ok(brewer) = brewers.get(world) else { continue };
-                let staged = brewer.plan(&brew).ingredients;
-                let item = brewer.ingredients().find(|(id, ..)| *id == stack).map(|(_, item, ..)| item);
-                match item {
-                    Some(item) if alchemy::fits(staged.iter().map(RecordId::as_str), item.as_str()) => brew.slots.push(stack),
-                    Some(_) if staged.len() >= SLOTS => event = Some(AlchemyEvent::Refused(Refusal::Full)),
-                    // Not in the bag, not an ingredient, or its twin is staged: the screen offers none of these.
-                    _ => {}
+                let is_ingredient = |item: &RecordId| brewer.db().get::<Ingredient>(item).is_some();
+                // Else not in the bag, not an ingredient, or its twin is staged: the screen offers none of these.
+                if brew.staged.add(&brewer.way(), brewer.bag(), stack, is_ingredient) == Err(NotStaged::Full) {
+                    event = Some(AlchemyEvent::Refused(Refusal::Full));
                 }
             }
-            AlchemyRequest::Clear(slot) if slot < brew.slots.len() => _ = brew.slots.remove(slot),
-            AlchemyRequest::Clear(_) | AlchemyRequest::Close => {}
+            AlchemyRequest::Clear(slot) => brew.remove(slot),
+            AlchemyRequest::Close => {}
             AlchemyRequest::Name(name) => (brew.typed, brew.name) = (!name.trim().is_empty(), name),
             AlchemyRequest::Count(count) => brew.count = count,
             AlchemyRequest::Brew => event = Some(make(world, brewers, &brew)),
         }
         let Ok(brewer) = brewers.get(world) else { continue };
-        // A stack that is used up leaves its slot.
-        brew.slots.retain(|slot| brewer.ingredients().any(|(id, ..)| id == *slot));
+        // A stack that is used up leaves its slot, and the count is one the rest is enough for.
+        brew.settle(brewer.bag());
         let plan = brewer.plan(&brew);
         if renames && !brew.typed {
             brew.name = plan.suggested;
         }
-        brew.count = brew.count.clamp(1, plan.most.max(1));
         brew.note.clone_from(&event);
         world.resource_mut::<AlchemySession>().open = Some(brew);
         if let Some(event) = event {
@@ -433,8 +485,8 @@ fn make(world: &mut World, brewers: &mut SystemState<Brewer<'static, 'static>>, 
         }
     };
     let loadout = &mut world.resource_mut::<Rpg>().state.pc.loadout;
-    for slot in &brew.slots {
-        if let Err(e) = loadout.take(*slot, tried) {
+    for (slot, pieces) in brew.costs(tried) {
+        if let Err(e) = loadout.take(slot, pieces) {
             warn!("brew: {slot:?}: {e:?}");
         }
     }

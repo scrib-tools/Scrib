@@ -17,17 +17,20 @@ use sf_rpg::loot::{LootAsk, LootTables};
 use sf_rpg::options::{OptionEnv, line_set};
 use sf_rpg::rules::{
     Concept, DialogueEffect, DialogueMemory, DialogueMemorySave, DialogueTick, FactKey, FactSpec, FactValue, Facts, LineRef, MemoryParams, NoResolver, Query as RuleQuery,
-    QueryCtx, QuestField, Rule, RuleDb, RuleDbBuilder, RuleDef, RuleFired, RuleIdx, Selection, Test, quest_fact, sym,
+    QueryCtx, QuestField, Req, Rule, RuleDb, RuleDbBuilder, RuleDef, RuleIdx, Selection, Test, quest_fact, sym,
 };
+use sf_rpg::talk::{TalkCause, TalkClosed};
 use sf_rpg::tracked::PlayerQuests;
 use sf_rpg::{
-    ActorKey, Attrs, ConversationCtx, DialogueDb, DialogueOutput, DialogueRules, DialogueSession, HeardLine, Holder, PlayerId, PlayerKey, RpgCommand, TopicEntry,
+    ActorKey, Attrs, ConversationCtx, DialogueDb, DialogueOutput, DialogueRules, DialogueSession, Holder, PlayerId, PlayerKey, RpgCommand, TopicEntry,
     TopicKind, WorldRpg,
 };
-use sf_rpg_ui::{DialogueRequest, DialogueView, OddsEdges, OptionLabels, option_row};
+use sf_rpg_ui::{DialogueRequest, DialogueView, OptionLabels, option_rows};
+use sf_tunables_bevy::TunableSystems;
 use sf_ui::Localizer;
-use sf_ui_bevy::{UiCommands, UiLocalizer, UiScreenRoot};
-use sf_ui_screens::{DialogueRequestEvent, DialogueScreen, ScreenSystems};
+use sf_ui_bevy::{UiCommands, UiLocalizer};
+use sf_ui_screens::ScreenSystems;
+use sf_ui_screens::talk_host::{self, DIALOGUE_SCREEN, MemorySettings, OpenTalk, OptionSettings, TalkEnd, TalkWindow};
 
 use crate::Player;
 use crate::death::alive;
@@ -38,8 +41,11 @@ use crate::people::{People, Standing};
 
 /// The verb that starts a conversation; its key and words are records.
 const TALK: &str = "talk"; // content: code (the verb this module runs)
-/// The conversation's screen record.
-const WINDOW: &str = "dialogue"; // content: code (the screen this module fills)
+/// The open conversation, with its window.
+type Talk = OpenTalk<DialogueSession>;
+
+#[allow(clippy::cast_precision_loss)] // a tick rate
+const HZ: f32 = TICK_HZ as f32;
 
 /// Everything people can say. A shown line's `response` is the id of the rule that said it.
 #[derive(Resource)]
@@ -74,8 +80,7 @@ impl Lines {
                 let name = strings.text(&format!("topic-{topic}")).unwrap_or_else(|| topic.to_string());
                 db.insert_topic(topic.clone(), TopicEntry { kind: TopicKind::Conversation, name, responses: Vec::new() });
             }
-            #[allow(clippy::cast_precision_loss)] // a tick rate
-            builder.insert_def(&def, &NoResolver, TICK_HZ as f32).map_err(|e| format!("{id}: {e}"))?;
+            builder.insert_def(&def, &NoResolver, HZ).map_err(|e| format!("{id}: {e}"))?;
         }
         let rules = builder.build();
         let set: Vec<FactKey> = (0u32..).map(RuleIdx).take(rules.len()).flat_map(|idx| rules.rule(idx).writes.iter().map(|w| w.key)).collect();
@@ -169,8 +174,12 @@ impl Story {
 
     #[must_use]
     pub fn load(save: StorySave, now: DialogueTick) -> Self {
-        #[allow(clippy::cast_precision_loss)] // a tick rate
-        let mut memory = DialogueMemory::restore(&save.memory, now, MemoryParams::defaults(TICK_HZ as f32));
+        Self::load_with(save, now, MemorySettings::default().params(HZ))
+    }
+
+    /// [`Self::load`], remembering no more and no longer than `params` say.
+    pub(crate) fn load_with(save: StorySave, now: DialogueTick, params: MemoryParams) -> Self {
+        let mut memory = DialogueMemory::restore(&save.memory, now, params);
         memory.bind_player(PlayerId::HOST, PlayerKey(1));
         Self { world: save.world, memory, followed: save.followed }
     }
@@ -184,6 +193,7 @@ struct Says<'a> {
     /// How many of each creature lie dead.
     dead: BTreeMap<&'a RecordId, i64>,
     now: DialogueTick,
+    options: OptionSettings,
 }
 
 impl Says<'_> {
@@ -195,7 +205,7 @@ impl Says<'_> {
     }
 
     fn env(&self) -> OptionEnv<'_> {
-        OptionEnv::new(&self.lines.rules, self, &self.story.memory, self.now)
+        self.options.limit(OptionEnv::new(&self.lines.rules, self, &self.story.memory, self.now))
     }
 }
 
@@ -237,10 +247,6 @@ impl DialogueRules for Says<'_> {
     }
 }
 
-/// On the window: the conversation it shows.
-#[derive(Component)]
-struct Talk(DialogueSession);
-
 /// What the lines ask, and what they change.
 #[derive(SystemParam)]
 pub(crate) struct Host<'w, 's> {
@@ -249,6 +255,7 @@ pub(crate) struct Host<'w, 's> {
     strings: Res<'w, UiLocalizer>,
     tick: Res<'w, InteractionTick>,
     jobs: Res<'w, Jobs>,
+    options: Res<'w, OptionSettings>,
     creatures: Query<'w, 's, (&'static Placed, &'static Combatant)>,
     has: ResMut<'w, Belongings>,
     story: ResMut<'w, Story>,
@@ -260,7 +267,7 @@ impl Host<'_, '_> {
         for (Placed(_, creature), _) in self.creatures.iter().filter(|(_, c)| c.fighter.dead()) {
             *dead.entry(creature).or_default() += 1;
         }
-        Says { lines: &self.lines, has: &self.has, story: &self.story, dead, now: DialogueTick(self.tick.0.0) }
+        Says { lines: &self.lines, has: &self.has, story: &self.story, dead, now: DialogueTick(self.tick.0.0), options: *self.options }
     }
 
     /// Whether anything but time and deaths may have changed what the lines answer, since the asking system ran last.
@@ -279,14 +286,13 @@ impl Host<'_, '_> {
             let Selection::Picked(picks) = picked else { return };
             let Some(rule) = picks.first().map(|p| p.rule) else { return };
             let effects = self.lines.rules.rule(rule).effects.clone();
-            self.remember(rule, ctx);
+            self.remember(&[rule], &ctx);
             self.carry_out(effects);
         }
     }
 
-    fn remember(&mut self, rule: RuleIdx, ctx: QueryCtx) {
-        let fired = RuleFired { rule, ctx, tick: DialogueTick(self.tick.0.0), fact: None };
-        self.story.memory.fire(&self.lines.rules, &fired);
+    fn remember(&mut self, fired: &[RuleIdx], ctx: &QueryCtx) {
+        self.story.memory.fire_all(&self.lines.rules, fired, ctx, DialogueTick(self.tick.0.0));
     }
 
     fn carry_out(&mut self, effects: Vec<DialogueEffect>) {
@@ -358,12 +364,13 @@ impl Host<'_, '_> {
         let chosen = fired.is_some();
         let (mut fired, mut effects) = (fired.unwrap_or_default(), Vec::new());
         for o in out {
+            if let Some(heard) = o.heard(&self.lines.db, view.speaker())
+                && let Err(e) = self.story.world.apply(heard)
+            {
+                warn!("dialogue: {e}");
+            }
             match o {
-                DialogueOutput::Line { topic, response, text } => {
-                    if self.lines.db.topic(topic).is_some() {
-                        let line = HeardLine { source: response.clone(), speaker: view.speaker().to_owned(), text: text.clone() };
-                        self.story.world.topics.hear(topic.clone(), line);
-                    }
+                DialogueOutput::Line { response, .. } => {
                     if let Some((idx, _)) = self.lines.by_id.get(response).filter(|_| !chosen) {
                         fired.push(*idx);
                         effects.extend(self.lines.rules.rule(*idx).effects.iter().cloned());
@@ -373,9 +380,7 @@ impl Host<'_, '_> {
                 _ => {}
             }
         }
-        for rule in fired {
-            self.remember(rule, QueryCtx::from(session.ctx()));
-        }
+        self.remember(&fired, &QueryCtx::from(session.ctx()));
         self.carry_out(effects);
         let says = self.says();
         let topics: Vec<RecordId> = self.lines.db.topics().map(|(id, _)| id).filter(|t| says.select(&self.lines.db, session.ctx(), t).is_some()).cloned().collect();
@@ -385,16 +390,31 @@ impl Host<'_, '_> {
             Some(FactSpec::Player(p)) => p.arg.as_ref().and_then(|i| self.items.0.get(i)).map(|i| self.words(&i.name)),
             _ => None,
         };
-        let row = |o: &sf_rpg::options::OptionRow| {
-            let label = o.label.as_ref().map(|l| says.render(session.ctx(), &l.topic, &l.response)).unwrap_or_default();
-            option_row(o, &label, None, &|r| needs(r.key).unwrap_or_else(|| self.lines.rules.table().text(r.key).to_owned()), &labels, OddsEdges::default())
-        };
-        view.set_options(session.options(&says.env()).iter().filter_map(row).collect());
+        let name = |r: &Req| needs(r.key).unwrap_or_else(|| self.lines.rules.table().text(r.key).to_owned());
+        view.set_options(option_rows(session, &says.env(), &says, &|_| None, &name, &labels, self.options.edges));
     }
 }
 
+/// The engine's `dialogue.*` tunables, as far as the sample reads them.
+pub(crate) fn add_settings(app: &mut App) {
+    talk_host::bind_options(app);
+    talk_host::bind_memory(app);
+    // A loaded story starts with the defaults.
+    let due = resource_changed::<MemorySettings>.or_else(resource_changed::<Story>);
+    app.add_systems(PreUpdate, limit_memory.run_if(due).after(TunableSystems::Bind));
+}
+
+fn limit_memory(settings: Res<MemorySettings>, mut story: ResMut<Story>) {
+    let params = settings.params(HZ);
+    if story.memory.params() != params {
+        story.memory.set_params(params);
+    }
+}
+
+/// Whoever wants to know when a conversation is over reads [`TalkClosed`].
 pub(crate) fn add_window(app: &mut App) {
-    app.add_systems(Update, (open.run_if(alive), answer).chain().after(DeathSystems).after(ActivationSystems::Default).before(ScreenSystems::Spawn));
+    app.add_message::<TalkClosed>();
+    app.add_systems(Update, (open.run_if(alive), (answer, end).chain().run_if(resource_exists::<Talk>)).chain().after(DeathSystems).after(ActivationSystems::Default).before(ScreenSystems::Spawn));
 }
 
 /// A used person turns to the player, and the window opens.
@@ -403,31 +423,34 @@ fn open(
     mut uses: MessageReader<UseApproved>,
     mut people: Query<(&Standing, &mut Transform), Without<Player>>,
     players: Query<&Transform, With<Player>>,
-    talking: Query<(), With<Talk>>,
+    talk: Option<Res<Talk>>,
     mut host: Host,
     mut screens: UiCommands,
 ) {
     let Some(last) = uses.read().filter(|u| u.verb == Some(TagId::of(TALK))).last() else { return };
-    let Some((who, mut at)) = people.iter_mut().find(|(p, _)| p.placement.0 == last.activation.target.0).filter(|_| talking.is_empty()) else { return };
+    let Some((who, mut at)) = people.iter_mut().find(|(p, _)| p.placement.0 == last.activation.target.0).filter(|_| talk.is_none()) else { return };
     if let Ok(player) = players.single() {
         let to = player.translation - at.translation;
         at.rotation = Quat::from_rotation_y(to.x.atan2(to.z));
     }
-    match screens.push(WINDOW) {
+    match screens.push(DIALOGUE_SCREEN) {
         Ok(_) => {
             let (session, view) = host.open(who);
-            commands.spawn((UiScreenRoot(WINDOW.into()), DialogueScreen::new(view), Talk(session)));
+            Talk::show(&mut commands, session, view, TalkCause::Activate);
         }
         Err(e) => error!("no dialogue window: {e}"),
     }
 }
 
-fn answer(mut requests: MessageReader<DialogueRequestEvent>, mut windows: Query<(&mut DialogueScreen, &mut Talk)>, mut host: Host, mut screens: UiCommands) {
-    for asked in requests.read() {
-        let Ok((mut window, mut talk)) = windows.get_mut(asked.screen) else { continue };
-        host.step(&mut talk.0, &mut window.view, &asked.request);
-        if window.view.is_closed() {
-            screens.close(WINDOW);
+fn answer(mut window: TalkWindow<DialogueSession>, mut host: Host) {
+    window.answer(|mut open, mut window, requests| {
+        for request in requests {
+            host.step(&mut open.talk, &mut window.view, request);
         }
-    }
+    });
+}
+
+/// Nothing is left to settle: what a line does is done when it is said.
+fn end(mut ending: TalkEnd<DialogueSession>) {
+    ending.settle(|_| {});
 }

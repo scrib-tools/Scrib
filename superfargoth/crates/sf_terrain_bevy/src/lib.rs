@@ -67,7 +67,7 @@ use sf_terrain::gpu_fill::{FillKind, FillRequest};
 use sf_terrain::{
     BLOCKS, BlockBounds, LayerId, LayerMap, LayerTable, ResidentTile, TerrainHeights, TileCoord, global_coords,
 };
-use sf_tunables::{AnyDef, Def, Group, Lifetime, Source, Unit, def};
+use sf_tunables::{AnyDef, Category, Def, Effect, FeatureSwitch, Group, Lifetime, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{GateQuanta, GateSource, SelectGate, WorldspaceId};
 
@@ -178,6 +178,8 @@ pub struct TerrainSettings {
     /// How sand layers look ([`TERRAIN_SAND_LOOK`], C4): Swash's sand everywhere, the layer texture with the waves'
     /// wetting and film inside the ground window, or the layer texture alone.
     pub sand_look: SandLook,
+    /// The sand look reads the water standing on the sand from the ground window ([`TERRAIN_SAND_WATER_DEPTH`]).
+    pub sand_water_depth: bool,
     /// Relaxation steps of the sand ripple bake, in all and of them the wind's ([`TERRAIN_SAND_RIPPLE_STEPS`],
     /// [`TERRAIN_SAND_WIND_STEPS`]): read when the sand maps are made.
     pub sand_ripple_steps: u32,
@@ -380,7 +382,15 @@ pub const TERRAIN_HEX_ROT_STRENGTH: Def<f32> = def!(float "terrain.hex_tiling.ro
 pub const TERRAIN_DETAIL_ENABLED: Def<bool> = def!(bool "terrain.detail.enabled" = false)
     .help("Ground relief: the CDLOD detail levels (0.25 m down to 1.6 cm, within ~24 m) displace by the layers' height channels (off: flat ground, every amplitude 0, and no levels finer than cdlod::DETAIL_FULL_LOD, the cost before relief)")
     .source(Source::Owner("2026-12-15: optional, off by default until the owner benchmarks it; technique: Frostbite relief as geometry at a constant screen-space triangle width (owner 2026-12-14, no terrain POM)"))
+    .scope(Scope::Player)
     .lifetime(Lifetime::Live);
+
+/// The player's switch on [`TERRAIN_DETAIL_ENABLED`]. The app registers it with the tunable's binding.
+pub const TERRAIN_RELIEF: FeatureSwitch = FeatureSwitch::new(&TERRAIN_DETAIL_ENABLED)
+    .label("Ground relief")
+    .category(Category::Effects)
+    .effect(Effect::Skips)
+    .at(file!(), line!());
 
 /// `terrain.detail.displacement_m`: [`TerrainSettings::detail_displacement_m`]. A layer's own amplitude (its
 /// `sf.terrain.layer_shading` record, else the adapter's baked one) wins over it.
@@ -428,14 +438,20 @@ pub const TERRAIN_SAND_LOOK: Def<&'static str> = def!(choice "terrain.sand_look.
     .source(Source::Owner("2026-12-20: one sand look everywhere, no edge at the shore square; swash the default, texture the other arm (shore-sim.md C4)"))
     .lifetime(Lifetime::Live);
 
+/// `terrain.sand_look.water_depth`: [`TerrainSettings::sand_water_depth`] (BG-559). Live, for the comparison on one beach.
+pub const TERRAIN_SAND_WATER_DEPTH: Def<bool> = def!(bool "terrain.sand_look.water_depth" = true)
+    .help("Sand look: sand counts as under water by the waves' own depth inside the shore's square, and is washed smooth along the waterline (off: by the still sea's level, a lighter ground starts along the still waterline)")
+    .source(Source::Reference("Swash 339d120 src/render/materials/sand.wgsl water_light, sand_fragment"))
+    .lifetime(Lifetime::Live);
+
 /// `terrain.sand_look.ripple_steps`: relaxation steps of the sand's ripple envelope bake, wind field then wave field.
-/// A bake value: the maps are made once, when the terrain first needs them.
+/// The maps are made once a run, when the terrain first needs them; nothing of them is kept.
 pub const TERRAIN_SAND_RIPPLE_STEPS: Def<u32> = def!(count "terrain.sand_look.ripple_steps" = 1300)
     .range(100, 4000)
     .unit(Unit::Count)
     .help("Relaxation steps of the sand ripples' baked envelope (wind field first, then the waves'): more = smoother ripples, a longer first load")
     .source(Source::Reference("Swash 3ff9796 src/sand/SandMaps.ts WAVE_STEPS"))
-    .lifetime(Lifetime::Bake);
+    .lifetime(Lifetime::Restart);
 
 /// `terrain.sand_look.wind_steps`: of those, the steps that relax the wind's ripples before the waves' take over.
 pub const TERRAIN_SAND_WIND_STEPS: Def<u32> = def!(count "terrain.sand_look.wind_steps" = 420)
@@ -443,7 +459,7 @@ pub const TERRAIN_SAND_WIND_STEPS: Def<u32> = def!(count "terrain.sand_look.wind
     .unit(Unit::Count)
     .help("Of the ripple bake's relaxation steps, those spent on the wind's ripples before the waves' (more = the wind's pattern reaches further into the waves')")
     .source(Source::Reference("Swash 3ff9796 src/sand/SandMaps.ts WIND_STEPS"))
-    .lifetime(Lifetime::Bake);
+    .lifetime(Lifetime::Restart);
 
 /// The sand look of sand layers ([`TERRAIN_SAND_LOOK`], `P_GROUND_SAND.z`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -607,6 +623,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TERRAIN_GROUND_WINDOW,
     &TERRAIN_GROUND_WINDOW_MARGIN_M,
     &TERRAIN_SAND_LOOK,
+    &TERRAIN_SAND_WATER_DEPTH,
     &TERRAIN_SAND_RIPPLE_STEPS,
     &TERRAIN_SAND_WIND_STEPS,
     &TERRAIN_HEX_TILING,
@@ -737,7 +754,7 @@ fn set_ground_window(
     now: Option<(GroundWindowFrame, f32)>,
     prev: Option<(GroundWindowFrame, f32)>,
     origin: WorldPos,
-    env: (f32, f32, Option<SandLook>),
+    env: (f32, f32, Option<SandLook>, bool),
 ) {
     let slot = |frame: Option<(GroundWindowFrame, f32)>| -> ([f32; 4], [f32; 4]) {
         let Some((f, fade)) = frame else { return ([0.0; 4], [0.0; 4]) };
@@ -752,8 +769,8 @@ fn set_ground_window(
     p.set_f(params::P_GROUND_AXES, ca);
     p.set_f(params::P_GROUND_PREV, pr);
     p.set_f(params::P_GROUND_PREV_AXES, pa);
-    // C4: the sand look's sea level, film time and arm (`SandLook::shader_code`, 0 = none).
-    p.set_f(params::P_GROUND_SAND, [env.0, env.1, env.2.map_or(0.0, SandLook::shader_code), 0.0]);
+    // C4: the sand look's sea level, film time, arm (`SandLook::shader_code`, 0 = none) and water depth switch.
+    p.set_f(params::P_GROUND_SAND, [env.0, env.1, env.2.map_or(0.0, SandLook::shader_code), f32::from(u8::from(env.3))]);
 }
 
 impl TerrainSettings {
@@ -798,6 +815,7 @@ impl Default for TerrainSettings {
             detail_triangle_px: TERRAIN_DETAIL_TRIANGLE_PX.default_value(),
             ground_window_enabled: TERRAIN_GROUND_WINDOW.default_value(),
             sand_look: SandLook::from_choice(TERRAIN_SAND_LOOK.default_value()),
+            sand_water_depth: TERRAIN_SAND_WATER_DEPTH.default_value(),
             sand_ripple_steps: TERRAIN_SAND_RIPPLE_STEPS.default_value(),
             sand_wind_steps: TERRAIN_SAND_WIND_STEPS.default_value(),
             ground_window_margin_m: TERRAIN_GROUND_WINDOW_MARGIN_M.default_value(),
@@ -2308,7 +2326,7 @@ fn update_terrain(
     // The look draws once its maps are baked (`attach_sand_maps`).
     let sand_look = (settings.sand_look != SandLook::Off && sand_maps.created && sand_maps.ready.load(Ordering::Relaxed))
         .then_some(settings.sand_look);
-    set_ground_window(&mut p, gw_now, gw_prev, origin.0, (gw_env.0, gw_env.1, sand_look));
+    set_ground_window(&mut p, gw_now, gw_prev, origin.0, (gw_env.0, gw_env.1, sand_look, settings.sand_water_depth));
     state.ground_prev = gw_now;
     for (n, l) in state.table.layers.iter().take(params::MAX_LAYERS).enumerate() {
         let shading = shadings.get(n).copied().unwrap_or_default();

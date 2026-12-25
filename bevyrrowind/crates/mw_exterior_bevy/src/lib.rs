@@ -10,6 +10,7 @@ pub mod ai_concerns;
 pub mod ai_places;
 pub mod ai_schedules;
 mod catalog_warm;
+mod console_names;
 mod crash_report;
 pub mod exposure;
 pub mod exterior;
@@ -50,6 +51,8 @@ mod hud_edit_reach_tests;
 #[cfg(test)]
 mod fixed_schedule_tests;
 #[cfg(test)]
+mod still_world_tests;
+#[cfg(test)]
 mod long_life_tests;
 #[cfg(test)]
 mod npc_slots_reach_tests;
@@ -70,5 +73,6 @@ mod swim_reach_tests;
 mod swing_contact_tests;
 mod trails;
 pub mod tree_models;
+mod weather_effects;
 pub mod worldgen;
 pub mod worldgen_roads;

@@ -25,8 +25,10 @@ use super::drive_tests::{app_with, home, nav_ws};
 use super::greeting_tests::{hello_sheet, hello_table_and_voice};
 use super::slot_use_tests::{HZ, using};
 use crate::greeting::{GreetSystems, Greeting};
-use crate::npc_hold::{HoldProp, UseHeld};
-use crate::performer::{HandsAt, HostSystems, Part, UseStage, WalkerBody, ask_hands, ask_slots, displace, hands_ask};
+use sf_people_bevy::npc_hold::{HoldProp, UseHeld};
+use sf_people_bevy::performer::{HandsAt, HostSystems, Part, UseStage, WalkerBody, displace, hands_ask};
+use crate::performer::ask_hands;
+use sf_people_bevy::slot_use::ask_slots;
 use crate::reaction::ReactionSystems;
 
 /// The player beside or behind the NPC, within its Hello's reach and past the 60 degrees that make a free body turn.
@@ -78,17 +80,21 @@ fn before<A, B>(first: impl IntoSystemSet<A>, then: impl IntoSystemSet<B>) -> bo
 
 #[test]
 fn the_hosts_run_in_the_documented_order() {
-    use crate::{activity, directive_drive, errand, lamp_round, slot_use};
+    use crate::{directive_drive, lamp_round};
+    use sf_people_bevy::activity::{self, WalkerActivity};
+    use sf_people_bevy::errand;
+    use sf_people_bevy::slot_use;
+    use crate::walkers::Walker;
     assert!(before(ReactionSystems::React, ask_hands));
     assert!(before(ask_hands, GreetSystems::Decide));
-    assert!(before(GreetSystems::Apply, directive_drive::drive_directives));
-    assert!(before(directive_drive::drive_directives, activity::drive_activities));
-    assert!(before(activity::drive_activities, slot_use::drive_slot_uses));
-    assert!(before(slot_use::drive_slot_uses, ask_slots));
+    assert!(before(GreetSystems::Apply, sf_people_bevy::directive_drive::drive_directives::<directive_drive::MwRoutines>));
+    assert!(before(sf_people_bevy::directive_drive::drive_directives::<directive_drive::MwRoutines>, activity::drive_activities::<Walker, directive_drive::PackageEnds>));
+    assert!(before(activity::drive_activities::<Walker, directive_drive::PackageEnds>, slot_use::drive_slot_uses::<Walker, WalkerActivity>));
+    assert!(before(slot_use::drive_slot_uses::<Walker, WalkerActivity>, ask_slots));
     assert!(before(ask_slots, lamp_round::drive_lamp_uses));
     assert!(before(lamp_round::drive_lamp_uses, errand::start_errands));
-    assert!(before(errand::start_errands, errand::drive_errands));
-    assert!(before(errand::drive_errands, HostSystems::Gesture));
+    assert!(before(errand::start_errands, errand::drive_errands::<Walker, crate::reaction::Reaction>));
+    assert!(before(errand::drive_errands::<Walker, crate::reaction::Reaction>, HostSystems::Gesture));
     assert!(before(HostSystems::Gesture, super::drive));
     assert!(!before(super::drive, ask_slots), "the check tells an order from none");
 }
@@ -187,4 +193,15 @@ fn a_greeting_of_a_drinker_leaves_it_to_its_cup() {
         assert!(!b.lends(Channels::POSE), "tick {tick}");
     }
     assert!(greeted > 0, "it never greeted while it drank: {:?}", greeting(&app, npc));
+}
+
+/// The engine's hosts find the slots, parameters and targets of our graphs by their own names.
+#[test]
+fn the_engines_names_are_our_graphs_names() {
+    use mw_graphs::names as ours;
+    use sf_people_bevy::names as engine;
+    assert_eq!((engine::slots::UPPER, engine::slots::FULL), (ours::slots::UPPER, ours::slots::FULL));
+    assert_eq!((engine::ik::HAND_L, engine::ik::HAND_R), (ours::ik::HAND_L, ours::ik::HAND_R));
+    assert_eq!((engine::params::HAND_IK_L, engine::params::HAND_IK_R), (ours::params::HAND_IK_L, ours::params::HAND_IK_R));
+    assert_eq!((engine::params::HAND_BODY_L, engine::params::HAND_BODY_R), (ours::params::HAND_BODY_L, ours::params::HAND_BODY_R));
 }

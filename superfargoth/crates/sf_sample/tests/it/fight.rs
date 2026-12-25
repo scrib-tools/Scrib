@@ -171,3 +171,43 @@ fn a_name_that_is_not_there_stops_the_start() {
     let e = refused(sheet("slots: [\"stick.left\"]", "slots: [\"post.hit\"]"));
     assert!(e.contains("weapon.ron") && e.contains("post.hit"), "{e}");
 }
+
+/// There is no log yet when the files are read: whoever starts the game tells it.
+#[test]
+fn a_windup_too_short_to_see_is_told_and_stops_nothing() {
+    let mut content = Content::load("start").expect("the sample's files load");
+    let sheet = content.moves.sheets.get_mut("combat/brute.ron").expect("the brute's sheet");
+    let short = sheet.replacen("window: (0.55, 0.72)", "window: (0.05, 0.72)", 1);
+    assert_ne!(*sheet, short);
+    *sheet = short;
+    let game = SamplePlugin::new(content).expect("it starts");
+    assert!(matches!(game.warnings(), [one] if one.contains("tactics/brute.ron") && one.contains("move swipe winds up 0.050 s")), "{:?}", game.warnings());
+}
+
+/// A creature below the swing: a sheet that says how its fighter leans reaches it, unless a file says that nobody leans.
+#[test]
+fn a_sheet_that_leans_reaches_a_low_one() {
+    let left = |lean: bool, on: bool| {
+        let mut content = with_a_creature("post");
+        let low = r#"[define(kind: "sample.creature", id: "test/keg", value: (height: 0.5, radius: 0.2, fight: (moveset: "post", health: 5.0, stamina: 1.0, attack: 0.0)))]"#;
+        let source = content.records.add_source("low", &[]);
+        apply_record_file(&mut content.records, source, low, RecordFormat::Ron).expect("the record parses");
+        if lean {
+            let sheet = content.moves.sheets.get_mut("combat/stick.ron").expect("the player's sheet");
+            *sheet = sheet.replacen("rig: \"none\",", "rig: \"none\", lean: (pivot: 0.55, down: 50.0, up: 25.0, seek: 2.4, cone: 60.0),", 1);
+            assert!(sheet.contains("lean: ("));
+        }
+        if !on {
+            attack::set(&mut content, "combat.lean.enabled", "false");
+        }
+        let mut run = Run::new(content);
+        run.frames(120);
+        let keg = run.creature(Vec3::new(0.0, 0.0, 6.0));
+        assert!(run.until(&[KeyCode::KeyW, WALK], 240, |r| r.feet().distance(r.at(keg)) < 1.0), "it stops at {}", run.feet());
+        run.swing();
+        run.health(keg)
+    };
+    assert!(left(false, true) > 0.0, "upright the stick goes over it");
+    assert!(left(true, true) <= 0.0, "leaning it does not reach");
+    assert!(left(true, false) > 0.0, "nobody leans, and it is hit");
+}

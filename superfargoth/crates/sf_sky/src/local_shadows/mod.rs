@@ -28,7 +28,7 @@ use std::collections::HashMap;
 
 use crate::shadow_atlas::{AtlasRect, BuddyAtlas};
 
-pub use tunables::{DRAWS_PER_FRAME, FIT_FILL, FIT_HYSTERESIS, QUEUE_FLOOR, STATIC_FACES_PER_FRAME, TUNABLES, V2};
+pub use tunables::{DRAWS_PER_FRAME, FIT_FILL, FIT_HYSTERESIS, MOVER_REDRAW, QUEUE_FLOOR, STATIC_FACES_PER_FRAME, TUNABLES, V2};
 
 /// Faces of a point light.
 pub const FACES: usize = 6; // tunables: const (layout: the six cube faces)
@@ -289,6 +289,7 @@ pub struct DrawBudget {
 pub struct LocalShadows {
     sizes: AtlasSizes,
     fit: Fit,
+    hold_movers: bool,
     static_atlas: BuddyAtlas,
     live_atlas: BuddyAtlas,
     lights: HashMap<LightId, Light>,
@@ -305,6 +306,7 @@ impl LocalShadows {
         Self {
             sizes,
             fit: Fit::default(),
+            hold_movers: false,
             static_atlas: BuddyAtlas::new(sizes.static_px, sizes.min_tile, sizes.max_tile).with_reserve_texels(reserve(sizes)),
             live_atlas: BuddyAtlas::new(sizes.live_px, sizes.min_tile, sizes.max_tile).with_reserve_texels(reserve(sizes)),
             lights: HashMap::new(),
@@ -318,13 +320,20 @@ impl LocalShadows {
     /// New sizes drop every tile and record (the render side recreates its textures).
     pub fn configure(&mut self, sizes: AtlasSizes) {
         if sizes != self.sizes {
-            *self = Self { frame: self.frame, fit: self.fit, ..Self::new(sizes) };
+            *self = Self { frame: self.frame, fit: self.fit, hold_movers: self.hold_movers, ..Self::new(sizes) };
         }
     }
 
     /// The fit and queue tunables (live).
     pub fn set_fit(&mut self, fit: Fit) {
         self.fit = fit;
+    }
+
+    /// `shadow.lamp.mover_redraw.enabled` off (live): a still light's dynamic layer keeps its last draw while its casters move.
+    /// It is drawn once more when the hold begins, when the first caster comes and when what lies under it changes. A moving
+    /// light still draws every frame: its layer holds the world around it too.
+    pub fn set_hold_movers(&mut self, hold: bool) {
+        self.hold_movers = hold;
     }
 
     /// The atlas textures were recreated: every draw is lost, every layer stale.
@@ -391,7 +400,7 @@ impl LocalShadows {
                 let face = &mut light.faces[f];
                 expire(&mut face.stat, frame, &mut self.static_atlas, true, &mut stats);
                 expire(&mut face.dyn_, frame, &mut self.live_atlas, false, &mut stats);
-                let want = wants(input, fi, face);
+                let want = wants(input, fi, face, self.hold_movers);
                 if !want.stat {
                     face.stat.free(&mut self.static_atlas);
                 }
@@ -467,7 +476,7 @@ impl LocalShadows {
             let rank = share.max(self.fit.queue_floor).min(1.0);
             for (f, fi) in input.faces.iter().enumerate() {
                 let face = &light.faces[f];
-                let want = wants(input, fi, face);
+                let want = wants(input, fi, face, self.hold_movers);
                 if want.stat && face.stat.target.is_some() {
                     let content = static_content(input, fi);
                     let current = face.stat.has(content) && face.stat.shown == face.stat.target
@@ -789,16 +798,18 @@ struct Wants {
     dyn_: Option<(Draw, u64, u32)>,
 }
 
-fn wants(input: &LightInput, fi: &FaceInput, face: &Face) -> Wants {
+fn wants(input: &LightInput, fi: &FaceInput, face: &Face, hold_movers: bool) -> Wants {
+    // Held: the layer's content says that there are movers, not where they are.
+    let dynamics = if hold_movers && !input.moving { Casters { hash: 0, ..fi.dynamics } } else { fi.dynamics };
     let stat = !input.moving && fi.statics.any();
-    let all = Casters { hash: mix(fi.statics.hash, fi.dynamics.hash), count: fi.statics.count + fi.dynamics.count };
+    let all = Casters { hash: mix(fi.statics.hash, dynamics.hash), count: fi.statics.count + fi.dynamics.count };
     let static_valid = stat && face.stat.drawn == Some(static_content(input, fi));
     let dyn_ = if input.moving {
         all.any().then(|| (Draw::DynamicAll, dynamic_content(input.pose, Draw::DynamicAll, all.hash, 0), all.count))
     } else if fi.dynamics.any() {
         Some(if static_valid {
             let base = face.stat.drawn.unwrap_or(0);
-            (Draw::DynamicOverStatic, dynamic_content(input.pose, Draw::DynamicOverStatic, fi.dynamics.hash, base), fi.dynamics.count + 1)
+            (Draw::DynamicOverStatic, dynamic_content(input.pose, Draw::DynamicOverStatic, dynamics.hash, base), fi.dynamics.count + 1)
         } else {
             (Draw::DynamicAll, dynamic_content(input.pose, Draw::DynamicAll, all.hash, 0), all.count)
         })

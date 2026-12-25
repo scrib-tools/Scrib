@@ -6,10 +6,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy_time::TimeUpdateStrategy;
+use bevy_window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
+use sf_action_bevy::PlayerInput;
 use sf_controller::{CollisionMesh, GroundHit, GroundProbe, MoverMode, ProbeQuery, StaticShape, StaticWorld, SurfaceId, SurfaceNames};
 use sf_controller_bevy::Surfaces;
 use sf_coords::WorldTransform;
 use sf_level::Level;
+use sf_player_bevy::GAMEPLAY_GRAB;
 
 use super::*;
 
@@ -463,28 +466,15 @@ fn rebinds_and_press_modes_round_trip_through_the_profile_file() {
     assert!(restarted.conflicts().is_empty(), "defaults conflict: {:?}", restarted.conflicts());
 }
 
-/// S4-a (physics-fix-plan.md slice 2): a body restored 1.5 m above a floor whose cell activates
-/// frames later holds still while gated (a witness without the gate falls through the missing
-/// floor), then lands on it. Sanity only: no NaN, not below the floor top.
-#[test]
-fn arrival_waits_for_the_floor_cell_then_lands() {
-    use sf_world::{
-        Anchor, AnchorId, AnchorRole, IndexParams, Location, ModelInfo, Placement, PlacementClass, PlacementFlags, RecordRef, Scheduler,
-        Stage, StageStep, TickInput, build_directory, build_pages,
-    };
+/// A world whose scheduler knows the cell of `at` (a floor lies there) and has not activated it.
+pub(crate) fn knows_the_cell_of(ws: &WorldspaceId, at: WorldPos) -> sf_world_bevy::Streaming {
+    use sf_world::{IndexParams, ModelInfo, Placement, PlacementClass, PlacementFlags, RecordRef, Scheduler, build_directory, build_pages};
     use sf_world_bevy::{Streaming, StreamingConfig};
-
-    let ws = WorldspaceId::new("test");
-    let level = Level::parse(&LEVEL).expect("flat-slopes parses");
-    let floor_y = 0.0;
-    let (mut app, player) = app(60);
-    let above = pos(level.spawn("start").unwrap().at + Vec3::Y * 1.5);
-    // The floor's cell: a scheduler that knows it, not yet activated; no collision yet.
     let floor = Placement {
         id: PlacementId(1),
         base: RecordRef::new("TEST", "floor"),
         model: Some(sf_vfs::VfsPath::new("floor.nif").unwrap()),
-        transform: WorldTransform { pos: above, ..WorldTransform::IDENTITY },
+        transform: WorldTransform { pos: at, ..WorldTransform::IDENTITY },
         class: PlacementClass::Static,
         flags: PlacementFlags::empty(),
     };
@@ -495,6 +485,24 @@ fn arrival_waits_for_the_floor_cell_then_lands() {
     let mut scheduler = Scheduler::new(StreamingConfig::default().scheduler);
     assert!(scheduler.add_worldspace(build_directory(ws.clone(), &params, &pages), None));
     *streaming.scheduler_mut() = scheduler;
+    streaming
+}
+
+/// S4-a (physics-fix-plan.md slice 2): a body restored 1.5 m above a floor whose cell activates
+/// frames later holds still while gated (a witness without the gate falls through the missing
+/// floor), then lands on it. Sanity only: no NaN, not below the floor top.
+#[test]
+fn arrival_waits_for_the_floor_cell_then_lands() {
+    use sf_world::{Anchor, AnchorId, AnchorRole, Location, Stage, StageStep, TickInput};
+    use sf_world_bevy::Streaming;
+
+    let ws = WorldspaceId::new("test");
+    let level = Level::parse(&LEVEL).expect("flat-slopes parses");
+    let floor_y = 0.0;
+    let (mut app, player) = app(60);
+    let above = pos(level.spawn("start").unwrap().at + Vec3::Y * 1.5);
+    // No collision yet.
+    let streaming = knows_the_cell_of(&ws, above);
     app.insert_resource(Statics(StaticWorld::new(WorldPos::ORIGIN)))
         .insert_resource(streaming)
         .insert_resource(PhysicsStreaming::default())
@@ -617,6 +625,33 @@ fn fall_into_the_interior_void_returns_to_the_arrival_spot() {
     assert!(returned, "returned to the arrival spot");
     let at = WorldPos::ORIGIN.delta_f32(app.world().get::<ActionBody>(player).unwrap().loco.position);
     assert!(start.delta_f32(pos(at)).xz().length() < 0.5 && (-0.05..0.5).contains(&at.y), "lands at the arrival spot: {at}");
+}
+
+/// Outside, the world's kill height is the bottom: a player under it goes back to the ground they last stood on, else to the arrival spot.
+#[test]
+fn a_fall_out_of_the_exterior_returns_to_the_last_ground_else_the_arrival_spot() {
+    let start = pos(Level::parse(&LEVEL).unwrap().spawn("start").unwrap().at);
+    let ws = WorldspaceId::new(mw_world::ids::EXTERIOR);
+    for stood in [true, false] {
+        let mut physics = Physics::default();
+        let floor = sf_physics::BodyDesc::fixed(WorldTransform::from_pos(pos(Vec3::new(0.0, -0.25, 0.0))), sf_physics::ShapeRef::Box(Vec3::new(40.0, 0.25, 40.0)), Layer::STATIC);
+        physics.insert(&ws, &floor);
+        let kill = physics.world(&ws).unwrap().kill_height().unwrap();
+        let (mut app, player) = gated(physics);
+        app.insert_resource(ActiveWorldspace(Some(ws.clone())));
+        app.world_mut().get_mut::<ActionBody>(player).unwrap().teleport(pos(Vec3::new(60.0, 0.5, 0.0)), 0.0);
+        let back = start.offset(Vec3::X * 3.0);
+        app.world_mut().resource_mut::<PlayerMode>().last_ground = stood.then_some(back);
+        app.world_mut().resource_mut::<ArrivalSpot>().0 = Some((if stood { start } else { back }, 0.0));
+        let mut lowest = f32::MAX;
+        for _ in 0..frames(60, 4.0) {
+            app.update();
+            lowest = lowest.min(feet_y(&app, player));
+        }
+        assert!(f64::from(lowest) < kill + 1.0, "{stood}: caught at {lowest}, not at the kill height {kill}");
+        let at = app.world().get::<ActionBody>(player).unwrap().loco.position;
+        assert!(back.delta_f32(at).length() < 0.5, "{stood}: {:?}", WorldPos::ORIGIN.delta_f32(at));
+    }
 }
 
 /// The player arrives at `at` on `flat-slopes` (its 80 m floor ends at 40 m) and lives on for two seconds.

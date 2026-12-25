@@ -775,6 +775,17 @@ impl Streaming {
         self.scheduler.directory(ws).is_some()
     }
 
+    /// Whether a worldspace was asked for and cannot be had: it has no index, or one that cannot be read. It never streams.
+    pub fn is_unavailable(&self, ws: &WorldspaceId) -> bool {
+        self.unavailable.contains(ws)
+    }
+
+    /// Somebody is on the way there: an index that could not be had is asked for once more. One failed read, made while
+    /// the door was only near, must not close the place until the world is built again (BG-562).
+    pub fn ask_again(&mut self, ws: &WorldspaceId) {
+        self.unavailable.remove(ws);
+    }
+
     /// Reloads every resident cell behind a fade (a save load: save.md
     /// "Loading", the full replace). Each cell unloads through the normal
     /// stages (spawner hooks run, with [`crate::ActivateCx::discard`] set)
@@ -1076,6 +1087,22 @@ impl Streaming {
             scene.hidden(world, ws, cell, id);
         }
         true
+    }
+
+    /// The placements of the resident `cell` of `ws` that its static scene draws and nobody asked to become an entity or hid: what
+    /// a [`PromoteToEntity`] would take. Empty until the cell is at [`Level::Near`].
+    pub fn covered(&self, ws: &WorldspaceId, cell: IVec3) -> impl Iterator<Item = &IndexedPlacement> {
+        self.rt
+            .cells
+            .get(&(ws.clone(), cell))
+            .and_then(|c| c.groups.get(&Level::Near))
+            .into_iter()
+            .flat_map(|g| g.placements.iter().filter(|p| g.covered.contains(&p.placement.id) && !g.promoted.contains(&p.placement.id)))
+    }
+
+    /// The resident cells a static scene draws part of ([`Self::covered`]).
+    pub fn covered_cells(&self) -> impl Iterator<Item = (&WorldspaceId, IVec3)> {
+        self.rt.cells.iter().filter(|(_, c)| c.groups.get(&Level::Near).is_some_and(|g| !g.covered.is_empty())).map(|((ws, cell), _)| (ws, *cell))
     }
 
     /// What the driver does with `p` this frame.

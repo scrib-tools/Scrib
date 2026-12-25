@@ -112,7 +112,7 @@ use sf_records::RecordDb;
 use sf_stats_bevy::{StatTableRes, Stats};
 
 use crate::head_track::{HeadTrackRules, HeadTrackSettings, host_hidden_magnitudes, seen_player, sight_window};
-use crate::performer::{Part, WalkerBody, ask_for};
+use sf_people_bevy::performer::{Part, WalkerBody, ask_for};
 use crate::physics::{Dead, KnockedDown};
 use crate::reaction::ReactionSystems;
 
@@ -318,14 +318,14 @@ pub fn insert_records(app: &mut App, db: &Arc<RecordDb>) {
 /// Registers the greeting's sets and systems (called by the walkers' drive setup).
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<GreetSettings>().init_resource::<GreetClock>().init_resource::<GreetingsRead>();
-    app.configure_sets(
+    app.configure_sets(FixedUpdate, (GreetSystems::Decide, GreetSystems::Apply, GreetSystems::Hold).in_set(sf_ai_bevy::AiThinkSystems)).configure_sets(
         FixedUpdate,
         (
             GreetSystems::Decide.in_set(ControllerSystems::Drive).after(ReactionSystems::React),
             GreetSystems::Apply
                 .in_set(ControllerSystems::Drive)
                 .after(GreetSystems::Decide)
-                .before(crate::directive_drive::drive_directives),
+                .before(sf_people_bevy::directive_drive::DirectiveSystems),
             GreetSystems::Hold.in_set(ControllerSystems::Drive).after(ReactionSystems::Apply),
         ),
     )

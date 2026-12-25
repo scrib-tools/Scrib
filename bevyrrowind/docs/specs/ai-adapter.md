@@ -155,7 +155,7 @@ Records' AI_W/AI_T/AI_E/AI_F/AI_A (with CNDT cells) and the MWScript functions p
 | `AI_W` / `AIWander d, h, t, idles` | `StayNear { home, radius: d }` + idle table | slot activities when present, else pathgrid-node wander + Idle2-9 chances × `fIdleChanceMultiplier` (today's `mw_ai::wander` rules); `t` (time of day) stays inert as in OpenMW | `h` game hours; repeat |
 | `AI_T` / `AITravel x y z` | `GoTo(Location)` | `WorldGraph` + nav, `Traverse` through doors | within tolerance (`aitravel.cpp`) |
 | `AI_E` / `AIEscort(Cell)` | `Escort { who, to }` | lead; wait when the escorted falls behind; resume | arrival or duration (`aiescort.cpp`) |
-| `AI_F` / `AIFollow(Cell)` | `Follow(who)` (`PlayerId` resolved to `PlayerKey`) | spacing at distance (as built: `mw_walkers_bevy/src/follow.rs`), through doors (`followTargetThroughDoors`, as built: `mw_walkers_bevy/src/follow_doors.rs`) | duration, or near the end point: in the named cell, outside when none is named (`aifollow.cpp`); a script's end point lives in `FollowEnds` and saves as `mw/follow_ends` v1 |
+| `AI_F` / `AIFollow(Cell)` | `Follow(who)` (`PlayerId` resolved to `PlayerKey`) | spacing at distance (as built: `sf_people_bevy/src/follow.rs`), through doors (`followTargetThroughDoors`, as built: `mw_walkers_bevy/src/follow_doors.rs`) | duration, or near the end point: in the named cell, outside when none is named (`aifollow.cpp`); a script's end point lives in `FollowEnds` and saves as `mw/follow_ends` v1 |
 | `AI_A` / `AIActivate obj` | `Use(PlacementId)` | approach (slot if any), fire activation | activated (`aiactivate.cpp`) |
 | `StartCombat` / Fight | *Combat* drive target (as built: `AiHostilities` entry, `mw_walkers_bevy/src/script_fights.rs`) | C6 operators | `StopCombat`, death, target lost |
 | Pursue (guards), AvoidDoor, Face, Cast, Breathe | operators or drives (`aipursue.cpp`, `aiavoiddoor.cpp`, `aiface.cpp`, `aicast.cpp`, `aibreathe.cpp`) | modern | as OpenMW |
@@ -204,14 +204,14 @@ directives; `GetAIPackageDone`, `GetCurrentAIPackage` read the stack (MA2); `Sta
 this actor's base only, not the record as OpenMW's `setBaseAISetting` does; a negative base reads 0;
 as built 2026-12-22: the on-sight check reads the modified Fight, NPC or creature: `fight_disposition.rs` -> `FightSetting`); crime's `PayFine`, `PayFineThief`, `GoToJail` (crime-adapter A3; MA6 only routes guards).
 
-As built (MA2d2, 2026-11-26): `mw_walkers_bevy/src/directive_drive.rs` `drive_directives` (FixedUpdate, after
+As built (MA2d2, 2026-11-26): `sf_people_bevy/src/directive_drive.rs` `drive_directives` (the game fills `Routines` in `mw_walkers_bevy/src/directive_drive.rs`) (FixedUpdate, after
 `ReactionSystems::React`, before `walkers::drive` and `NavSystems::Corridor`): `advance(now, &MorrowindPolicy)` on
 `GameClock`, then the serving directive. `walkers::drive` skips while any part has the pose (`WalkerBody::moved`);
 a reaction keeps priority (the stack still advances; a GoTo restarts from where the reaction left the actor).
 StayNear copies home/radius/idles into the walker planner only when they differ (record-seeded wander untouched).
 GoTo walks an `OpRunner` `MoveTo` over the corridor and finishes on arrival or on OpenMW's end rule (planar distance
 minus half height within max(64 units, speed x dt) for 2 s; `aitravel.cpp` 101-123 @ 5f3aafb); beyond 7168 units it
-stands (`isWithinMaxRange` 23-29). Tunables `mw.ai.travel.{end_tolerance_m, finish_s, max_range_m}` (OpenMW) +
+stands (`isWithinMaxRange` 23-29). Tunables `ai.travel.{end_tolerance_m, finish_s, max_range_m}` (OpenMW) +
 `retry_s` (Guess 2 s). Follow/Escort/Use/Fight/Custom, GoTo into another worldspace or off the navmesh: routine as
 today (debug log). Gaps -> MA2d4.
 
@@ -581,7 +581,7 @@ door counted once under its first `DoorRefusal`: Locked, Trapped, Scripted), `do
 locked, T trapped, S scripted)`. Vanilla: 147 links refused (121 by locks alone); doors 129 locked, 2 trapped, 28 scripted.
 
 **As built (AI12d, 2026-11-27):** `directive_drive` `GoToLinks` (graph, doors, traverse tunables) routes a cross-worldspace
-`GoTo` once per walk start (`cross_leg`; a failed route waits `mw.ai.travel.retry_s`, the routine keeping the actor) and
+`GoTo` once per walk start (`cross_leg`; a failed route waits `ai.travel.retry_s`, the routine keeping the actor) and
 runs `leg_operators(&legs[0])`; the game's `OpRunner` gained `active_link`/`feed_link`/`take_cross` (a cross is kept past
 the runner's `Done`). `walkers::record_opens_doors` = OpenMW `canOpenDoors` (leveled picks resolved; recipes and unknown
 records open). New stat `goto_crossings`. Tests: `cross_goto_tests.rs` (3).
@@ -620,7 +620,7 @@ Owner check AI-18.
 Followers keep vanilla's teleport with the player (`actionteleport.cpp` 82-108: within 800 units, not in combat with
 them, `stayoutside` respected) until AI38 walks them through. As built for load doors: `mw_walkers_bevy/src/follow_doors.rs`
 (module docs: who comes, who stays, how one body is kept); paid trips are the same move, and `travel_company` counts the
-fares (travel-adapter.md "Followers"). Escorts as built: `mw_walkers_bevy/src/directive_drive.rs` (module docs); they stay at a
+fares (travel-adapter.md "Followers"). Escorts as built: `sf_people_bevy/src/directive_drive.rs` (module docs); they stay at a
 door, as in OpenMW. Open: pursuit through doors, a follower's own walk through one.
 
 ## Memory (Nemesis-style) for Morrowind
@@ -732,9 +732,9 @@ returns to the anchor. Curious = face the stimulus; Suspicious walks one `react_
 it (no creep). Tunables `ai.perception.react_{step_m,retarget_m,hold_s,face_delay_s}` bound into
 `AiPerceptionSettings.react` (`sf_ai_bevy/src/perception.rs`). A Curious wanderer now stops to look.
 
-As built (MA20a, 2026-11-26): `mw_walkers_bevy/src/in_view.rs` writes the allocator's `AiInView` (FixedUpdate, before
+As built (MA20a, 2026-11-26): `sf_people_bevy/src/in_view.rs` writes the allocator's `AiInView` (FixedUpdate, before
 `AiAllocSystems::Allocate`, insert/remove on change) on every awake `AiActor` + `Mover` whose bounding sphere is inside
-any `AiViewer`'s frustum widened by `mw.ai.view.margin_m` (2 m) and within `mw.ai.view.max_m` (60 m, past sight's lose
+any `AiViewer`'s frustum widened by `ai.view.margin_m` (2 m) and within `ai.view.max_m` (60 m, past sight's lose
 range; Guess). `AiViewer` (eye, rotation, vertical FOV, aspect: MassLOD viewer info) is gameplay data on the player's
 character: the host body's from `PlayerCamera::pose` + `Projection`; a remote player's later from its replicated look;
 never `ViewVisibility`. `sees` / `seen_by_any` / `AiViewers` are public for AI12 (unseen by every player). MA20b adds

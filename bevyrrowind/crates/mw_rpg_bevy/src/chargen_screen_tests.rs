@@ -35,8 +35,16 @@ fn shown(app: &App, screen: Entity) -> ChargenScreenModel {
     app.world().get::<ChargenScreen>(screen).unwrap().model.clone()
 }
 
+/// The review's answers and numbers, a line each.
+fn review(model: &ChargenScreenModel) -> Vec<String> {
+    let review = model.tabs.iter().find_map(|t| if let ChargenBody::Review { rows, facts } = &t.body { Some((rows, facts)) } else { None });
+    let (rows, facts) = review.expect("a review");
+    let rows = rows.iter().map(|r| format!("{} {}", r.label, r.value));
+    rows.chain(facts.iter().flat_map(|f| &f.lines).map(|(words, value)| format!("{words} {value}"))).collect()
+}
+
 #[test]
-fn the_screen_lists_the_playable_records_and_its_preview_is_the_character_confirmed() {
+fn the_chargen_screen_lists_the_playable_records_and_its_review_is_the_character_confirmed() {
     let Some(mut app) = ui(|t| t) else { return };
     let screen = open_screen(&mut app, false);
     let host = app.world().get::<ChargenHost>(screen).unwrap().clone();
@@ -55,14 +63,17 @@ fn the_screen_lists_the_playable_records_and_its_preview_is_the_character_confir
     pick(&mut app, screen, "race", "High Elf");
     pick(&mut app, screen, "class", "Mage");
     let model = shown(&app, screen);
-    println!("{}\n---\n{}", model.preview, app.world().get::<ChargenScreen>(screen).unwrap().detail());
-    assert!(model.preview.contains("High Elf Mage") && model.preview.contains("Destruction  45"), "{}", model.preview);
-    let magicka = model.preview.lines().find_map(|l| l.strip_prefix("chargen-magicka  ")).unwrap().parse::<f32>().unwrap();
+    let lines = review(&model);
+    println!("{lines:#?}");
+    for line in ["chargen-step-race High Elf", "chargen-step-class Mage", "Destruction 45"] {
+        assert!(lines.iter().any(|l| l == line), "{line}: {lines:?}");
+    }
+    let magicka = lines.iter().find_map(|l| l.strip_prefix("chargen-magicka ")).unwrap().parse::<f32>().unwrap();
     send(&mut app, screen, ChargenIntent::Confirm);
     app.update();
     assert!(!app.world().resource::<ScreenStackRes>().0.is_open(CHARGEN));
     assert_eq!(app.world().resource::<PlayerIdentity>().class, RecordId::new("Mage"));
-    assert!((stat(&mut app, "magicka").1 - magicka).abs() < 0.5, "the preview was the result");
+    assert!((stat(&mut app, "magicka").1 - magicka).abs() < 0.5, "the review was the result");
     assert!(!known(&mut app).is_empty());
 }
 
@@ -74,7 +85,7 @@ fn a_blank_name_blocks_confirm_and_a_suggestion_fits_the_race() {
     send(&mut app, screen, ChargenIntent::Text { tab, value: "  ".into() });
     let model = shown(&app, screen);
     assert!(!model.ready && model.tabs[tab].missing);
-    assert!(model.preview.contains("Strength"), "the sheet still shows");
+    assert!(review(&model).iter().any(|l| l.starts_with("Strength")), "the sheet still shows");
     let mut names = Vec::new();
     for _ in 0..8 {
         send(&mut app, screen, ChargenIntent::Suggest { tab });
@@ -85,7 +96,7 @@ fn a_blank_name_blocks_confirm_and_a_suggestion_fits_the_race() {
     names.sort();
     names.dedup();
     assert!(names.len() >= 7 && names.iter().all(|n| !n.trim().is_empty()));
-    let confirm = |app: &mut App| app.world_mut().get_mut::<ChargenScreen>(screen).unwrap().activate(ChargenPart::Confirm);
+    let confirm = |app: &mut App| app.world_mut().get_mut::<ChargenScreen>(screen).unwrap().activate(ChargenPart::Confirm, false);
     assert_eq!(confirm(&mut app), None, "the name was never open: Begin leads there first");
     assert_eq!(confirm(&mut app), Some(ChargenIntent::Confirm));
     let before = app.world().resource::<PlayerIdentity>().clone();
@@ -98,7 +109,7 @@ fn a_blank_name_blocks_confirm_and_a_suggestion_fits_the_race() {
 #[test]
 fn a_flow_with_fewer_steps_shows_fewer_tabs() {
     // The file decides: no review step, the class asked first.
-    let edit = |t: String| t.replace("    (id: \"review\", title: \"chargen-step-review\", kind: review),\n", "").replace('\r', "");
+    let edit = |t: String| t.replace("    (id: \"review\", title: \"chargen-step-review\", question: Some(\"chargen-question-review\"), kind: review),\n", "").replace('\r', "");
     let Some(mut app) = ui(edit) else { return };
     let screen = open_screen(&mut app, true);
     assert_eq!(shown(&app, screen).tabs.len(), 7);

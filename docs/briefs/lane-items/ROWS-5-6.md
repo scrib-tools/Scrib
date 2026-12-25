@@ -11,11 +11,11 @@ Order: 2a, 1a, 2b (none touches `sf_effects*`), then 1b, 1c, 2c, 2d, 1d.
 - Morrowind: `mw.health` is an `Int`, `mw.charge` a `Float`. Wear `mw_rpg_bevy/src/wear.rs`, charge `cast/items.rs`, dropped items `item_drop.rs`, light burning does not exist.
 
 ## Row 5
-- **1a** `sf_rpg/src/meter.rs`: `MeterDef { id, title, unit, max, starts, warn_below, at_zero: Stay|TakeOff|UseUp, gives: [{number, empty, full}] }`, `read`, `change -> MeterChange { before, after, warned, emptied }`.
+- **1a, BUILT 2026-12-24** (rpg.md "Meters") `sf_rpg/src/meter.rs`: `MeterDef { id, title, unit, max, starts, warn_below, at_zero: Stay|TakeOff|UseUp, gives: [{number, empty, full}] }`, `read`, `change -> MeterChange { before, after, warned, emptied }`.
   Care = a meter that starts at 0 and gives damage 1.0 to 1.15, so never below normal. Growing = a meter that strikes fill.
-- **1b** (after M1 step 4) `sf_effects/src/item.rs`, kind `sf.effects.item`, id = the item's: meters, changes per `When`, `worn` source, triggers with a cost. Needs `Worn`, `TakenOff`, `Used` for items.
-- **1c** the sample: lamp, blade, boots by file, attrs kept when put down, a fourth item by file only.
-  Design for 1a to 1c, read against the code 2026-12-24, nothing written yet:
+- **1b, HALF BUILT 2026-12-24** (meters and changes; not `worn`, not triggers with a cost) `sf_effects/src/item.rs`, kind `sf.effects.item`, id = the item's: meters, changes per `When`, `worn` source, triggers with a cost. Needs `Worn`, `TakenOff`, `Used` for items.
+- **1c, BUILT 2026-12-24 but for the boots** (sample.md) the sample: lamp, blade, boots by file, attrs kept when put down, a fourth item by file only.
+  Design for 1a to 1c, read against the code 2026-12-24; the boots and what 1b lacks are left:
   - `sf_rpg::meter`: a meter's value is the `Float` attr of its own name on the stack (read an `Int` too; not finite = at its start; at its
     start the attr goes, so pieces stack). One `change(loadout, stack, name, meter, by)` splits one piece off a larger stack, writes, and does
     `at_zero`; it says `warned` / `emptied` only on the crossing. `number(meters, attrs, name)` multiplies what each gives.

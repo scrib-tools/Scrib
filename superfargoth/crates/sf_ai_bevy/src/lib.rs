@@ -16,6 +16,7 @@
 //!   `ai.tiers` (provisional until the AI9 allocator), `ai.stats`;
 //!   `ai.gizmos` on/off (feature `debug`), `ai.perception` on/off (feature `debug`, AI26: every
 //!   nearby observer's cone, band, LKP and goal, targets' light, recent noises).
+//!   `ai.run [on|off]`: everybody's thinking ([`think`]).
 //!   `ai.facts` waits for AI13.
 //! - Perception (AI8b2): [`AiSightPlugin`] runs sight on the fixed tick over the app's ground probe
 //!   ([`sight`]); components, tunables and record kinds in [`perception`]; light exposure (`AI8d2`)
@@ -82,6 +83,7 @@ pub mod light;
 pub mod link_cross;
 pub mod logical;
 pub mod loiter;
+pub mod on_sight;
 pub mod perception;
 pub mod personal_space;
 #[cfg(feature = "debug")]
@@ -90,6 +92,7 @@ mod rest;
 pub mod schedule;
 pub mod sight;
 pub mod slots;
+pub mod think;
 pub mod witness;
 
 pub use alloc::{
@@ -112,6 +115,8 @@ pub use gizmos::AiGizmoVar;
 pub use perception_gizmos::{AiPerceptionGizmoVar, RecentNoise, RecentNoises};
 pub use combat::{AttackAnswers, AiCombat, AiCombatConfig, AiCombatDrive, AiCombatReach, AiCombatSystems, AiFleeRequest, AiHostilities, COMBAT_TUNABLES};
 pub use damage::AiDamaged;
+pub use on_sight::{AiFightsOnSight, AiOnSightSystems};
+pub use think::{AiThinkSystems, AiThinking, RunAi};
 pub use flight::{AiFlight, AiFlightConfig, FLIGHT_TUNABLES};
 pub use fighter::{AiEngaged, AiFighterConfig, AiFighterSystems, AiFoe, AiWalking, AiWalks, AiWary, FIGHTER_TUNABLES, end_fight};
 pub use detection::{AiDetectionRules, AiVisibilityFactors};
@@ -206,6 +211,8 @@ mod link_cross_tests;
 #[cfg(test)]
 mod logical_tests;
 #[cfg(test)]
+mod on_sight_tests;
+#[cfg(test)]
 mod rest_tests;
 #[cfg(test)]
 mod schedule_tests;
@@ -215,6 +222,8 @@ mod perception_gizmos_tests;
 mod sight_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod think_tests;
 #[cfg(test)]
 mod tier_tests;
 
@@ -254,6 +263,7 @@ impl Plugin for AiPlugin {
             app.add_plugins(AiLogicalPlugin { timings: self.timings });
         }
         console::register(app);
+        think::add(app);
         labels::add(app);
         #[cfg(feature = "debug")]
         gizmos::add(app);

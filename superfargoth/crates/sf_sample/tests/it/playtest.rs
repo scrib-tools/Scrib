@@ -2,7 +2,7 @@
 
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use sf_action_bevy::InputTaken;
@@ -13,7 +13,7 @@ use sf_playtest_bevy::{
     Guide, Host, Jumps, Line, Listed, Now, Outcome, Play, Playtest, PlaytestAppExt, PlaytestPlugin, Rule, Tally, Verb, batch, begin, leave_unsaved,
 };
 use sf_save_bevy::{LoadRequest, SaveConfig};
-use sf_ui_bevy::{Toasts, UiLocalizer};
+use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer};
 
 use sf_combat_bevy::{Combatant, CombatantDied};
 
@@ -102,6 +102,22 @@ fn the_job_is_played_from_the_main_menu_to_the_medal_twice_the_same() {
     assert_eq!(state, State::Passed, "\n{}", lines(&log));
     println!("{}", lines(&log));
     same(&log, &play(&files).1);
+}
+
+/// A screen is seen as the frame shows it: what `Last` closes behind the picture is gone with the next one, on every run.
+#[test]
+fn what_is_closed_after_the_picture_is_gone_in_the_next() {
+    let files = files(r#"(description: "d", start: Level("duel"), seed: 1, skill: "careful", steps: [
+        (do: "press", with: Key("ui.open_menu"), expect: [Not(Screen("pause"))], limit: 120)])"#);
+    let run = as_played("shut", &files, Path::new("")).once(host(&files.0, |app| {
+        app.add_systems(Last, |world: &mut World| world.resource_mut::<ScreenStackRes>().0.clear(sf_ui::Layer::Menu));
+    }));
+    let run = run.expect("it plays");
+    let at = |opens: bool| {
+        let is = |e: &&sf_playtest::Event| matches!(&e.what, sf_playtest::What::Screen { name, open } if name == "pause" && *open == opens);
+        run.log.0.iter().find(is).unwrap_or_else(|| panic!("opens: {opens}\n{}", lines(&run.log))).tick.0
+    };
+    assert_eq!(at(false), at(true) + 1, "{}", lines(&run.log));
 }
 
 /// The sample's way to jump: one level, all of it there, so the body is simply put down.
@@ -331,23 +347,47 @@ fn a_quest_that_panics_does_not_stop_the_others() {
 /// A game with a fault outside the test player's own steps.
 struct Torn<'a> {
     menu: Menu<'a>,
-    /// Its world panics on the way back to the menu; otherwise a thread of it has panicked once the first step is on.
-    on_the_way_out: bool,
-    asked: std::cell::Cell<u64>,
+    tears: Tears,
+    /// The panics of other threads.
+    count: Arc<AtomicU64>,
+}
+
+/// When it breaks: on the way back to the menu in the open, or on another thread.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Tears {
+    OnTheWayOut,
+    WhileItIsBuilt,
+    InAStep,
+    AfterTheLastStep,
+    AThreadOnTheWayOut,
 }
 
 impl Host for Torn<'_> {
     fn app(&mut self) -> Result<App, String> {
-        self.menu.app()
+        let mut app = self.menu.app()?;
+        let (tears, count) = (self.tears, self.count.clone());
+        if tears == Tears::WhileItIsBuilt {
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+        app.add_systems(Last, move |test: Option<Res<Playtest>>| {
+            let now = test.is_some_and(|t| match tears {
+                Tears::InAStep => *t.state() == State::Running,
+                Tears::AfterTheLastStep => *t.state() == State::Passed,
+                _ => false,
+            });
+            count.fetch_add(u64::from(now), Ordering::Relaxed);
+        });
+        Ok(app)
     }
 
     fn panics(&self) -> u64 {
-        self.asked.set(self.asked.get() + 1);
-        u64::from(!self.on_the_way_out && self.asked.get() > 1)
+        self.count.load(Ordering::Relaxed)
     }
 
-    fn back(&mut self, _: App) -> Result<App, String> {
-        panic!("the world is torn")
+    fn back(&mut self, app: App) -> Result<App, String> {
+        assert!(self.tears != Tears::OnTheWayOut, "the world is torn");
+        self.count.fetch_add(1, Ordering::Relaxed);
+        Ok(app)
     }
 }
 
@@ -357,16 +397,23 @@ fn a_panic_is_the_line_of_the_quest_it_belongs_to() {
     let folder = tempfile::tempdir().expect("a folder");
     let quest = r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", steps: [(do: "choose", with: (row: "menu-new"), expect: [Screen("hud")], limit: 600)])"#;
     let plays: Vec<Listed> = ["one", "two"].map(|name| (name.to_owned(), Ok(files(quest)))).into();
-    let lines = |on_the_way_out| {
+    let lines = |tears| {
         let built = AtomicU32::new(0);
-        let host = |_: &Playthrough| Torn { menu: Menu { folder: tempfile::tempdir().expect("a folder"), built: &built }, on_the_way_out, asked: 0.into() };
+        let host = |_: &Playthrough| Torn { menu: Menu { folder: tempfile::tempdir().expect("a folder"), built: &built }, tears, count: Arc::default() };
         batch(&plays, folder.path(), AFTER, false, host, |line| println!("{line}"))
     };
-    let out = lines(true);
+    let out = lines(Tears::OnTheWayOut);
     assert!(matches!(&out[0].outcome, Ok(Outcome::Panics(why)) if why.contains("the world is torn")), "{}", out[0]);
     assert!(out[1].passed() && out[1].after.is_empty(), "{}", out[1]);
-    let thread = lines(false);
-    assert!(matches!(&thread[0].outcome, Ok(Outcome::Fails(f)) if f.why.contains("another thread")), "{}", thread[0]);
+    for tears in [Tears::WhileItIsBuilt, Tears::InAStep, Tears::AfterTheLastStep] {
+        let thread = lines(tears);
+        assert!(matches!(&thread[0].outcome, Ok(Outcome::Fails(f)) if f.why.contains("another thread") && f.step == 1 && f.verb == "choose"), "{tears:?}: {}", thread[0]);
+        let page = std::fs::read_to_string(folder.path().join("one-1.txt")).unwrap_or_default();
+        assert!(page.contains("another thread") && page.contains("choose"), "{tears:?}: {page}");
+    }
+    let out = lines(Tears::AThreadOnTheWayOut);
+    assert!(matches!(&out[0].outcome, Ok(Outcome::Panics(why)) if why.contains("another thread")), "{}", out[0]);
+    assert!(out[1].after.is_empty() && out[1].passed(), "{}", out[1]);
 }
 
 /// A real fight goes in a fresh game as it does alone; asked for, every quest gets one.
@@ -732,5 +779,29 @@ fn how_often_each_skill_wins() {
         ends.sort_unstable();
         taken.sort_unstable();
         println!("{skill}: {won} of {SEEDS} won ({:.0} %, 95 % interval {:.0} to {:.0} %); a death at tick {} to {}, blows taken {} to {}", p * 100.0, (mid - half) * 100.0, (mid + half) * 100.0, ends[0], ends[ends.len() - 1], taken[0], taken[taken.len() - 1]);
+    }
+}
+
+/// A climb is no wall: it walks up the ramp and the stairs to a goal that is only reached over them.
+#[test]
+fn it_walks_up_a_ramp_and_stairs() {
+    // The upper end of each, and the ground before its lower end (levels/start.ron).
+    for (what, before) in [("ramp", "(-6.0, -4.5)"), ("stairs", "(8.0, -7.0)")] {
+        let up = files(&format!(
+            r#"(description: "d", start: Level("start"), seed: 1, skill: "careful", travel: Walk, steps: [
+                (do: "go_to", with: (to: Thing("top of {what}"), near: 0.5, by: [{before}]), limit: 1200)])"#
+        ));
+        let run = as_played("up", &up, Path::new("")).once(host(&up.0, |app| {
+            app.insert_resource(Guide {
+                place: |_, name| match name {
+                    "top of ramp" => Some(bevy::math::DVec3::new(-6.0, 1.3, -9.5)),
+                    "top of stairs" => Some(bevy::math::DVec3::new(8.0, 1.5, -11.2)),
+                    _ => None,
+                },
+                way: |_, _, to| Some(vec![to]),
+            });
+        }));
+        let run = run.expect("every step has its verb");
+        assert_eq!(run.state, State::Passed, "{what}: {}\n{}", run.report.unwrap_or_default(), lines(&run.log));
     }
 }

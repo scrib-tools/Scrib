@@ -17,10 +17,12 @@ pub mod item_surfaces;
 pub mod convert;
 pub mod groundcover;
 pub mod ids;
+pub mod light_heat;
 pub mod map;
 pub mod place;
 pub mod portal;
 pub mod source;
+pub mod start;
 pub mod terrain;
 pub mod worldspaces;
 
