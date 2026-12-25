@@ -18,13 +18,13 @@ enforced". Nothing to see in the game.
 
 **Cannot see:** whether a source was really opened, whether the quoted words are the owner's, a feature with no switch, level or crate.
 
-**For the open branches** (each tried on a merge with `claude/after`, 25th, about 13:00). These fail the policy job once they are in, until their
-lane names a full spec, or a reason:
-- `after-env-clouds`: level `env-clouds`, switch `sky.clouds.env.enabled`
-- `after-sun-glare`: level `sun-glare`, switch `sky.sun_glare.enabled`
-- `after-world-reacts`: crate `sf_reactions_bevy`, level `world-reacts`, switch `magic.world.enabled`
-- Clean: `sea`, `arrows`, `human-core`, `human-creator`, `golden`, `ui-words`, `parkour`, `save-host`, `weather`, `wading`, `night-camp`,
-  `world-life`, `claude/ui`, `claude/together`, `lane-life`.
+**Owing a spec.** These three came into `claude/after` within the hour before the gate, so they stand in its first baseline, taken when it landed, and CI
+stays green. Their lanes still owe the spec (`COMMON.md` 12 d); then `--update-baseline` takes them out:
+- `env-clouds`: level `env-clouds`, switch `sky.clouds.env.enabled`
+- `sun-glare`: level `sun-glare`, switch `sky.sun_glare.enabled`
+- `world-reacts`: crate `sf_reactions_bevy` (its spec `magic.md` has no "Owner"), level `world-reacts`, switch `magic.world.enabled`
 
-**What ran:** `design-census --self-test` (37), `work_gate_test.mjs`, the other censuses, catalog, wiki refs; `cargo check -p mw_game_core`. The test that reads
-`scenes.ron` in the game (`built_in_registry_parses`) was still compiling when this was written. CI, hakari, deny never ran.
+The other open branches, tried on a merge about 13:00, bring nothing the gate stops. What comes after must name its spec.
+
+**What ran:** `design-census --self-test` (37), `work_gate_test.mjs`, the other censuses, catalog, wiki refs on the last merge; before it `cargo check
+-p mw_game_core` and the game's `built_in_registry_parses` (reads `scenes.ron` with the new field). Nothing compiled on the last merge. CI, hakari, deny never ran.
