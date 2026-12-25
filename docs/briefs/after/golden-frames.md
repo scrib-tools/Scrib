@@ -12,7 +12,10 @@ in `bevyrrowind/base/records/ui_themes.ron` with the folder in `bevyrrowind/base
 has said whether it may go in. `prefer: 1` makes it the default (Original has 0). `strip: true` draws the chosen line with the set's block, the words dark or pale by themselves.
 Read at the next start; the log line `ui.frames: set closest: ...` names what the folder lacks.
 
-State 25th, 15:42: written, still compiling; no test has run yet.
+State 2026-12-25, 16:25: built, on (with only Original there the look is as before). On the merge with `claude/after`: `sf_ui`, `sf_ui_css`, `sf_ui_screens`, `mw_boot_bevy`,
+`mw_rpg_bevy` whole green, clippy of these, `mw_bake` and the game clean. CI, hakari and deny never ran. Before that merge `sf_ui_bevy` was green and `mw_bake` too but for one test that needs
+the animation pack, which is only a Git LFS pointer here. `tunables-catalog` is still red for `sf_human::settings` (not this lane's).
+Repaired on the way: `golden_windows_on_the_smallest` was red in `claude/after` (crafting, largest text, 1280x720): framed buttons are 4 px narrower on each side.
 
 - Engine: `ui.frames` (`sf_ui/src/records.rs`), `ui.frames.active` and its list (`sf_ui/src/theme.rs`, `sf_ui_screens/src/theme.rs`), `{frames}` in a theme's sheet path (`sf_ui_css/src/plugin.rs`).
 - Game: `mw_boot_bevy/src/ui_frames.rs` makes `ui/themes/golden/frames/<set>.css` for each set. Specs: `ui-golden.md` "Frame sets", `ui.md` "Frame sets".
