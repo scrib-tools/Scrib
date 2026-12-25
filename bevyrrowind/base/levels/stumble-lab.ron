@@ -1,0 +1,34 @@
+// spec: superfargoth/docs/specs/stumble.md
+// Synthetic test level (superfargoth/docs/specs/stumble.md): five people in a row, each pushed away from you every 4 s once
+// they stand, from a nudge on the left (15 N s) to a blow nobody can take on the right (200 N s). Behind the second to the
+// fourth stands a wall far enough away for a stumble to end at it.
+// Meters, y up, x east, z south; yaw 0 faces -z. Open with `bevyrrowind scene level-stumble-lab`.
+(
+    name: "stumble-lab",
+    description: "Five people in a row, each pushed every 4 seconds, harder from left to right",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "row", eye: (0.0, 2.6, 9.0), target: (0.0, 0.9, 0.0)),
+        (name: "side", eye: (11.0, 1.8, 0.0), target: (0.0, 0.9, -1.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 6.0)),
+        (name: "a1", at: (-6.0, 0.0, 0.0)),
+        (name: "a2", at: (-3.0, 0.0, 0.0)),
+        (name: "a3", at: (0.0, 0.0, 0.0)),
+        (name: "a4", at: (3.0, 0.0, 0.0)),
+        (name: "a5", at: (6.0, 0.0, 0.0)),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (40.0, 80.0))),
+        (name: "wall", shape: Box(size: (9.0, 2.5, 0.3)), at: (0.0, 0.0, -12.0), material: Orange),
+    ],
+    actors: [
+        (id: "fargoth", spawn: "a1", action: Some((trigger: "@impact", every: 4.0, params: [("impulse", 15.0), ("dir", 0.0)]))),
+        (id: "elone", spawn: "a2", action: Some((trigger: "@impact", every: 4.0, params: [("impulse", 50.0), ("dir", 0.0)]))),
+        (id: "llathyno hlaalu", spawn: "a3", action: Some((trigger: "@impact", every: 4.0, params: [("impulse", 80.0), ("dir", 0.0)]))),
+        (id: "fargoth", spawn: "a4", action: Some((trigger: "@impact", every: 4.0, params: [("impulse", 125.0), ("dir", 0.0)]))),
+        (id: "elone", spawn: "a5", action: Some((trigger: "@impact", every: 4.0, params: [("impulse", 200.0), ("dir", 0.0)]))),
+    ],
+)

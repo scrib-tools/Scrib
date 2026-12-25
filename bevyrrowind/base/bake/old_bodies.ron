@@ -1,0 +1,16 @@
+// How Morrowind's bodies are read for the ready-made human (`superfargoth/docs/specs/human-races.md`; tool `mw_bake`, example `old_bodies`).
+// Every race of the installed game and its mods is read; one that needs nothing special needs no line here.
+(
+  // The second word of a people's id, and what a woman's or a man's face adds that no tape on the body tells.
+  builds: [
+    (name: "male", female: false, lean: { "build": 1.0 }),
+    (name: "female", female: true, lean: { "build": -1.0 }),
+  ],
+  // The first line that names the race counts; `*` = any part of a name.
+  races: [
+    // Legs bent back at the hock: what lies below the hip is no human leg. The tail is left out, or the tape would go round it.
+    (races: ["khajiit", "argonian"], skip: ["body.legs", "body.thigh", "body.calf", "body.hips"], cloth: [], without: ["tail"]),
+    // The seat of humans, elves and orcs wears a painted loincloth.
+    (races: ["*"], skip: [], cloth: ["pelvis"], without: []),
+  ],
+)

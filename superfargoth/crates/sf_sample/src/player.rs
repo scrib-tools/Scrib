@@ -29,7 +29,20 @@ pub struct Player;
 /// # Errors
 /// The level has no such spawn.
 pub(crate) fn start(level: &Level) -> Result<(WorldPos, f32), String> {
-    let Spawn { at, yaw, .. } = level.spawn(START).ok_or_else(|| format!("level {}: no spawn named `{START}`", level.name))?;
+    spawn(level, START)
+}
+
+/// Where the `n`th player starts, from 1: `start`, `start-2` and so on.
+///
+/// # Errors
+/// The level has no such spawn.
+#[cfg(feature = "net")]
+pub(crate) fn start_of(level: &Level, n: u8) -> Result<(WorldPos, f32), String> {
+    if n == 1 { start(level) } else { spawn(level, &format!("{START}-{n}")) }
+}
+
+fn spawn(level: &Level, name: &str) -> Result<(WorldPos, f32), String> {
+    let Spawn { at, yaw, .. } = level.spawn(name).ok_or_else(|| format!("level {}: no spawn named `{name}`", level.name))?;
     // Level yaw: degrees, 0 faces -z; the mover's 0 faces +z.
     Ok((WorldPos::from_f64(at.as_dvec3()), yaw.to_radians() + std::f32::consts::PI))
 }
