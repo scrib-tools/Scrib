@@ -75,6 +75,7 @@ const TUNABLES: &[TunableList] = &[
     ("sf_ui::hud_layout", sf_ui::HUD_TUNABLES),
     ("sf_ui::page", sf_ui::page::PAGE_TUNABLES),
     ("sf_ui::sizes", sf_ui::SIZE_TUNABLES),
+    ("sf_ui::typing", sf_ui::typing::TYPING_TUNABLES),
     ("sf_water", sf_water::TUNABLES),
     ("sf_water::breath", sf_water::breath::TUNABLES),
     ("sf_water::buoyancy", sf_water::buoyancy::TUNABLES),
