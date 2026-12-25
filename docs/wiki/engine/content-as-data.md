@@ -46,6 +46,8 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | The UI theme's rules, the game's English strings | none (a file each) | `bevyrrowind/base/ui/morrowind/theme.css`, `base/l10n/en/bevyrrowind.ftl` |
 | Groundcover species and rules; worldgen species, geology, rock textures, kinds of anchor and road tables | none (a file each) | `bevyrrowind/base/data/{groundcover.ron,worldgen-kit.toml,worldgen-site.toml}`, `base/worldgen/{scatter_species,geology,rock_textures}.toml` |
 | A generated world's own plants and rocks: habitats, leading trees (`rank`), rock groups by size (`tier`), kinds by shore and slope; bake the world after a change | none (a file per world) | `superfargoth/base/framework/worldgen/worlds/<world>.species.toml` |
+| What a generated world's ground is made of: materials with a colour, and where each lies (climate, rock, slope, water, roads, fields); bake the world after a change | none (a file per world) | `superfargoth/base/framework/worldgen/worlds/<world>.materials.toml` |
+| Which of the game's land textures stand for those materials (read at load, no bake) | none (a table) | `bevyrrowind/base/worldgen/ground_materials.toml` |
 | Which of the game's models stand for a generated world's plants and rocks (read at load, no bake) | none (a table per world) | `bevyrrowind/base/worldgen/scatter_models.toml` |
 | The framework's combat difficulty rows, ragdoll reaction curves, rock classes, climate classes and rock regimes | none (a file each) | `superfargoth/base/framework/{combat,ragdoll,rockgen,worldgen}/` |
 | Who buys stolen goods, and at what part of the price (counts while `crime.fence.enabled` is on) | `sf.crime.fence` | `fences.ron` |

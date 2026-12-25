@@ -182,6 +182,9 @@ enum Cmd {
         #[arg(long)]
         before: Option<PathBuf>,
     },
+    /// What the ground of a world folder is made of (`sf_worldgen::world::materials`), from its `materials.toml`; after
+    /// water, roads, houses and fields, before `world-scatter`.
+    WorldGround { dir: PathBuf },
     /// Rocks and plants of a finished world folder again (`sf_worldgen::world::scatter`), after water or roads came in.
     WorldScatter { dir: PathBuf },
     /// Climate product (`sf_worldgen::climate_map`, WG-E1): temperature, precipitation, moisture and climate class
@@ -699,6 +702,21 @@ fn main() -> ExitCode {
     match cli.cmd {
         Cmd::Landforms(a) => match landforms(a) {
             Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("scrib-worldgen: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        Cmd::WorldGround { dir } => match sf_worldgen::world::materials::rebake(&dir) {
+            Ok(Some(r)) => {
+                println!("world-ground: {} x {} cells", r.dims[0], r.dims[1]);
+                r.shares.iter().for_each(|(name, share)| println!("  {:5.1} % {name}", share * 100.0));
+                ExitCode::SUCCESS
+            }
+            Ok(None) => {
+                println!("world-ground: no {} in {}; the ground keeps one look", sf_worldgen::world::materials::FILE, dir.display());
+                ExitCode::SUCCESS
+            }
             Err(e) => {
                 eprintln!("scrib-worldgen: {e}");
                 ExitCode::FAILURE

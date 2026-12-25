@@ -92,6 +92,11 @@ impl TerrainHeights {
         self.tiles.get(&coord)
     }
 
+    /// Every tile held, of all levels, in no order.
+    pub fn iter(&self) -> impl Iterator<Item = (TileCoord, &Arc<ResidentTile>)> {
+        self.tiles.iter().map(|(c, t)| (*c, t))
+    }
+
     pub fn edits(&self) -> &HeightEdits {
         &self.edits
     }

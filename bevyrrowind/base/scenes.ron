@@ -3,6 +3,8 @@
 // `bevyrrowind scene --list` lists them. Fields:
 //   name, cell (view's cell: interior name, exterior name or grid "x,y"),
 //   or level instead of cell (a synthetic test level, levels/<name>.ron; camera may name one of its cameras),
+//   spec (a level's: the spec of what it shows, "superfargoth/docs/specs/<feature>.md", or "none (<reason>)"; a new
+//   level without one fails tools/design-census.mjs),
 //   camera ("ex,ey,ez,tx,ty,tz" meters; "+h" = h above ground, exteriors),
 //   hour (exteriors; the clock starts paused), flags (more view flags),
 //   build (cargo features the exe needs), description, look_for, checks (visual-checks.md ids),
@@ -1278,7 +1280,7 @@
             name: "level-env-clouds",
             level: "env-clouds",
             hour: 13.0,
-            description: "Clouds in the sky's light and reflections: a metal block and pillar, white and dark blocks and still water under a cloudy sky (cameras: metal, water, white; Insert kit panel: on / off, sharpness, samples, flat light)",
+            description: "Clouds in the sky's light and reflections: a metal block and pillar, white and dark blocks and still water under a cloudy sky (cameras: metal, water, white; Insert kit panel: on / off, sharpness, samples, extra light under clouds)",
             look_for: "with the switch on, metal and water mirror the clouds overhead; off, they mirror a clear blue sky; no flicker, no edges of a cube",
             flags: ["--weather", "cloudy", "--set", "sky.clouds.env.enabled=true"],
             checks: ["ENV-CLOUDS-1"],
@@ -1304,6 +1306,7 @@
         (
             name: "level-inventory",
             level: "inventory",
+            spec: "superfargoth/docs/specs/inventory.md",
             hour: 12.0,
             description: "Greybox room for the inventory: the player in the middle with a stocked pack, items on the floor (camera: room; I / pad Y opens the inventory, Insert kit panel: Add 1,000 items, Move to a tight corner, Fill past capacity)",
             look_for: "I opens the Carry view over the dimmed room: category icons and the sort order on top, a grid of icons with counts, the focused item on the right (picture, name, one number and its difference, one line), verbs, load and gold at the bottom; 1,000 items only make it scroll",
@@ -1710,7 +1713,7 @@
             hour: 12.0,
             description: "Talk lab (DQ-39d): an Imperial guard, a trader (Arrille) and a scout (Elone) from the real records, 20 m apart, facing the lane, noon, clear (F11 player at the camera; walk up to one to be greeted; 1-4 or the D-pad picks a quick reply; wait or walk on to ignore; cameras talk, overview)",
             look_for: "each greeting shows 2-3 replies under its subtitle with a shrinking bar while you keep walking; a pick stays highlighted a moment, then the NPC answers; the guard's 'I'd like a word.' opens the dialogue window; waiting or walking 15 m away lets the panel fade",
-            flags: ["--weather", "clear", "--set", "ui.dialogue.standing=true"],
+            flags: ["--weather", "clear"],
             checks: ["DJ-15", "DJ-19"],
         ),
         // ---- life actions (levels/life-actions.ron, MQ23 first ambient batch) ----

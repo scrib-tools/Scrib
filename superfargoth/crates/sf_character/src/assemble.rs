@@ -45,6 +45,32 @@ impl ShapeWeights {
         self.0.iter().rev().find(|(n, _)| n == name).map(|(_, w)| *w)
     }
 
+    /// Gives `name` this weight, in place of any it had. One that is no number is not taken.
+    pub fn set(&mut self, name: &str, weight: f32) {
+        self.0.retain(|(n, _)| n != name);
+        if weight.is_finite() {
+            self.0.push((name.to_owned(), weight));
+        }
+    }
+
+    /// `t` of the way from this shape to `other` (0 is this one, 1 the other). A name that only one of them has counts as 0 in the other.
+    #[must_use]
+    pub fn mix(&self, other: &Self, t: f32) -> Self {
+        let mut out = Self::default();
+        for (name, _) in self.0.iter().chain(&other.0) {
+            if out.get(name).is_none() {
+                out.set(name, self.get(name).unwrap_or(0.0) * (1.0 - t) + other.get(name).unwrap_or(0.0) * t);
+            }
+        }
+        out
+    }
+
+    /// Without the weights that are no numbers (a broken file): they never reach a mesh.
+    #[must_use]
+    pub fn finite(&self) -> Self {
+        Self(self.0.iter().filter(|(_, w)| w.is_finite()).cloned().collect())
+    }
+
     /// Stable hash of the weights (order-independent, later entries win);
     /// 0 when empty, so characters without sliders share cache entries.
     pub fn key(&self) -> u64 {

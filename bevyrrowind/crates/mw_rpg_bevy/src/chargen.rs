@@ -7,7 +7,7 @@ use bevy_log::prelude::*;
 use mw_actors::Look;
 use mw_game_core::player::{HOST_KEY, PlayerAvatar, PlayerCharacter};
 use serde::{Deserialize, Serialize};
-use sf_character::Person;
+use sf_character::{Person, ShapeWeights};
 use sf_character_bevy::Character;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::Attrs;
@@ -20,7 +20,7 @@ pub const NEW_GAME_FLOW: &str = "new_game";
 
 /// Chargen's picks, saved with the character. Absent: the `player` record (no flow, or a save from before
 /// identities).
-#[derive(Resource, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlayerIdentity {
     pub name: String,
     pub race: RecordId,
@@ -31,12 +31,15 @@ pub struct PlayerIdentity {
     /// and sex: the first there is ([`mw_actors::person`]); the pick stays here, so a mod that comes back brings it back.
     pub head: Option<RecordId>,
     pub hair: Option<RecordId>,
+    /// The shape of body and face by name (`superfargoth/docs/specs/human-creator.md`), beside the head and hair: those are what is
+    /// worn when no body with such shapes is there.
+    pub shape: ShapeWeights,
 }
 
 /// Nobody: names no record, so the sheet is the `player` record's.
 impl Default for PlayerIdentity {
     fn default() -> Self {
-        Self { name: String::new(), race: RecordId::new(""), female: false, class: RecordId::new(""), birthsign: None, head: None, hair: None }
+        Self { name: String::new(), race: RecordId::new(""), female: false, class: RecordId::new(""), birthsign: None, head: None, hair: None, shape: ShapeWeights::default() }
     }
 }
 
@@ -44,7 +47,8 @@ impl PlayerIdentity {
     /// The body of this character; `None` without their race's record.
     pub(crate) fn person(&self, db: &RecordDb) -> Option<Person> {
         db.get::<Race>(&self.race)?;
-        Some(mw_actors::person(db, &self.race, self.female, self.head.as_ref(), self.hair.as_ref()))
+        let person = mw_actors::person(db, &self.race, self.female, self.head.as_ref(), self.hair.as_ref());
+        Some(Person { shape: self.shape.clone(), ..person })
     }
 
     /// A head and hair the race and sex have: the picked ones, else the first.
@@ -98,6 +102,7 @@ pub fn identity_of(db: &RecordDb, flow: &ChargenFlow, choices: &ChargenChoices) 
         birthsign: choices.of_host(flow, "birthsign").map(RecordId::new),
         head: choices.of_host(flow, "head").map(RecordId::new),
         hair: choices.of_host(flow, "hair").map(RecordId::new),
+        shape: ShapeWeights::default(),
     };
     validate(db, &identity)?;
     identity.fit_looks(db);
@@ -231,6 +236,12 @@ pub fn console(world: &mut World, line: &str) -> Result<String, String> {
             }
             *(if field == "head" { &mut identity.head } else { &mut identity.hair }) = Some(id);
         }
+        "shape" if value == "none" => identity.shape = ShapeWeights::default(),
+        "shape" => {
+            let (name, weight) = value.rsplit_once(char::is_whitespace).ok_or(USAGE)?;
+            let weight = weight.parse::<f32>().ok().filter(|w| w.is_finite()).ok_or_else(|| format!("{weight:?} is no number"))?;
+            identity.shape.set(name.trim(), weight);
+        }
         "class" => identity.class = RecordId::new(value),
         "birthsign" => identity.birthsign = Some(RecordId::new(value)),
         _ => return Err(USAGE.into()),
@@ -241,13 +252,14 @@ pub fn console(world: &mut World, line: &str) -> Result<String, String> {
     Ok(text)
 }
 
-const USAGE: &str = "usage: chargen [screen [tabs|windows] | name|race|sex|head|hair|class|birthsign <value>]";
+const USAGE: &str = "usage: chargen [screen [tabs|windows] | name|race|sex|head|hair|class|birthsign <value> | shape none|<name> <number>]";
 
 pub(crate) fn describe(i: &PlayerIdentity) -> String {
     let sex = if i.female { "female" } else { "male" };
     let or_none = |id: &Option<RecordId>| id.as_ref().map_or_else(|| "none".to_owned(), |id| id.as_str().to_owned());
     let (sign, head, hair) = (or_none(&i.birthsign), or_none(&i.head), or_none(&i.hair));
-    format!("{}: {sex} {} {}, born under {sign}, head {head}, hair {hair}", i.name, i.race.as_str(), i.class.as_str())
+    let shape = i.shape.0.iter().fold(String::new(), |all, (name, w)| all + &format!(", {name} {w}"));
+    format!("{}: {sex} {} {}, born under {sign}, head {head}, hair {hair}{shape}", i.name, i.race.as_str(), i.class.as_str())
 }
 
 #[cfg(test)]
