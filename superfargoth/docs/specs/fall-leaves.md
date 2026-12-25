@@ -1,6 +1,7 @@
 # Leaves and needles that come loose
 
-Status 2026-12-25: slice 1 built (the words of the effect file: `Tumble`, `sway`, `lies_s`, `PlayFx::spread` and `ground`); nobody asks for leaves yet. Switch, not there yet: `fx.leaves.enabled` (off), scene `level-fall-leaves`.
+Status 2026-12-25: slices 1 and 2 built (the words of the effect file; the rule, the record `sf.fx.shed` and who asks). Nobody lists crowns and no
+kind of tree is shipped yet, so there is nothing to see. Switch: `fx.leaves.enabled` (off). Scene, not there yet: `level-fall-leaves`.
 
 ## Goal
 Leaves and needles come loose from tree crowns, more in a gust, drift down with the shared wind, lie a moment and are gone. Which tree sheds what,
@@ -45,28 +46,34 @@ falling leaves were blocked in that run: known only from search summaries, so no
 
 ## Owner
 2026-12-25, on a list of ideas: "let's do 1-2-3 and moss on stones + archers and mages that take cover" (1 = leaves and needles falling from trees in the wind).
-How many, and how long they lie, nobody had asked: `docs/reviews/sheet-fall-leaves-2026-12-25.html`, no answer yet.
+How many, and how long they lie, nobody had asked: `docs/reviews/sheet-fall-leaves-2026-12-25.html`.
+Answer, 2026-12-25 15:19: B, lively (always a few in the air, a clear flurry in a gust, they lie about 8 seconds). "Yes season should count. By default,
+Morrowind shouldn't have season weather (it should be an option)". So `fx.leaves.seasons` is on in the framework and off in Morrowind's `tunables.ron`.
 
 ## Design
 **The file.** Record `sf.fx.shed`, one per kind of tree; all numbers are the owner's answer or guesses:
 `effect` (a `sf.fx.effect`), `per_s` (leaves a second from a crown of 100 m² seen from above in still air), `gust` ((m/s, times) steps, mixed between), `seasons` (name, times; one not named: 1),
 `rain` (times), `tint`. The effect's file says the rest: how it looks, falls, swings, and lies.
 
-**The rule** (`sf_fx`, no Bevy, one new file): crown, record, wind, season, rain → births a second.
+**The rule** (`sf_fx/src/shed.rs`, no Bevy): crown, record, wind, season, rain -> births a second. `Sheds` holds the checked records.
 
-**Who asks** (one new crate, `sf_leaves_bevy`, no renderer): the host lists the crowns near the eye (`SheddingCrowns`: key, place, half size, ground plane, kind, roofed). The nearest
-`fx.leaves.max_crowns` within `fx.leaves.reach_m` get one keyed `Play` each; `Amount` is sent only when it changed by a step, as `sf_weather_bevy/src/landing.rs` does. A tree that leaves the list is
-stopped, its leaves in the air live on. The sum of births is scaled down so that no more than `fx.leaves.max` live at once. Off, or without crowns: nothing runs.
+**Where crowns are** (`SheddingCrowns`, `sf_fx/src/crowns.rs`): it says around where and how far crowns are wanted (none while leaves are off); whoever knows trees lists
+them when that changes. A tree under a roof is not listed.
+
+**Who asks** (`sf_weather_bevy/src/leaves.rs`, beside the rain's `landing.rs`: wind, rain, season and `sf_fx` are there already, so no new crate). The nearest
+`fx.leaves.max_crowns` within `fx.leaves.reach_m` get one keyed `Play` each; `Amount` is sent only when it changed by a tenth. A tree that leaves the list is
+stopped, its leaves in the air live on. The births are scaled down so that no more than `fx.leaves.max` could live at once. Off: nothing is listed or asked.
+`SeasonPin` puts a season in place of the calendar's, for a scene's panel.
 
 **The ground** is a plane under each tree. On uneven land, or blown far, a leaf comes to rest a little over or under it. The next step, if the look asks for it: the terrain's height in the update shader.
 
-**Tunables:** `fx.leaves.enabled`, `.amount`, `.reach_m`, `.max_crowns`, `.max`. Presentation only: nothing in the game reads it.
+**Tunables:** `fx.leaves.enabled`, `.seasons`, `.amount`, `.reach_m`, `.max_crowns`, `.max`. Presentation only: nothing in the game reads it.
 
 ## Slices
 1. `sf_fx`, `sf_fx_bevy`: the four missing words, each with a drawn test on llvmpipe; files without them make the same shaders as before. Lane `touch` works in these crates: new shader files, small additions.
-2. The rule, the record, `sf_leaves_bevy`; headless: a gust sheds more, the ceiling holds, a roofed tree sheds none, a steady wind sends nothing, off does nothing.
-3. Scene `level-fall-leaves`: a broad tree, a conifer, one under a roof, a wall, a slope; wind, season and the options on the panel. `scatter.species` names a kind.
-4. `CanopyForest`'s near trees as crowns. 5. Morrowind's trees named in a file of `bevyrrowind/base`.
+2. Built: the rule, the record, who asks; `sf_weather_bevy/src/leaves_tests.rs`.
+3. Scene `level-fall-leaves`: planted trees (`scatter`, `species.sheds` names a kind), a broad one and a conifer, a slope; wind, season and the options on the panel.
+4. (with 3) `CanopyForest`'s near trees as crowns. 5. Morrowind's trees named in a file of `bevyrrowind/base`.
 
 ## Not in it
 A carpet of leaves that stays, leaves kicked up by feet, bare trees in winter.

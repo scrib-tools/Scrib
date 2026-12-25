@@ -1,34 +1,33 @@
-**For the owner:** a page with three questions on how spells are put together: `docs/reviews/sheet-spell-words-2026-12-25.html` (which window, where, does it cost). In the game nothing new to
-see yet. The four finished spells are in `bevyrrowind scene level-spell-words`, as before.
+**For the owner:** scene `level-spell-words`, open the panel (Insert), press "Make a spell from words". Choose words at the left (a dim one says why it does not fit), read what the spell will do and
+cost at the right, press "Make the spell"; it is ready at once, X casts it. Switch: `magic.words.enabled` (on in the scene, off in the game). Look for: do you understand which word comes next?
+Three questions still wait on the page `docs/reviews/sheet-spell-words-2026-12-25.html` (which window, where, does it cost); this window is way A, the one we recommend, and nothing in the game opens it yet.
 
 # Lane `magic` (branch `claude/after-magic-words`)
 
-Spec: `superfargoth/docs/specs/magic.md`, "Making a spell" (sources, reuse, the owner's words). **No window opened, CI never ran.**
-In `claude/after`; all tests of `sf_effects`, `sf_effects_bevy` and `mw_rpg_bevy` green on the merge (951), clippy of the first two.
-`MERGED: claude/after-magic-words`.
+Spec: `superfargoth/docs/specs/magic.md`, "Making a spell". **Nobody has seen the window; CI never ran.**
+In `claude/after`. On the merge 2d2d0e4f0: all tests of `mw_rpg_bevy` (840), `sf_ui_screens` (477) and `mw_base` green, clippy of `mw_rpg_bevy`, `sf_ui_screens`, `mw_exterior_bevy` clean; the scene's own tests
+green just before it. Later merges were only compiled. `MERGED: claude/after-magic-words`.
 
-## Found: most of row `magic-words` stood already
-Words, grammar, cost, triggers, casting clocks, four spells and their scene are from 23 December (spec M1). Missing was the player's part: making a spell.
-
-## Built now
-- `Word::Casts`: the way of casting as a word (`gathered`, `held` in `base/records/magic_words.ron`). One more: a line there and its name in `l10n/`.
-- `SentenceError`: what is wrong with a sentence, as data; the log's texts are unchanged.
-- `SpellDraft` (`sf_effects/src/draft.rs`): `add`, `offer`, `remove`, `prices`, `sources`, `spell`.
+## Built
+- Engine: `SpellDraft`, `SentenceError`, `Word::Casts` (`sf_effects`); headings and refused options in `sf_ui_screens::compose_screen` (any composing window can use them).
+- Game: `mw_rpg_bevy/src/cast/make.rs` (the window), `effects.rs` `ContentSources::made_of_words` and `created.rs` `show` (made spells survive a load; one whose words are gone stays, without effects).
+- Texts: `spellwords-*` in `base/l10n/en/bevyrrowind.ftl`; screen `spell_words` in `base/records/screens.ron`.
 
 ## Next, in order
-1. **The window**, over `sf_ui_screens::compose_screen` as `mw_rpg_bevy/src/dialogue/spellmaking.rs` does it, but in its own file (`cast/make.rs`), opened by a row of the panel of `spell-words` (which
-   every answer of the owner needs). `ContentSources::words` in `effects.rs` holds the `Words`; it is private. `ComposeOption` needs a group heading and "dim, with a reason". Each `SentenceError` gets a Fluent text in player's words.
-2. **Keeping it:** `created::get_or_create` with the kind `sf.effects.spell`. `created::show` hands on only `SPEL` records (`show_made_spells` takes `Spell`): give it the word spells too, compiled there, or a load drops them from
-   the book (`EffectsSave::restore`). A made spell whose word is gone should stay in the book as a source without effects. Its name is typed text, `title` is a text key: `text()` falls back to the key; check it.
-3. **Known words:** nobody stores them. The spec puts them in `SpellBook`, whose save format names no fields, so that needs a new version of `EFFECTS_BLOB`. A blob of its own for the player needs no migration. Until then
-   the scene can offer every word that is not `Hidden`.
-4. `magic-flight`: exists: `OnSelf`, `Touch`, `Bolt` with its splash (`wide`), wards through `Then`. Missing: `Around`, `Cone`, `Beam`, `AtPoint` (spec "Travel shapes", over `sf_combat::area`).
-5. `magic-cast`: the body does not follow the clock yet (spec M3): the cast move plays at its own speed under a gathered or held spell.
-6. `item-spells`: `sf_effects::item` has meters and moments; missing is that a moment releases a sentence for a price.
+1. The owner's answers: where the window opens in the game (magic window, spellmaker, altar), not in a fight, and a price.
+2. **Known words:** nobody stores them; every word not `Hidden` is offered. The spec puts them in `SpellBook`, whose save format names no fields, so that needs a new version of `EFFECTS_BLOB`. A blob of its own for the
+   player needs no migration.
+3. `magic-flight`: exists: `OnSelf`, `Touch`, `Bolt` with its splash (`wide`), wards through `Then`. Missing: `Around`, `Cone`, `Beam`, `AtPoint` (spec "Travel shapes", over `sf_combat::area`).
+4. `magic-cast`: the body does not follow the clock yet (spec M3): the cast move plays at its own speed under a gathered or held spell.
+5. `item-spells`: `sf_effects::item` has meters and moments; missing is that a moment releases a sentence for a price.
+6. The 86 magic effects of Morrowind without a kind (`docs/research/realdata/2-scripts-dialogue-effects.md`): not looked at.
+
+## For the laptop
+- `scene level-spell-words`: does the window open over the panel, and does the panel come back or stay closed after "Make the spell"? No test covers panel and window together.
 
 ## Setup of a cloud machine
-`apt-get install -y libwayland-dev libasound2-dev libudev-dev libxkbcommon-dev`, or `mw_rpg_bevy` does not build. The first build of it takes long: start it before reading.
+`apt-get install -y libwayland-dev libasound2-dev libudev-dev libxkbcommon-dev`, or `mw_rpg_bevy` does not build. The first build takes long: start it before reading.
 
 ## Lines for the shared lists (not written there)
-- CHANGELOG: Magic: the way of casting can be a word of the spell; spells can be put together word by word in the engine (no window yet).
-- ROADMAP: magic-words `[~]`: engine half built, window next.
+- CHANGELOG: Magic: a window puts spells together from words, in the scene `level-spell-words`; made spells are saved.
+- ROADMAP: magic-words `[~]`: window built, waits for the owner's look and three answers.

@@ -845,6 +845,17 @@ mod tests {
         assert_eq!(CATALOG.iter().map(|(_, defs)| defs.iter().filter(|d| store.id(d.name()).is_some()).count()).sum::<usize>(), 6);
     }
 
+    /// BG-581: a run knows this crate's tunables too, and does not warn that they are missing.
+    #[test]
+    fn a_runs_catalog_holds_the_generated_worlds_tunables() {
+        let every = Tunables(mw_devtools_bevy::perf::tunables::catalog_with(CATALOG).store().unwrap());
+        let known = mw_devtools_bevy::perf::tunables::catalog();
+        for name in ["worldgen.octaves", "worldgen.road_opacity"] {
+            assert!(every.id(name).is_some() && known.uncatalogued(&every).iter().any(|n| n == name), "{name}");
+        }
+        assert!(mw_devtools_bevy::perf::tunables::catalog_with(CATALOG).uncatalogued(&every).is_empty());
+    }
+
     /// The builtin mod's records with those of a mod after it: its lines `name = value`, its preset record.
     fn with_mod(lines: &[(&str, i64)], preset: Option<PresetRecord>) -> std::sync::Arc<RecordDb> {
         let mut db = mw_mods::base_record_db();
