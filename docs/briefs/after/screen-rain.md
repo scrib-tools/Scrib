@@ -16,7 +16,9 @@ Linux, headless, 2026-12-25, on `claude/after` of 13:05 UTC merged in:
 - `sf_water` "lens" 19 passed, `sf_water_bevy` "lens" 7 passed (the shader compiles, its constants are the twin's), `mw_environment_bevy` "lens" 2 passed (every value follows a live set).
 - Clippy with all targets on the touched crates: nothing in the new code. `-D warnings` stops at two older findings in `sf_sky_bevy` (`night.rs:143`, `sun_glare.rs:79`; lane `minds` had them).
 - `design-census`, `tunables-catalog`, `tunables-census` green.
-- Not run: the tests of `mw_exterior_bevy` and `mw_devtools_bevy` (only compiled; three crates an hour), the rest of the three crates above, CI.
+- The scene, 14:34 UTC: `mw_exterior_bevy` `level::screen_rain_tests::` 3 passed (off tells nobody; storm wets in the yard, more looking up, less looking down; porch dry; drizzle dry; gone while aiming; the panel binds). `level::tests`, `level::kit`, `level::weather_pick`, `level::moss_tests` 16 passed.
+- Merges clean with `claude/after` 009f85dfc and with `main` of 14:23 UTC (measured, not merged).
+- Not run: the other tests of `mw_exterior_bevy`, all of `mw_devtools_bevy` (only compiled; three crates an hour), the rest of the three crates above, CI.
 
 ## Unproven
 - Nobody has seen it, no GPU has run the shader, no cost measured: `ab water.lens.rain.enabled false,true` in a storm.
