@@ -34,6 +34,8 @@ a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mod
   content's fingerprint. Other content, or "Prepare again", asks again; leaving the program on the failure page is no answer.
 - **The check** (`mw_boot_bevy` `first_start.rs`): the profile's stored fingerprint against the content's, and the world index and terrain the game does not open
   without. The content it read is handed on, not read twice. A line more in `Morrowind.ini` is another profile name: "changed" too, but the older data cannot be used.
+  Nor can data another version of the game made in a format this one does not read (`mw_bake/src/formats.rs` `READ`: one product of each kind is
+  read, about ten files), whatever the content says (BG-590).
 - **No records of steps, or some that do not read, is an error the player reads**, never "everything is ready".
 - **Read before any game data exists**, so from the base folders, not through a profile. A mod cannot change them on a first start.
 - **Progress** (`sf_ui` `Progress`): the worker says begin, count, end and asks whether to stop. Time left = weight left x (seconds spent / weight

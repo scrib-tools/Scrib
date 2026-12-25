@@ -44,7 +44,7 @@ fn the_spellmakers_room_loads_and_the_scene_switches_it_on() {
     assert!((eye.x - start.at.x).abs() < 1e-3 && (eye.z - start.at.z).abs() < 1e-3, "the player drops at the start");
 
     let kit = crate::level::kit::find(LEVEL).expect("the kit parses").expect("the level has a kit");
-    assert_eq!(kit.tunables().collect::<Vec<_>>(), [SWITCH]);
+    assert_eq!(kit.tunables().collect::<Vec<_>>(), [SWITCH, "ui.typing.enabled"], "spellmaking, and a name typed with the pad");
     assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["SPM-1"]);
     assert!(on_in_the_scene("level-spellmaking", LEVEL, "SPM-1", SWITCH));
     // Without flying spells one at target does nothing, so it can't be bought (`magic_window::idle`).
