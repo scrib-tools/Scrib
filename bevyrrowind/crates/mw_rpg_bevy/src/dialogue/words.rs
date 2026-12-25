@@ -135,7 +135,8 @@ mod tests {
         assert_eq!(DialogueWords { months: Vec::new(), ..words }, DialogueWords::default());
         let screens = sf_ui_screens::ScreenLabels::default();
         assert_eq!(strings.0.template("dialogue-interjection", &["skill", "text"]), Some(screens.interjection));
-        assert_eq!(strings.0.template("dialogue-standing", &["value", "highest"]), Some(screens.standing));
+        // Morrowind's own word for it.
+        assert_eq!(strings.0.template("dialogue-standing", &["value", "highest"]), Some(format!("Disposition {}", screens.standing)));
         for action in sf_rpg_ui::REPLY_ACTIONS {
             let label = format!("keybind-{}-{action}", super::super::replies::CONTEXT);
             assert!(strings.0.has(&label), "no string for {label}");

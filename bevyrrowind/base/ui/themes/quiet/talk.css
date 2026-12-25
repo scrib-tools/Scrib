@@ -1,14 +1,23 @@
 /* Theme `quiet`: the talk screen, persuasion, quick replies. Kept by lane `screens`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
    what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
 
-/* Dark behind the words at the left and the answers at the right; the person stands in the clear middle (`CLEAR` in dialogue.rs). */
+/* The person stands behind the screen; the boxes of the layout have the ground (`ui.talk_layout` records). */
 .sf-dialogue {
     background-color: transparent;
-    background-image: linear-gradient(to right, var(--quiet-ground) 41%, transparent 47%, transparent 53%, var(--quiet-ground) 59%);
+    background-image: none;
 }
 
-.sf-dialogue-log,
-.sf-dialogue-side {
+.sf-dialogue-box.framed,
+.sf-dialogue-box.dark {
+    background-color: var(--quiet-ground);
+}
+
+.sf-dialogue-box.framed {
+    border: 1px;
+    border-color: var(--quiet-line);
+}
+
+.sf-dialogue-log {
     padding: 0px;
 }
 

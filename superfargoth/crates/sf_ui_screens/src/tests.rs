@@ -4954,6 +4954,8 @@ mod tests_rest;
 mod tests_level_up;
 #[path = "tests_sheet.rs"]
 mod tests_sheet;
+#[path = "tests_talk_layout.rs"]
+mod tests_talk_layout;
 #[path = "tests_standing.rs"]
 mod tests_standing;
 #[path = "tests_map.rs"]
