@@ -2,6 +2,16 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Features after version 1, merged with `claude/after`. All headless, no frame time measured; those named "off" are off in the game:
+  - Things in the world: arrows, bolts and thrown weapons bounce off stone, clay, metal and glass, can sound by surface (record file, empty as shipped), and stay in bodies, doors and crates (`combat.ranged.stick.bodies.enabled`, `.movers.enabled`, off). Feet that wade splash, push water ahead and drip (`fx.wading.enabled`, off; `level-wade`). Cloth in the wind from text files, real cloth near the player (`cloth.enabled`, off; `level-cloth-lab`).
+  - Fire and rain: one text file says which new flame or smoke replaces a model's old one (`mw.particles.stand_ins`, off); rain splashes, drips from roofs and raises mist (`weather.precip.landing`, off); heat haze (`heat.enabled`, off; `level-heat-haze`).
+  - Weather that travels: one main weather for a world, rain, storms and fog drift over it with their own lightning and wet ground (`weather.moving`, off); a page and a panel show it (`bevyrrowind weather map`, `weather.map.enabled`).
+  - Trees: far pictures take light, crown shade and wetness as near trees do, near trees fade into them, the wind moves both (`bigworld.*`, off; on in `level-forest`). Generated worlds grow grass by climate and rock (`<world>.cover.toml`).
+  - Shore: moves prepared beside the frame (BG-334), sand under water where the waves are (BG-559), spray in place and lit (BG-560), a river in the square reacts to waders and is coloured as outside (BG-349, BG-350).
+  - Picture: FSR 3.1 on every graphics card (`render.upscaler`: `dlss`, `auto`, `fsr`; default as before; `level-upscale`). Lamps by day leave out the shadows the sun drowns (`shadow.lamp.day_gate.by_sight`, off). Rain, the models' flames and smoke, and all lamps can be switched in the running game (FS-L4, L6 to L8).
+  - Start page: Play, the preparation's parts and the mods on one screen (`--setup page`, `ui.setup.start_page`, off).
+  - Making things: throw things together at a table or in a pot, with a notebook, tasting and pages to find, all text files (`sf_crafting`); Morrowind's potions are staged by it.
+  - Engine, shared by the game and the sample: people's bodies and hands, controls, the dead and hostility, swimming, still water, sea and shore, a level's objects, loading screen, pause menu (`ui.menu_entry` records), perf and Features panels, `ab` and `sweep`. The sample has options and keys, measures itself (`--bench town`), and a level can be changed while one stands in it and saved (`level.` commands).
 - 2026-12-25 Relay: a new character starts with empty hands (owner); a mod's flow can still give a weapon. Headless.
 - 2026-12-25 Relay: people strike with the weapon they really hold, with their own Strength and skill (before: a flat 10 whatever they held); Normal and Story have the framework's numbers again, the milder ones are taken back (owner). Headless.
 - 2026-12-25 Relay: loading a save while a guard arrests you no longer makes that guard attack in the loaded game (BG-573, found by reading talk, jail, sitting and carrying for version 1).

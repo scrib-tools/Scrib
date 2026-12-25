@@ -78,7 +78,7 @@ Last measured High: 15.38 ms median, 17.47 p99, one standing view, 2026-12-14.
   over its line: BG-451). Full row; `docs/ledger/perf.md`.
 - [~] 1.25 **CPU waste program**: switches CW-1..CW-17 built, on by default except the lamp cache; next CW-4 S3 (static lamp cache),
   CW-5 submit cost, CW-10. Full row; `docs/reviews/frame-waste-audit-2026-11-16.md`.
-- [~] 1.28 **Live feature switches**: next FS-L4..L8 (lamps, water, rain, particles), FS-C2 GPU ms per switch, FS-P preset coverage.
+- [~] 1.28 **Live feature switches**: FS-L4, L6..L8 (lamps, rain, particles) built; next FS-L5, FS-C2 GPU ms per switch, FS-P preset coverage.
   `superfargoth/docs/specs/feature-switches.md`.
 - [~] 1.5b **Shader precompilation**: next W4b3 (reveal waits only for the shown set), W4b2, W5 our own pipeline cache (BG-300), W6
   (owner: W0, RG-1). `superfargoth/docs/specs/pipeline-warmup.md`.
@@ -88,10 +88,10 @@ Last measured High: 15.38 ms median, 17.47 p99, one standing view, 2026-12-14.
   Parallax at steep angles on Morrowind's models is accepted as a limit (owner 2026-12-20). Full row; `docs/ledger/textures.md`.
 - [ ] 1.39 **meshoptimizer 1.3 re-bake** (owner 2026-12-20: yes): bump the cook and LOD step versions, re-bake, measure load and LOD
   distances, owner LOD look. Full row.
-- [ ] 1.24 **Upscaler for every GPU vendor** (owner 2026-12-20: important): which FSR runs under wgpu, wired beside DLSS in
-  `sf_sky_bevy/src/upscale.rs`. Starts with one research pass.
-- [ ] 1.23 **Lamp shadows by perceptual value** (owner 2026-11-16: "no brainer"): ceiling first, then budget by visible contribution,
-  then cached static casters. Full row.
+- [~] 1.24 **Upscaler for every GPU vendor** (owner 2026-12-20: important): FSR 3.1 built (U1 to U5), default unchanged, waits for UP-1.
+  Spec: `superfargoth/docs/specs/upscaler.md`.
+- [~] 1.23 **Lamp shadows by perceptual value** (owner 2026-11-16: "no brainer"): ceiling first, then budget by visible contribution,
+  then cached static casters. Full row. (b), the day gate by sight, is built, off (SH-54, SH-55, cost open).
 
 ## 3. The game, by what a player lives through
 
@@ -146,7 +146,7 @@ The player can: win or lose a fight with sword, bow or spell; die, reload, try a
   Merged 2026-12-22, off (`fx.enabled`): spells, and weapon hits on bodies. Left: hits on the world, splashes, test level, look and cost. Lane `claude/lane-particles`. Effects are text files a modder can add to. `docs/roadmaps/combat.md`, ARCHITECTURE.
 - [~] CHAIN-3 **Shoot and throw** (step 11): projectiles, draw and aim, hit rules. Rows C8a, C8b in `docs/roadmaps/combat.md`. Aim style is the
   owner's call. Merged 2026-12-22 (F5 S1): the held weapon's type picks its moves; its own damage (`mw.combat.weapon_damage.enabled`) is on since 2026-12-23.
-  Bows (C8b) merged 2026-12-23 behind `mw.combat.ranged.enabled`, off (CB-26). Crossbows, throwing (S1-S6) and archers of the world (C8e, CB-28) merged 2026-12-23, off. Arrows that stay in walls and ground merged 2026-12-24 (A5, in bodies, is left). Left: sound, a draw clip, the look.
+  Bows (C8b) merged 2026-12-23 behind `mw.combat.ranged.enabled`, off (CB-26). Crossbows, throwing (S1-S6) and archers of the world (C8e, CB-28) merged 2026-12-23, off. Arrows that stay in walls and ground merged 2026-12-24 (A5; in bodies, doors and crates built 2026-12-25, off). Left: sound, a draw clip, the look.
 - [~] 3.5a **Death and reload** (step 13): built, CB-24 waits. `superfargoth/docs/specs/player-death.md`.
 
 ### 4. Getting stronger
@@ -218,7 +218,7 @@ seam, shore last (owner). Swimming is built. MWSE-water-volumes is one of the re
 - [~] **River to ocean seam**: J7 foam across rims, J8 panel left. `superfargoth/docs/specs/water-seams.md`.
 - [~] **RayEngine foam and shore**: foam look failed (WA-42), stopped; the shore steps wait for the owner. Full row.
 - [~] Water polish, underwater (U1-U4), water types (FL-1..FL-7): `superfargoth/docs/specs/water-underwater.md`, `water-bodies.md`.
-- [ ] **Water hitting things** WH-1..WH-4 (splashes, shore spray, wave sounds, wet rock; TIDAL 07 as method only, it has no licence). Full rows.
+- [~] **Water hitting things** WH-1..WH-4 (splashes, shore spray, wave sounds, wet rock; TIDAL 07 as method only, it has no licence). Full rows. WH-1 (wading) built, off, WA-48.
 - [ ] **Water volumes** V1-V5: `superfargoth/docs/specs/water-volumes.md`; two owner decisions open.
 - [~] 3.6 **Swimming and underwater**: SW-1..SW-13 built (dive, rise, breath, drowning, climbing out). Left: WA-18, the owner's look, which also
   shows whether the swim clips play (BG-27). `superfargoth/docs/specs/swimming.md`.
@@ -231,7 +231,7 @@ seam, shore last (owner). Swimming is built. MWSE-water-volumes is one of the re
 - [~] Weather polish: SW-5..SW-8, deep snow, WE-5, clouds CL-1..CL-7. Full row; `superfargoth/docs/specs/surface-weather.md`.
 - [ ] WP **Island weather and drifting patches** WP1-WP3; valley fog, storm light (BG-288). `superfargoth/docs/specs/weather/patches.md`.
 - [~] **Lightning**: left: fog lit on Medium, "Reduced flashes" option. [p] Shadows from flashes. [~] Extra weather presets.
-- [ ] **Heat haze** (owner 2026-12-16): start from `bevy-coven/bevy_elements`. Full row.
+- [~] **Heat haze** (owner 2026-12-16): start from `bevy-coven/bevy_elements`. Full row. HH-1, HH-2a, HH-2b built, off, HAZE-1.
 - [~] 1.26 **Exposure and image look**: LOOK-1, EM-1, EX-1 wait; (3)-(5) wait for outdoor GI; look plan 4-6 parked by the owner
   2026-12-14. `superfargoth/docs/specs/exposure-tonemap.md`.
 - [~] 1.27 **Light shafts**: FG-12, FG-13 wait, then the cost A/B. `superfargoth/docs/specs/aerial-shadow.md`.
@@ -284,7 +284,7 @@ Parked earlier:
 - [p] 1.16 **Static scene**: on by default (owner 2026-11-17), no more work on it. `docs/ledger/statics.md`.
 - [p] 3.1b **Climbing and parkour**: clean room only; `superfargoth/docs/specs/parkour.md` PK0-PK5 after the first person look.
 - [p] 3.4d Locomotion styles. [p] 3.12 ByroRedux ports (14 rows, `docs/reviews/byroredux-ports-plan-2026-11-30.md`).
-- [p] Living world AI, rivalries first (AI13). [p] Crowd LOD by vertex animation textures. [p] Cloth: capes, banners, tents.
+- [p] Living world AI, rivalries first (AI13). [p] Crowd LOD by vertex animation textures. [~] Cloth: banners, flags, tents, sails built with wind and touch, off (CLO-1); in the game open, capes [p].
 - [p] Seamless portals M9a, M9b, far-field M8. [p] Lua/Luau beyond L3, mods demo, `rule-hooks.md`.
 - [p] Classic graphics preset and classic rules behind the seams (ARCHITECTURE §1b).
 
