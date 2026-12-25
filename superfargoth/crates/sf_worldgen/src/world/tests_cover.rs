@@ -22,7 +22,7 @@ fn bake(grass: &str) -> (tempfile::TempDir, Result<()>) {
     std::fs::copy(worlds.join("skerry_sound.geology.toml"), tmp.path().join("rocks.toml")).unwrap();
     std::fs::write(tmp.path().join("small.toml"), RECIPE).unwrap();
     std::fs::write(tmp.path().join("grass.toml"), grass).unwrap();
-    let req = WorldRequest { recipe: tmp.path().join("small.toml"), seed: None, out: tmp.path().join("out"), sets: Vec::new() };
+    let req = WorldRequest { recipe: tmp.path().join("small.toml"), seed: None, out: tmp.path().join("out"), sets: Vec::new(), bare: false };
     let r = run_world(&req).map(|_| ());
     (tmp, r)
 }
@@ -70,6 +70,22 @@ fn grass_follows_the_rock_and_leaves_water_roads_and_cliffs_bare() {
     // Where the ground grows something without a road, the road alone clears it.
     let x = (-40..40).map(|i| f64::from(i) * 16.0).find(|&x| total(&sample(&f, x, -304.0)) > 0.5).expect("green ground beside the road");
     assert!(total(&sample(&f, x, -302.5)) <= 0.0, "road edge and its bare metre");
+
+    // A place 80 m across with one house on that green ground, and a field beside it: grass between, none in either.
+    let site = format!(r#"{{"format":2,"seed":1,"guide_blake3":"","table_blake3":"","packs_blake3":"","sites":[
+        {{"key":"h","centre_m":[{x},-340],"radius_m":80,"kind":"hamlet","kept":false,"clearing_m":6}}]}}"#);
+    std::fs::write(dir.join("sites.json"), site).unwrap();
+    let green = |dir: &Path, y: f64| total(&sample(&WorldCover::load(dir).unwrap().unwrap().fields(), x, y)) > 0.0;
+    let open = (0..12).map(|k| -315.0 - 4.0 * f64::from(k)).find(|&y| total(&sample(&f, x, y)) > 0.5).expect("green ground in the place");
+    assert!(!green(&dir, open), "without its houses the whole place is bare");
+    let house = format!(r#"{{"format":1,"looks":{{"plain":{{"shape":"block","color":[0.5,0.5,0.5]}}}},
+        "buildings":[{{"id":"h#0","site":"h","look":"plain","at":[{x},{}],"size_m":[4,4],"height_m":3}}]}}"#, open - 12.0);
+    std::fs::write(dir.join("buildings.json"), house).unwrap();
+    assert!(green(&dir, open) && !green(&dir, open - 12.0), "grass between the houses, none under them");
+    let field = format!(r#"{{"format":1,"covers":{{"field":{{"clear":true,"trees":1}}}},"boundaries":{{}},"parishes":[{{"areas":[
+        {{"id":"f","kind":"field","ring":[[{},{}],[{},{}],[{},{}],[{},{}]]}}]}}]}}"#, x - 3.0, open - 3.0, x + 3.0, open - 3.0, x + 3.0, open + 3.0, x - 3.0, open + 3.0);
+    std::fs::write(dir.join("landuse.json"), field).unwrap();
+    assert!(!green(&dir, open), "crops, not grass");
 }
 
 /// The scatter's own density: the first row's plant on its rock, the other elsewhere, none where it is steep or wet.
@@ -86,7 +102,7 @@ fn density_reads_the_row_the_slope_and_the_shore() {
     let cover = file.groundcover().unwrap();
     // Sample 0 is the first row's, sample 1 the second's.
     let fields = CoverFields {
-        w: 2, h: 1, spacing_m: 10.0, origin_m: [0.0, 0.0], row: vec![0, 1], rows: 2, water: WaterMask::default(), clearings: None,
+        w: 2, h: 1, spacing_m: 10.0, origin_m: [0.0, 0.0], row: vec![0, 1], rows: 2, water: WaterMask::default(), clearings: None, worked: None,
     };
     let fields = Arc::new(fields);
     let none = Overrides::none();
@@ -119,7 +135,7 @@ fn a_wrong_name_is_said_when_the_world_is_made() {
 fn the_shipped_worlds_grass_holds() {
     let worlds = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../base/framework/worldgen/worlds");
     let classes = crate::climate_classes::ClassTable::whittaker();
-    for w in ["skerry_sound", "redstep_tableland"] {
+    for w in ["skerry_sound", "redstep_tableland", "ashmother_isle"] {
         let read = |kind: &str| std::fs::read_to_string(worlds.join(format!("{w}.{kind}.toml"))).unwrap();
         let file = CoverFile::parse_toml(&read("cover")).unwrap_or_else(|e| panic!("{w}: {e}"));
         let rocks = crate::geology::GeologyTable::from_toml(&read("geology")).unwrap();

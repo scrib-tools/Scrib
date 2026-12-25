@@ -10,10 +10,12 @@ doctest = false
 
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
+bevy_asset.workspace = true
 bevy_camera.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_log.workspace = true
 bevy_math = { workspace = true, features = ["std"] }
+bevy_mesh.workspace = true
 bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 # `FloatWater`: the water is the floaters'.
