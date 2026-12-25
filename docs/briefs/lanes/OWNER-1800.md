@@ -1,5 +1,5 @@
 # Owner's answers, 2026-12-25 from 18:00 (asked one by one; grows until about 19:00, read it again at each slice)
-Their words win over the page and your spec; the spec's part "Owner" gets them. The number is the page's; build yours first, for the 21:30 batch (into `claude/after` whole and compiling by 20:45). What the option needs and is not done by then: say so in the handoff, do not half-merge.
+Their words win over the page and your spec; the spec's part "Owner" gets them. The number is the page's; build yours first, for the 21:30 batch (into `claude/after` whole and compiling by 20:10). What the option needs and is not done by then: say so in the handoff, do not half-merge.
 - 10 huggingface.co for the cloud sessions: YES.
 - 42 memory run, about 20 minutes, only when they do not play: YES.
 - 31 real heads: "5 or 6" right. The way works: go on with all the faces like this (human-faces, climb).
@@ -23,3 +23,4 @@ Their words win over the page and your spec; the spec's part "Owner" gets them. 
 - 27 call-outs: C (talkative); lines without a voice as subtitles: yes.
 - 35 bridges in made-up worlds: C (by road and river: planks for a path, stone for a big road over a wide river); railings only where a fall would hurt.
 - 44 houses in made-up worlds: POSTPONED: "don't spend any tokens in this, it's just placeholder". STOP the work now; the grey blocks stay, spec and page stay as they are. When it is taken up one day: you can go in, no loading screen.
+- 33 mod parts: C (one row per mod that opens and shows its parts); RAR: TRY THE YOUNG READER (its licence must fit deny.toml; a file it cannot read is named in plain words, never half unpacked); a mod for the old script extender: OFF until the player confirms, after the warning.
