@@ -22,7 +22,7 @@
 <li>Play: the same line without <code>-- bake</code>. This uses your real saves and settings. Your two builds of today use a copy.</li>
 <li>After each later <code>git pull</code>: steps 2 and 3 again.</li>
 </ol>
-<p>What to look at first: <code>docs/reviews/sitting-2026-12-24.md</code>, rows 5 and 6 (play), then 3 (the speed-ups that wait for your look). The start commands in <code>target/night</code> exist on this laptop only and are not in the project: do not delete that folder while you use them.</p>
+<p>What to look at first: <code>docs/reviews/sitting-2026-12-24.md</code>, rows 5 and 6 (play), then 3 (the speed-ups that wait for your look). The start commands in <code>target/night</code> exist on this laptop only: do not delete that folder while you use them.</p>
 
 <h2>What you can do now</h2>
 <p>Seen in the running game, unless a line says otherwise.</p>
@@ -79,7 +79,7 @@
 <h2>Still wrong</h2>
 <ul>
 <li><b>The real human body's clothes are not whole yet:</b> on the heavier person the shirt shows through the cuirass. The spikes at the edges are gone in the fourth build. The sliders of the face are repaired; nobody has moved one yet. Only in its test place.</li>
-<li>In your first two builds the scripts of things and people get no dice and no spells (BG-593). The third's log no longer reports it; no such script was tried.</li>
+<li>In your first two builds scripts get no dice and no spells (BG-593). Later logs no longer report it; no such script was tried.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
 <li><b>The smugglers' cave is hard, and nobody has played it with today's rules.</b> As you asked, no milder numbers: people strike with the weapon they really hold, with their own strength and skill, and a new character starts with empty hands. The nearest weapon, an iron dagger that belongs to nobody, lies in the Census and Excise Office beside the start. If it is too hard: Options, Gameplay, Difficulty, Story (nobody played on it yet).</li>
 <li><b>The fourth milestone is not passed:</b> ten lessons cost about 3,600 gold and the scripted run earned about 100, so no level is in it.</li>
@@ -93,8 +93,8 @@
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Where it stands</h2>
-<p>Version 20 is on <code>main</code> since 20:03, every test green. The last version of today is being tested, due about 22:35: two tests had to be repaired first, the game itself was right. The tools that make worlds from text files are on their own <code>main</code> since 18:39, tests green. <b>Your fourth and last build is ready</b> since 20:33: <code>bash target/night/owner_ow18.sh</code>. A script opened its main menu, without an error. New Game, a fight and the frame rate are not tried in it. The river and sea place stands still for 12 seconds after it opens (BG-589). The third still works: <code>bash target/night/owner_ow17.sh</code>. Your saves stay untouched by all of them.</p>
+<p>Version 20 is on <code>main</code> since 20:03. Its tests were green before the merge; on <code>main</code> itself one test of playing together failed (BG-598, the test's fault, repaired in the last version). The last version of today is being tested, due about 22:35. It leaves out 17 side branches and the work after 20:10: the approved sounds switched on, names over heads, the sun glare option. The world tools are on their own <code>main</code> since 18:39. <b>Your fourth and last build is ready</b> since 20:33: <code>bash target/night/owner_ow18.sh</code>. A script opened its main menu, without an error. New Game, a fight and the frame rate are not tried in it. The river and sea place stands still for 12 seconds after it opens (BG-589). The third still works: <code>bash target/night/owner_ow17.sh</code>. Your saves stay untouched by all of them.</p>
 <p><b>Start them only with these commands:</b> each puts its own prepared game data in place. Started another way, on data that does not fit, everybody stands without movement (BG-590; repair written, not yet tried in the game).</p>
-<p>Tried on version 18 by a script: "I am stuck" in the pause menu freed the player at the strider port's archway, and a save from a place whose mod is gone brings you to the main menu with a line that says why (BG-561). If you add a mod, use "Prepare the world again" in the main menu's Options.</p>
+<p>Tried on version 18 by a script: "I am stuck" in the pause menu frees you at the strider port's archway; a save whose mod is gone brings you to the main menu with the reason (BG-561). After adding a mod: "Prepare the world again" in Options.</p>
 <p>In a scripted hour nothing crashed, but memory rose by 0.4 GB in 20 minutes, twice (BG-574, cause not known).</p>
 </body></html>
