@@ -200,6 +200,6 @@ fn the_frameworks_look_reads_and_a_wrong_number_is_told() {
     assert_eq!(f.outfit.merged[0].material.base_color[..3], skin.color);
     let of = |roughness: &str| format!("(live: [], surfaces: [(\"horn\", (color: (0.1, 0.2, 0.3), roughness: {roughness}))], other: (color: (0.5, 0.5, 0.5), roughness: 0.5))");
     let one_more = HumanLook::parse(&of("0.2")).unwrap();
-    assert_eq!(one_more.surface("horn"), SurfaceLook { color: [0.1, 0.2, 0.3], roughness: 0.2 });
+    assert_eq!(one_more.surface("horn"), SurfaceLook { color: [0.1, 0.2, 0.3], roughness: 0.2, ..SurfaceLook::default() });
     assert!(matches!(HumanLook::parse(&of("7.0")), Err(LookError::Number(name)) if name == "horn"));
 }

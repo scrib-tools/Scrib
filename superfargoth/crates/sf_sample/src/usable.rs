@@ -48,8 +48,8 @@ pub(crate) struct Usable {
     min: Vec3,
     max: Vec3,
     pub body: Option<BodyId>,
-    /// A prop, whose body moves: how far the body's middle is above its foot.
-    lift: Option<f32>,
+    /// What a body carries about: its foot, as that body sees it.
+    foot: Option<Vec3>,
     /// The item it is, if it is one.
     pub item: Option<RecordId>,
     /// What the prompt calls it: a key of `l10n/`, or the words themselves.
@@ -60,13 +60,18 @@ impl Usable {
     pub fn new(object: Option<usize>, placement: PlacementId, frame: Frame, shape: &Shape) -> Self {
         let vertices = shape.mesh().positions;
         let corner = |pick: fn(Vec3, Vec3) -> Vec3| vertices.iter().map(|p| Vec3::from(*p)).reduce(pick).unwrap_or_default();
-        Self { object, placement, frame, min: corner(Vec3::min), max: corner(Vec3::max), body: None, lift: None, item: None, name: None }
+        Self { object, placement, frame, min: corner(Vec3::min), max: corner(Vec3::max), body: None, foot: None, item: None, name: None }
+    }
+
+    /// A part of `body`, `foot` in that body's frame.
+    pub fn carried(self, body: BodyId, foot: Vec3) -> Self {
+        Self { body: Some(body), foot: Some(foot), ..self }
     }
 
     /// Where it is now.
     fn place(&self, world: Option<&PhysicsWorld>) -> Frame {
-        let body = || Some((world?.pose(self.body?)?, self.lift?));
-        body().map_or(self.frame, |(pose, lift)| Frame { translation: WorldPos::ORIGIN.delta_f32(pose.pos) - pose.rotation * (Vec3::Y * lift), rotation: pose.rotation })
+        let body = || Some((world?.pose(self.body?)?, self.foot?));
+        body().map_or(self.frame, |(pose, foot)| Frame { translation: WorldPos::ORIGIN.delta_f32(pose.pos) + pose.rotation * foot, rotation: pose.rotation })
     }
 }
 
@@ -79,10 +84,10 @@ impl Usables {
         Self(named.zip(sf_level_bevy::points::points(level)).map(|((i, object), p)| Usable::new(Some(i), p.placement, p.object, &object.shape)).collect())
     }
 
-    /// `lift`: of a prop ([`Usable`]).
+    /// `lift`: a prop's, how far the body's middle is above its foot.
     pub fn set_body(&mut self, object: usize, body: BodyId, lift: Option<f32>) {
         if let Some(u) = self.0.iter_mut().find(|u| u.object == Some(object)) {
-            (u.body, u.lift) = (Some(body), lift);
+            (u.body, u.foot) = (Some(body), lift.map(|l| Vec3::NEG_Y * l));
         }
     }
 }

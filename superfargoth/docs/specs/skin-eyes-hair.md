@@ -1,13 +1,15 @@
 # Skin, eyes and hair
 
 How a character's skin, eyes and hair answer to light, for any game's character. Rows `human-looks`, `human-lod` of the ready-made
-human (`parametric-human.md`). Status 2026-12-25: material and lighting built, off (`character.looks.enabled`), on in the scene `level-looks`;
-nobody has seen it.
+human (`parametric-human.md`). Status 2026-12-25: material and lighting built, off (`character.looks.enabled`), on in the scenes `level-looks` and
+`level-human`; nobody has seen it.
 
 ## Owner
 - 2026-12-25: no rounder old bodies, "we'll provide humanoit - like solution"; Morrowind's heads shall become "the realistic looking
   version".
-- Page with the ways: `docs/reviews/sheet-human-looks-2026-12-25.html` (repo root). No answer yet. Built meanwhile: what every way needs.
+- Page with the ways: `docs/reviews/sheet-human-looks-2026-12-25.html` (repo root). Answer of 2026-12-25, 15:19: "we should offer
+  between Natural (default) and Painted I think": ways 1 and 2, the player's choice, 1 by default. Way 3 (a blur on the screen) was not mentioned: not
+  built. The question about the eyes was not answered: Natural keeps them true to life, Painted has the brighter ones its text on the page promised.
 
 ## Industry comparison
 Opened 2026-12-25:
@@ -53,9 +55,14 @@ Not reachable from the build machine: Epic's, Unity's and Jimenez' own pages. No
 - **Pores**: their grid doubles as the texture is stretched and one grid fades into the next, so they stay where they are.
 - **Scene** `level-looks` (LOOKS-1): the level word `body_parts` hangs made-up pieces under a lamp that goes round.
 
+- **Styles** (`look_styles.ron`, tunable `character.looks.style`): a row of factors on every look's scatter, light through, oil and iris. `natural` is times
+  one. The options row "Skin" is there only while the switch is on.
+- **On a person**: a surface of `human.ron` or a garment of `wardrobe.ron` names its look in `light`; `sf_human_bevy` puts `BodyPart` on the mesh before
+  `SkinSystems` of the same frame, so a new mesh never shows without. `hidden` leaves a surface out.
+
 ## Limits
 - Scattered light behind the shadow line is cut by the shadow map, as it hides what faces away.
 - The iris' place in the texture coordinates is the look's; the file has GNM's, measured (`docs/research/realdata/5-human-model.md`). GNM's eye is two surfaces: the
-  clear outer one takes the look, the inner one must be hidden (nobody does it yet). Eyes painted on a head need a mask first.
+  clear outer one takes the look, the inner one is hidden (`human.ron`; never run on the real model). Eyes painted on a head need a mask first.
 - Light from the sky is not scattered by colour.
 - Not covered: lids darkening the eye, a tear line, wet skin, transparent hair cards.

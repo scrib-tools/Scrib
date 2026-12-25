@@ -29,6 +29,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 
 use crate::aifn::AiCall;
+use crate::askfn::AskCall;
 use crate::ast::{Axis, Call, Ident, Script, Target, VarRef, VarType};
 use crate::functions::{Function, FunctionTable};
 use crate::interp::{CrimeFn, Host, Interpreter, Locals, MessageArg, MoveCall, PlaceRead, RunError, ScriptOp, WorldRead, store};
@@ -657,6 +658,9 @@ impl<H: InstanceHost + ?Sized> Host for Scoped<'_, H> {
     }
     fn stat(&mut self, target: &Target, call: &StatCall) -> Option<f64> {
         self.inner.stat(target, call)
+    }
+    fn ask(&mut self, target: &Target, call: &AskCall) -> Option<f64> {
+        self.inner.ask(target, call)
     }
     fn ai(&mut self, target: &Target, call: &AiCall) -> Option<f64> {
         self.inner.ai(target, call)
