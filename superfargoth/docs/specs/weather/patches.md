@@ -86,8 +86,10 @@ calls it, and the game's switch does (`weather.moving`, off). Where it differs f
 - **Live values** `weather.patches.amount`, `.size`, `.speed` (1 = the records) scale every kind before the rates are worked out (`PatchScale`), so
   larger patches are fewer and it rains as often. Another value draws other patches: the sky jumps while a slider moves.
 - **Parked patches** (`Override::Park`, `WeatherState::park`, `unpark`): a kind's patch, standing over a place from one time to another, with the time
-  it takes to come and go; it gives way to a forced climate. Kept in saves (`sf/weather` v3). Shown only while weather travels. No script or console
-  command calls it yet; the weather lab's panel does.
+  it takes to come and go; it gives way to a forced climate. Kept in saves (`sf/weather` v3). Shown only while weather travels. Asked for by message
+  (`WeatherRequest`, `sf_weather_bevy/src/request.rs`): a rule file's line, `effects: [Weather(kind: "<patch record>", radius_m: 1500, minutes: 240,
+  grow_minutes: 30)]` and `WeatherEnds("<patch record>")`, over the player; the console's `weather.park <record> [hours] [radius_m]` and
+  `weather.let_go <record>`; the weather lab's panel. An unknown kind is refused with the names there are.
 
 ## The weather map
 

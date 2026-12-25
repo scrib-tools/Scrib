@@ -60,6 +60,7 @@ pub use sf_weather;
 mod fx;
 mod landing;
 mod lightning;
+mod request;
 mod surface;
 #[cfg(test)]
 mod tests;
@@ -199,6 +200,7 @@ impl Default for WeatherLookScale {
     }
 }
 
+pub use request::WeatherRequest;
 pub use surface::{ProbeRequest, ProbeStatus, SurfaceDebug, SurfaceProbe, WorldSurface, dump as surface_dump, set as surface_set};
 pub use fx::{
     CUE_STEP, WeatherSound, assign_slots, precip_brightness, precip_slot, PrecipWind, capped_slot,
@@ -360,6 +362,7 @@ impl Plugin for WeatherPlugin {
             .init_resource::<lightning::LightningDue>()
             .init_resource::<lightning::BoltPool>()
             .add_message::<CallLightning>()
+            .add_message::<WeatherRequest>()
             .init_resource::<PrecipWind>()
             .init_resource::<WorldSurface>()
             .init_resource::<SurfaceDebug>()
@@ -373,7 +376,7 @@ impl Plugin for WeatherPlugin {
                     .before(SkySystems::Apply),
             )
             .configure_sets(Update, LightningSystems.after(WeatherSystems::Evaluate).run_if(lightning::lightning_waits))
-            .add_systems(Update, (valley_switch, moving_switch, evaluate, update_map, surface::advance).chain().in_set(WeatherSystems::Evaluate))
+            .add_systems(Update, (valley_switch, moving_switch, request::carry_out.run_if(on_message::<WeatherRequest>), evaluate, update_map, surface::advance).chain().in_set(WeatherSystems::Evaluate))
             .add_systems(
                 Update,
                 (
@@ -393,6 +396,7 @@ impl Plugin for WeatherPlugin {
         let _read_where_used = app.add_tunable(&PRECIP_LANDING);
         app.add_systems(bevy_app::Last, surface::probe_to_console);
         surface::register_console(app);
+        request::register_console(app);
         let _bound = app.add_tunable(&HAZE_SCALE).bind_resource(|s: &mut WeatherLookScale, v| s.haze = v);
         let _bound = app.add_tunable(&FOG_SCALE).bind_resource(|s: &mut WeatherLookScale, v| s.fog = v);
         let _bound = app.add_tunable(&FOG_PRECIP_LOCAL).bind_resource(|s: &mut WeatherLookScale, v| s.precip_local = v);

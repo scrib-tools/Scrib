@@ -18,8 +18,8 @@ use sf_scenekit_bevy::sf_scenekit::KitValue;
 use sf_sky_bevy::GameClock;
 use sf_sky_bevy::sf_ids::clock::MS_PER_HOUR;
 use sf_weather_bevy::sf_weather::chart::plain_name;
-use sf_weather_bevy::sf_weather::{ClimateDrawing, ClimateIx, ParkedPatch, WeatherBook};
-use sf_weather_bevy::{WeatherRecords, WorldWeather, WorldWeatherMap};
+use sf_weather_bevy::sf_weather::{ClimateDrawing, ClimateIx, WeatherBook};
+use sf_weather_bevy::{WeatherRecords, WeatherRequest, WorldWeather, WorldWeatherMap};
 use sf_world::WorldspaceId;
 
 use super::ai_lab::{day_ms, skip};
@@ -95,10 +95,11 @@ fn go_to_next(world: &mut World, i: usize) -> String {
 
 fn park(world: &mut World, i: usize) -> String {
     let Some((row, name)) = kinds(world).into_iter().nth(i) else { return "nothing travels: switch it on first".to_owned() };
-    let Some((at, now)) = here(world) else { return "no clock or no camera yet".to_owned() };
+    if here(world).is_none() {
+        return "no clock or no camera yet".to_owned();
+    }
     let kind = world.resource::<WeatherRecords>().0.climate_id(row).clone();
-    let patch = ParkedPatch { kind, at: at.to_array(), radius_m: PARK_RADIUS_M, start: now, until: now + PARK_HOURS, grow_hours: PARK_GROW_HOURS };
-    world.resource_mut::<WorldWeather>().0.park(patch);
+    world.write_message(WeatherRequest::Park { kind, at: None, radius_m: PARK_RADIUS_M, hours: PARK_HOURS, grow_hours: PARK_GROW_HOURS });
     format!("{name} comes over this place and stays {PARK_HOURS:.0} hours")
 }
 

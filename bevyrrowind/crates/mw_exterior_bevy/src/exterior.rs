@@ -693,7 +693,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
             app.insert_resource(sf_weather_bevy::WorldWeatherMap::new(raster).with_worldspace(covered))
                 .insert_resource(sf_weathermap_bevy::WeatherMapHost { places: towns, name: mw_environment_bevy::weather::name_for_people })
                 .add_plugins(sf_weathermap_bevy::WeatherMapPlugin)
-                .add_systems(Update, weather_site.before(WeatherSystems::Evaluate));
+                .add_message::<mw_rpg_bevy::dialogue::checks::WorldEffect>()
+                .add_systems(Update, (weather_site, crate::weather_effects::ask_weather).before(WeatherSystems::Evaluate));
         }
         // WA-10 item 3: no drops under the water (`precip_water`).
         app.add_systems(Update, precip_water.after(WeatherSystems::Apply).before(sf_weather_bevy::sf_precip_bevy::PrecipSystems));

@@ -735,6 +735,40 @@ fn the_moving_weather_follows_its_tunable_at_the_camera() {
     app.update();
     assert_eq!(Arc::as_ptr(&app.world().resource::<WeatherRecords>().0), still, "nothing is resolved again while nothing changes");
 
+    // Asked for, one stands over the camera whatever drifts by, and goes when it is let go; an unknown kind is refused.
+    let row = |app: &App| app.world().resource::<WeatherRecords>().0.patch_rows().next().unwrap();
+    let covers = |app: &App| {
+        let w = app.world();
+        let (book, state) = (&w.resource::<WeatherRecords>().0, &w.resource::<WorldWeather>().0);
+        let map = w.resource::<WorldWeatherMap>();
+        let site = map.under_patches(book, state, &w.resource::<WeatherSite>().climates, w.resource::<GameClock>().now.hours());
+        site.iter().filter(|(c, _)| *c == row(app)).map(|(_, share)| *share).sum::<f32>()
+    };
+    let dry = (0..4000).map(f64::from).map(|h| e.mid + h).find(|h| {
+        set_hours(&mut app, *h);
+        app.update();
+        let first = covers(&app) == 0.0;
+        set_hours(&mut app, h + 3.5);
+        app.update();
+        first && covers(&app) == 0.0
+    });
+    let dry = dry.expect("three dry hours");
+    set_hours(&mut app, dry);
+    assert!(console(&mut app, "weather.park hail").unwrap_err().contains("shower"), "the kinds there are");
+    console(&mut app, "weather.park shower 10").unwrap();
+    app.update();
+    set_hours(&mut app, dry + 2.0);
+    app.update();
+    assert!(covers(&app) > 0.99, "it stands over the camera: {}", covers(&app));
+    console(&mut app, "weather.let_go shower").unwrap();
+    app.update();
+    set_hours(&mut app, dry + 3.5);
+    app.update();
+    assert_eq!(covers(&app), 0.0, "it went");
+    app.world_mut().resource_mut::<WorldWeather>().0.overrides.clear();
+    set_hours(&mut app, e.mid);
+    app.update();
+
     turn(&mut app, "false");
     assert!(!on(&app));
     assert_eq!(app.world().resource::<CurrentWeather>().frame, classic, "off is the classic weather again");

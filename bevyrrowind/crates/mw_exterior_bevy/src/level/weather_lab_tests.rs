@@ -8,7 +8,7 @@ use sf_scenekit_bevy::sf_scenekit::{Kit, KitValue};
 use sf_scenekit_bevy::{ActiveKit, KitActions, KitToast, press};
 use sf_sky_bevy::{GameClock, SkyConfig};
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
-use sf_weather_bevy::sf_weather::row;
+use sf_weather_bevy::sf_weather::{Override, row};
 use sf_weather_bevy::{CurrentWeather, WeatherPlugin, WeatherRecords, WeatherSite, WorldWeather, WorldWeatherMap};
 use sf_world::WorldspaceId;
 
@@ -91,6 +91,7 @@ fn every_travelling_weather_comes_over_the_start_camera() {
     // Each can be asked to stand here: it comes, and is still over the camera hours later.
     for (i, (kind, name)) in kinds.iter().enumerate() {
         let said = press(app.world_mut(), "park", Some(KitValue::Index(i))).expect("the pick goes through");
+        app.update();
         app.world_mut().resource_mut::<GameClock>().skip(3 * super::MS_PER_HOUR);
         app.update();
         let w = app.world();
@@ -105,6 +106,32 @@ fn every_travelling_weather_comes_over_the_start_camera() {
     }
     assert!(super::kinds(app.world()).is_empty() && super::now_text(app.world()).is_none(), "off: nothing travels");
     assert!(press(app.world_mut(), "next", Some(KitValue::Index(0))).map_or(true, |said| said.contains("switch it on")));
+}
+
+/// A talk's answer brings the weather its rule file names over the player, and another lets it go.
+#[test]
+fn an_answer_in_a_talk_brings_weather() {
+    use mw_rpg_bevy::dialogue::checks::WorldEffect;
+    use sf_rpg::rules::DialogueEffect;
+    let mut app = lab();
+    app.add_message::<WorldEffect>().add_systems(Update, crate::weather_effects::ask_weather.before(sf_weather_bevy::WeatherSystems::Evaluate));
+    let kinds = super::kinds(app.world());
+    let kind = app.world().resource::<WeatherRecords>().0.climate_id(kinds[0].0).clone();
+    let standing = |app: &App| {
+        let now = super::here(app.world()).unwrap().1;
+        let parked = |o: &Override| matches!(o, Override::Park(p) if p.kind == kind && p.start <= now && now < p.until);
+        app.world().resource::<WorldWeather>().0.overrides.iter().filter(|o| parked(o)).count()
+    };
+    app.world_mut().write_message(WorldEffect(DialogueEffect::Weather { kind: kind.clone(), radius_m: 1500, minutes: 180, grow_minutes: 30 }));
+    app.update();
+    app.world_mut().resource_mut::<GameClock>().skip(super::MS_PER_HOUR);
+    app.update();
+    assert_eq!(standing(&app), 1);
+    app.world_mut().write_message(WorldEffect(DialogueEffect::WeatherEnds(kind.clone())));
+    app.update();
+    app.world_mut().resource_mut::<GameClock>().skip(super::MS_PER_HOUR);
+    app.update();
+    assert_eq!(standing(&app), 0, "it went before its three hours were over");
 }
 
 /// Morrowind's own regions have none of the levels' climates.
