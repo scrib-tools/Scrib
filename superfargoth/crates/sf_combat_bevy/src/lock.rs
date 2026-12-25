@@ -116,6 +116,7 @@ impl<G> Default for SfLockOnPlugin<G> {
 
 impl<G: GroundProbe + Resource> Plugin for SfLockOnPlugin<G> {
     fn build(&self, app: &mut App) {
+        crate::tuning::add(app);
         app.init_resource::<LockConfig>()
             .configure_sets(FixedUpdate, CombatSystems::Lock.after(ActionSystems::Command).before(ActionSystems::Step))
             .add_systems(RunFixedMainLoop, gather.in_set(ActionSystems::Gather))

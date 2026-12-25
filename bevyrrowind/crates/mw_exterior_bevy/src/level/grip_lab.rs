@@ -16,7 +16,7 @@
 
 use bevy::prelude::*;
 use mw_game_core::player::PlayerBody;
-use mw_walkers_bevy::errand::{ErrandDone, ErrandTarget, StartErrand};
+use sf_people_bevy::errand::{ErrandDone, ErrandTarget, StartErrand};
 use mw_walkers_bevy::walkers::Walker;
 use sf_interaction_bevy::{ObjectUseChanged, ObjectUseData};
 use sf_physics_bevy::ItemBase;

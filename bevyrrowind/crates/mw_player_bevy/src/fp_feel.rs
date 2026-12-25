@@ -10,7 +10,7 @@ use bevy_math::{Quat, Vec3};
 use bevy_time::prelude::*;
 use bevy_transform::prelude::*;
 use mw_game_core::player::PlayerBody;
-use mw_walkers_bevy::held_host::HeldHost;
+use sf_people_bevy::held_host::HeldHost;
 use sf_action::{EventKind, Owner, Tick};
 use sf_action_bevy::{ActionCharacter, ActionRules, ActionSystems};
 use sf_anim_bevy::{AnimSystems, Animator, world_paused};
