@@ -328,13 +328,13 @@ pub fn add(app: &mut App) {
             warn!("bindings: {}: {}", issue.action, issue.message);
         }
     }
-    if let Some(mut registry) = world.get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&mw_boot_bevy::ui_screens::screens());
-        if let Some((dir, profile)) = profile
-            && !world.contains_resource::<UiProfile>()
-        {
-            world.insert_resource(UiProfile { profile, dir: Some(dir), dirty: false, last_error: None });
-        }
+    mw_boot_bevy::ui_screens::add(app);
+    let world = app.world_mut();
+    if let Some((dir, profile)) = profile
+        && world.contains_resource::<UiRegistryRes>()
+        && !world.contains_resource::<UiProfile>()
+    {
+        world.insert_resource(UiProfile { profile, dir: Some(dir), dirty: false, last_error: None });
     }
     add_use(app);
     app.add_systems(Update, (free_camera_keys, toggle_keybinds));

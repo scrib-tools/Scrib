@@ -175,4 +175,4 @@ fn draw_names(mut gizmos: Gizmos, cameras: Query<(&Camera, &GlobalTransform), Wi
 
 #[cfg(test)]
 #[path = "effects_tests.rs"]
-mod tests;
+pub(super) mod tests;

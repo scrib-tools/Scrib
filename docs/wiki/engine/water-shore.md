@@ -59,8 +59,8 @@ ground is under sea level, else dry. `RimTargets` stores per cell the held level
 in the square's local frame and the kind (0 dry wall, 1 sea, 2 held water), plus the river's width at the rim and the
 highest held level; `sea_share` gives `S` on the grid: 1 at the sea rim, 0 at the river rim, `smoothstep(0, reach,
 d_river) * (1 - smoothstep(0, reach, d_sea))` from wet-at-rest distances, `reach` = `shore.join.reach_widths` x river
-width. `level/shore.rs` builds them from the bed at load (`from_bed`: kind 1 under the still sea) and rebuilds them with
-the network when `WaterNetworks` reports it rested. The solver uploads them to a `cells`² `rgba32float` texture bound
+width. The host (`sf_shore_host_bevy/src/lib.rs`) builds them from the bed at load (`from_bed`: kind 1 under the still sea) and rebuilds them with
+the network when the game says it rested (`RiversRest`; Morrowind's from `WaterNetworks`, `mw_exterior_bevy/src/level/shore.rs`). The solver uploads them to a `cells`² `rgba32float` texture bound
 by `continuity` at binding 13, and `WaterParams` (96 B) carries `riverRim`: kind 1 runs the unchanged swell relaxation
 (sea-level gate), kind 2 relaxes toward `max(seaLevel + level - bed, 0)` and the local current over `riverRim` with
 `f = 1 - exp(-dt * 14 q²)` and no gate, kind 0 forces nothing. `ShoreRim(Arc<RimTargets>)` reaches the render world
