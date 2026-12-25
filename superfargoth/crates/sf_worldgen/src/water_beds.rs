@@ -46,6 +46,7 @@ macro_rules! values {
         /// Every value with its unit, range and source.
         #[must_use]
         pub fn declared() -> Vec<Declared> {
+            // content: code (the names of the `bed.*` values)
             vec![$(Declared { name: concat!("bed.", stringify!($name)), v: $v, unit: $unit, min: $min, max: $max, source: $src.into(), help: $help },)*]
         }
 
@@ -60,6 +61,7 @@ macro_rules! values {
                     crate::recipe::check_range(name, p.v, p.min, p.max)?;
                     Ok(p.v)
                 };
+                // content: code (the names of the `bed.*` values)
                 Ok(Self { $($name: get(concat!("bed.", stringify!($name)))?,)* })
             }
         }
