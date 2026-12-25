@@ -98,7 +98,7 @@ impl ContentSources {
         let sources = |(id, spell): &(RecordId, SpellData)| {
             compile(id, spell, &magic.words, effects, limits).unwrap_or_else(|e| {
                 warn!("magic: made in play: {e}");
-                vec![SourceDef::new(id.as_str(), SourceClass::Cast, Vec::new())]
+                vec![SourceDef::new(id.as_str(), SourceClass::Cast, <_>::default())]
             })
         };
         self.made_of_words.iter().flat_map(sources).collect()

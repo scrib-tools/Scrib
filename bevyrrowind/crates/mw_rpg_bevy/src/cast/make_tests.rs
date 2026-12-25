@@ -22,7 +22,7 @@ fn app() -> App {
     app.insert_resource(crate::dialogue::Rpg::new(db.clone()).unwrap());
     crate::inventory::add(&mut app, Some(db.clone()));
     crate::stats::add(&mut app, Some(db));
-    app.insert_resource(sf_ui_bevy::UiRegistryRes(mw_boot_bevy::ui_screens::screens()));
+    app.insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()));
     app.finish();
     // The game's switches, without the tunables behind them.
     app.insert_resource(WordsEnabled(true));
