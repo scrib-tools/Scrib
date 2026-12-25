@@ -18,7 +18,7 @@ A bake took 75 to 140 s on 4 cloud cores; the first run also builds the tools. B
   `worldgen-landuse.md`, `worldgen-ground.md`. One more hamlet is five lines in `recipes/worlds/<name>/sites.toml`.
 - **Bridges** (WG-BR1, `worldgen-bridges.md`; page `docs/reviews/sheet-bridges-2026-12-25.html`, waits for the owner: planks, stone or by road;
   railings everywhere?). Built is what every answer needs, as planks on posts; kinds are rows in `bridges.toml`. Skerry Sound: 6 bridges of 7 to 14 m, all
-  clear of the water, steepest slope 0.34. Ashmother Isle: 9 of 7 to 24 m, all clear, 0.28.
+  clear of the water, steepest slope 0.34. Ashmother Isle: 9 of 7 to 24 m, all clear, 0.28. Redstep Tableland: 4 of 7 to 12 m, all clear, 0.28.
 - BG-581 fixed.
 
 ## Known, not done
