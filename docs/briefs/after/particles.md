@@ -5,6 +5,8 @@
 - New flames and smoke: "New flames and smoke in place of the old". Look whether torch, fire and chimney look better than the old ones.
 - The old flames on the graphics card: the `mw.particles.gpu` switch. Look for no difference.
 
+**In `claude/after` at 3c1ccbb7a** (25th, 10:27): `cargo check --workspace --all-targets` clean there. Next for this lane: `claude/after-splashes`, whose handoff holds a draft of the wading legs.
+
 State (2026-12-25): **row 1 built, off** (`mw.particles.gpu`). **Row 2 half**: soft edges and lamp light in the engine, smoke, **a torch and a campfire as files**,
 and **a record that puts them in place of the models' own** (`mw.particles.stand_ins`, off).
 **Row 3 built, off** (`weather.precip.landing`): splashes, drops on water, drips, a storm's mist. **Row 4**: rain on `level-fire`.
