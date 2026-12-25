@@ -131,7 +131,49 @@ pub struct Bridge {
 pub struct BridgesFile {
     format: u32,
     pub abutment_m: f64,
+    /// Of two decks that lie in each other only one is built when the ends of the other are this near to its ends on both
+    /// banks: a walker takes that one. 0: both are built, always.
+    #[serde(default)]
+    pub share_m: f64,
     pub kind: Vec<Kind>,
+}
+
+/// Where a deck lies and on which road, to compare it with the others.
+struct Footprint {
+    class: RoadClass,
+    half_m: f64,
+    length_m: f64,
+    /// The middle of the deck, end to end.
+    line: Vec<[f64; 2]>,
+}
+
+impl Footprint {
+    fn new(seg: &Segment, kind: &Kind, line: &Centreline, from: f64, to: f64) -> Self {
+        let n = ((to - from) / STEP_M).ceil().max(1.0) as usize;
+        let line = (0..=n).map(|i| on(line, from + (to - from) * i as f64 / n as f64).0).collect();
+        Self { class: seg.class, half_m: 0.5 * seg.width_m + kind.margin_m, length_m: to - from, line }
+    }
+
+    fn overlaps(&self, other: &Self) -> bool {
+        let near = self.half_m + other.half_m;
+        self.line.iter().any(|a| other.line.iter().any(|b| apart(*a, *b) < near))
+    }
+
+    /// Whether each end lies within `m` of the other deck's end on the same bank.
+    fn ends_near(&self, other: &Self, m: f64) -> bool {
+        let ends = |f: &Self| [f.line[0], f.line[f.line.len() - 1]];
+        let ([a, b], [c, d]) = (ends(self), ends(other));
+        apart(a, c).max(apart(b, d)).min(apart(a, d).max(apart(b, c))) <= m
+    }
+
+    /// The one to build of two: the greater road, then the wider deck, then the shorter one.
+    fn before(&self, other: &Self) -> std::cmp::Ordering {
+        self.class.cmp(&other.class).then(other.half_m.total_cmp(&self.half_m)).then(self.length_m.total_cmp(&other.length_m))
+    }
+}
+
+fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
 /// A crossing's deck on its road: from where to where, over how much water, how high the water stands.
@@ -158,8 +200,8 @@ impl BridgesFile {
     /// A file that does not read, another format, a row without a sound size or colour.
     pub fn parse_toml(text: &str) -> Result<Self> {
         let f: Self = toml::from_str(text).map_err(|e| Error::Invalid(format!("{FILE}: {e}")))?;
-        if f.format != FORMAT || !(f.abutment_m.is_finite() && f.abutment_m > 0.0) {
-            return Err(Error::Invalid(format!("{FILE}: format {FORMAT} and an abutment_m over 0 expected")));
+        if f.format != FORMAT || !(f.abutment_m.is_finite() && f.abutment_m > 0.0 && f.share_m.is_finite() && f.share_m >= 0.0) {
+            return Err(Error::Invalid(format!("{FILE}: format {FORMAT}, an abutment_m over 0 and a share_m of 0 or more expected")));
         }
         f.kind.iter().try_for_each(Kind::check)?;
         Ok(f)
@@ -168,8 +210,11 @@ impl BridgesFile {
     /// The bridges of `roads` over `water`, standing on `ground` (guide frame). The deck crossings of `roads` become the
     /// stretches the bridges cover, so a ribbon made afterwards ends where a deck begins; one without water under it is
     /// dropped, and the road lies on the ground there. A crossing no kind fits stays as it is.
+    /// Of two decks in each other the lesser road's is left out where [`Self::share_m`] allows it; that road then stops at
+    /// the banks.
     pub fn build(&self, roads: &mut RoadNetwork, water: &GuideWater, ground: &dyn Fn(f64, f64) -> f64) -> Vec<Bridge> {
         let mut out = Vec::new();
+        let mut prints = Vec::new();
         for seg in &mut roads.segments {
             // The ribbon's own line: the deck lies where the road would.
             let Some(line) = Centreline::new(&seg.points, crate::roads::RibbonParams::default().spacing_m) else { continue };
@@ -191,12 +236,25 @@ impl BridgesFile {
                 };
                 let (bridge, from, to) = self.deck(format!("{}#{k}", seg.id), kind, seg, &line, &reach, ground);
                 covered = to;
+                prints.push(Footprint::new(seg, &self.kind[kind], &line, from, to));
                 kept.push(Crossing { kind: c.kind, points: vec![on(&line, from).0, on(&line, to).0] });
                 out.push(bridge);
             }
             seg.crossings = kept;
         }
-        out
+        self.one_of_two(out, &prints)
+    }
+
+    /// `all` without the decks another one serves for; `prints` are theirs, in the same order.
+    fn one_of_two(&self, all: Vec<Bridge>, prints: &[Footprint]) -> Vec<Bridge> {
+        let mut order: Vec<usize> = (0..all.len()).collect();
+        order.sort_by(|&a, &b| prints[a].before(&prints[b]).then(a.cmp(&b)));
+        let mut built = vec![false; all.len()];
+        for i in order {
+            let p = &prints[i];
+            built[i] = !(0..all.len()).any(|j| built[j] && p.ends_near(&prints[j], self.share_m) && p.overlaps(&prints[j]));
+        }
+        all.into_iter().zip(built).filter_map(|(b, built)| built.then_some(b)).collect()
     }
 
     /// The deck over `reach`, reaching onto its banks until it is flat enough.
