@@ -1,6 +1,6 @@
 # Ships: hulls that float, sail and carry people
 
-Status 2026-12-25: spec; slice 1 (`ship-float`) in work, the rest not built. Research of 2026-11-25:
+Status 2026-12-25: slice 1 (`ship-float`) built, the rest not. Research of 2026-11-25:
 `docs/research/gameplay-2026-11-25/ships.md` (reuse it). Decks and based movement: [interaction-vehicles.md](interaction-vehicles.md).
 Floating: [buoyancy.md](buoyancy.md). Dry rooms: [water-volumes.md](water-volumes.md).
 
