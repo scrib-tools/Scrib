@@ -16,6 +16,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   at the triggers' moments, kept as an attribute of its stack. Only the sample uses them (`sf_sample/src/meters.rs`); Morrowind's wear and charge do not.
 - **Loot lists** (`sf_rpg/src/loot.rs`, `sf.rpg.loot`; spec rpg.md "Loot lists"): weighted, nested lists with conditions, checked at load, drawn from a
   seed. The sample's chest and dead creatures are filled from them (`sf_sample/src/search.rs`); Morrowind's levelled lists still run on `mw_rpg/src/levelled.rs`.
+- **A bark through a wall** carries `barks.occluded_mul` of `barks.range_m`: the queue asks its host (`BarkHost::muffled`, `superfargoth/crates/sf_rpg/src/barks/mod.rs`). Morrowind sets 1 (no change) until it was heard. The sample's host is `superfargoth/crates/sf_sample/src/shouts.rs`.
 - **Dialogue rules and barks** (`sf_rpg::rules`, `sf_rpg::barks`; spec dialogue-rules.md): a rule DB queried by
   concept (`RuleDb::select`), `DialogueMemory` (once, cooldown, recency, `memory.*`; save `sf/dialogue` v1) and the
   `BarkQueue` (cues in, TTL, urgency order, dedupe, gates, cap + pre-empt, query budget, `BarkLine` out; `run` in

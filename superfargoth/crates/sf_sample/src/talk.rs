@@ -14,6 +14,7 @@ use sf_death_bevy::DeathSystems;
 use sf_interaction_bevy::sf_interaction::TagId;
 use sf_interaction_bevy::{ActivationSystems, InteractionTick, UseApproved};
 use sf_records::{RecordDb, RecordId};
+use sf_rpg::barks::{BarkBudget, BarkHost, BarkLine, BarkQueue};
 use sf_rpg::loot::{LootAsk, LootTables};
 use sf_rpg::options::{OptionEnv, line_set};
 use sf_rpg::recall::{self, FactRef, KnowsKey, RecallEnv, RecallIssue, RecallParams};
@@ -107,6 +108,11 @@ impl Lines {
         }
         Ok(Self { rules, db, by_id })
     }
+
+    /// Whether some rule has the named `concept`.
+    pub(crate) fn answers(&self, concept: &RecordId) -> bool {
+        (0u32..).map(RuleIdx).take(self.rules.len()).any(|idx| matches!(&self.rules.rule(idx).concept, Concept::Named(n) if n == concept))
+    }
 }
 
 /// Whether the sample answers `spec` whoever asks: how far a job is, how many of a creature lie dead, what the player has.
@@ -134,7 +140,7 @@ fn refuse(rule: &Rule, rules: &RuleDb, known: &Known, set: &[FactKey]) -> Option
     if let Some(key) = keys.flatten().find(|k| !answered(*k)) {
         return Some(format!("nothing answers `{}`", rules.table().text(key)));
     }
-    let nobody = |id: &RecordId| !known.people.0.contains_key(id);
+    let nobody = |id: &RecordId| !known.people.0.contains_key(id) && !known.creatures.contains_key(id);
     if let Some(who) = rule.criteria.iter().find_map(|c| if let Test::Is(id) | Test::IsNot(id) = &c.test { Some(id) } else { None }).filter(|id| nobody(id)) {
         return Some(format!("nobody is `{who}`"));
     }
@@ -316,6 +322,21 @@ impl Host<'_, '_> {
             self.remember(&[rule], &ctx);
             self.carry_out(effects);
         }
+    }
+
+    /// One tick of what is shouted (`shouts.rs`): the words of each new line, and whose were cut short.
+    pub(crate) fn shout(&mut self, queue: &mut BarkQueue, scene: &dyn BarkHost, budget: BarkBudget) -> (Vec<(ActorKey, String)>, Vec<ActorKey>) {
+        // A copy: the story has changed only when a line was said.
+        let mut memory = self.story.memory.clone();
+        let says = self.says();
+        let tick = queue.run(says.now, scene, &says, &self.lines.rules, &mut memory, budget);
+        if !tick.fired.is_empty() {
+            let effects = tick.fired.iter().flat_map(|f| self.lines.rules.rule(f.rule).effects.iter().cloned()).collect();
+            self.story.memory = memory;
+            self.carry_out(effects);
+        }
+        let words = |line: &BarkLine| Some((line.speaker, self.lines.by_id.get(&line.line.response)?.1.clone()));
+        (tick.lines.iter().filter_map(words).collect(), tick.cut)
     }
 
     fn remember(&mut self, fired: &[RuleIdx], ctx: &QueryCtx) {

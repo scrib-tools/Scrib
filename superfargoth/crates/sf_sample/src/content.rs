@@ -99,6 +99,7 @@ impl ContentAdapter for Kinds {
         sf_tunables_bevy::presets::register_kinds(db).expect("no other adapter registers the tunable kinds");
         sf_interaction_bevy::sf_interaction::data::register_kinds(db).expect("no other adapter registers the interaction kinds");
         sf_ai::memory::FactKinds::register(db).expect("no other adapter registers the kinds of deed");
+        db.register_serde::<sf_ai::CalloutDef>(sf_ai::CALLOUT_KIND).expect("no other adapter registers the call-outs");
         db.register_serde::<Item>(ITEM_KIND).expect("no other adapter registers the item kind");
         db.register_serde::<Person>(PERSON_KIND).expect("no other adapter registers the person kind");
         db.register_serde::<Body>(BODY_KIND).expect("no other adapter registers the body kind");

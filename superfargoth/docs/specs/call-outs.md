@@ -1,6 +1,6 @@
 # What people and foes shout in a fight and on a search
 
-Status 2026-12-25: slice 1 built, headless; slices 2 to 4 open. Switch `ai.callouts.enabled` (off). Who said it, which words and how many at once is there already:
+Status 2026-12-25: slices 1 to 3 built, headless, seen by nobody yet; slice 4 (Morrowind) open. Switch `ai.callouts.enabled` (off; on in the sample). Who said it, which words and how many at once is there already:
 [dialogue-rules.md](dialogue-rules.md) "Barks". This spec adds **when**.
 
 ## Goal
@@ -61,8 +61,11 @@ sends `BarkCue`s, chance from actor, record and tick, never a global die. Presen
 
 ## Slices
 1. The record, the rule, the system, the switch; headless.
-2. The wall in the queue, with its tunable.
-3. The sample runs the queue and shows the words over the head (a small engine part in `sf_ui_bevy`); two brutes in a yard with a wall, level `callouts`.
+2. **Built.** The wall in the queue: `BarkHost::muffled`, `barks.occluded_mul` (0.5; Morrowind's base mod says 1 until it was heard). `BarkSettings` and `bind_barks` are every game's (`sf_ui_screens::talk_host`).
+3. **Built.** Words over a head: `sf_ui_bevy::over_heads` (`WordsOverHead`, styled as `#sf-words-over-head`, no clock of its own; the nodes are made in `Update`, else the sheet meets a node
+   it has not read). The sample's host `sf_sample/src/shouts.rs` stamps each cue with its own tick, hears from head to head, shows a line as long as one reads it (`LinePacing`) and forgets all on a load.
+   `records/callouts.ron`: option B, `Suspects` and `FoeDown` at `chance: 0.0`. A record that no rule answers stops the start. `barks.speaker_gap_s` is 2 there: a search lasts a few seconds, and at 4 the one who
+   lost you could not say it found you. Another body of the same one (a load) starts a new watch. Level `callouts`.
 4. Morrowind: a file that gives `Hurt` its `bark.hit` and `Finds` its `bark.attack` with the voices it has; the queue's wall. For the rest it has no voice (see the page).
 
 ## Not in it

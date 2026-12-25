@@ -246,3 +246,23 @@ net-mod-extra = the host does not have { $name }
 net-mod-version = the host has { $name } { $host }, you have { $guest }
 net-mod-files = the files of { $name } differ
 net-mod-order = they load in another order
+
+# What foes shout (records/callouts.ron).
+brute-attack = There you are!
+brute-flee = Enough! I am going!
+brute-suspects = Who is there?
+brute-lost = Where did you go?
+brute-found = Found you!
+brute-gave-up = Gone, then.
+brute-hurt = That hurt badly!
+brute-friend-down = You killed them!
+brute-foe-down = That was that.
+flinger-attack = You! Stop!
+flinger-flee = No more!
+flinger-suspects = Is someone there?
+flinger-lost = I cannot see you.
+flinger-found = I see you again!
+flinger-gave-up = Nobody there.
+flinger-hurt = I am bleeding!
+flinger-friend-down = They are dead!
+flinger-foe-down = Got you.

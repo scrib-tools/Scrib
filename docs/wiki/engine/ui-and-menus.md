@@ -232,6 +232,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   parts, else the focused list, else the first. Screens that move their content themselves (item grids, map) read the event in
   `sf_ui_screens/src/stick_scroll.rs`. The cursor in menus follows the device in use: `sf_player_bevy/src/pause.rs` `MenuCursor`.
 
+- **Words over a head** (`superfargoth/crates/sf_ui_bevy/src/over_heads.rs`): `WordsOverHead` on a body keeps one text node over it (`#sf-words-over-head`), through the camera a game names (`WordsOverHeadPlugin`); who sets it takes it away. The sample's shouts use it.
+
 ## Bevy features used
 `bevy_ui`, `bevy_enhanced_input` (contexts), `bevy_flair` (CSS), `bevy_text`, `DirectionalNavigationPlugin`
 (gamepad focus, `sf_ui_bevy/src/lib.rs:211`), `Time<Virtual>` pause.

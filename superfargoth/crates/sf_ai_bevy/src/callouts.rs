@@ -123,6 +123,7 @@ pub fn call_out(
     book: Res<AiHostilities>,
     speakers: Speakers,
     names: Query<(Option<&Perceivable>, Option<&AiActor>)>,
+    came: Query<&AiActor, Added<AiActor>>,
     mut hurts: MessageReader<AiDamaged>,
     mut deaths: MessageReader<CombatantDied>,
     cues: MessageWriter<BarkCue>,
@@ -136,6 +137,10 @@ pub fn call_out(
     let speaks = |c: Option<&Combatant>, meter: &AiAwareness, flight: Option<&AiFlight>| {
         health(c).is_none_or(|h| h > 0.0) && !meter.0.asleep() && flight.is_none_or(|f| f.over)
     };
+    // Another body of the same one, as after a load, gave up nothing.
+    for actor in &came {
+        watches.remove(&actor.0);
+    }
     let who_is = |e: Entity| names.get(e).ok().and_then(|(p, a)| source_target(p, a));
 
     for death in deaths.read() {
