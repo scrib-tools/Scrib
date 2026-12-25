@@ -70,6 +70,7 @@ use sf_records::RecordId;
 use sf_rpg::{Holder, PlayerId, StackId};
 use sf_stats_bevy::{StatTick, Stats};
 use sf_stats_bevy::sf_stats::StatOwner;
+use sf_tunables_bevy::rest::when;
 use sf_ui_screens::{InventoryEvent, InventoryIntent, InventoryOutcome, InventoryScreen, ScreenSystems};
 use mw_actors_bevy::held::EquippedHeld;
 use mw_game_core::player::PlayerAvatar;
@@ -150,7 +151,7 @@ pub fn add(app: &mut App) {
         .add_message::<EffectCommand>()
         .add_systems(
             Update,
-            (request_item_use, apply_item_use, show_fizzle_message, crate::item_drop::request_item_drop, crate::item_drop::apply_item_drops, hold_equipped)
+            (request_item_use, apply_item_use, show_fizzle_message, crate::item_drop::request_item_drop, crate::item_drop::apply_item_drops.run_if(when(crate::item_drop::drops_due)), hold_equipped)
                 .chain()
                 // The same frame as the input, before the screen draws.
                 .after(ScreenSystems::Input)

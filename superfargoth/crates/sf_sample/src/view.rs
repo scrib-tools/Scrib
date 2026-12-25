@@ -14,7 +14,7 @@ use sf_world::WorldspaceId;
 use sf_world_bevy::{ActiveWorldspace, RevealGatePlugin, WorldspaceRegistry};
 
 use crate::people::Standing;
-use crate::{ActiveLevel, Blade, BodiesPlugin, Dressed, Creature, Feel, Figure, HudPlugin, LampPlugin, Look, Player, Shines};
+use crate::{ActiveLevel, Blade, BodiesPlugin, Creature, Dressed, Feel, Figure, HudPlugin, LampPlugin, Look, Other, Player, Shines};
 
 /// The hour of a level that names none.
 const DEFAULT_HOUR: f64 = 12.0; // tunables: const (a level's own `hour` replaces it)
@@ -36,9 +36,7 @@ impl Plugin for ViewPlugin {
         app.add_plugins((BodiesPlugin, HudPlugin, LampPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
             .add_systems(PostStartup, sky_camera)
             .add_systems(Update, sky_lights)
-            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), draw_items, light_held.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Changed<Shines>>)), draw_people, draw_creatures, draw_blades).in_set(Drawn));
-        #[cfg(feature = "net")]
-        app.add_systems(Update, draw_others);
+            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), draw_items, light_held.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Changed<Shines>>)), draw_people, draw_others, draw_creatures, draw_blades).in_set(Drawn));
         if app.world().contains_resource::<sf_water_host_bevy::Water>() {
             sf_water_host_bevy::add_drawn::<PlayerCamera>(app);
             // The surf is worked out on the graphics card, so it is here and not beside the sea.
@@ -146,10 +144,9 @@ fn draw_blades(mut commands: Commands, blades: Query<(Entity, &Blade), Added<Bla
 }
 
 /// The others in the game, each in a colour of their own.
-#[cfg(feature = "net")]
-fn draw_others(mut commands: Commands, feel: Res<Feel>, others: Query<(Entity, &sf_net_bevy::Person), Added<sf_net_bevy::Person>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    for (entity, person) in &others {
-        let look = grey(&mut materials, crate::net::color(person.player));
+fn draw_others(mut commands: Commands, feel: Res<Feel>, others: Query<(Entity, &Other), Added<Other>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    for (entity, other) in &others {
+        let look = grey(&mut materials, other.colour);
         figure(&mut commands, entity, (feel.height, feel.radius), look, &mut meshes);
     }
 }
