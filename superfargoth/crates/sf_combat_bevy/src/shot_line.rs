@@ -21,7 +21,7 @@ use sf_coords::WorldPos;
 use crate::Combatant;
 use crate::npc::NpcEngage;
 use crate::npc_shot::Launcher;
-use crate::projectile::{ProjectileTargets, Projectiles};
+use crate::projectile::{FieldsDue, ProjectileTargets, Projectiles};
 
 /// What stands in the way of a shooter's shot at `to`.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,8 +117,8 @@ pub(crate) fn forget(mut commands: Commands, lines: Query<(Entity, Option<&NpcEn
 
 /// The host's bodies are the flights'; asked for the lines alone, they are not kept for a later tick.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn drop_targets(projectiles: Res<Projectiles>, mut others: ResMut<ProjectileTargets>) {
-    if projectiles.0.is_empty() && !(others.extra.is_empty() && others.skip.is_empty()) {
+pub(crate) fn drop_targets(projectiles: Res<Projectiles>, fields: Res<FieldsDue>, mut others: ResMut<ProjectileTargets>) {
+    if projectiles.0.is_empty() && fields.0.is_empty() && !(others.extra.is_empty() && others.skip.is_empty()) {
         *others = ProjectileTargets::default();
     }
 }

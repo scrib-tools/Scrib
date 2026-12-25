@@ -223,7 +223,10 @@ fn legend_of(root: Entity, on_pad: bool, screens: &Screens, labels: &ScreenLabel
         say(live, UiAction::Confirm, &l.select);
         say(true, UiAction::Back, &labels.back);
     } else if let Ok(s) = screens.sheet.get(root) {
-        say(s.focused().is_some_and(|r| !r.key.is_empty()), UiAction::Confirm, &l.select);
+        match s.model.field.as_ref().filter(|_| s.typing()) {
+            Some(field) => say(true, UiAction::Confirm, &field.button),
+            None => say(s.focused().is_some_and(|r| !r.key.is_empty()), UiAction::Confirm, &l.select),
+        }
         say(true, UiAction::Back, &labels.back);
     } else if let Ok(s) = screens.list.get(root) {
         say(s.focused().is_some_and(|r| !r.key.is_empty()), UiAction::Confirm, if s.model.act.is_empty() { &l.select } else { &s.model.act });

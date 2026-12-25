@@ -130,6 +130,13 @@ fn issues(loaded: &LoadedProfile, least: Severity) -> Vec<String> {
 }
 
 impl Content {
+    /// Whether several can play it together: levels, not generated worlds so far.
+    #[cfg(feature = "net")]
+    #[must_use]
+    pub fn can_be_shared(&self) -> bool {
+        self.stage.is_some()
+    }
+
     /// Loads the level `levels/<level>.ron` and the files beside it.
     ///
     /// A `level` that ends in `.ron` is a file anywhere, such as another game's: absolute, or from the folder the program runs

@@ -701,7 +701,7 @@ fn sheet(w: &mut World, long: bool) -> Entity {
         ..SheetRow::default()
     };
     let section = |i, n: usize| SheetSectionView { title: name(long, i, "Few"), rows: (0..n).map(row).collect() };
-    let model = SheetScreenModel { heading: name(long, 0, "Ash"), about: name(long, 1, "Of nowhere"), columns: vec![vec![section(0, 5), section(1, 8)], vec![section(2, 27)]] };
+    let model = SheetScreenModel { heading: name(long, 0, "Ash"), about: name(long, 1, "Of nowhere"), columns: vec![vec![section(0, 5), section(1, 8)], vec![section(2, 27)]], ..SheetScreenModel::default() };
     open(w, "lockpick", SheetScreen::new(model))
 }
 
