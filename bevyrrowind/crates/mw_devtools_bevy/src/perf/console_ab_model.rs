@@ -5,7 +5,8 @@
 //! `sf_diag::sweep` (the sweep); the Bevy side is [`super::console_ab`].
 //!
 //! Rules: a frame of an unfocused window or a camera that moved past the still limits ends the run
-//! with no number ([`Abort`]); values are set for the frame that starts at the time the schedule
+//! with no number ([`Abort`]), unless the camera is free (`diag.ab.moving`: a fight, a walk), then the
+//! result says how far it went; values are set for the frame that starts at the time the schedule
 //! names (the feed is one frame late, the settle covers it).
 
 use std::collections::BTreeMap;
@@ -85,6 +86,8 @@ pub struct Frame {
 pub struct Still {
     pub m: f32,
     pub deg: f32,
+    /// The camera may move (`diag.ab.moving`): never `moved`, the result says how far it went.
+    pub free: bool,
 }
 
 /// Why a run has no number.
@@ -104,7 +107,7 @@ impl Abort {
     /// The one-word result and its reason.
     pub fn text(&self) -> String {
         match self {
-            Self::Moved => "moved: the camera moved during the run; no number (stand still, run again)".to_owned(),
+            Self::Moved => "moved: the camera moved during the run; no number (stand still, or `diag.ab.moving = on` for a fight or a walk; run again)".to_owned(),
             Self::Unfocused => "unfocused: the window lost focus during the run; no number".to_owned(),
             Self::Cancelled => "stopped: cancelled; no number".to_owned(),
             Self::Other(why) => format!("stopped: {why}; no number"),
@@ -154,6 +157,8 @@ pub struct Run {
     gpu_ms: Vec<f64>,
     passes: BTreeMap<String, Vec<f64>>,
     reference: Option<Pose>,
+    /// The farthest the camera went from the reference: metres, degrees.
+    travel: (f32, f32),
 }
 
 fn nan(v: Option<f64>) -> f64 {
@@ -173,6 +178,7 @@ impl Run {
             gpu_ms: Vec::new(),
             passes: BTreeMap::new(),
             reference: None,
+            travel: (0.0, 0.0),
         }
     }
 
@@ -185,6 +191,12 @@ impl Run {
         (self.t, self.plan.total_s())
     }
 
+    /// What a result with a free camera carries: the picture changed on its own during the run.
+    pub fn moving_note(&self) -> Option<String> {
+        let (m, deg) = self.travel;
+        self.still.free.then(|| format!("camera free, went up to {m:.1} m and {deg:.0} deg: the scene changed too, trust only a difference that every pair shows"))
+    }
+
     /// Adds one frame (which ran with the value last asked for).
     pub fn push(&mut self, f: &Frame) -> Step {
         if !f.focused {
@@ -192,9 +204,10 @@ impl Run {
         }
         if let Some(pose) = f.pose {
             let r = *self.reference.get_or_insert(pose);
-            let far = r.translation.distance(pose.translation) > self.still.m;
-            let turned = r.rotation.angle_between(pose.rotation).to_degrees() > self.still.deg;
-            if far || turned {
+            let far = r.translation.distance(pose.translation);
+            let turned = r.rotation.angle_between(pose.rotation).to_degrees();
+            self.travel = (self.travel.0.max(far), self.travel.1.max(turned));
+            if !self.still.free && (far > self.still.m || turned > self.still.deg) {
                 return Step { set: None, done: Some(Outcome::Aborted(Abort::Moved)) };
             }
         }
@@ -362,7 +375,7 @@ impl Measured {
     /// The one ledger line (`docs/ledger/perf.md` format: date | tried | measured | verdict | source).
     pub fn ledger_line(&self, meta: &Meta) -> String {
         let place = meta.place();
-        let verdict = meta.with_power_note(self.verdict());
+        let verdict = meta.with_notes(self.verdict());
         let (tried, measured) = match self {
             Self::Ab { schedule, deltas, passes, gpu_timed, .. } => {
                 let d = |m: Metric| deltas.iter().find(|d| d.metric == m).map_or_else(|| "?".to_owned(), |d| format!("{} ({}..{})", signed(d.median), signed(d.min), signed(d.max)));
@@ -411,6 +424,8 @@ pub struct Meta {
     pub build: &'static str,
     /// `None` when the power source could not be read.
     pub on_battery: Option<bool>,
+    /// [`Run::moving_note`] of a run with a free camera.
+    pub moving: Option<String>,
 }
 
 impl Meta {
@@ -439,9 +454,17 @@ impl Meta {
         )
     }
 
-    /// The verdict, with "on battery: not comparable" when the power source was the battery.
-    pub fn with_power_note(&self, verdict: String) -> String {
-        if self.on_battery == Some(true) { format!("{verdict}; on battery: not comparable") } else { verdict }
+    /// The verdict, with "on battery: not comparable" when the power source was the battery, and the
+    /// note of a free camera.
+    pub fn with_notes(&self, mut verdict: String) -> String {
+        if self.on_battery == Some(true) {
+            verdict.push_str("; on battery: not comparable");
+        }
+        if let Some(moving) = &self.moving {
+            verdict.push_str("; ");
+            verdict.push_str(moving);
+        }
+        verdict
     }
 }
 
