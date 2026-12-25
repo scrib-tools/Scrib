@@ -17,8 +17,7 @@ Kit(
       "With the steps on, do the feet stay put on the ground when somebody stops, and step into place one after the other?",
       "Does the step after the stop look like a person settling, not like a stamp or a limp?",
       "Does your own character still stop as directly as before?",
-      "When somebody sets off, does one foot stay on the ground while the other steps?",
-      "With First and last step from the walk's own clip on, does setting off look more like a real step than with it off?",
+      "When somebody sets off, does one foot stay on the ground while the other takes a real step?",
     ]),
   ],
 )

@@ -175,18 +175,22 @@ impl Default for AiConcernRules {
     }
 }
 
-/// Reads `db`'s concern kinds, feeds and rules into [`AiConcernFeeds`] and [`AiConcernRules`]; a refused row
+/// Reads `db`'s concern kinds, feeds and rules into [`AiConcernFeeds`] and [`AiConcernRules`], and its cover styles into
+/// [`crate::AiCoverStyles`]; a refused row
 /// logs one error line (target `sf_ai`). Returns the number refused. The host applies
 /// [`sf_ai::DEFAULT_CONCERNS`] below its mods first (a db without them loads empty tables: no concerns).
 pub fn load_concern_feeds(world: &mut World, db: &RecordDb) -> usize {
     let (table, mut errors) = ConcernFeeds::from_db(db);
     let (rules, rule_errors) = ConcernRules::from_db(db, &table);
     errors.extend(rule_errors);
+    let (styles, style_errors) = sf_ai::CoverStyles::from_db(db);
+    errors.extend(style_errors);
     for e in &errors {
         log::error!(target: "sf_ai", "{e}");
     }
     world.insert_resource(AiConcernFeeds::new(table));
     world.insert_resource(AiConcernRules(rules));
+    world.insert_resource(crate::cover::AiCoverStyles(styles));
     errors.len()
 }
 
@@ -259,6 +263,7 @@ impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
         crate::on_sight::add(app);
         crate::fighter::add(app);
         crate::chase::add(app);
+        crate::cover::add::<G>(app);
         crate::flight::add(app);
         crate::callouts::add(app);
     }
