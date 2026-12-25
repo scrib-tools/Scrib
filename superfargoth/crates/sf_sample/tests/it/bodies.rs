@@ -13,7 +13,7 @@ pub(super) fn drawn(app: &mut App) {
 
 impl Run {
     /// The level with everyone who has a body dressed.
-    fn dressed(content: Content) -> Self {
+    pub(super) fn dressed(content: Content) -> Self {
         let mut run = Self::built(content, None, false, drawn);
         let begun = std::time::Instant::now();
         while run.worn().is_empty() {

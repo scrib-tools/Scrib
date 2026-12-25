@@ -9,7 +9,10 @@ on in the scene `level-human`. Nobody has seen it. The real model is not convert
   runs before the poses, so `HumanPlugin` runs it once more behind a new figure: the copies are there in the frame it is shown.
 - **Render layers** of the person go to its meshes (`:438`): Bevy hands none to children.
 - **Models:** `HumanLibrary` (`superfargoth/crates/sf_human_bevy/src/library.rs:66`); any name but `made-up` is `<name>.sfhuman` in the host's folder. Missing: a warning, and `made-up`.
-- **The game:** `GameHumanPlugin` (`bevyrrowind/crates/mw_fx_bevy/src/human.rs:25`): look, wardrobe and parts from `framework/human/` through the VFS, a mod's wins, live when saved; models from `target/human/`.
+- **Sliders of a converted model:** `<name>.sliders.ron` beside it (`load_sliders` in the same file), written by `cargo run -p sf_human --release --example human_sliders -- <model>`. They become names one can
+  weigh in `Human::shape` (`height`, `weight`, `age`: `framework/records/human.ron`), and every person passes `Sliders::limit` before the build. Made for another body or broken: a warning, the person
+  stands without them. `made-up` has stand-ins of eight names.
+- **The game:** `GameHumanPlugin` (`bevyrrowind/crates/mw_fx_bevy/src/human.rs:25`): look, wardrobe, joints and parts from `framework/human/` through the VFS, a mod's wins, live when saved; models from `target/human/`.
 - **Clothes:** `Human::worn` names garments of `framework/human/wardrobe.ron`; `parts.ron` beside it says which joints make which part of the body (`superfargoth/crates/sf_human/src/parts.rs`).
   Fitted once per garment (`bind`) and once per person (`wear`), `superfargoth/crates/sf_human/src/fit/`; one made for another body is laid onto the template first (`lay.rs`, no tool calls it yet). A garment's `flattens` names
   kinds that give way under it: hair under a helmet. In the level: `worn`, and kit rows `human.wear.<name>`.

@@ -38,9 +38,11 @@ No source on a shipped game's bridges could be opened in this run: said here, no
    just so, and the ground everywhere; never steeper than `grade_max`. What cannot be both is counted and named, not hidden.
 4. **Pieces**: boards (tilted boxes), post pairs from the deck into the bed, railing on both sides where the fall is `rail_from_m` or
    more. Boxes stay inside a unit look, scaled by the placement.
-5. **Later**: stone arches (a piece with a hole), a game's own models per piece, fords.
+5. **Two decks in each other** (streets that cross on the brook): one is built when the ends of the other are within `share_m` of its ends on
+   both banks; the greater road's, then the wider, then the shorter. The other street stops at the banks. Further apart: both are built, and lie in each other.
+6. **Later**: stone arches (a piece with a hole), a game's own models per piece, fords.
 
 ## Tests
 
 A made-up river across a flat and a sloped road: the deck clears the water, meets both banks, has no step a walker cannot take, posts end in the
-bed; the ribbon ends where the deck begins; a crossing without water gets no deck. On the baked worlds: how many decks, how many too steep.
+bed; the ribbon ends where the deck begins; a crossing without water gets no deck; of two decks in each other one is built. On the baked worlds: how many decks, how many too steep.

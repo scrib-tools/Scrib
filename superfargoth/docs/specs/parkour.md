@@ -1,6 +1,6 @@
 # Parkour moves: slide, long jump, roll, wall run, ledge hang, wall climb
 
-Status: **PK1 to PK3's rules and logic built 2026-12-25, off (`move.freerun.enabled`); nobody has seen them. Design 2026-12-17.** Owner, 2026-12-17: "It would be nice to also have the movements of mirror's edge etc",
+Status: **PK0 to PK3 built 2026-12-25 with clips for slide, roll and wall run, off (`move.freerun.enabled`); nobody has seen them. Design 2026-12-17.** Owner, 2026-12-17: "It would be nice to also have the movements of mirror's edge etc",
 together with the go for [first-person-eye.md](first-person-eye.md). Opens the part of ROADMAP 3.1b named here; beams, swings, haystack
 leaps and climbing on hold grids stay parked. It extends [action.md](action.md) (FreeRun profile, B3 ledge catch and hang, B5 free-run),
 it does not replace it. One simulation: every move works in first and third person, for a remote player, and later for NPCs.
@@ -48,7 +48,7 @@ row `parkour` fixes the keys (none new). The numbers are guesses for him to tune
 | Move | Clips | Missing |
 |---|---|---|
 | Slide | UAL2 `Slide_Start`, `Slide_Loop`, `Slide_Exit` | - |
-| Wall run, jump off it | UAL2 `WallRun_L_Loop`, `WallRun_R_Loop`, `WallRun_Jump_L`, `WallRun_Jump_R` | enter: blend |
+| Wall run, jump off it | UAL2 `WallRun_L_Loop`, `WallRun_R_Loop` (wired: L has the wall on the left, feet about 0.7 m to the side), `WallRun_Jump_L`, `WallRun_Jump_R` (not wired) | enter: blend |
 | Long jump | UAL1 `Jump_Start`, `Jump_Loop`, `Jump_Land` | a running take-off |
 | Roll landing | UAL1 `Roll` (in use) | - |
 | Climb up from a ledge | UAL1 `ClimbLedge`, UAL2 `ClimbUp_1m`, `ClimbUp_2m` | - |
@@ -85,7 +85,7 @@ row `parkour` fixes the keys (none new). The numbers are guesses for him to tune
 
 | ID | Deliverable | Waits for |
 |---|---|---|
-| PK0 | Test level `parkour`: gaps of 2-6 m, long and short walls, slopes, a low beam, lips at 2-4 m; speed and refused moves on the panel | FE1, FE2 seen |
+| PK0 | **Built 2026-12-25** (`level-parkour`: beam, gaps of 3 to 5.5 m, a 4 m drop, a pit beside a wall). Not in it yet: short walls, slopes, lips at 2-4 m; speed and refused moves as text | - |
 | PK1 | Speed build-up (FE7) and slide | PK0 |
 | PK2 | Long jump, coyote time and buffer, roll on landing by speed and input | PK1 |
 | PK3 | Wall run and jump off it | PK2 |

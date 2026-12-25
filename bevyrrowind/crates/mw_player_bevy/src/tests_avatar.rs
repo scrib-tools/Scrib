@@ -41,7 +41,8 @@ pub(crate) fn asset() -> Arc<AnimAsset> {
     let skeleton = biped();
     let clip = walk_clip(&skeleton);
     let ron = r#"(
-        params: [(name: "moving", kind: Bool(false)), (name: "on_ground", kind: Bool(true)), (name: "jumping", kind: Bool(false)), (name: "swimming", kind: Bool(false))],
+        params: [(name: "moving", kind: Bool(false)), (name: "on_ground", kind: Bool(true)), (name: "jumping", kind: Bool(false)), (name: "swimming", kind: Bool(false)),
+            (name: "way_gone", kind: Float(0.0)), (name: "way_left", kind: Float(-1000.0))],
         clips: {"walk": (source: "walk"), "traverse.mantle.waist": (source: "climb"),
                 "attack.sword_1h.light1": (source: "a1"), "attack.sword_1h.light1_rec": (source: "a1r"),
                 "seat.chair.b48.enter.front": (source: "se"), "seat.chair.b48.exit.front": (source: "sx"), "use.drink": (source: "dr")},
@@ -95,6 +96,41 @@ fn walking_feeds_the_graph_motion() {
     let v = a.drive.velocity;
     println!("drive velocity after 1 s walking: {v:?}");
     assert!(v.is_finite() && v.z > 0.5, "moving forward in the character frame: {v:?}");
+}
+
+/// The player's body is fed the way it has gone and has left as the walkers are, for the first and last step of its walk.
+#[test]
+fn the_player_is_fed_the_way_gone_and_the_way_left() {
+    let (mut app, player) = app(60);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
+        .add_systems(PostUpdate, avatar::feed::<Statics>);
+    let animator = app.world_mut().spawn((Animator::new(asset()), Transform::default())).id();
+    let mut feed = PlayerFeed::default();
+    feed.animator = Some(animator);
+    app.world_mut().entity_mut(player).insert((PlayerBody, feed));
+    let stick = action(&mut app, PlayerAction::Stick);
+    let mut run = |to: Vec2, frames: usize| -> Vec<(Vec3, f32, f32)> {
+        mock(&mut app, stick, to);
+        (0..frames)
+            .map(|_| {
+                app.update();
+                let a = app.world().get::<Animator>(animator).unwrap();
+                let get = |name: &str| a.instance.params.get(a.param(name).unwrap())[0];
+                (app.world().get::<Transform>(player).unwrap().translation.with_y(0.0), get("way_gone"), get("way_left"))
+            })
+            .collect()
+    };
+    let from = run(Vec2::ZERO, 60).last().unwrap().0;
+    let go = run(Vec2::Y, 60);
+    let last = go.last().unwrap();
+    assert!((last.1 - last.0.distance(from)).abs() < 0.02 && last.2 < -500.0, "{last:?} from {from}");
+    let stop = run(Vec2::ZERO, 90);
+    let end = stop.last().unwrap();
+    assert_eq!(end.1, 0.0, "it stands");
+    // From the third frame on: the first ones may be drawn before the tick has heard of the stop.
+    for f in &stop[3..] {
+        assert!((f.2 + f.0.distance(end.0)).abs() < 0.01, "{f:?}, it stops at {end:?}");
+    }
 }
 
 #[test]
@@ -899,4 +935,54 @@ fn a_load_arriving_on_the_body_respawns_a_fresh_one() {
     let e = app.world().entity(again);
     assert!(!e.contains::<takeover::Downed>() && !e.contains::<sf_action_bevy::PhysicsHeld>(), "no hold carried over");
     assert_eq!(app.world().resource::<PlayerMode>().body, Some(again));
+}
+
+/// parkour.md: a move with its own speed shows its slot's clip: a loop wraps, a roll fits its rule's time, and a wall run takes the clip
+/// of its side. A slot without a clip in the graph shows none (the graph's own air states do).
+#[test]
+fn a_move_with_its_own_speed_shows_its_clip() {
+    let rule = |id: &str, slots: &str, drive: &str| {
+        let ron = format!(r#"[(id: "{id}", kind: Air, category: Landing, slots: [{slots}], drive: Some({drive}), exits: [(on: Spent, to: Loco)])]"#);
+        let mut b = RuleSetBuilder::new();
+        b.add_ron(&Origin::Framework, &sf_action::BASE_RULES).add_ron(&Origin::Framework, &ron);
+        b.build().expect("the rules build").get(RuleKey::of(id)).expect("the rule").clone()
+    };
+    let animator = Animator::new(asset());
+    let slots = AvatarSlots::default();
+    let mut character = ActionCharacter::new(PLAYER_CHARACTER, ActionState::new(RuleKey::of("loco")), CharacterParams::default());
+    let mut shown = |slot: &str, playhead: f32, rule: &sf_action::CompiledRule| {
+        character.output.slot = Some(SlotKey::of(slot));
+        character.output.playhead = playhead;
+        avatar::driven_clip(rule, &character, &slots, &animator.asset, 0.0)
+    };
+    let clip = &animator.asset.clips[usize::from(animator.asset.graph.slot_clip("traverse.mantle.waist").expect("in the graph"))];
+    let (len, loops) = (clip.duration, clip.loop_range.is_some());
+    let own = rule("zorp", r#""traverse.mantle.waist""#, "Glide(time: Some(0.5))");
+    let d = shown("traverse.mantle.waist", 0.25, &own).expect("its clip");
+    let expect = if loops { 0.25 % len } else { len / 2.0 };
+    assert!((d.playhead - expect).abs() < 1e-4 && d.clip == SlotKey::of("traverse.mantle.waist"), "{d:?}, clip {len} s, loops {loops}");
+    assert_eq!(shown("air.jump", 0.1, &own), None, "no clip in the graph");
+    let plain = rule("zorp", r#""traverse.mantle.waist""#, "Glide(time: Some(0.5))");
+    let plain = sf_action::CompiledRule { rule: sf_action::MoveRule { drive: None, ..plain.rule.clone() }, ..plain };
+    assert_eq!(shown("traverse.mantle.waist", 0.1, &plain), None, "no drive");
+    let names = player_slots();
+    for s in ["move.slide.start", "move.slide.loop", "air.land.roll", "wall.run.left", "wall.run.right"] {
+        assert!(names.iter().any(|n| n == s), "{s} is loaded");
+    }
+
+    // Played in the full-body slot on that playhead, and handed back when the move ends.
+    let mut animator = Animator::new(asset());
+    let slot = animator.asset.graph.slot("full").expect("full slot");
+    let mut feed = PlayerFeed::default();
+    feed.driven = Some(avatar::DrivenClip { clip: SlotKey::of("traverse.mantle.waist"), playhead: 0.2 });
+    character.output.slot = Some(SlotKey::of("traverse.mantle.waist"));
+    for _ in 0..2 {
+        avatar::traversal(&mut feed, &mut animator, &character, None, &slots, Some((0.0, 0.0)), 1.0, sf_action::Layer::Full);
+        animator.update(1.0 / 60.0, AnimTier::A0);
+    }
+    assert!((animator.instance.montage(slot).expect("it plays").time - 0.2).abs() < 1e-3);
+    feed.driven = None;
+    avatar::traversal(&mut feed, &mut animator, &character, None, &slots, None, 1.0, sf_action::Layer::Full);
+    animator.update(1.0 / 60.0, AnimTier::A0);
+    assert!(animator.instance.montage(slot).is_none(), "back to locomotion");
 }

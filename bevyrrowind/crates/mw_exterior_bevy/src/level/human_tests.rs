@@ -123,6 +123,15 @@ fn every_slider_reaches_the_person_who_is_shown() {
     let mut app = show(true);
     until(&mut app, "nobody is shown", |w| first(w).shape().is_some());
     let kit = app.world().resource::<ActiveKit>().kit.clone();
+    let book = {
+        use sf_human_bevy::sf_human::measures::{Book, apply_default_records, register_kinds};
+        let mut db = sf_records::RecordDb::new();
+        register_kinds(&mut db).unwrap();
+        let source = db.add_source("framework", &[]);
+        apply_default_records(&mut db, source).unwrap();
+        Book::from_records(&db)
+    };
+    let for_the_real: Vec<&str> = kit.sections.iter().find(|s| s.name == "Converted body only").expect("its section").rows.iter().map(Row::id).collect();
     let mut moved = (0, 0);
     for row in kit.rows() {
         let (Row::Slider { max, .. }, Ok(Bind::Action(action))) = (row, row.bind()) else { continue };
@@ -133,9 +142,11 @@ fn every_slider_reaches_the_person_who_is_shown() {
         if let Some(name) = action.strip_prefix("human.shape.") {
             moved.0 += 1;
             until(&mut app, action, |w| first(w).shape().is_some_and(|s| s.get(name) == Some(weight)));
-            // Known to the model: a name it lacks would change nothing and only be told in the log.
+            // A slider people are fitted with, so it is there on a converted body too.
+            assert!(book.sliders.contains_key(name), "{name}");
             let model = Arc::clone(first(app.world_mut()).model().unwrap());
-            assert!(model.shape(name).is_some() || model.mixes.iter().any(|m| m.name == name), "{name}");
+            let known = model.shape(name).is_some() || model.mixes.iter().any(|m| m.name == name);
+            assert_eq!(known, !for_the_real.contains(&row.id()), "{name}: a slider that does nothing here stands apart");
         } else if let Some(name) = action.strip_prefix("human.face.") {
             moved.1 += 1;
             assert!(first(app.world_mut()).live().any(|l| l == name), "{name} can move");
@@ -145,7 +156,7 @@ fn every_slider_reaches_the_person_who_is_shown() {
             });
         }
     }
-    assert_eq!(moved, (3, 1), "legs, weight and jaw; the mouth");
+    assert_eq!(moved, (9, 1), "six for every body, three for a converted one; the mouth");
     // The others stay as the file has them.
     let world = app.world_mut();
     let others: Vec<_> = world.query_filtered::<&Human, Without<Adjusted>>().iter(world).map(|h| h.shape.0.clone()).collect();
@@ -253,8 +264,8 @@ fn all_walk_on_the_ground_and_the_panel_makes_them_stand() {
         seen
     };
     for ([low, high, back, front], place) in watch(&mut app).into_iter().zip(level().humans) {
-        // The made-up foot is one stiff block, so its tip dips where a toe would bend; `body_000` makes that block longer.
-        let dip = if place.shape.iter().any(|(n, _)| n == "body_000") { 0.10 } else { 0.03 };
+        // The made-up foot is one stiff block, so its tip dips where a toe would bend; `weight` makes that block longer.
+        let dip = if place.shape.iter().any(|(n, _)| n == "weight") { 0.10 } else { 0.03 };
         assert!(low > -dip && high < 0.02, "on the ground: {low}..{high}");
         assert!(front - back > 0.3, "a stride: {back}..{front}");
     }

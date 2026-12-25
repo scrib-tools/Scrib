@@ -127,9 +127,9 @@ the streamed view: Shift+J mover gizmos, K foot placement on/off. `--off walkers
 - Kind: test scene. Run: `bevyrrowind scene level-human` (12:00, clear, camera `all`; the scene turns `character.human.enabled` on, it stays off
   in the game). Three people side by side: as the model is, long legs, heavy. **The made-up body is a figure of square tubes, only there to test
   the sliders**; the real model is not converted yet.
-- Do: Insert: drag Leg length, Weight, Jaw, Open mouth (they change the left figure); Go to camera `head`; People shown on / off.
-- Questions: (1) Does the left figure follow Leg length and Weight while you drag, its feet on the ground? (2) Does it stay whole while it changes:
-  no blink, no gap, no jump? (3) At camera `head`: do Jaw and Open mouth change the face?
+- Do: Insert: drag Height, Leg length, Weight, Build, Age, Jaw width, Open mouth (they change the left figure; "Converted body only" does nothing to square figures); Go to camera `head`; People shown on / off.
+- Questions: (1) Does the left figure follow Height, Leg length and Weight while you drag, its feet on the ground? (2) Does it stay whole while it changes:
+  no blink, no gap, no jump? (3) At camera `head`: do Jaw width and Open mouth change the face?
   (4) Do all three walk on the spot with their feet on the ground, also while you drag Leg length? (The feet are stiff blocks: the tips dip into the
   ground where a toe would bend, most on the heavy one.) "What they do" on the panel: walk or stand.
 - Log: `level: the people can stand, walk`; `level: 3 people`, no `human` warning, no shader error. Cost: console, camera still: `ab character.human.enabled false,true`.

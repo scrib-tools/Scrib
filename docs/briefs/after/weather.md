@@ -1,6 +1,8 @@
 # After V1, the weather map: state (2026-12-25, afternoon, Bangkok)
 
 **MERGED into `claude/after`:** `after-weather`, `ui-magic`, `lane-climb` (all of lane climb). Researched: `patches.md`, "The land" and "Every world". CI never ran on it.
+**The host of the test scene** (`direction.md` 17:50, finding 2; row `level-hosts-home`): `mw_exterior_bevy/src/level/weather_lab.rs` needs of the game `mw_environment_bevy::weather::WeatherSetup` and
+`mw_base::GAME` (it reads the climates' file, line 44); `weather_pick.rs` needs `force_everywhere` and puts `mw_weather/` before a bare name (line 37). The rest is the engine's.
 The cost check (`feature-cost-census --check`) is red there for `water.join.look` and `weather.precip.enabled`: on by default, no measured cost; not touched here.
 
 **For the owner, to try:** `scene level-weather-lab`, panel (Insert): "Let one stand here for four hours" brings a storm over you, "Go to when the next one comes"
