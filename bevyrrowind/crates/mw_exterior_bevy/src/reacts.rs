@@ -1,14 +1,17 @@
 //! What of this game's world reacts to magic besides its bodies (`sf_reactions_bevy`; bodies and bolts: `mw_rpg_bevy::cast::world`).
 //!
 //! - **A level's objects** ([`of`]): one with `tags` is a carrier of them. Things of the bake have none yet.
+//! - **What can be used** ([`thing`]): one with a def too burns, breaks and is lit as its records say (`sf_burning_things_bevy`).
 //! - **Rain** ([`rain`]): what falls and wets the ground, however the weather came. Kept while the camera is indoors, as the
 //!   weather is; a roof keeps it off.
 //! - **Kit action** `start_over`: a test level's button that puts everything back as at the start.
 
 use bevy::prelude::*;
+use sf_burning_things_bevy::{BurningThingsPlugin, Thing};
 use sf_effects_bevy::sf_effects::Tag;
 use sf_level::Object;
 use sf_level_bevy::place::PlacedAs;
+use sf_level_bevy::points::Point;
 use sf_reactions_bevy::{Rain, Reacts, StartOver};
 use sf_scenekit_bevy::KitAppExt;
 use sf_weather_bevy::sf_weather::SurfaceChannel;
@@ -19,6 +22,7 @@ use sf_weather_bevy::{CurrentWeather, WeatherRecords};
 const LEAST_HEIGHT_M: f32 = 0.25;
 
 pub fn add(app: &mut App) {
+    app.add_plugins(BurningThingsPlugin);
     app.init_resource::<Rain>().add_systems(FixedPreUpdate, rain);
     app.add_message::<StartOver>().kit_action("start_over", |world, _| {
         world.write_message(StartOver);
@@ -38,6 +42,12 @@ pub fn of(object: &Object, kind: PlacedAs) -> Option<Reacts> {
     // A prop's entity is at its middle (one that is tipped over: its foot is not followed).
     let foot = if kind == PlacedAs::Prop { Vec3::NEG_Y * (height / 2.0) } else { Vec3::ZERO };
     Some(Reacts { own, radius: width.max(length) / 2.0, height: height.max(LEAST_HEIGHT_M), foot, owner: None })
+}
+
+/// What ties the carrier to the object the player uses.
+#[must_use]
+pub fn thing(point: Option<&Point>) -> Option<Thing> {
+    point.map(|p| Thing(p.placement))
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters

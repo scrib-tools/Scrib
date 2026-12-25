@@ -58,6 +58,8 @@ pub struct OutcomeData {
     pub effect: Option<String>,
     /// A screen of the host's.
     pub opens: Option<String>,
+    /// Tags that arrive at the object, as if a spell struck it alone (magic.md "The world reacts"): `element.fire` lights it.
+    pub meets: Vec<String>,
     /// Items the user gets: name to count.
     pub gives: BTreeMap<String, u32>,
     /// Items the user loses: name to count.
@@ -141,6 +143,7 @@ pub struct HostEffects {
     pub clip: Option<String>,
     pub effect: Option<String>,
     pub opens: Option<String>,
+    pub meets: Vec<String>,
     pub gives: Vec<(String, u32)>,
     pub takes: Vec<(String, u32)>,
     pub stats: Vec<(String, f32)>,
@@ -172,8 +175,8 @@ fn compile(c: &mut Checker<'_>, data: &OutcomeData) -> Option<Outcome> {
         return None;
     }
     let names = [&data.say, &data.sound, &data.clip, &data.effect, &data.opens];
-    if names.iter().all(|n| n.is_none()) && data.adds.is_empty() && data.removes.is_empty() {
-        let message = "nothing the player could notice (say, sound, clip, effect, opens, adds, removes)";
+    if names.iter().all(|n| n.is_none()) && data.adds.is_empty() && data.removes.is_empty() && data.meets.is_empty() {
+        let message = "nothing the player could notice (say, sound, clip, effect, opens, meets, adds, removes)";
         c.issue(Problem::Unnoticed, "", message.into());
         return None;
     }
@@ -229,6 +232,7 @@ fn compile(c: &mut Checker<'_>, data: &OutcomeData) -> Option<Outcome> {
         clip: named(c, "clip", data.clip.as_ref()),
         effect: named(c, "effect", data.effect.as_ref()),
         opens: named(c, "opens", data.opens.as_ref()),
+        meets: data.meets.clone(),
         gives: amounts(c, "gives", &data.gives, |n| n > 0),
         takes,
         stats: amounts(c, "stats", &data.stats, f32::is_finite),

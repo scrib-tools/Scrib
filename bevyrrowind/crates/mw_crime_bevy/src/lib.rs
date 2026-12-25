@@ -100,6 +100,7 @@ use tes3::esp::Cell;
 pub mod arrest;
 pub mod bounty;
 pub mod concern;
+pub mod given;
 pub mod jail;
 pub mod lock_view;
 pub mod locks;

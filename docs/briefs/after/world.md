@@ -25,7 +25,6 @@ Two more worlds, baked and opened the same way:
 - **Ground materials** (WG-GM1, spec `superfargoth/docs/specs/worldgen-ground.md`): `<world>.materials.toml`, made by the bake's step `world-ground`; which of Morrowind's land textures
   stands for each: `bevyrrowind/base/worldgen/ground_materials.toml` (read at load; a missing record is named in the log and shows a plain colour).
 - **BG-580, the grass that did not show:** repaired. It waited for ground layers that such a world did not list; the rows of the file were right all along.
-- **Grass** (the other lane's) grows between the houses, not in fields, on tracks or in water.
 - **Houses**, solid, off the water, with foundations on slopes. **Fields**, pastures, gardens, orchards with crops in rows.
 - Code: Scrib `sf_worldgen` (`water_beds`, `water_check`, `buildings`, `landuse`), `mw_worldgen/src/world_scatter.rs`,
   `world_walk.rs`; tools: `crates/{water,sites,roads,houses,landuse,recipe}`. Why and what differs from the plans: the "As built"
@@ -33,8 +32,7 @@ Two more worlds, baked and opened the same way:
 
 ## Known, not done
 
-- Procedure: water, places, roads and fields follow specs with their sources (`worldgen.md`, `sites.md`,
-  `worldgen-landuse.md`, November). Plain houses, crops and walls are stand-ins, not a design: no research, no page.
+- Plain houses, crops and walls are stand-ins, not a design: no research, no page.
 - `scrib-worldgen`: everything is on `claude/lane-world`; its `main` waits for whoever may merge there.
 - All of this shows only in the three made-up worlds, never in Morrowind's; so there is no switch for it.
 

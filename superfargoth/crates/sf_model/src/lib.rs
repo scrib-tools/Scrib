@@ -299,6 +299,11 @@ impl ModelInfo {
 }
 
 impl Model {
+    /// Something of it moves or deforms at runtime: an animated node, a skin or a morph.
+    pub fn moves(&self) -> bool {
+        self.nodes.iter().any(|n| n.animated) || self.meshes.iter().any(|m| m.is_skinned() || m.deforms())
+    }
+
     /// Model-space transform of every node (parents composed in).
     pub fn node_transforms(&self) -> Vec<Affine3A> {
         let mut out: Vec<Option<Affine3A>> = vec![None; self.nodes.len()];

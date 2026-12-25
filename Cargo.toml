@@ -227,6 +227,7 @@ sf_anim_bevy = { path = "superfargoth/crates/sf_anim_bevy", version = "0.1.0", f
 sf_app_bevy = { path = "superfargoth/crates/sf_app_bevy", version = "0.1.0" }
 sf_anim_graph = { path = "superfargoth/crates/sf_anim_graph", version = "0.1.0", features = ["bake"] }
 sf_atmos = { path = "superfargoth/crates/sf_atmos", version = "0.1.0" }
+sf_arrivals_bevy = { path = "superfargoth/crates/sf_arrivals_bevy", version = "0.1.0" }
 sf_atmos_bevy = { path = "superfargoth/crates/sf_atmos_bevy", version = "0.1.0" }
 sf_audio = { path = "superfargoth/crates/sf_audio", version = "0.1.0" }
 sf_audio_bevy = { path = "superfargoth/crates/sf_audio_bevy", version = "0.1.0", features = ["physics", "projectiles", "settings", "weather"] }
@@ -308,6 +309,7 @@ sf_player_bevy = { path = "superfargoth/crates/sf_player_bevy", version = "0.1.0
 sf_playtest = { path = "superfargoth/crates/sf_playtest", version = "0.1.0" }
 sf_playtest_bevy = { path = "superfargoth/crates/sf_playtest_bevy", version = "0.1.0" }
 sf_ragdoll = { path = "superfargoth/crates/sf_ragdoll", version = "0.1.0", features = ["bake"] }
+sf_burning_things_bevy = { path = "superfargoth/crates/sf_burning_things_bevy", version = "0.1.0" }
 sf_reactions_bevy = { path = "superfargoth/crates/sf_reactions_bevy", version = "0.1.0" }
 sf_records = { path = "superfargoth/crates/sf_records", version = "0.1.0" }
 sf_render_order_bevy = { path = "superfargoth/crates/sf_render_order_bevy", version = "0.1.0" }
@@ -350,6 +352,8 @@ sf_ui_screens = { path = "superfargoth/crates/sf_ui_screens", version = "0.1.0" 
 sf_vfs = { path = "superfargoth/crates/sf_vfs", version = "0.1.0" }
 sf_stage_bevy = { path = "superfargoth/crates/sf_stage_bevy", version = "0.1.0" }
 sf_shots_bevy = { path = "superfargoth/crates/sf_shots_bevy", version = "0.1.0" }
+sf_ship = { path = "superfargoth/crates/sf_ship", version = "0.1.0" }
+sf_ship_bevy = { path = "superfargoth/crates/sf_ship_bevy", version = "0.1.0" }
 sf_shore = { path = "superfargoth/crates/sf_shore", version = "0.1.0" }
 sf_shore_host_bevy = { path = "superfargoth/crates/sf_shore_host_bevy", version = "0.1.0" }
 sf_shore_bevy = { path = "superfargoth/crates/sf_shore_bevy", version = "0.1.0" }

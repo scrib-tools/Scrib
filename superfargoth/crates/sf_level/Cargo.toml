@@ -12,6 +12,7 @@ doctest = false
 glam = { workspace = true, features = ["serde"] }
 ron.workspace = true
 serde.workspace = true
+sf_ship.workspace = true
 thiserror.workspace = true
 
 [lints]

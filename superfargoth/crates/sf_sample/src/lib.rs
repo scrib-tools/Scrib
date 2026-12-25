@@ -5,6 +5,7 @@
 //! the keys are text files under `base/` ([`Content`]).
 
 mod bench;
+mod bodies;
 mod content;
 mod controls;
 mod death;
@@ -20,6 +21,8 @@ mod lamps;
 mod list;
 mod making;
 mod menu;
+#[cfg(feature = "net")]
+pub mod net;
 mod options;
 mod pause;
 mod people;
@@ -29,6 +32,7 @@ mod meters;
 mod pool;
 mod save;
 mod search;
+mod ships;
 mod shots;
 mod talk;
 mod tunables;
@@ -62,6 +66,7 @@ use search::Loot;
 use talk::Known;
 
 pub use bench::Benchmark;
+pub use bodies::{BODY_KIND, BodiesPlugin, Body, Dressed, Worn};
 pub use content::{BASE, Content, items};
 pub use fight::{Blade, CREATURE_KIND, Creature, Fight, Figure, MoveFiles, PLAYER_KIND, PlayerFight, SlotTime, Throw};
 pub use dev::DevTools;
@@ -96,7 +101,7 @@ pub struct SamplePlugin {
 }
 
 /// The files, and what was read and checked from them.
-type Parts = (Content, UiKeymap, People, Lines, Jobs, Fights, Loot, Tables, Doings);
+type Parts = (Content, UiKeymap, People, Lines, Jobs, Fights, Loot, Tables, Doings, bodies::Bodies);
 
 impl SamplePlugin {
     /// # Errors
@@ -107,6 +112,7 @@ impl SamplePlugin {
         let people = people::people(&content.records);
         let (fights, mut warnings) = Fights::read(&content.moves, &content.records)?;
         pool::check(&content.records, fights.creatures())?;
+        let bodies = bodies::Bodies::read(&content.records, content.vfs(), |id| people.0.contains_key(id) || fights.creatures().contains_key(id))?;
         let jobs = Jobs::read(&content.records, &content.strings)?;
         let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs };
         let (loot, odd) = Loot::read(&content.records, &known)?;
@@ -115,7 +121,7 @@ impl SamplePlugin {
         items::check(&content.level, &content.records, &content.items, &people, fights.creatures(), &loot, &tables)?;
         let doings = Doings::read(&content.records, &content.items)?;
         let lines = Lines::read(&content.records, &known, &content.strings)?;
-        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot, tables, doings))), saves: None, menu: false, loading: false, seed: 0, warnings })
+        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot, tables, doings, bodies))), saves: None, menu: false, loading: false, seed: 0, warnings })
     }
 
     /// What [`Self::new`] found odd, but stops nothing; for whoever starts the game to tell: there is no log yet.
@@ -153,7 +159,7 @@ impl SamplePlugin {
 impl Plugin for SamplePlugin {
     fn build(&self, app: &mut App) {
         let taken = self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (mut content, keymap, people, lines, jobs, fights, loot, tables, doings) = taken.expect("a plugin builds once");
+        let (mut content, keymap, people, lines, jobs, fights, loot, tables, doings, bodies) = taken.expect("a plugin builds once");
         for line in &content.left_out {
             warn!("{line}");
         }
@@ -183,7 +189,7 @@ impl Plugin for SamplePlugin {
         controls::add(app);
         usable::add(app, &content);
         items::add(app, &content.level, content.items);
-        app.insert_resource(people).insert_resource(lines).init_resource::<Story>();
+        app.insert_resource(people).insert_resource(bodies).insert_resource(lines).init_resource::<Story>();
         talk::add_settings(app);
         jobs::add(app, jobs);
         doors::add(app);
@@ -193,6 +199,7 @@ impl Plugin for SamplePlugin {
         fights.add(app);
         meters::add(app, doings);
         pool::add(app, &content.level, &content.records);
+        ships::add(app, &content.level);
         if let Some(folder) = &content.world {
             world::add(app, folder);
         }

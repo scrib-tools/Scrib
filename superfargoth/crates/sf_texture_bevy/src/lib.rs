@@ -34,6 +34,7 @@ use bevy_reflect::TypePath;
 use bevy_time::{Real, Time};
 use futures_lite::AsyncReadExt;
 use sf_texture::level_cap::{CapError, CapPlan, HEADER_LEN, Layout, check_descriptor, level_index_len, level_size, trim};
+use sf_arrivals_bevy::ArrivalGate;
 
 /// Loads KTX2 levels from the cap down (see the crate docs). `cap`: largest side of level 0 in
 /// texels, `None` for the full chain.
@@ -108,11 +109,20 @@ pub struct CappedKtx2Loader {
     counters: Arc<CapCounters>,
     /// Streaming: the floor edge and the catalog the streamer reads (S4).
     stream: Option<(u32, StreamCatalog)>,
+    /// Where a finished image waits for its frame (open unless a host paces it).
+    gate: ArrivalGate,
 }
 
 impl CappedKtx2Loader {
     pub fn new(formats: CompressedImageFormats, cap: Option<u32>, counters: Arc<CapCounters>) -> Self {
-        Self { inner: ImageLoader::new(formats), cap, counters, stream: None }
+        Self { inner: ImageLoader::new(formats), cap, counters, stream: None, gate: ArrivalGate::default() }
+    }
+
+    /// The same loader handing its images over through `gate`.
+    #[must_use]
+    pub fn gated(mut self, gate: ArrivalGate) -> Self {
+        self.gate = gate;
+        self
     }
 
     /// The same loader loading streamable files at their floor (`floor_px`) into `catalog`.
@@ -177,6 +187,7 @@ impl AssetLoader for CappedKtx2Loader {
             image.texture_descriptor.usage |= bevy_render::render_resource::TextureUsages::COPY_SRC;
             catalog.insert(load_context.path().clone(), file);
         }
+        self.gate.admit(image.data.as_ref().map_or(0, |d| d.len() as u64)).await;
         Ok(image)
     }
 
@@ -277,7 +288,8 @@ impl Plugin for TextureCapPlugin {
             |support| support.0,
         );
         let counters = app.world().resource::<TextureCapStats>().counters.clone();
-        let mut loader = CappedKtx2Loader::new(formats, self.cap, counters);
+        let gate = app.world_mut().get_resource_or_init::<ArrivalGate>().clone();
+        let mut loader = CappedKtx2Loader::new(formats, self.cap, counters).gated(gate);
         if let Some(floor) = self.stream_floor_px {
             let catalog = app.world_mut().get_resource_or_init::<StreamCatalog>().clone();
             loader = loader.streaming(floor, catalog);
