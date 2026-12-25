@@ -37,7 +37,7 @@ impl WayMeter {
     /// motion; `moving`: its graph is told that it moves. `inv` turns world metres into the skeleton's.
     pub fn step(&mut self, loco: &Locomotion, params: &MoverParams, (drawn, moved): (WorldPos, RootDelta), (wants, moving): (bool, bool), inv: Vec3) -> Way {
         // The level axes are scaled alike but for a hair (weight): their mean, as a length has no direction here.
-        let inv = 0.5 * (inv.x + inv.z);
+        let inv = f32::midpoint(inv.x, inv.z);
         self.gone = if wants || moving { self.gone + moved.translation.with_y(0.0).length() } else { 0.0 };
         let brakes = !wants && loco.mode == MoverMode::Ground && loco.grounded.is_some() && !loco.traversing;
         let left = || (drawn.delta_f32(loco.position) + stop_offset(&loco.motion, &params.footing())).with_y(0.0).length();
