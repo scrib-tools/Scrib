@@ -30,7 +30,9 @@ The look, the camera on a mount, the real keys (the test writes the rider's stic
 
 One more mount in the scene: a `[[stands]]` in `bevyrrowind/base/levels/ride.mounts.toml`. One more kind: a `[[mount]]`, a def in `records/mounts.ron`, a name `object-mount-<kind>`.
 `cargo hakari` and `cargo deny` did not run; `sf_mount_bevy` now also depends on `sf_nav`, `sf_nav_bevy`, `sf_controller_bevy`, `sf_ids`.
-Tests 2026-12-25: all of the mount crates, controls and interaction; all of player and rpg before the last merges; of the level tests all pass but `level::human` (`all_walk_on_the_ground...`), which needs the Git LFS clips the cloud lacks.
+Tests of the sitting rider, 25 December 20:42: `sf_mount` and `mw_player_bevy` by name (hips, hands and feet reach on both kinds, bodies 0.9 to 1.1; off again; no clip), the shipped graphs in `mw_graphs`. Clippy: nothing
+in its crates; two old findings in `sf_sky_bevy` (`night.rs`:143, `sun_glare.rs`:79) stop `-D warnings`, lane `minds` has them. Not run: `sf_mount_bevy`'s own tests and `level/ride_tests.rs` after this change, the real skeleton.
+Tests before it, 2026-12-25: all of the mount crates, controls and interaction; all of player and rpg before the last merges; of the level tests all pass but `level::human` (`all_walk_on_the_ground...`), which needs the Git LFS clips the cloud lacks.
 
 ## Lines for others
 - ROADMAP: `ride-seat` and `ride-steer` `[~]`: scene built, awaiting the owner.
