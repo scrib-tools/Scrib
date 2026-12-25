@@ -13,14 +13,9 @@ CI never ran on it. Nobody has seen the picture of either game with it.
 **To try it:** `cargo run -p sf_sample -- bevyrrowind/base/levels/water-lab.ron` and `cargo run -p sf_sample pool`; in the game the scene `water-lab`, a flooded interior and the sea: nothing should differ.
 1. Is the pool drawn to its edges, from above and from below? 2. Does the picture under water change as you dive?
 
-**Tests (Linux, on the merge of 25 December):** `sf_sample` 138, `mw_environment_bevy` 129, `mw_exterior_bevy` 484, `mw_devtools_bevy` 127, `sf_menu_bevy` 4, `sf_ui_screens` 351 pass, none fails; clippy is clean on
-these six; both censuses and the wiki refs too. Not run on the merge: other crates, `cargo hakari`, `cargo deny`, the ignored tests (they need the install), a window.
-
-**Merging (25 December):** `origin/main` 238dcb31e (batch 18) is merged in, and with it the lane's `after-level-host` and `after-menu-host`, which this branch holds. Carried over by hand into moved code:
-the game settings of swimming and breath stand below a mod's line (`set_game_settings`); a level's fixed objects carry `BodyVisual` for the console's click; "I am stuck" is a record of the pause
-menu (`pause.stuck`, `PauseChoice::EVERY`), grey in a fight, dead or held (`offer`); in the sample a piece put down keeps its meters (`Laid`). `claude/ui` changes `pause_menu.rs` and the sample's `menu.rs`
-again: merge `main` once more when the interface pass is in it.
-Clean with `origin/main` 238dcb31e. With `origin/claude/ui` 10 files conflict: `Cargo.lock`, `mw_exterior_bevy/src/loading_screen.rs`, `mw_exterior_bevy/src/pause_menu.rs`, `mw_player_bevy/Cargo.toml`, `docs/ledger/ui.md`, `sf_level_bevy/Cargo.toml`, `sf_level_bevy/src/lib.rs`, `sf_sample/src/menu.rs`, `sf_ui/src/registry.rs`, `tools/tunables-baseline.json`.
+**Merging:** `origin/main` 238dcb31e (batch 18) is in, clean. `after-level-host` and `after-menu-host` are held here too. `claude/ui` changes `pause_menu.rs` and the sample's `menu.rs`: merge `main` when
+the pass is in it. With `origin/claude/ui` 01860e221 11 files conflict: `Cargo.lock`, `mw_exterior_bevy/src/{loading_screen,pause_menu}.rs`, `mw_player_bevy/Cargo.toml`, `docs/ledger/ui.md`,
+`docs/wiki/engine/ui-and-menus.md`, `sf_level_bevy/{Cargo.toml,src/lib.rs}`, `sf_sample/src/menu.rs`, `sf_ui/src/registry.rs`, `tools/tunables-baseline.json`.
 
 ## Built: slices 2 and 3, the sea and its shore (`src/sea.rs`, `src/level.rs`, 25 December)
 - `add_sea(Sea, wind)`: spectrum, twin, wind and the ocean's surface, one seed for what is seen and felt. `add_shore(mask, settings, optics)`: the bake on its thread; the closure is the game's
@@ -32,7 +27,9 @@ Clean with `origin/main` 238dcb31e. With `origin/claude/ui` 10 files conflict: `
 **To try it:** `cargo run -p sf_sample -- bevyrrowind/base/levels/beach-lab.ron`, and `open-sea.ron`; in the game `level-beach-lab`, `level-open-sea` and any coast: nothing should differ.
 1. Does the sample's sea calm down toward the beach? 2. Is the game's coast as before, swamp water in enclosed places included?
 
-@@TESTS@@
+**Tests (Linux):** `sf_water_host_bevy` 5, `sf_sample` `it` 139, `mw_environment_bevy` 129, `mw_exterior_bevy` `level::` and `quality_presets::` 299, `mw_devtools_bevy` 127: none fails.
+The app compiles; its seven `reach` tests did not run (they need the install). Clippy clean on the first four; censuses, tunables catalog and wiki refs too. Not run: the rest of `mw_exterior_bevy`, the ignored tests (they need the install), `cargo hakari`, `cargo deny`, a window.
+No test swims in the sample's sea.
 
 ## Next
 4. The simulated shore square (`mw_exterior_bevy/src/level/shore.rs`), and what stands in the water (`level/standing.rs` `solids`, `hand_over`): then `shore` in the sample (`src/foreign.rs`).
