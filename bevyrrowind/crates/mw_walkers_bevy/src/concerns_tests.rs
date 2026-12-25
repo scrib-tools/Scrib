@@ -421,3 +421,57 @@ fn morrowind_rows_answer_faction_property_and_classic_turns_reactions_off() {
     assert_eq!(rung(&app), Some(Rung::Confront), "Modern again: the Morrowind row");
     assert_eq!(snuff(&mut app), 1);
 }
+
+/// Who takes cover comes from `records/cover.ron`, by the keys of the temperaments: a class and one individual get their style, a class
+/// without a row and a creature none, and a level's word for one body wins; a name nobody knows leaves the record's.
+#[test]
+fn people_get_their_cover_style_and_creatures_none() {
+    use std::sync::Arc;
+    use crate::relations::GivenCover;
+    use sf_ai_bevy::{AiCoverStyles, AiUsesCover};
+    use sf_character_bevy::Character;
+    use sf_records::{RecordFormat, RecordId, apply_record_file};
+    use tes3::esp::Npc;
+
+    let mut app = app();
+    let mut db = game_db();
+    let base = db.add_source("cover", &[]);
+    let made_up = r#"[define(kind: "sf.ai.cover_of", id: "npc:t_shy", value: (cover: "seldom"))]"#;
+    for rows in [&*mw_base::GAME.text("records/cover.ron"), made_up] {
+        assert!(apply_record_file(&mut db, base, rows, RecordFormat::Ron).unwrap().errors.is_empty());
+    }
+    db.register::<Npc>(mw_actors::NPC_KIND).expect("npc kind");
+    let esm = db.add_source("npcs.esm", &[]);
+    for (id, class) in [("t_guard", "Guard"), ("t_shy", "Guard"), ("t_odd", "T_Odd")] {
+        let npc = Npc { id: id.into(), class: class.into(), ..Npc::default() };
+        db.define(esm, RecordId::new(id), npc).expect("npc");
+    }
+    assert_eq!(sf_ai_bevy::load_concern_feeds(app.world_mut(), &db), 0, "every row names a style there is");
+    app.insert_resource(crate::walkers::WalkerContent { db: Arc::new(db), min_walk: 0.0, max_walk: 0.0, idle_mult: 0.0 });
+    let mut spawn = |key: u128, kind: &str, id: &str, given: Option<&str>| {
+        let e = app.world_mut().spawn((AiActor(ActorKey(key)), Character::record(kind, RecordId::new(id)))).id();
+        if let Some(g) = given {
+            app.world_mut().entity_mut(e).insert(GivenCover(g.into()));
+        }
+        e
+    };
+    let npc = mw_actors::NPC_KIND;
+    let all = [
+        spawn(2, npc, "t_guard", None),
+        spawn(3, npc, "t_shy", None),
+        spawn(4, npc, "t_odd", None),
+        spawn(5, "CREA", "t_rat", None),
+        spawn(6, npc, "t_guard", Some("seldom")),
+        spawn(7, npc, "t_guard", Some("no such style")),
+    ];
+    app.world_mut().run_schedule(FixedUpdate);
+    let of = |app: &App| {
+        let id = |name| app.world().resource::<AiCoverStyles>().0.id(name);
+        let (glad, seldom) = (id("glad"), id("seldom"));
+        all.map(|e| app.world().get::<AiUsesCover>(e).map(|u| if Some(u.0) == glad { "glad" } else { assert_eq!(Some(u.0), seldom); "seldom" }))
+    };
+    assert_eq!(of(&app), [Some("glad"), Some("seldom"), None, None, Some("seldom"), Some("glad")]);
+    app.insert_resource(AiCoverStyles::default());
+    app.world_mut().run_schedule(FixedUpdate);
+    assert!(all.iter().all(|e| app.world().get::<AiUsesCover>(*e).is_none()), "the styles gone, so is everybody's");
+}
