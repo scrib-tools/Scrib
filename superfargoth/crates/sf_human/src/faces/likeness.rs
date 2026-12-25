@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Fitter, Marks, OldHead};
+use super::{FittedHead, Fitter, Marks, OldHead};
 use crate::HumanShape;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -23,10 +23,28 @@ pub struct Likeness {
     pub error: (f32, f32),
     /// Whether the model can make such a head.
     pub fits: bool,
+    /// The rule's farthest: no number is shown past it.
+    #[serde(default = "farthest")]
+    pub farthest: f32,
+    /// How far the shown face lies from the head another program had fitted ([`super::FittedHead`]), the middle place of the skin in metres.
+    #[serde(default)]
+    pub gap: Option<f32>,
     pub notes: Vec<String>,
 }
 
+/// Of a file from before it was written down.
+fn farthest() -> f32 {
+    // tunables: const (what the framework's record said then)
+    3.0
+}
+
 impl Likeness {
+    /// The person's face as found, for whoever has no rule at hand.
+    #[must_use]
+    pub fn shown(&self) -> HumanShape {
+        self.person(1.0, self.farthest)
+    }
+
     /// The person's face. `exaggerate`: 0 the average face, 1 as found, more for stronger features; no number goes past `farthest`.
     #[must_use]
     pub fn person(&self, exaggerate: f32, farthest: f32) -> HumanShape {
@@ -53,13 +71,16 @@ impl Likeness {
     }
 }
 
-pub(super) fn source(fitter: &Fitter, old: &OldHead, marks: &Marks) -> String {
+pub(super) fn source(fitter: &Fitter, old: &OldHead, marks: &Marks, fitted: Option<&FittedHead>) -> String {
     let mut hash = blake3::Hasher::new();
     let numbers = old.positions.iter().flatten().chain(old.uvs.iter().flatten());
     for n in numbers.chain(fitter.model.positions.iter().flatten()) {
         hash.update(&n.to_le_bytes());
     }
     for n in old.triangles.iter().flatten() {
+        hash.update(&n.to_le_bytes());
+    }
+    for n in fitted.iter().flat_map(|f| f.0.iter().flatten()) {
         hash.update(&n.to_le_bytes());
     }
     hash.update(old.picture.as_ref().map_or(&[], |p| &p.rgba));
