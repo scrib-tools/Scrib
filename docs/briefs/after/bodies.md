@@ -1,14 +1,25 @@
 # Handoff: `bodies` (branches `claude/after-bodies-stumble`, `claude/after-bodies-knockdown`, `claude/after-bodies-crowd`, from `claude/after`)
 
 **For the owner, to try:**
-1. Scene `level-stumble-lab`, switch "People catch themselves with steps": five people pushed harder from left to right step, stumble, or fall. Page: `docs/reviews/sheet-stumble-2026-12-25.html`.
-2. Scene `level-knockdown-lab`, switch "Harder blows keep people down longer": people knocked down from four sides, and harder from left to right; two animals behind.
+1. Scene `level-stumble-lab`, switch "People catch themselves with steps", slider "People with full body physics at once" (0: the computed steps, for comparing): five people pushed harder from left to right step, stumble, or fall. Page: `docs/reviews/sheet-stumble-2026-12-25.html`.
+2. Scene `level-knockdown-lab`, switch "People get up at once, from the side they lie on": people knocked down from four sides, and harder from left to right; two animals behind.
    Page with three ways and two questions: `docs/reviews/sheet-knockdown-2026-12-25.html`.
 3. Scene `level-brush-lab`, switch "People give way when touched": people walk, run and sprint into others, one goes through a crowd. Do it yourself too.
    Page with three ways and three questions: `docs/reviews/sheet-brush-2026-12-25.html`.
 All are on in their scene, off in the game. Nobody has seen any. No cost measured. CI never ran.
 
 **Researched:** stumble partly (two sources), knockdown (three code sources; other hosts were blocked). brush (three code sources; talks and papers blocked). Specs: `superfargoth/docs/specs/{stumble,knockdown,brush}.md`.
+
+## The owner's answers (25th, 18:55; `OWNER-1800.md` 25, 34, 41)
+- **Stumble A, through Delirium: built, off.** `mw_walkers_bevy/src/catch.rs` offers a push that costs a step to the physics layer (`TakeoverKind::Stumble`), at most
+  `body.stumble.active_max` (4) at once; the computed steps are the fallback (limit, animals, beast races, a build without `delirium`). Only Delirium's balance decides
+  whether such a body falls (`HitRules::STUMBLE`).
+- **Knockdown B, quick: built, off.** No time down by the blow: the defaults of `body.down.*`. Delirium still needs a body to lie still for a moment first.
+- **Brush A: the defaults, off.**
+- **Not built:** (1) the player stumbles from a real blow: his reactions are combat's (`mw_player_bevy/src/takeover.rs` sends only knockdowns to Delirium; `physics.rs`
+  `knockdown` skips `ActionBody`). (2) Rolling away while down: combat's knockdown move needs a window for the roll. (3) The player is pushed a little when somebody runs
+  into him: `sf_physics_bevy/src/brush.rs` `meet` has `pushed: false` for action bodies. (4) An angry word when run over: `Brushed` is there, nobody reads it for a word.
+  1 and 2 with lane `combat`, 4 with `talk`.
 
 ## `bodies-knockdown`
 - Rule `sf_ragdoll/src/rise.rs`: seconds down from the blow, different per person; the way up whose first pose lies most like the body.
@@ -39,7 +50,7 @@ All are on in their scene, off in the game. Nobody has seen any. No cost measure
 - Animals have one way up or none in their graph; without one they rise from a made-up lying pose, as before.
 
 ## Next
-1. The owner's answers as tunable values (three pages). 2. `level-hosts-home` (`direction.md`, 17:50) comes before any new feature; for this lane see below. Then `hit-host`: `hit-host-draft.md` in this folder, not started (a move of code: the direction of 17:50 allows none on the evening of the 25th). 3. Cost of `meet` with a full town, before it goes on in the game.
+1. The four points "Not built" above. 2. `level-hosts-home` (`direction.md`, 17:50) comes before any new feature; for this lane see below. Then `hit-host`: `hit-host-draft.md` in this folder, not started (a move of code: the direction of 17:50 allows none on the evening of the 25th). 3. Cost of `meet` with a full town, before it goes on in the game.
 
 ## Test scene hosts that should move into the engine
 - `bevyrrowind/crates/mw_exterior_bevy/src/level/body_parts.rs` (74 lines): names no `mw_*` crate. It needs only `super::LampTurn` (the lamps' turn)
@@ -47,7 +58,8 @@ All are on in their scene, off in the game. Nobody has seen any. No cost measure
 - The three scenes of this lane have no host of their own: they are level files. Their people come from the level's `actors`, Morrowind's records.
 
 ## For the laptop
-- `bevyrrowind scene level-stumble-lab`: do the feet step or slide sideways and backward? Does the right one get up?
+- `bevyrrowind scene level-stumble-lab`, slider at 4 and at 0: does Delirium step for the middle three (log `stumble: ... by the physics layer`, debug level), do they come back
+  to standing, and what do four at once cost (`delirium` step time)? Do the feet step or slide sideways and backward? Does the right one get up?
 - `bevyrrowind scene level-knockdown-lab`: does everybody in the front row fall at 250 N s, and is one of them flipped over on the way up? Do the two guars fall and rise?
 
 - `bevyrrowind scene level-brush-lab`: do the standing people go back to their places after a push? Does the sprinter's victim fall and get up? Is the crowd calm?
