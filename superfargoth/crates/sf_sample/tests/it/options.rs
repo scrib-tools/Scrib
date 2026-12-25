@@ -135,7 +135,7 @@ fn a_row_moves_its_tunable_and_is_there_in_the_next_run() {
     let mut run = at_home(folder.path());
     run.open_options(3);
     let shown: Vec<_> = run.options().model.pages.iter().flat_map(|p| &p.rows).map(|r| (r.key.clone(), r.value_text(&ScreenLabels::default()))).collect();
-    let want = [(MOUSE, "0.0025"), ("sample.camera.stick_radps", "2.6"), ("sample.camera.distance_m", "3.5"), (ON_EXIT, "On")];
+    let want = [(MOUSE, "0.0025"), ("sample.camera.stick_radps", "2.6"), ("sample.camera.distance_m", "3.5"), (ON_EXIT, "On"), (sf_ui::KEYBINDS_KEY, "")];
     assert_eq!(shown, want.map(|(k, v)| (k.to_owned(), v.to_owned())), "no row for sound or start videos");
     run.step_row(MOUSE, KeyCode::ArrowRight);
     assert!((run.feel().mouse - 0.003).abs() < 1e-6, "{}", run.feel().mouse);
@@ -247,7 +247,8 @@ fn a_reset_brings_back_the_file_s_key_a_mod_s_too() {
     run.tap(KeyCode::KeyG);
     run.go_to_key("items", 0);
     run.taps(&[KeyCode::KeyG, KeyCode::KeyL]);
-    run.go_to_key("items", 3);
+    // After the slots and hold or toggle: the reset.
+    run.go_to_key("items", 4);
     run.tap(KeyCode::KeyG);
     run.close_all();
     run.tap(KeyCode::KeyL);
