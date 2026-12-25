@@ -11,9 +11,9 @@ Page: `docs/reviews/sheet-human-looks-2026-12-25.html` (answered: Natural by def
 `BodyPart("skin" | "eye-brown" | "eye-blue" | "hair")` takes a look of `base/framework/human/looks.ron` (a mod's file wins, live when saved).
 The iris now has the measured numbers of the real model, as shares, so an eye of any size keeps its look. Pores no longer swim.
 Checked: all pipelines build on a software card and red light, not blue, comes round the edge of a ball (`render_tests`, ignored, 5 s).
-Merged state: clippy clean on the six touched crates; named tests green (level, looks, human, heat, catalog). The sample's own tests were not run.
-**Not ours, still red in `claude/after`:** `mw_fx_bevy` `tests::every_shipped_file_is_a_playable_effect`, `records/fx/smoke_column.ron` starts 0 of 1
-emitters (5eb7c893a, lane `touch`, particles).
+Checked 25th, 18:20, merged state: compiles with all test targets; named tests green (`sf_skin_bevy`, `sf_human_bevy`, `mw_fx_bevy` looks and human, `mw_rpg_bevy`
+player_options, `mw_exterior_bevy` looks_option, body_parts, kit, graphics_page). **Not run:** all tests of `mw_fx_bevy` and `mw_rpg_bevy` (the test gate refused a
+fourth and fifth crate in the hour); the sample's. `level::human` `all_walk_on_the_ground...` fails in the cloud only: the walking clips are Git LFS pointers here.
 **Nobody has looked at it, CI never ran, no milliseconds.** `cargo hakari` is not installed here: not run.
 
 ## Next
