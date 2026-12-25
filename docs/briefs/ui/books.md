@@ -27,7 +27,8 @@ Second try, 25th 05:15: gamerguides.com and en.uesp.net are closed to this sessi
 - Tests: see the commit. No CI run of its own; nobody has seen it in the game.
 - Try it: J in play; use any book or note. Pictures: `ui_pictures -- /tmp/ui --theme quiet --screen book` (`note`, `journal`).
 - A long quest name could lose its last line at one exact width (measured at the exact width, drawn at the rounded one): its rows are not rounded now, as the notices.
-- The list of quests and topics shows that it goes on: the kit's mark, on every long list by itself.
+- The list of quests and topics shows that it goes on: the kit's mark, on every long list by itself. On paper the mark is ink: it was light on light.
+- At 150 % text the line of keys covered the foot of the book: its room grows with the text now.
 - BG-569: `level-first-person` opens as the player on the ground, in first person (Tab switches). Its scene names no camera any more; the view is a new word
   of the level file, `player_view` (`sf_level_bevy/src/view.rs`), for any game and any level. `level-screen-edges` and `level-sneak-eye` still open as a flying
   view (F11), and could do the same with the same two lines.
