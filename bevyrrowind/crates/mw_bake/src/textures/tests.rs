@@ -17,11 +17,11 @@ fn dds_caps(format: D3DFormat, data: &[u8], w: u32, h: u32, caps2: Option<Caps2>
     write(&dds)
 }
 
-fn dds(format: D3DFormat, data: &[u8], w: u32, h: u32) -> Vec<u8> {
+pub(super) fn dds(format: D3DFormat, data: &[u8], w: u32, h: u32) -> Vec<u8> {
     dds_caps(format, data, w, h, None)
 }
 
-fn dx10(format: DxgiFormat, data: &[u8], w: u32, h: u32) -> Vec<u8> {
+pub(super) fn dx10(format: DxgiFormat, data: &[u8], w: u32, h: u32) -> Vec<u8> {
     let mut dds = Dds::new_dxgi(NewDxgiParams {
         height: h,
         width: w,
@@ -41,7 +41,7 @@ fn dx10(format: DxgiFormat, data: &[u8], w: u32, h: u32) -> Vec<u8> {
 
 /// A one-level, uncompressed KTX2 with an empty DFD (just its 4-byte total size; the reader checks
 /// only its bounds).
-fn ktx2(vk_format: u32, w: u32, h: u32, data: &[u8]) -> Vec<u8> {
+pub(super) fn ktx2(vk_format: u32, w: u32, h: u32, data: &[u8]) -> Vec<u8> {
     let mut out = KTX2_MAGIC.to_vec();
     // vkFormat, typeSize, width, height, depth, layers, faces, levels, supercompression.
     for v in [vk_format, 1, w, h, 0, 0, 1, 1, 0] {

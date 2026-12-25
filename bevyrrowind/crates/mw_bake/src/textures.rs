@@ -83,6 +83,7 @@ fn decode_strided(path: &str, bytes: &[u8], stride: fn(usize) -> usize) -> Resul
             other => return Err(format!("unsupported texture format {other:?}")),
         },
     };
+    believable_size(bytes, format)?;
     let img = image::load_from_memory_with_format(bytes, format).map_err(|e| e.to_string())?.into_rgba8();
     let (width, height) = (img.width(), img.height());
     let mut rgba = img.into_raw();
@@ -91,6 +92,24 @@ fn decode_strided(path: &str, bytes: &[u8], stride: fn(usize) -> usize) -> Resul
         rgba = rgba.as_chunks::<4>().0.iter().step_by(stride).flatten().copied().collect();
     }
     Ok(Rgba8 { width, height, rgba })
+}
+
+/// A picture larger than `bytes` can hold, however well packed, is refused before memory is taken for it.
+fn believable_size(bytes: &[u8], format: image::ImageFormat) -> Result<(), String> {
+    // The most texels one byte can stand for: a TGA run is 128 of them in two bytes, a BMP run 255 in two; deflate
+    // makes 1032 bytes of one, each eight texels of a black and white PNG.
+    // tunables: const (what the file formats can do)
+    let most = match format {
+        image::ImageFormat::Tga => 64,
+        image::ImageFormat::Bmp => 128,
+        _ => 1032 * 8,
+    };
+    let reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    let (width, height) = reader.into_dimensions().map_err(|e| e.to_string())?;
+    if texel_count(width, height)? > bytes.len().saturating_mul(most) {
+        return Err(format!("{width}x{height} texels in a file of {} bytes", bytes.len()));
+    }
+    Ok(())
 }
 
 /// A DDS or KTX2 file: block-compressed through the framework's reader, else uncompressed.
@@ -324,3 +343,5 @@ pub fn alpha_is_cutout(image: &Rgba8) -> bool {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_damage;
