@@ -13,7 +13,7 @@
 //   switch <tunable>  `FeatureSwitch::new(..)` / `::choice(..)`, and each `def!(bool "x.enabled" ..)`: a comment
 //                     `// spec: <path>` on its line or above it, at either of the two
 //   level <name>      `levels/<name>.ron`: `spec: "<path>"` in its entry of scenes.ron, or `// spec: <path>` in the file
-//   crate <name>      a comment `// spec: <path>` (`//!` too, also inside a sentence) at the top of its lib.rs or main.rs
+//   crate <name>      a comment `// spec: <path>` (`//!` too) at the top of its lib.rs or main.rs, else the first spec's path there
 // The path is superfargoth/docs/specs/.. or bevyrrowind/docs/specs/.., or docs/specs/.. for the part the file is in; no archive.
 // Not a feature (moved code, a repair, a tool, a test): `spec: none (<reason>)` in the same place; each run lists them.
 //
@@ -37,7 +37,7 @@ const MIN_SOURCES = 3, MIN_TEXT = 80, MIN_QUOTE = 8, MIN_REASON = 15; // charact
 
 const COMMENT = /^\s*\/\/[/!]?\s*spec:\s*(.+?)\s*$/i;
 const TRAILING = /\/\/\s*spec:\s*(.+?)\s*$/i;
-const IN_TEXT = /^\s*\/\/.*\bspec:?\s+`?((?:superfargoth|bevyrrowind|docs)\/[\w./-]+\.md)/i; // a crate's header: "Kites (spec `..`)."
+const IN_TEXT = /^\s*\/\/.*?\b((?:superfargoth\/|bevyrrowind\/)?docs\/specs\/[\w./-]+\.md)/; // a crate's header: "Kites (`..`)."
 const SWITCH = /\bFeatureSwitch::(?:new|choice)\(\s*&\s*([\w:]+)/g;
 const ENABLED = /\bdef!\(\s*bool\s+"([^"]+\.enabled)"/g;
 const ANY_DEF = /\b(\w+)\s*:\s*(?:\w+::)*Def<[^;=]*>\s*=\s*(?:\w+::)*def!\(\s*\w+\s+"([^"]+)"/g;
@@ -86,7 +86,7 @@ function items({ sources, levels, scenes }) {
       add(`switch ${id}`, file, at(m), markAt(lines, at(m)));
     }
     for (const m of body.matchAll(ENABLED)) add(`switch ${m[1]}`, file, at(m), markAt(lines, at(m)));
-    if (/\/src\/(lib|main)\.rs$/.test(file)) add(`crate ${crateOf(file)}`, file, 1, lines.slice(0, firstItem(lines)).map((l) => (COMMENT.exec(l) ?? IN_TEXT.exec(l))?.[1]).find(Boolean) ?? null);
+    if (/\/src\/(lib|main)\.rs$/.test(file)) add(`crate ${crateOf(file)}`, file, 1, [COMMENT, IN_TEXT].map((re) => lines.slice(0, firstItem(lines)).map((l) => re.exec(l)?.[1]).find(Boolean)).find(Boolean) ?? null);
   }
   const named = new Map();
   for (const entry of scenes.replace(/^\s*\/\/.*$/gm, "").split(/^\s*\(\s*$/m)) {
