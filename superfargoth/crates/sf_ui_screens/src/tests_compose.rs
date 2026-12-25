@@ -23,7 +23,7 @@ const HEAT: u64 = 1; // 1 to 3
 const TIME: u64 = 2; // 0 to 60 by tens
 
 fn option(key: u64, marked: bool) -> ComposeOption {
-    ComposeOption { key, name: format!("Sort {key}"), marked }
+    ComposeOption { key, name: format!("Sort {key}"), marked, ..ComposeOption::default() }
 }
 
 fn rows(heat: u32) -> Vec<ComposeRow> {
@@ -311,4 +311,24 @@ fn compose_long_lists_stay_inside_the_window() {
     ui.frames(4);
     assert!(y(&ui, ComposePart::Option(29)) > 0.0 && y(&ui, ComposePart::Option(29)) < TARGET.as_vec2().y);
     assert!(y(&ui, ComposePart::Make) > 0.0 && y(&ui, ComposePart::Make) < TARGET.as_vec2().y);
+}
+
+/// Options under their headings; one that does not go in now stays in reach, says why, and asks for nothing.
+#[test]
+fn a_refused_option_says_why_and_is_not_added() {
+    let sorted = |key, group: &str, refused: &str| ComposeOption { group: group.into(), refused: refused.into(), ..option(key, false) };
+    let options = vec![sorted(7, "First", ""), sorted(8, "Second", "Not before the first"), sorted(9, "Second", "")];
+    let (mut ui, root) = compose_ui(ComposeScreenModel { options, ..model(0, None) });
+    let said = ui.text_of(root);
+    assert_eq!((said.matches("First").count(), said.matches("Second").count()), (1, 1), "{said}");
+    assert!(said.contains("Say when") && !said.contains("Not before"));
+    assert_eq!(taps(&mut ui, root, &[DPadDown, South]), [ComposePart::Option(8); 2]);
+    assert_eq!(got(&mut ui), []);
+    ui.frames(1);
+    let said = ui.text_of(root);
+    assert!(said.contains("Not before the first") && !said.contains("Say when"), "{said}");
+    taps(&mut ui, root, &[DPadDown, South]);
+    assert_eq!(got(&mut ui), [ComposeIntent::Add(9)]);
+    ui.frames(1);
+    assert!(ui.text_of(root).contains("Say when"));
 }

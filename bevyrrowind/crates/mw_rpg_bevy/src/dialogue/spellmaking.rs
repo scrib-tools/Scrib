@@ -337,7 +337,7 @@ impl Maker<'_, '_> {
         let skill = info.has(flag::TARGET_SKILL);
         let which = if skill { &idx.skills[..] } else { &idx.attributes[..] };
         let l = self.localizer.as_deref().map(|l| &l.0);
-        let options = (0..).zip(which).map(|(key, i)| ComposeOption { key, name: stat_name(self.rpg.records(), l, table.def(*i)), marked: false });
+        let options = (0..).zip(which).map(|(key, i)| ComposeOption { key, name: stat_name(self.rpg.records(), l, table.def(*i)), marked: false, ..ComposeOption::default() });
         Some(ComposeQuestion {
             title: self.say(if skill { "spellmaking-which-skill" } else { "spellmaking-which-attribute" }, &[]),
             options: options.collect(),
@@ -395,7 +395,7 @@ pub fn model(maker: &Maker) -> Option<ComposeScreenModel> {
     Some(ComposeScreenModel {
         heading: maker.word("sSpellmakingMenuTitle", "spellmaking-title"),
         options_title: maker.word("sMagicEffects", "spellmaking-effects"),
-        options: maker.offered(m).into_iter().map(|(i, name)| ComposeOption { key: i as u64, name, marked: uses(i) }).collect(),
+        options: maker.offered(m).into_iter().map(|(i, name)| ComposeOption { key: i as u64, name, marked: uses(i), ..ComposeOption::default() }).collect(),
         no_options: ours("spellmaking-no-effects"),
         question: m.asking.and_then(|effect| maker.question(effect)),
         entries_title: maker.word("sEffects", "spellmaking-spell"),
