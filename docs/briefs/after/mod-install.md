@@ -31,5 +31,9 @@ To build on a cloud machine: `apt-get update`, then `libwayland-dev libasound2-d
 Seen on the way, not ours: `design-census --check` named `move.freerun.enabled` and `mw.combat.classic.hit_roll.enabled` without a spec.
 
 ## Next (lane `mods`)
-1. The owner's answers. 2. `mod-check`: a page per mod (files, records changed, conflicts, ignored); the data is in
-`ModReport` / `ModSummary` (`sf_mods/src/report.rs`) after a load, the start page shows only `ModRow`. 3. The list of ten mods is chosen and read (`mods-real-list.md` on `claude/orders`): nobody has run the game with one yet.
+1. The owner's answers to the page.
+2. `fomod`, the download's own list of choices: `superfargoth/docs/specs/mod-install.md`, "Next". Researched, no code.
+3. Lit windows and picked plants (BG-592): `superfargoth/docs/specs/model-states.md`. Researched, no code; the page for the owner comes first for the plants.
+4. `mod-check`: a page per mod (files, records changed, conflicts, ignored); the data is in `ModReport` / `ModSummary` (`sf_mods/src/report.rs`) after a load, the
+start page shows only `ModRow`.
+5. The list of ten mods is chosen and read (`mods-real-list.md` on `claude/orders`): nobody has run the game with one yet.

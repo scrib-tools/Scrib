@@ -1,3 +1,4 @@
+// spec: superfargoth/docs/specs/wildlife.md
 //! Wild animals in the running world. The host hands in a [`Wildlife`] (its file, minds, ground and, for a generated world, its
 //! climate) and marks whom they may notice ([`Noticed`]); this crate wakes the herds near the player, steps them on the fixed tick
 //! and draws a plain stand-in for each animal.
@@ -76,6 +77,7 @@ impl Default for WildlifeSettings {
                 drink_s: s::WILDLIFE_DRINK_S.default_value().into(),
                 graze_s: s::WILDLIFE_GRAZE_S.default_value().into(),
                 turn_rps: s::WILDLIFE_TURN_RPS.default_value().into(),
+                straggle_s: s::WILDLIFE_STRAGGLE_S.default_value().into(),
             },
             stride: s::WILDLIFE_STRIDE.default_value(),
             swing_deg: s::WILDLIFE_SWING_DEG.default_value(),
@@ -154,6 +156,7 @@ fn bind(app: &mut App) {
     let _drink = app.add_tunable(&s::WILDLIFE_DRINK_S).bind_resource(|s: &mut S, v: f32| s.manner.drink_s = v.into());
     let _graze = app.add_tunable(&s::WILDLIFE_GRAZE_S).bind_resource(|s: &mut S, v: f32| s.manner.graze_s = v.into());
     let _turn = app.add_tunable(&s::WILDLIFE_TURN_RPS).bind_resource(|s: &mut S, v: f32| s.manner.turn_rps = v.into());
+    let _straggle = app.add_tunable(&s::WILDLIFE_STRAGGLE_S).bind_resource(|s: &mut S, v: f32| s.manner.straggle_s = v.into());
     let _stride = app.add_tunable(&s::WILDLIFE_STRIDE).bind_resource(|s: &mut S, v| s.stride = v);
     let _swing = app.add_tunable(&s::WILDLIFE_SWING_DEG).bind_resource(|s: &mut S, v| s.swing_deg = v);
     let _settle = app.add_tunable(&s::WILDLIFE_SETTLE_S).bind_resource(|s: &mut S, v| s.settle_s = v);
