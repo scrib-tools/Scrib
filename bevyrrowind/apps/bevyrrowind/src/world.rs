@@ -152,6 +152,7 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
         let report = t.clone();
         (t, Arc::new(move || summary(&report.timings())))
     };
+    let cover = sf_worldgen::world::cover::WorldCover::load(path).map_err(|e| format!("world:{dir}: {e}"))?.map(Arc::new);
     options.worldgen = Some(WorldgenSetup {
         tiles,
         label,
@@ -161,6 +162,7 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
         rebuild: Arc::new(rebuild),
         content: world_content,
         roads,
+        cover,
     });
     mw_exterior_bevy::exterior::run(Arc::new(vfs), options)
 }

@@ -3,6 +3,7 @@
 use glam::{DVec2, IVec2};
 use sf_weather::{ClimateIx, ClimateRaster, SurfaceRates};
 
+use crate::rained::Fall;
 use crate::{SurfaceTuning, Worldspace};
 
 /// Cover cell size, meters. Cell `(x, z)` spans world X, Z `[x, x + 1) · CELL_M` ×
@@ -152,8 +153,8 @@ pub(crate) struct CellRates {
     pub drying: f32,
 }
 
-/// A cell's blended rates over its site.
-pub(crate) fn blend(site: &[SiteEntry], r: &[SurfaceRates], t: &SurfaceTuning) -> CellRates {
+/// A cell's blended rates over its site, with what a patch brings over it (its snow settles as high as the climates' own).
+pub(crate) fn blend(site: &[SiteEntry], r: &[SurfaceRates], fall: Option<&Fall>, t: &SurfaceTuning) -> CellRates {
     let mut b = SurfaceRates::default();
     let mut snow = 0.0;
     for e in site {
@@ -162,6 +163,12 @@ pub(crate) fn blend(site: &[SiteEntry], r: &[SurfaceRates], t: &SurfaceTuning) -
         b.ash += rc.ash * e.weight;
         b.wet += rc.wet * e.weight;
         b.drying += rc.drying * e.weight;
+    }
+    if let Some(Fall { left, brought }) = fall {
+        snow = snow * left + brought.snow * site.iter().map(|e| e.weight * e.snow).sum::<f32>();
+        b.ash = b.ash * left + brought.ash;
+        b.wet = b.wet * left + brought.wet;
+        b.drying = b.drying * left + brought.drying;
     }
     CellRates { snow, ash: b.ash, rain: b.wet, drying: t.drying(&b) }
 }

@@ -244,6 +244,23 @@ fn an_override_turns_the_quest_notices_on() {
     assert_eq!(run(true), (vec!["Something to write down.".to_owned()], 6));
 }
 
+/// Weather in a rule file is asked of the world, once, and is nothing the talk tells.
+#[test]
+fn an_answer_brings_weather() {
+    use super::checks::{WorldEffect, send_world_effects};
+    let effects = [DialogueEffect::Weather { kind: id("zq_squall"), radius_m: 900, minutes: 240, grow_minutes: 20 }, DialogueEffect::WeatherEnds(id("zq_mist"))];
+    let mut rpg = host();
+    assert!(rpg.add_actor(GIVER, &id("zq_giver"), "Low Dock"));
+    let (talk, _) = rpg.open(GIVER, &NoSheets).unwrap();
+    assert!(rpg.apply_dialogue_effects(talk.session.ctx(), &effects, &NoSheets).is_empty());
+    let mut app = App::new();
+    app.insert_resource(rpg).add_message::<WorldEffect>().add_systems(Update, send_world_effects);
+    app.update();
+    app.update();
+    let sent: Vec<_> = app.world_mut().resource_mut::<bevy_ecs::prelude::Messages<WorldEffect>>().drain().map(|w| w.0).collect();
+    assert_eq!(sent, effects);
+}
+
 /// An option's answer gives and takes through its effects, not through a script.
 #[test]
 fn what_an_option_gives_is_named_too() {
