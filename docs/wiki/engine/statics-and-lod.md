@@ -44,6 +44,11 @@ crossfade. Without one it is a stand-in (`sf_bigworld/src/stand_in.rs`). Several
 (`sf_bigworld/src/variants.rs`). The game reads them in `mw_exterior_bevy/src/tree_models.rs`. The far forest is in
 `terrain.md`; the middle trees stand between the two.
 
+**Scattered plants of a generated world (`sf_scatter_bevy`, `scatter.batched`, off).** A stand-in plant is an entity; with the switch it is a
+slot of one `GpuBatchedMesh3d` per kind and cell (`batch.rs`), a child of the cell's level group. Slots stand in render space, whatever the
+batch's own transform: `send` writes a cell's slots again when its group's `GlobalTransform` changes, after the frame's transforms. Used only
+where `StaticGpuCulling` is on. Models of the game among the plants stay statics.
+
 **Middle trees (`sf_bigworld_bevy/src/far_trees.rs`, `impostor.rs`, `bigworld.impostor.enabled`, off).** From the end of those
 meshes to `bigworld.aggregate.end_px` the same trees are cards with a picture of the model or stand-in. A slot draws a cluster of 128, whose
 trees lie at the same number in a storage buffer (`blocks.rs`); a tile's trees are sorted by the order they leave in and only

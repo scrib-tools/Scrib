@@ -275,6 +275,14 @@ pub struct Slot {
     /// and the runtime foot lock and stride warp hold their feet.
     #[serde(default = "yes")]
     pub foot_lock: bool,
+    /// This slot's foot lock instead of its source's (fields left out are the tunables' values): a fast gait's loop takes
+    /// less smoothing than a standing action (a run's knee lift lasts as long as the Gaussian).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foot_lock_rule: Option<FootLock>,
+    /// A straight gait's loop of one stride: both steps the same, so the body faces its travel
+    /// (`ClipRules::symmetric`, BG-38).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub symmetric: bool,
     /// How far the foot lock may lower the body for this slot, meters
     /// ([`FootLock::max_drop_m`]), in place of its source's: a walk start or
     /// stop, whose leg is nearly straight at both ends of a stance. `None`:
@@ -331,6 +339,7 @@ impl Slot {
             loop_cut: self.loop_cut.clone(),
             pelvis_fit: self.pelvis_fit.clone(),
             mirror: candidate.mirror,
+            symmetric: self.symmetric.then(sf_anim::Symmetric::default),
             contacts: ContactRules { enabled: self.contacts, ..ContactRules::default() },
             events: self.events.clone(),
             ..ClipRules::default()
@@ -497,7 +506,7 @@ impl SourcesManifest {
     }
 
     /// The cook rules of a slot's candidate: [`Slot::rules`] and its
-    /// source's [`Source::foot_lock`] (off for `contacts: false` slots, slots
+    /// source's [`Source::foot_lock`], or the slot's own [`Slot::foot_lock_rule`] (off for `contacts: false` slots, slots
     /// with `foot_lock: false` and native sources) with the slot's
     /// [`Slot::max_drop_m`], and the manifest's [`Self::pose_match`] limits with the slot's [`Slot::max_gap_m`]. An
     /// unknown source has no foot lock.
@@ -505,7 +514,7 @@ impl SourcesManifest {
         let mut rules = slot.rules(candidate);
         rules.pose_match = self.pose_match.and_then(|limits| slot.pose_match(limits));
         if let Some(source) = self.sources.get(&candidate.source).filter(|s| s.rig == SourceRig::Humanoid && slot.contacts && slot.foot_lock) {
-            rules.foot_lock.clone_from(&source.foot_lock);
+            rules.foot_lock = source.foot_lock.as_ref().map(|lock| slot.foot_lock_rule.as_ref().unwrap_or(lock).clone());
             if let (Some(lock), Some(drop)) = (&mut rules.foot_lock, slot.max_drop_m) {
                 lock.max_drop_m = drop;
             }
@@ -718,6 +727,12 @@ mod tests {
         assert_eq!(rules("bed.lie.b52.loop"), None, "contacts: false (feet rest on the bed)");
         assert_eq!(rules("loco.walk.cycle"), None, "travelling loop: foot_lock: false");
         assert_eq!(rules("getup.prone"), None, "not a generated source");
+        let own = FootLock { smooth_s: 0.0, min_run_s: 0.06, max_drop_m: 0.06, ..FootLock::default() };
+        for slot in ["loco.new.walk.cycle", "loco.new.jog.cycle", "loco.new.sprint.cycle"] {
+            assert_eq!(rules(slot), Some(own.clone()), "{slot}: its own foot_lock_rule");
+            assert!(m.slots[slot].rules(&m.slots[slot].candidates[0]).symmetric.is_some(), "{slot}");
+        }
+        assert!(m.slots.iter().filter(|(name, _)| !name.starts_with("loco.new.")).all(|(_, s)| !s.symmetric && s.foot_lock_rule.is_none()));
         // The bake reads the same rules through the references.
         let r = m.references().unwrap();
         let wave = r.iter().find(|x| x.reference == m.slots["life.wave"].candidates[0].reference()).unwrap();
