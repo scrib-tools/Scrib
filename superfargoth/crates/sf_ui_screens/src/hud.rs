@@ -18,7 +18,7 @@ use bevy_text::TextColor;
 use bevy_ui::prelude::*;
 use sf_action::{Prompt, TagId, TargetId};
 use sf_ui::{ActionRef, HudShows};
-use sf_ui_bevy::{GamepadFamily, HUD_EDGE_PERCENT, HudPart, InputMode, UiKeymap};
+use sf_ui_bevy::{ClearOfToasts, GamepadFamily, HUD_EDGE_PERCENT, HudPart, InputMode, UiKeymap};
 use sf_ui_css::UiClass;
 
 use crate::hud_shown::ShownParts;
@@ -275,7 +275,7 @@ pub(crate) fn spawn_hud(
         let reticle = spawn_reticle(&mut commands, root, &colors);
         let prompt = commands
             .spawn((
-                (part("sf-hud-prompt"), HudPart::new("hud.prompt")),
+                (part("sf-hud-prompt"), HudPart::new("hud.prompt"), ClearOfToasts),
                 // A full-width row centred under the crosshair, whatever the text's width.
                 Node {
                     position_type: PositionType::Absolute,
@@ -363,6 +363,7 @@ fn spawn_prompt_parts(
             part("sf-hud-prompt-list"),
             // 4 % of the height under the prompt, as the two nodes stand.
             HudPart::below("hud.prompt", 43.2),
+            ClearOfToasts,
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(0.0),
