@@ -1,24 +1,29 @@
 # Skin, eyes and hair (rows human-looks, human-lod)
 
-**MERGED: claude/after-human-looks** (25th; its half without a scene). `cargo hakari` was not run: it is not installed here; the new crate has the hack.
+**MERGED: claude/after-human-looks** (25th, with its scene).
 
-**To test:** nothing to open yet, there is no scene. Page for the owner: `docs/reviews/sheet-human-looks-2026-12-25.html` (two questions).
-Researched: yes. Spec: `superfargoth/docs/specs/skin-eyes-hair.md`.
+**To test (owner):** scene `level-looks`. Panel (Insert): "Skin, eyes and hair react to light" on / off, "Fine detail", cameras, "Lamp goes round".
+Look for: red where light turns to shadow, an ear that glows with the lamp behind it, an iris under a wet surface, two bands of light on hair.
+Page: `docs/reviews/sheet-human-looks-2026-12-25.html` (two questions, no answer yet). Researched: yes. Spec: `superfargoth/docs/specs/skin-eyes-hair.md`.
 
-**State (25th):** crate `sf_skin_bevy`, switch `character.looks.enabled` (off), `character.looks.full` (off until its cost is measured: the cheaper arm). Put
-`BodyPart("skin" | "eye-brown" | "eye-blue" | "hair")` on any mesh with a `StandardMaterial`; looks are `base/framework/human/looks.ron`. One more
-look needs: a file. Its 4 tests are green: the switch, the file, the table, and all 18 shader forms link and validate without a card.
-**Nobody has seen it, no picture was drawn, CI never ran, no milliseconds.** No game or sample links the crate.
+**State (25th):** crate `sf_skin_bevy` is in the game, `character.looks.enabled` and `.full` off, on in the scene. A mesh with
+`BodyPart("skin" | "eye-brown" | "eye-blue" | "hair")` takes a look of `base/framework/human/looks.ron` (a mod's file wins, live when saved).
+The iris now has the measured numbers of the real model, as shares, so an eye of any size keeps its look. Pores no longer swim.
+Checked: all pipelines build on a software card and red light, not blue, comes round the edge of a ball (`render_tests`, ignored, 5 s).
+Merged state: clippy clean on the six touched crates; named tests green (level, looks, human, heat, catalog). The sample's own tests were not run.
+**Not ours, still red in `claude/after`:** `mw_fx_bevy` `tests::every_shipped_file_is_a_playable_effect`, `records/fx/smoke_column.ron` starts 0 of 1
+emitters (5eb7c893a, lane `touch`, particles).
+**Nobody has looked at it, CI never ran, no milliseconds. No person wears it yet.** `cargo hakari` is not installed here: not run.
 
 ## Next
-1. A scene `level-human-looks`: skin balls of three sizes, an eye, a strand cylinder, a lamp that moves, both switches on the panel. `sf_level::Object`
-   needs a field for a look, and a ball (`Shape` has none). Then `CATALOG` in `mw_devtools_bevy`, the look file through the VFS.
-2. A drawn check without a window (as `sf_cloth_bevy` `render_tests.rs`): the pipelines build. llvmpipe comes with `mesa-vulkan-drivers`
-   after `apt-get update`; also needed to build here: libwayland-dev libasound2-dev libudev-dev libxkbcommon-dev.
-3. `sf_human_bevy` (lane `life`): `BodyPart` on its meshes by surface name. For lane `life`: may the surface's look in `human.ron` name one?
-4. The iris' middle in GNM's texture coordinates. 5. `human-lod`: not begun.
+1. **The human wears it** (level `human` is in `claude/after`; the real model needs lane `life`'s converter). `SurfaceLook` of `human.ron` gets an optional
+   name of a look; `sf_human_bevy` `show` puts `BodyPart` on the mesh. The clear outer eye takes the look, the inner eye must be hidden (its texture
+   coordinates are uneven). Both eyes share one colour today: eye colour per person comes with `human-creator`.
+2. **`human-lod`**: not begun, no branch. Research and spec first. `sf_lod` has the simplifier; the levels must follow every shape.
+3. Skin thickness is one number per look: an ear and a cheek need it per point (a vertex colour or group). Lids darkening the eye.
 
 ## For the laptop
-Which texture coordinates has the front-most vertex of each eye in the real `gnm_body.npz`, and how many millimetres is one step of u and v there?
+`bevyrrowind scene level-looks`: any shader error? Then `ab character.looks.enabled false,true` and `ab character.looks.full false,true`, camera `all`.
 
 For `docs/ledger`: skin by a table of angle and roundness chosen over a blur on the screen: no second target, no pass; pores stay hard.
+CHANGELOG: "Skin, eyes and hair react to light (`sf_skin_bevy`, off); test scene `level-looks`."
