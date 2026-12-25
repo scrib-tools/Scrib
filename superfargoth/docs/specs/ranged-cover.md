@@ -67,8 +67,10 @@ it alone. Combat never learns of cover. Not saved: a load searches again. Nobody
 ## As built (2026-12-25)
 Slice 1: `sf_ai::cover` (`search`, `book`, `run`, `style`). Slice 2, the engine half: `sf_ai_bevy::cover` (`AiCover` on a fighter with a `Launcher` in an
 `Engage` fight, `AiUsesCover` = its style from the host, `AiCoverStyles` read by `load_concern_feeds`), the seam in combat (`HoldsFire`, `NpcBrain::shot_left`),
-the yard headless with a stand-in brain. **Open in slice 2:** the game gives nobody a style (no rows, no `cover:` on a level's actor), so the switch does
-nothing in the game yet; the scene and its test with the real brain. To check there: whether a fighter hidden 3 s still counts as in an `Engage` fight.
+the yard headless with a stand-in brain. Styles in the game: `bevyrrowind/base/records/cover.ron` (`glad`, `seldom`;
+people by class, no creature), put on by `mw_walkers_bevy::relations::name_covers`; a level actor's `cover:` (`sf_level::Actor`) wins. **Open in slice 2:**
+the scene, and the test with the real brain. Read in the code, not run: a fighter that has not seen its foe for `ai.awareness.alert_hold_s` (6 s) drops
+from `Engage` to `Search`, and `take_cover` then takes its cover away. Hiding alone (up to 4 s) does not reach that, the way there and the hiding together can.
 
 ## Tests
 Pure: a place that shows the feet is refused; nobody shares one; a closed one stays closed 10 s; the ray budget holds with ten who search; the same input gives the same place.

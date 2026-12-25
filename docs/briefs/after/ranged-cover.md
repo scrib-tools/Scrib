@@ -1,25 +1,28 @@
-No scene yet: `level-cover-yard` is not built. Switch `ai.cover.enabled` (off); on, it does nothing in the game until somebody has a style (below).
+No scene yet: `level-cover-yard` is not built. Switch `ai.cover.enabled` (off). On, people whose class has a row in `records/cover.ron` may use cover when they shoot; nobody has seen it.
 SHEET FOR THE OWNER: docs/reviews/sheet-ranged-cover-2026-12-25.html
 
-**What works, by tests (made-up yard, no game data)**
-- A shooter beside a wall runs behind it, waits, steps out with its face to the foe, shoots, steps back. It never shoots from behind the wall.
-- It leaves when the foe comes round the wall or stands close; nobody takes that place for 10 s; after so many times it stays in the open.
-- Two never share a place. Ten who search at once keep to 8 rays a tick.
-- Switch off, no style, or no wall: exactly the steps of before, tick for tick.
-- Out of arrows, asleep, fight over, switch off: its place is free and nothing is left on it.
-- In the yard a stand-in shoots, not the real fight brain. The real brain is tested only for holding its fire and for naming the tick its shot left.
+**What works, by tests (no game data)**
+- In a made-up yard a shooter runs behind a wall, waits, steps out, shoots, steps back; it leaves when the foe comes round. Two never share a place.
+  There a stand-in shoots, not the real fight brain.
+- Switch off, no style, or no wall: the same steps as before, tick for tick.
+- New: who takes cover is a file, `bevyrrowind/base/records/cover.ron` (guards, archers, casters gladly; townsfolk seldom; people who charge, and creatures, never).
+  Keys as in `temperaments.ron`. A level actor's `cover: Some("glad")` wins over it; an unknown name is one error line.
 
-**What nobody has seen:** any of it on screen, and any of it with the real brain moving a body.
+**Not proven:** the real brain moving a body to cover; several archers sharing 2 shooting tokens; any of it on screen.
 
 **Left of slice 2, in this order**
-1. Styles in the game: `bevyrrowind/base/records/cover.ron` (`sf.ai.cover`: a glad one for guards, archers, casters; a seldom one for townsfolk;
-   `sf.ai.cover_of` with the keys of `mw_ai::temperament_keys`; no creature).
-2. `mw_walkers_bevy/src/relations.rs`: beside `record_ties` put `AiUsesCover(styles.pick(keys))` on the actor, with a `GivenCover(name)` as
-   `GivenTemperament`, from a level actor's new field `cover:` next to `temperament:`.
-3. `bevyrrowind/base/levels/cover-yard.ron` + its entry in `scenes.ron` (`spec:`), the check that it is reachable, `visual-checks`.
-4. To check there: does a fighter that hides 3 s still count as fighting (`Engage`), or does it start to search and walk out?
+1. A fighter that loses its foe. Read in the code, not run: 6 s without a sight (`ai.awareness.alert_hold_s`) turns `Engage` into `Search`, and
+   `take_cover` (`sf_ai_bevy/src/cover.rs`) then takes its cover away and it walks out. Hiding is at most 4 s, but the way there (up to 5 s) counts too.
+   Idea: keep the cover in `Search` while it holds a place, with `AiCombat.goal` as the foe's place and an `NpcLook` at it (in `Search` it is engaged
+   with nobody, so it faces nobody). `CoverSeen` gets `lost`: hidden and lost, come out at once; out for `out_min_s` and still lost, drop the place unclosed.
+2. The real brain in an engine test: the yard of `cover_tests.rs` with `NpcFightPlugin` and `AiSightPlugin` / `AiConcernPlugin`; the bow's moves and table
+   are in `sf_combat_bevy/src/tests_npc_shot.rs` (`DRAW`, `TABLE`). Check twice out and back, the token, the draw inside `out_s`, four archers.
+3. The scene. A sparring partner does not take cover (it has no `AiCombat`): use `actors:` with `ai: true, hostile: true, cover: Some("glad")`.
+   Their bow: the spawn's `carries` reaches only sparring partners today (`level.rs` `spawn_dummies`); give it to level actors too (`EquippedHeld`, `Quiver`).
+   An actor with a place shoots out of its store (`mw_rpg_bevy/src/shot.rs` `sync_quivers`, `let_go`), so the arrows must be in the store as well.
+   Switches: `combat.ranged.enabled`, `mw.combat.ranged.npc.enabled`, `ai.cover.enabled`. Then the reachable check and the visual-checks entry.
 
 **Then:** slice 3 (low cover, crouch), slice 4 (casters).
 
-**CHANGELOG:** Fighters that shoot can use cover: engine part, off (`ai.cover.enabled`); no scene yet.
-**ROADMAP:** `ranged-cover` [~]: slice 1 done, slice 2 engine half done; game rows, level actor field and scene open.
+**CHANGELOG:** Who takes cover when they shoot is a file (`records/cover.ron`); off (`ai.cover.enabled`), no scene yet.
+**ROADMAP:** `ranged-cover` [~]: slice 1 done; slice 2: engine and styles done, scene and test with the real brain open.
