@@ -19,13 +19,13 @@ use sf_action_bevy::ActionBody;
 use sf_ai_bevy::AiDamaged;
 use sf_coords::WorldPos;
 use sf_effects_bevy::sf_effects::EffectEvent;
-use sf_effects_bevy::{EffectIndex, EffectMessage, EffectSystems, EffectTableRes};
+use sf_effects_bevy::{EffectIndex, EffectMessage, EffectTableRes};
 use sf_stats_bevy::sf_stats::{Role, StatOwner};
 use sf_stats_bevy::{StatSystems, StatTableRes, Stats};
 
 /// Before the effects' own ops land on the sheets: a spell that kills is still an attack on the living.
 pub(super) fn add(app: &mut App) {
-    app.add_message::<AiDamaged>().add_systems(FixedUpdate, report_harm.after(EffectSystems::Out).before(StatSystems::Apply));
+    app.add_message::<AiDamaged>().add_systems(FixedUpdate, report_harm.in_set(super::HearsEffects).before(StatSystems::Apply));
 }
 
 /// This tick's harmful effects, reported to their targets' perception (module docs).

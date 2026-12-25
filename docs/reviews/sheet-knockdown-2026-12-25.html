@@ -1,0 +1,17 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>When somebody is knocked down</title>
+<style>body{font:17px/1.5 system-ui;max-width:46em;margin:2em auto;padding:0 1em;color:#222;background:#fbfaf7}section{border:1px solid #ccc;border-radius:8px;padding:.2em 1em;margin:1em 0}.pick{border:2px solid #2a6}canvas{width:100%;background:#eee;border-radius:6px}button{font:inherit;margin:.3em}</style>
+<h1>When somebody is knocked down</h1>
+<p>Today everybody who falls lies still for half a second and then stands up the same way. Somebody on their face is flipped onto their back first. New: people get up from the side they lie on, and a harder blow keeps them down longer.</p>
+<p>Try it (a sketch of the timing, not the game):<br><span id="b"></span></p><canvas id="c" width="800" height="150"></canvas>
+<section class="pick"><h2>A. By the blow (recommended)</h2><p>A light fall: up again after about a second. A heavy blow: about two. You see how hard it was. Risk: after a heavy blow you wait for your foe, or hit them while they lie there.</p></section>
+<section><h2>B. Quick</h2><p>Always up at once. Fights keep moving. Risk: a knockdown is worth little.</p></section>
+<section><h2>C. Long</h2><p>Three seconds and more. Every knockdown decides something. Risk: a group that is knocked down is out of the fight.</p></section>
+<h2>How others do it</h2><ul>
+<li>Overgrowth: down for at least one second and until the body is slow; the player may roll out of it after a fifth of a second. <a href="https://github.com/WolfireGames/overgrowth/blob/main/Data/Scripts/aschar.as">The makers' code</a></li>
+<li>A widely used movement kit for Unreal: one way up for lying on the back, one for lying on the face. <a href="https://github.com/dyanikoglu/ALS-Community/blob/main/Source/ALSV4_CPP/Private/Character/ALSBaseCharacter.cpp">Its code</a></li>
+<li>Morrowind, as OpenMW plays it: one fixed fall, up at its end; without fatigue one lies there until some has come back. <a href="https://github.com/OpenMW/openmw/blob/master/apps/openmw/mwmechanics/character.cpp">Its code</a></li></ul>
+<p>Pages on other games were blocked. Cost: next to nothing, a few numbers once per fall. Not measured yet.</p>
+<h2>Questions</h2><ol><li>A, B or C?</li><li>May you roll away while you lie there, before you are fully down?</li></ol>
+<script>const S={A:[.4,.6,3],B:[0,0,3],C:[2.5,.6,5]},x=c.getContext("2d");let t;
+for(const o in S)for(const[n,v]of[["light",60],["heavy",220]]){const e=document.createElement("button");e.textContent=o+": "+n;e.onclick=()=>go(S[o],v);b.append(e)}
+function go([l,p,m],v){cancelAnimationFrame(t);const D=.5+Math.min(m,l+p*v/100),s=performance.now();(function r(){const T=(performance.now()-s)/1000;let a=T<.5?T/.5:T<.5+D?1:Math.max(0,1-(T-.5-D)/1.2);a*=1.5;x.clearRect(0,0,800,150);x.lineWidth=8;x.lineCap="round";x.strokeStyle="#357";x.beginPath();x.moveTo(400,140);x.lineTo(400+Math.sin(a)*110,140-Math.cos(a)*110);x.stroke();x.font="16px system-ui";x.fillText(T<.5?"falls":T<.5+D?"down "+(T-.5).toFixed(1)+" s":a?"gets up":"stands",20,30);if(a||T<1)t=requestAnimationFrame(r)})()}</script></html>

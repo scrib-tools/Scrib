@@ -1,5 +1,6 @@
 // The adjustable human's controls (scene `level-human`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel. One more slider is one
-// more row: `human.shape.<name>` is a shape of the model, `human.face.<name>` an expression that `framework/human/human.ron` keeps live.
+// more row: `human.shape.<name>` is a shape of the model, `human.face.<name>` an expression that `framework/human/human.ron` keeps live,
+// `human.wear.<name>` a garment of `framework/human/wardrobe.ron`.
 Kit(
   title: "Adjustable human",
   sections: [
@@ -11,8 +12,20 @@ Kit(
       Slider( id: "jaw", label: "Jaw", action: "human.shape.face_000", min: -2, max: 2, step: 0.05 ),
       Slider( id: "mouth", label: "Open mouth", action: "human.face.mouth_open", min: 0, max: 1, step: 0.05 ),
     ]),
+    ( name: "Clothes", rows: [
+      Toggle( id: "shirt", label: "Shirt", action: "human.wear.shirt" ),
+      Toggle( id: "trousers", label: "Trousers", action: "human.wear.trousers" ),
+      Toggle( id: "boots", label: "Boots", action: "human.wear.boots" ),
+      Toggle( id: "cuirass", label: "Cuirass", action: "human.wear.cuirass" ),
+      Toggle( id: "hair", label: "Hair", action: "human.wear.hair" ),
+    ]),
   ],
   checks: [
+    ( id: "HUM-2", look_for: "the clothes of the three square figures; they are cut from the body itself, so they are as square as it is", questions: [
+      "Do the clothes of the left figure follow Leg length and Weight, with no skin coming through?",
+      "Put the cuirass on: does it lie over the shirt everywhere, and grow with Weight without bending?",
+      "Take everything off again: is the body under it whole?",
+    ]),
     ( id: "HUM-1", look_for: "three plain figures of square tubes, only there to test the sliders: the left one is yours to change. Camera head is close to its face", questions: [
       "Does the left figure follow Leg length and Weight while you drag, with its feet on the ground?",
       "Does it stay whole while it changes: no blink, no gap, no jump?",
