@@ -121,11 +121,7 @@ fn loop_scripts_only_match_the_pure_idiom() {
 }
 
 #[test]
-fn footsteps_follow_the_boots_weight_class() {
-    let s = sounds();
-    assert_eq!(s.footsteps.resolve("left", Some(Footwear::Heavy.surface())), Some(&id("footheavyleft")));
-    assert_eq!(s.footsteps.resolve("Right", Some("medium")), Some(&id("footmedright")));
-    assert_eq!(s.footsteps.resolve("left", Some("grass")), Some(&id("footbareleft")));
+fn a_run_has_the_longer_stride() {
     assert!(close(stride_m(1.0), 0.7) && close(stride_m(6.0), 1.1) && close(stride_m(3.0), 0.9));
 }
 

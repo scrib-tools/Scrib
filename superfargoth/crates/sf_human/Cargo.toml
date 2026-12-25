@@ -10,6 +10,14 @@ license.workspace = true
 [lib]
 doctest = false
 
+[features]
+# The converter of Google's body file, for whoever cooks a model: never in a game.
+convert = ["dep:flate2", "dep:npyz", "dep:sha2", "dep:zip"]
+
+[[bin]]
+name = "human_convert"
+required-features = ["convert"]
+
 [dependencies]
 blake3.workspace = true
 glam.workspace = true
@@ -31,6 +39,12 @@ sf_model.workspace = true
 sf_records.workspace = true
 sf_tunables.workspace = true
 thiserror.workspace = true
+
+# `convert` only. `flate2` is not named in the code: it gives `zip` the decompressor in Rust.
+flate2 = { workspace = true, optional = true }
+npyz = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+zip = { workspace = true, optional = true }
 
 [lints]
 workspace = true

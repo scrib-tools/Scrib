@@ -13,6 +13,7 @@ doctest = false
 [dependencies]
 glam.workspace = true
 serde.workspace = true
+sf_tunables.workspace = true
 toml.workspace = true
 
 [lints]

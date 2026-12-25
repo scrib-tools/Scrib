@@ -3,7 +3,8 @@
 // it (`magic.world.enabled`); level `world-reacts`. One more state, reaction or bolt is a line here or in a mod. Every number is a
 // Guess until the owner looked. Every field: `superfargoth/crates/sf_effects/src/world.rs`.
 //
-// What arrives: the tags of the effects of a bolt that strikes (`element.*`), what a state gives off, and `weather.rain`.
+// What arrives: the tags of the effects of a bolt that strikes (`element.*`), what a state gives off, `weather.rain`,
+// and `place.water` for whoever wades or swims.
 // What it meets: `material.*` and the tags a level gives its objects, `place.ground` (bare ground, a puddle), `body.living`.
 // Fire that spreads from something that burns is `spread.fire`, not `element.fire`: it lights, but only a bolt dries what is wet, so a
 // wet crate stands between burning ones until it has dried by itself.
@@ -21,7 +22,9 @@
 
   // --- The states. ---
   define(kind: "sf.effects.state", id: "burning", value: (tag: "state.burning", lasts_s: 12.0, leaves: Some("burnt"),
-    gives_off: Some((tags: ["spread.fire"], reach_m: 0.8, after_s: 3.0, every_s: 1.0)), fx: Some("campfire"), fx_m: 0.6, fx_up: 1.0)),
+    gives_off: Some((tags: ["spread.fire"], reach_m: 0.8, after_s: 3.0, every_s: 1.0)), fx: Some("campfire"), fx_m: 0.6, fx_up: 1.0,
+    // Only what can break feels it (`destructible` of its def); as it falls apart it lights what is near.
+    harms: Some((amount: 4.0, every_s: 1.0, kind: "fire")), spills: Some((tags: ["spread.fire"], reach_m: 1.0)))),
   // A body burns shorter and does not light its neighbours.
   define(kind: "sf.effects.state", id: "burning_body", value: (tag: "state.burning.body", lasts_s: 6.0,
     pulse: Some((spell: "on_fire", every_s: 1.0)), fx: Some("torch_flame"), fx_m: 0.3, fx_up: 0.5)),
@@ -45,8 +48,8 @@
   define(kind: "sf.effects.reaction", id: "fire_warms", value: (on: ["element.fire", "spread.fire"], has: ["state.chilled"], takes: ["state.chilled"])),
 
   // --- Water and rain. ---
-  define(kind: "sf.effects.reaction", id: "water_puts_out", value: (on: ["element.water", "weather.rain"], has: ["state.burning"], takes: ["state.burning"], gives: Some("steaming"))),
-  define(kind: "sf.effects.reaction", id: "water_wets", value: (on: ["element.water", "weather.rain"], lacks: ["state.frozen"], gives: Some("wet"))),
+  define(kind: "sf.effects.reaction", id: "water_puts_out", value: (on: ["element.water", "weather.rain", "place.water"], has: ["state.burning"], takes: ["state.burning"], gives: Some("steaming"))),
+  define(kind: "sf.effects.reaction", id: "water_wets", value: (on: ["element.water", "weather.rain", "place.water"], lacks: ["state.frozen"], gives: Some("wet"))),
 
   // --- Frost. ---
   define(kind: "sf.effects.reaction", id: "frost_puts_out", value: (on: ["element.frost"], has: ["state.burning"], takes: ["state.burning"], gives: Some("steaming"))),

@@ -61,6 +61,7 @@ pub mod feel;
 pub mod focus_bodies;
 pub mod fp_arms;
 mod fp_eye;
+mod freerun;
 pub mod fp_feel;
 pub mod grip;
 pub mod held;
@@ -268,8 +269,8 @@ pub struct PlayerFiles {
     /// ([`mw_combat::weapon_classes::tactics_path`]); those without a file are not here.
     pub class_tactics: std::collections::BTreeMap<String, String>,
     /// The move rule files, in the order they are added: [`sf_action::BASE_RULES_PATH`], [`sf_action::TRAVERSAL_RULES_PATH`],
-    /// [`sf_action::SEAT_RULES_PATH`].
-    pub rules: [String; 3],
+    /// [`sf_action::SEAT_RULES_PATH`], [`sf_action::FREERUN_RULES_PATH`].
+    pub rules: [String; 4],
     /// [`mw_graphs::first_person::FIRST_PERSON_PATH`].
     pub first_person: String,
     /// [`mw_combat::CREATURE_SHEET_PATH`]: the template every creature rig's sheet is cut from (C6f).
@@ -324,7 +325,7 @@ impl PlayerFiles {
         }
         // Rules may name rules of another file, so each of the VFS's joins the set only if the whole still builds.
         let mut rules = shipped.rules.clone();
-        for (i, path) in [sf_action::BASE_RULES_PATH, sf_action::TRAVERSAL_RULES_PATH, sf_action::SEAT_RULES_PATH].into_iter().enumerate() {
+        for (i, path) in [sf_action::BASE_RULES_PATH, sf_action::TRAVERSAL_RULES_PATH, sf_action::SEAT_RULES_PATH, sf_action::FREERUN_RULES_PATH].into_iter().enumerate() {
             let with = |t: &str| {
                 let mut set = RuleSetBuilder::new();
                 for (j, text) in rules.iter().enumerate() {
@@ -404,7 +405,7 @@ impl PlayerFiles {
             movesets,
             classes,
             tactics: mw_combat::SWORD_1H_TACTICS.clone(),
-            rules: [sf_action::BASE_RULES.clone(), sf_action::TRAVERSAL_RULES.clone(), sf_action::SEAT_RULES.clone()],
+            rules: [sf_action::BASE_RULES.clone(), sf_action::TRAVERSAL_RULES.clone(), sf_action::SEAT_RULES.clone(), sf_action::FREERUN_RULES.clone()],
             first_person: mw_graphs::first_person::builtin_first_person(),
             creature_sheet: mw_combat::CREATURE_SHEET.clone(),
             creature_tactics: mw_combat::creature::shipped_tactics(),
@@ -516,6 +517,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     dodge_sprint::add(app);
     player_view::add(app);
     fp_eye::add(app, &first_person);
+    freerun::add(app);
     fp_feel::add(app);
     fp_arms::add(app);
     screen_edges::add(app);
@@ -1680,6 +1682,8 @@ mod tests_idle;
 #[cfg(test)]
 mod tests_avatar;
 #[cfg(test)]
+mod tests_facing;
+#[cfg(test)]
 mod tests_console_pick;
 #[cfg(test)]
 mod tests_held;
@@ -1703,6 +1707,8 @@ mod tests_files;
 mod tests_first_fights;
 #[cfg(test)]
 mod tests_combat;
+#[cfg(test)]
+mod tests_combat_person;
 #[cfg(test)]
 mod tests_hit_fx;
 #[cfg(test)]

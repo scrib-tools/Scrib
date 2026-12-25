@@ -27,6 +27,7 @@ pub use intro::SEEN_FILE as INTRO_SEEN_FILE;
 mod teardown;
 pub mod level;
 mod loading_screen;
+mod foot_shapes;
 mod item_surfaces;
 pub mod nav_links;
 mod item_lamp_mobility;

@@ -12,6 +12,8 @@ Kit(
       Button( id: "attack", label: "Fight starts (nearest NPC)", action: "attack", key: "Alt+9" ),
       Toggle( id: "standing", label: "How much they like you (talk window)", tunable: "ui.dialogue.standing" ),
       Toggle( id: "camera", label: "The camera shows who you talk to", tunable: "camera.talk.on" ),
+      Toggle( id: "face-light", label: "Light on who you talk to, in the dark", tunable: "light.face.enabled" ),
+      Slider( id: "face-light-level", label: "How bright that light is", tunable: "light.face.level", min: 0, max: 2, step: 0.05, unit: "x" ),
     ]),
   ],
   checks: [
@@ -25,6 +27,11 @@ Kit(
       "Does it move at once after Admire, a bribe and a deal?",
       "Is it quiet enough, and easy to read?",
       "Do you want it on in the game?",
+    ]),
+    ( id: "DJ-20", look_for: "scene level-talk-night: talk to the trader, switch 'Light on who you talk to' during the talk", questions: [
+      "Can you read the face with it, and does the night still look like night?",
+      "Does the light come and go softly?",
+      "Is the ground or wall behind the person left as it was?",
     ]),
     ( id: "DJ-11", look_for: "Arrille's options; Skills +5 and Forget checks between tries", questions: [
       "Is it clear what a locked option needs and what you have?",

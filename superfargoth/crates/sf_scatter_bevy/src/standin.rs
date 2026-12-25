@@ -1,5 +1,5 @@
 //! Stand-in plants as placements: one shared mesh per model id, one shared material for all (the colours are the
-//! vertices'), one entity per plant.
+//! vertices'), one entity per plant, or one per kind and cell ([`crate::PlantBatch`]).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -17,6 +17,7 @@ use sf_world::IndexedPlacement;
 use sf_world_bevy::{PlacementSpawner, SpawnCx, StaticGpuCulling, shared_range};
 use sf_worldgen::standin::{StandinLook, StandinMesh, mesh};
 
+use crate::batch::{self, Plant};
 use crate::{ScatterLayer, ScatterView};
 
 /// The end of a plant nothing ends.
@@ -86,6 +87,11 @@ impl PlacementSpawner for StandinSpawner {
         let mut end = if ends { [cx.max_distance, cx.end_band.max(0.0)] } else { [OPEN_END_M, 0.0] };
         if let Some(d) = world.get_resource::<ScatterView>().and_then(|v| v.draw_m(self.layer)).filter(|d| d[0] < end[0]) {
             end = d;
+        }
+        if world.get_resource::<ScatterView>().is_some_and(|v| v.batches(world)) {
+            let plant = Plant { mesh, material: &self.material, layers: cx.layers, at: cx.local, ends: [end[0], end[0] + end[1]] };
+            batch::add(world, cx.parent, &plant);
+            return 0;
         }
         let range = VisibilityRange { start_margin: 0.0..0.0, end_margin: end[0]..end[0] + end[1], use_aabb: false };
         let bundle = (

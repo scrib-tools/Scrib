@@ -1,3 +1,4 @@
+var fx_cover = particle.f32x3_1.x;
 {
     // `erode`: cell and rise in metres, bend in widths of the card, feather. How much of the card is left is its opacity; the rest of
     // its alpha (thinner than a pixel, right before the eye) only fades it.

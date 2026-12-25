@@ -64,8 +64,14 @@ never a character capsule, which disturbs only through its capped push pass, fix
 back in awake with its velocities, never held (a spill, a throw across a cell edge). The blob `physics.small` (`SMALL_STATE_OWNER`) puts an item on
 `DEBRIS` whatever its size (an arrow that was shot): feet and flights pass it, the focus ray finds it. Cloth rules: `mw_physics/src/cloth.rs`.
 
+**Stumble** (stumble.md; off, `body.stumble.enabled`): a push on a `Mover` is asked of `sf_controller/src/balance.rs` (stands, steps, falls, from
+the push, the body's height and the slope); host `sf_physics_bevy/src/stumble.rs` (`Shove` in, `LostBalance` out, the driver's intent put aside per
+tick). The game asks in `mw_walkers_bevy/src/physics.rs` `knockdown`: a push the feet take reaches neither Delirium nor the ragdoll.
+
 **Ragdolls**: `sf_ragdoll` cooks `RagdollDef` (`cook.rs`, `mw_bake/src/ragdoll.rs`: humanoids 75 kg), `RagdollInstance`
 (`instance.rs`), powered stable-PD drives (`powered.rs`), reaction machine (`react.rs`). Runtime `sf_physics_bevy/src/ragdoll.rs`;
+the time down and the way up (`sf_ragdoll/src/rise.rs`, `sf_physics_bevy/src/knockdown.rs`, ways read from the graph by
+`sf_anim_graph/src/exits.rs`; `body.down.enabled`, off; Delirium takes the time too, for walkers);
 walkers route deaths and hits through the `RagdollTakeover` hook (`mw_walkers_bevy/src/physics.rs:331`).
 **Delirium** (`mw_delirium`, `mw_delirium_bevy`, GPL-3.0-only): builds a character from `Bip01` (`character_from_skeleton`),
 `Takeover` (`takeover.rs:176`) from the animated pose, hit pushes with the balancer on (>= 10 N s; forced fall >= 100 N s),

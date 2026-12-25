@@ -5,7 +5,8 @@ SEAT
     // Its emitter's pull, gravity, and the air's drag toward its wind.
     particle.velocity += fx_turn(turn, s.pull.xyz) * (sized * dt);
     particle.velocity += (s.air.xyz - particle.velocity) * (1.0 - exp(-s.air.w * dt)) - vec3(0.0, 9.81 * s.shown.w * dt, 0.0);
-    let through = clamp(particle.age / particle.lifetime, 0.0, 1.0);
+LOOSE
+    let through = THROUGH;
     let wide = fx_ways(s.size_t, through);
     particle.size = mix(mix(mix(s.size_v.x, s.size_v.y, wide.x), s.size_v.z, wide.y), s.size_v.w, wide.z) * sized;
     if (s.card.x > 0.0) {
