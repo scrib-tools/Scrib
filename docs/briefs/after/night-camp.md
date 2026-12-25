@@ -10,10 +10,16 @@ State 2026-12-25: **visitors are built.** Named tests (`sf_rpg` visitors, `sf_pl
 - Nobody has seen it: no install and no window here. Not tried: whether the real creature gets its body from this placement (`CharacterSpawner`) and
   is there after a save and a load. If nobody appears in the scene, look for the log line `visitors:` first.
 
-Next:
-1. A place under water is not refused; a visitor who is spared stays for good (`PlacementOverlay::mark` would clear them).
-2. The save asked for after a rest (`RestEnded`) is made with the visitor there: decide whether a broken-off rest should save.
-3. Lying down first and the choice of hours after it (BG-333; `ask_rest` opens the screen at once).
+**Researched 2026-12-25** (Morrowind, Daggerfall, Baldur's Gate, from the code of their open rebuilds; no modern game: their pages are blocked here):
+`rest.md` "Industry comparison". The chance is close to Morrowind's (28 against 25 of a hundred nights of eight hours).
+**Page for the owner:** `docs/reviews/sheet-night-visitors-2026-12-25.html`, three questions, not answered yet.
+Corrected after it: a rest that somebody broke off is not autosaved any more, so the last save is not the attack.
+
+Next (after the answer):
+1. The answer to the page: how often, a line on the rest screen where a place is unsafe, visitors in peace.
+2. An autosave before the sleep, as OpenMW does (`waitdialog.cpp:184`), so that a bad night can be taken back. Today it is asked for after the rest.
+3. A place under water is not refused; a visitor who is spared stays for good (`PlacementOverlay::mark` would clear them).
+4. Lying down first and the choice of hours after it (BG-333; `ask_rest` opens the screen at once).
 
 For `docs/bugs.md`: BG-332 is built, off, awaiting the owner's look (IN-NIGHT). CHANGELOG: "Somebody can come by at night and break off a sleep; who, where
 and how likely is a file (off, scene level-night-camp)". ROADMAP: nothing.

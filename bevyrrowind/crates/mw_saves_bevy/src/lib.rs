@@ -161,8 +161,8 @@ pub const FOLLOW_ENDS_VERSION: u32 = 1;
 /// gets them once, on load: [`restore_characters`]). v3: who the player is ([`PlayerIdentity`]); an
 /// older save has none and loads as the `player` record. v4: the skill books that already taught them
 /// ([`BooksUsed`]); an older save has read none. v5: their head and hair; an older one has the first of their race and
-/// sex, as before.
-pub const PLAYER_EXT_VERSION: u32 = 5;
+/// sex, as before. v6: the shape of their body and face; an older one has none.
+pub const PLAYER_EXT_VERSION: u32 = 6;
 /// The host's character key (`mw_game_core::player::HOST_KEY`).
 pub use mw_game_core::player::HOST_KEY;
 /// The save gate's blocker while a door fade runs (save.md "Saving" 1: never during a crossing).
@@ -294,7 +294,7 @@ struct PlayerIdentityV3 {
 impl From<PlayerIdentityV3> for PlayerIdentity {
     fn from(old: PlayerIdentityV3) -> Self {
         let PlayerIdentityV3 { name, race, female, class, birthsign } = old;
-        Self { name, race, female, class, birthsign, head: None, hair: None }
+        Self { name, race, female, class, birthsign, ..Self::default() }
     }
 }
 
@@ -318,6 +318,39 @@ impl From<PlayerExtV4> for PlayerExt {
     }
 }
 
+/// [`PlayerIdentity`] at v5: no shape yet.
+#[derive(Serialize, Deserialize)]
+struct PlayerIdentityV5 {
+    name: String,
+    race: RecordId,
+    female: bool,
+    class: RecordId,
+    birthsign: Option<RecordId>,
+    head: Option<RecordId>,
+    hair: Option<RecordId>,
+}
+
+impl From<PlayerIdentityV5> for PlayerIdentity {
+    fn from(old: PlayerIdentityV5) -> Self {
+        let PlayerIdentityV5 { name, race, female, class, birthsign, head, hair } = old;
+        Self { name, race, female, class, birthsign, head, hair, ..Self::default() }
+    }
+}
+
+/// [`PlayerExt`] at v5.
+#[derive(Serialize, Deserialize)]
+struct PlayerExtV5 {
+    view: ViewChoice,
+    identity: Option<PlayerIdentityV5>,
+    books_used: BTreeSet<RecordId>,
+}
+
+impl From<PlayerExtV5> for PlayerExt {
+    fn from(old: PlayerExtV5) -> Self {
+        Self { view: old.view, identity: old.identity.map(Into::into), books_used: old.books_used }
+    }
+}
+
 /// Who the loaded character is, as the save has it, when this build cannot read it (BG-388): every save of this game
 /// writes it back unchanged, so a build that can read it still finds the name, race and class.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
@@ -329,7 +362,13 @@ fn decode_player_ext(blob: &sections::VersionedBlob) -> Option<PlayerExt> {
         ..=2 => sf_save_bevy::sf_save::decode::<PlayerExtV2>(&blob.bytes).map(|e| PlayerExt { view: e.view, ..PlayerExt::default() }),
         3 => sf_save_bevy::sf_save::decode::<PlayerExtV3>(&blob.bytes).map(PlayerExt::from),
         4 => sf_save_bevy::sf_save::decode::<PlayerExtV4>(&blob.bytes).map(PlayerExt::from),
-        PLAYER_EXT_VERSION => sf_save_bevy::sf_save::decode::<PlayerExt>(&blob.bytes),
+        5 => sf_save_bevy::sf_save::decode::<PlayerExtV5>(&blob.bytes).map(PlayerExt::from),
+        PLAYER_EXT_VERSION => sf_save_bevy::sf_save::decode::<PlayerExt>(&blob.bytes).map(|mut e| {
+            if let Some(identity) = &mut e.identity {
+                identity.shape = identity.shape.finite();
+            }
+            e
+        }),
         newer => {
             warn!("load: the player's mw blob is version {newer}, this build reads {PLAYER_EXT_VERSION}");
             return None;
@@ -1559,7 +1598,7 @@ mod tests {
         let root = temp_root("identity");
         let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
         let look = |id: &str| Some(RecordId::new(id));
-        let who = PlayerIdentity { name: "Made Up".into(), female: true, head: look("long face"), hair: look("red braid"), ..PlayerIdentity::default() };
+        let who = PlayerIdentity { name: "Made Up".into(), female: true, head: look("long face"), hair: look("red braid"), shape: sf_character::ShapeWeights(vec![("jaw width".into(), -0.5), ("height".into(), 1.25)]), ..PlayerIdentity::default() };
         let mut new = app(root.clone(), Rpg::new(db.clone()).unwrap());
         new.world_mut().insert_resource(who.clone());
         save(&mut new);
@@ -1592,9 +1631,30 @@ mod tests {
         let loaded = decode_player_ext(&sections::VersionedBlob { version: 4, bytes: V4_BLOB.to_vec() }).expect("a v4 player loads");
         assert_eq!(loaded.view, ViewChoice::ThirdPerson);
         let id = RecordId::new;
-        let who = PlayerIdentity { name: "Made Up".into(), race: id("zorpfolk"), female: true, class: id("zorpist"), birthsign: Some(id("zorpsign")), head: None, hair: None };
+        let who = PlayerIdentity { name: "Made Up".into(), race: id("zorpfolk"), female: true, class: id("zorpist"), birthsign: Some(id("zorpsign")), ..PlayerIdentity::default() };
         assert_eq!(loaded.identity, Some(who));
         assert_eq!(loaded.books_used, [id("zorp tome")].into());
+    }
+
+    /// The `mw` blob as version 5 wrote it, byte for byte: version 4's, a head and a hair at the end of the identity.
+    const V5_BLOB: &[u8] = b"\x01\x01\x07Made Up\x08zorpfolk\x01\x07zorpist\x01\x08zorpsign\x01\x09long face\x01\x09red braid\x01\x09zorp tome";
+
+    /// A save from before shapes (v5) is still the same character with the same face, and has no shape.
+    #[test]
+    fn a_player_saved_before_shapes_loads_as_they_were() {
+        let loaded = decode_player_ext(&sections::VersionedBlob { version: 5, bytes: V5_BLOB.to_vec() }).expect("a v5 player loads");
+        let id = RecordId::new;
+        let who = PlayerIdentity {
+            name: "Made Up".into(),
+            race: id("zorpfolk"),
+            female: true,
+            class: id("zorpist"),
+            birthsign: Some(id("zorpsign")),
+            head: Some(id("long face")),
+            hair: Some(id("red braid")),
+            ..PlayerIdentity::default()
+        };
+        assert_eq!(loaded, PlayerExt { view: ViewChoice::ThirdPerson, identity: Some(who), books_used: [id("zorp tome")].into() });
     }
 
     /// The `mw` blob as version 3 wrote it, byte for byte: third person, then the identity. Written down, not encoded here, so
@@ -1632,8 +1692,7 @@ mod tests {
             female: true,
             class: RecordId::new("zorpist"),
             birthsign: Some(RecordId::new("zorpsign")),
-            head: None,
-            hair: None,
+            ..PlayerIdentity::default()
         };
         let id = RecordId::new;
         let identity = PlayerIdentityV3 { name: "Made Up".into(), race: id("zorpfolk"), female: true, class: id("zorpist"), birthsign: Some(id("zorpsign")) };

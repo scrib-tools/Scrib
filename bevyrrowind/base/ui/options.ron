@@ -33,6 +33,11 @@
     label: "set-hud-layout", description: "set-hud-layout-desc", page: "interface", group: "hud",
     kind: Choice(default: "default", options: ["default"], options_from: "hud.layouts"),
   )),
+  // The layouts are the `ui.talk_layout` records of the engine and the mods.
+  define(kind: "ui.setting", id: "ui.dialogue.layout", value: (
+    label: "set-talk-layout", description: "set-talk-layout-desc", page: "interface", group: "menu",
+    kind: Choice(default: "column", options_from: "talk.layouts"),
+  )),
   define(kind: "ui.setting", id: "ui.motion.reduce", value: (
     label: "set-reduce-motion", description: "set-reduce-motion-desc", page: "interface", group: "inventory",
     kind: Bool(default: false),

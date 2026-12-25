@@ -251,7 +251,8 @@ each other) -> LU2f -> LU3 -> owner check WG-LU-look. Depends on `sites.md` WG-P
 - **LU2a, LU2c, LU2d** `sf_worldgen::landuse`: `cover_at`, `rows` (crops and orchards), `pieces` (one wall between two
   closes, a gate at the nearest road). The scatter keeps out of `clear` kinds and thins trees on pasture. Skerry Sound:
   40 ha of fields, 64 ha of pasture, 113 k crop plants, 2.5 k wall pieces.
-- **Open:** LU1e, LU2b (ground layers: a made-up world has none, fields show by crops alone), LU2e, LU2f, LU3.
+- **LU2b** for made-up worlds: a row of `<world>.materials.toml` (`worldgen-ground.md`), not a table of its own.
+- **Open:** LU1e, LU2b for the 10x map, LU2e, LU2f, LU3.
 
 ## Tunables
 
