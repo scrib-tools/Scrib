@@ -764,6 +764,7 @@ pub fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
         load_class_tactics(app, &combat.classes, &clips.files);
     }
     crate::vitals::add(app);
+    crate::whistle::add(app);
     crate::takeover::add(app);
     crate::npc_fighters::add(app);
     crate::fighter_arms::add(app);
@@ -776,7 +777,7 @@ pub fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
         .add_message::<PlayerItemUse>()
         .add_message::<NextSpell>()
         .add_message::<PutAway>()
-        .add_systems(Update, ((read_tunables.before(retune_sheet).before(follow_tuning), retune_sheet, follow_tuning).before(CharacterSystems), player_item_use, next_spell))
+        .add_systems(Update, ((read_tunables.before(retune_sheet).before(follow_tuning), retune_sheet, follow_tuning).before(CharacterSystems), player_item_use))
         .init_resource::<BladeFits>()
         .add_systems(Update, ((arm, ready_weapon, put_away, show_stance).chain().after(crate::apply_mode).before(CharacterSystems), tag_crosshair, fit_blades.after(CharacterSystems)))
         .add_systems(RunFixedMainLoop, face_view.in_set(sf_action_bevy::ActionSystems::Gather))
@@ -1029,13 +1030,6 @@ pub struct NextSpellAction;
 /// The player asked for the next spell of the book.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NextSpell;
-
-/// A press of the next-spell key → [`NextSpell`].
-fn next_spell(presses: Query<&ActionEvents, With<Action<NextSpellAction>>>, mut out: MessageWriter<NextSpell>) {
-    if presses.iter().any(|e| e.contains(ActionEvents::START)) {
-        out.write(NextSpell);
-    }
-}
 
 /// What [`withhold_cast`] reads and writes on the player's body.
 type CastGate = (Entity, &'static Stance, Option<&'static ReadiedCast>, Option<&'static sf_action_bevy::ActionVariant>, &'static mut Combatant);

@@ -15,7 +15,7 @@ pub const MOUNTS_ENABLED: Def<bool> = def!(bool "mounts.enabled" = false)
     .source(Source::Guess)
     .group(Group::Characters);
 knob!(/// Onto its back, or down.
-    MOUNTS_CLIMB_S, "mounts.climb_s" = 0.6, 0.0..3.0, Seconds, "Mounts: how long the rider takes onto its back, and down again");
+    MOUNTS_CLIMB_S, "mounts.climb_s" = 0.6, 0.0..3.0, Seconds, "Mounts: how long the rider takes onto its back, and down again; a kind's own `climb` multiplies it");
 knob!(/// Where a rider's hips are.
     MOUNTS_HIPS, "mounts.hips" = 0.5, 0.2..0.8, Ratio, "Mounts: a rider's hips, as a share of its height; they rest on the saddle");
 knob!(/// The stand-in's legs.
@@ -23,7 +23,14 @@ knob!(/// The stand-in's legs.
 knob!(/// The stand-in's legs.
     MOUNTS_SWING_DEG, "mounts.swing_deg" = 28.0, 0.0..60.0, Degrees, "Mounts, plain stand-in: how far its legs swing at its fastest gait");
 
-pub const TUNABLES: &[&dyn AnyDef] = &[&MOUNTS_ENABLED, &MOUNTS_CLIMB_S, &MOUNTS_HIPS, &MOUNTS_STRIDE, &MOUNTS_SWING_DEG];
+knob!(/// How far a whistle carries.
+    MOUNTS_CALL_M, "mounts.call_m" = 150.0, 5.0..2000.0, Meters, "Mounts: how far away the last ridden one still hears its rider's whistle");
+knob!(/// One that gets no further.
+    MOUNTS_GIVE_UP_S, "mounts.give_up_s" = 4.0, 0.5..60.0, Seconds, "Mounts: a called one that gets no further for this long stops trying");
+knob!(/// The whistle on a button that does something else at a tap.
+    MOUNTS_WHISTLE_HOLD_S, "mounts.whistle_hold_s" = 0.35, 0.1..1.5, Seconds, "Mounts: a button shared with the whistle whistles when it is held this long");
+
+pub const TUNABLES: &[&dyn AnyDef] = &[&MOUNTS_ENABLED, &MOUNTS_CLIMB_S, &MOUNTS_HIPS, &MOUNTS_STRIDE, &MOUNTS_SWING_DEG, &MOUNTS_CALL_M, &MOUNTS_GIVE_UP_S, &MOUNTS_WHISTLE_HOLD_S];
 
 /// The switch, for the panel.
 // spec: superfargoth/docs/specs/mounts.md

@@ -137,6 +137,7 @@ mod script_text_tests;
 #[cfg(test)]
 mod script_rest_tests;
 mod script_lines;
+mod script_places;
 mod script_reads;
 mod script_uses;
 #[cfg(test)]
@@ -428,6 +429,9 @@ pub struct Rpg {
     paid_spells: Vec<services::PaidSpell>,
     /// Spells scripts gave and took since the last fixed tick ([`services::teach_spells`]; not saved).
     spell_orders: Vec<script_reads::SpellOrder>,
+    /// Whom and what scripts put elsewhere, and the player last ([`script_places`]).
+    pub(crate) placed: Vec<(sf_world::WorldspaceId, sf_world::Placement)>,
+    player_placed: Option<script_places::PlayerPlaced>,
     /// AI package pushes scripts made (`MA2c2`), sent as [`ScriptAiPush`] messages by
     /// `send_ai_pushes`; the walkers stack them on the next fixed tick.
     ai_pushes: Vec<ScriptAiPush>,
@@ -937,6 +941,8 @@ impl Rpg {
             stat_commands: Vec::new(),
             paid_spells: Vec::new(),
             spell_orders: Vec::new(),
+            placed: Vec::new(),
+            player_placed: None,
             ai_pushes: Vec::new(),
             world_effects: Vec::new(),
             fights: Vec::new(),
@@ -1251,6 +1257,7 @@ impl Rpg {
                 | ResultEffect::Stats { target, .. }
                 | ResultEffect::Ai { target, .. }
                 | ResultEffect::SetEnabled { target, .. }
+                | ResultEffect::Place { target, .. }
                 | ResultEffect::Spell { target, .. }
                 | ResultEffect::Say { target, .. } = &mut effect
                 && *target == Target::Speaker
@@ -1533,6 +1540,7 @@ impl Rpg {
             ResultEffect::ForceGreeting { target } => self.script_uses.ask_greeting(target_key(self, &target)),
             ResultEffect::Spell { target, spell, learn } => self.order_spell(ctx, &target, spell, learn),
             ResultEffect::SetEnabled { target, on } => self.set_enabled(target_key(self, &target), on),
+            ResultEffect::Place { target, cell, at, turn } => self.place(ctx, &target, cell.as_deref(), at, turn),
             // `View` names nothing a script can move yet, so none comes (D-doors slice 3).
             ResultEffect::MoveObject { placement, pose } => debug!("result scripts: {placement:032x} moved to {pose:?}: not in the game yet"),
             e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => self.crime_effect(talk, ctx, e),
