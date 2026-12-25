@@ -2,7 +2,7 @@
 
 **For the owner:** nothing to open yet, the scene is not built. In the game: a thunderstorm, console `set water.lens.rain.enabled on`. Drops near the edges of the picture only, none under a roof, gone while you aim or fight.
 
-Spec: `superfargoth/docs/specs/screen-rain.md`; the owner's answer A is in its part "Owner". Branch `claude/after-screen-rain`, NOT in `claude/after`.
+Spec: `superfargoth/docs/specs/screen-rain.md`; the owner's answer A is in its part "Owner". Branch `claude/after-screen-rain`, compiles, NOT in `claude/after`: the last cut of the evening was made before it was done.
 
 ## Written (slices 1 and 2)
 - Rule, roof check, CPU twin of the drops: `sf_water/src/lens_rain.rs`; the lens steps it in `lens.rs` `step_rain`, beside the dive's drops, which are unchanged.
@@ -11,7 +11,11 @@ Spec: `superfargoth/docs/specs/screen-rain.md`; the owner's answer A is in its p
 - Bound and in the catalog: `water.lens.rain.*`. The switch is off everywhere.
 
 ## Tests
-Not yet: the first build was still running when this was written.
+Linux, headless, 2026-12-25, on `claude/after` of 13:05 UTC merged in:
+- `sf_water` "lens" 19 passed, `sf_water_bevy` "lens" 7 passed (the shader compiles, its constants are the twin's), `mw_environment_bevy` "lens" 2 passed (every value follows a live set).
+- Clippy with all targets on the touched crates: nothing in the new code. `-D warnings` stops at two older findings in `sf_sky_bevy` (`night.rs:143`, `sun_glare.rs:79`; lane `minds` had them).
+- `design-census`, `tunables-catalog`, `tunables-census` green.
+- Not run: the tests of `mw_exterior_bevy` and `mw_devtools_bevy` (only compiled; three crates an hour), the rest of the three crates above, CI.
 
 ## Unproven
 - Nobody has seen it, no GPU has run the shader, no cost measured: `ab water.lens.rain.enabled false,true` in a storm.
