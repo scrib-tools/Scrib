@@ -4,3 +4,9 @@
 Goal: every action has a sound that fits its material and place, places have beds of ambience, voices and music sit well together.
 Read: ROADMAP 2.6 (left: sounds of the interface, voice line of sight and barks, modern beds), `superfargoth/docs/specs/audio.md`, `docs/ledger` for audio, `docs/wiki/engine/`. First a table, read from the code: which actions, surfaces, creatures, screens and places are silent today.
 Rows, by what a player misses most: hits, blocks and steps by surface and armour - interface sounds as data - echo and damping by room and walls between - ambience beds by region, hour and weather, with single sounds around - music that follows danger without jumps - levels and ducking as one mix file. Sounds: Morrowind's own by its records, and only CC0 or CC-BY files with source and licence written down. You cannot hear: hand over one test scene per row with a switch; the laptop listens.
+
+**Found on the laptop, 25th 14:00 (from reading Morrowind's real records and the code; check it in the code before you build):**
+- 154 of the game's sound files have no sound record: among them steps on wood, landings, splashes, locked doors and extra menu sounds. A data file can probably add them with `define(kind: "SOUN", ...)`, without new code. Not tried: write that one test first, with a made-up name.
+- Steps are chosen in Rust, `mw_audio/src/lib.rs:295` `footstep_map()`: bare, light, medium, heavy and water, nothing by the ground (wood, stone, sand, snow). Make it a record (surface and footwear to sound, one more needs a line in a file), so that is your first row.
+- No code was found that plays a landing, a person's swimming or a falling body (`swimleft` / `swimright` are only creature sound names, `lib.rs:156`).
+- A laptop session listens to the real files and sends its choices later; build with the names, do not wait.
