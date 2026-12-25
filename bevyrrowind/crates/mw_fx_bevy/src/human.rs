@@ -8,10 +8,12 @@ use std::sync::Arc;
 use bevy_app::{App, Plugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
-use mw_boot_bevy::hot_reload::DataChanged;
+use mw_boot_bevy::hot_reload::{DataChanged, LiveRecords, RecordsChanged};
 use sf_human_bevy::sf_human::fit::Wardrobe;
+use sf_human_bevy::sf_human::races::Races;
 use sf_human_bevy::sf_human::{HumanLook, JointMap, Parts};
 use sf_human_bevy::{HumanLibrary, HumanPlugin};
+use sf_records::RecordDb;
 use sf_vfs::{Vfs, VfsPath};
 
 #[cfg(test)]
@@ -21,8 +23,9 @@ mod tests;
 /// Where the converter leaves its models on the owner's machine, below the checkout.
 const MODELS: &str = "target/human";
 
-/// Shows the adjustable humans, drawn and dressed as this VFS says. After the renderer's plugins.
-pub struct GameHumanPlugin(pub Arc<Vfs>);
+/// Shows the adjustable humans, drawn and dressed as this VFS says, of the peoples of these records (`None`: the builtin mod's). After the
+/// renderer's plugins.
+pub struct GameHumanPlugin(pub Arc<Vfs>, pub Option<Arc<RecordDb>>);
 
 impl Plugin for GameHumanPlugin {
     fn build(&self, app: &mut App) {
@@ -32,7 +35,12 @@ impl Plugin for GameHumanPlugin {
         for file in &FILES {
             (file.read)(&self.0, &mut library, true);
         }
-        app.insert_resource(library).add_plugins(HumanPlugin).add_message::<DataChanged>().add_systems(PreUpdate, reload.run_if(on_message::<DataChanged>));
+        library.set_races(self.1.as_deref().map_or_else(|| Races::from_records(&mw_mods::base_record_db()), Races::from_records));
+        app.insert_resource(library)
+            .add_plugins(HumanPlugin)
+            .add_message::<DataChanged>()
+            .add_message::<RecordsChanged>()
+            .add_systems(PreUpdate, (reload.run_if(on_message::<DataChanged>), peoples.run_if(on_message::<RecordsChanged>)));
     }
 }
 
@@ -75,5 +83,15 @@ fn reload(mut changes: MessageReader<DataChanged>, mut library: ResMut<HumanLibr
         for file in FILES.iter().filter(|f| changed.files.iter().any(|c| c.eq_ignore_ascii_case(f.path))) {
             (file.read)(&changed.vfs, &mut library, false);
         }
+    }
+}
+
+/// The records were read again; with an error in them the peoples stay as they were.
+fn peoples(mut changes: MessageReader<RecordsChanged>, live: Option<Res<LiveRecords>>, mut library: ResMut<HumanLibrary>) {
+    let Some(last) = changes.read().last() else { return };
+    let Some(live) = live.filter(|_| last.errors.is_empty()) else { return };
+    let races = Races::from_records(&live.0);
+    if **library.races() != races {
+        library.set_races(races);
     }
 }

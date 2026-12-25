@@ -200,7 +200,7 @@ pub enum SlotKind {
   `MoverMode::Docked { edge, s, side, offset }`; entrances at both ends (enter clip onto the chain, exit clip off it;
   jump off mid-way releases). One user at a time (claim; `queue` optional by def). The def registers an off-mesh
   `ladder` link between its entrances (nav.md NV9) whose traversal is `UseSlot(ladder)`, so NPCs cross it (AI33).
-- **Workstation** (IN42): a pose slot plus a job set. An NPC runs a **job loop**; the player's use opens the pack's
+- **Workstation** (IN42; design of 2026-12-25, which wins: [stations.md](stations.md)): a pose slot plus a job set. An NPC runs a **job loop**; the player's use opens the pack's
   own menu (`player_verb`, e.g. alchemy or repair; no new crafting in this lane). **Jobs are mod data** (owner
   2026-11-25): a job is a TOML record file loaded through `sf_records` / `sf_mods` (like Magna Urbis cultures)
   naming its slot kinds, steps (clip slot, duration range, props attached or spawned, IK), loop rule and outputs

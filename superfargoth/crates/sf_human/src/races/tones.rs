@@ -147,3 +147,25 @@ pub fn skin_factors(human: &HumanModel, skin: &SkinTones, rule: &RaceRule) -> Ve
     };
     human.skin.iter().map(mix).collect()
 }
+
+/// The skin of one person on a mesh.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tint {
+    /// Of the material, linear: the tone where the skin is lightest.
+    pub color: [f32; 3],
+    /// For each vertex, its share of `color`, 0 to 1: [`EvaluatedHuman::colors`](crate::EvaluatedHuman::colors). Empty: the skin has one tone.
+    pub shares: Vec<[f32; 3]>,
+}
+
+/// [`skin_factors`] for a renderer, whose colours of vertices end at 1.
+#[must_use]
+pub fn tint(human: &HumanModel, skin: &SkinTones, rule: &RaceRule) -> Tint {
+    if skin.regions.is_empty() {
+        return Tint { color: skin.tone, shares: Vec::new() };
+    }
+    let tones: Vec<Vec3> = skin_factors(human, skin, rule).into_iter().map(|f| (Vec3::from(f) * Vec3::from(skin.tone)).clamp(Vec3::ZERO, Vec3::ONE)).collect();
+    let color = tones.iter().copied().fold(Vec3::ZERO, Vec3::max);
+    // A channel that is black everywhere has no shares.
+    let whole = color.max(Vec3::splat(f32::MIN_POSITIVE));
+    Tint { color: color.to_array(), shares: tones.iter().map(|t| (*t / whole).to_array()).collect() }
+}
