@@ -8,7 +8,11 @@ every 4 s, harder from left to right: gives way, steps, stumbles, falls and gets
 - Rule `sf_controller/src/balance.rs`: from the push, the height and the slope: stands, steps, falls. The limit of a fall follows from the step, it is no number of its own.
 - Host `sf_physics_bevy/src/stumble.rs`: `Shove` in, `LostBalance` out, for every `Mover`.
 - Game `mw_walkers_bevy/src/physics.rs` `knockdown`: asks the rule first; what the feet take reaches neither Delirium nor the ragdoll; who runs out of steps goes down as before.
-- Nobody has seen it. No cost measured. CI never ran.
+- Tests green on the merge with `claude/after` (30d102d0d): `sf_physics_bevy` whole (70), `mw_walkers_bevy` `physics::` (24), `sf_controller` `balance::` (3),
+  `mw_exterior_bevy` `level::tests::` (9, the level file parses); clippy of the four crates; the censuses, catalog, wiki check.
+  The later merge was only compiled. Not run: the rest of `mw_walkers_bevy`, `mw_devtools_bevy`'s tests, `cargo deny`, hakari (no manifest changed).
+- Nobody has seen it. The scene was never opened, not even by an agent. No cost measured. CI never ran.
+- MERGED into `claude/after`: `claude/after-bodies-stumble`.
 
 ## Not in it
 - **Fighters and the player** (`ActionBody`): untouched, combat's reactions rule there (lane `combat`). The player waits for the page's second question.
