@@ -17,12 +17,12 @@ use sf_coords::WorldPos;
 use sf_level::Level;
 use sf_mods::LoadedProfile;
 use sf_net::{Difference, Hello, MAX_PLAYERS, Module, Place, PlayerId, PlayerKey, Refusal, Stage, StageName};
-use sf_net_bevy::{Arrival, Happened, HostConfig, NetPlugin, OwnBody, Person, Session};
+use sf_net_bevy::{Arrival, Happened, HostConfig, NetPlugin, OwnBody, Person, Session, Shown};
 use sf_ui::{FluentArgs, Localizer};
 use sf_ui_bevy::{Toasts, UiLocalizer};
 
 use crate::fight::{self, Cast};
-use crate::{Content, Feel, Player, player};
+use crate::{Content, Feel, Gait, Other, Player, player};
 
 /// The port a game is open on unless the command line says another.
 pub const PORT: u16 = 24_650; // tunables: const (an address)
@@ -111,12 +111,14 @@ impl Plugin for Together {
             .insert_resource(self.clone())
             .register_required_components::<Player, OwnBody>()
             .register_required_components::<Person, Visibility>()
+            .register_required_components::<Shown, Gait>()
             .add_observer(embody)
+            .add_observer(look)
             // The transport ends a line that is silent for seconds, as a loading screen is.
             .add_systems(OnEnter(AppPhase::InGame), begin)
             .add_systems(OnExit(AppPhase::InGame), sf_net_bevy::leave)
             .add_systems(FixedUpdate, no_swings.after(ActionSystems::Command).after(fight::let_go).before(CombatSystems::Gate))
-            .add_systems(Update, tell);
+            .add_systems(Update, (tell, walk));
     }
 }
 
@@ -178,6 +180,21 @@ fn embody(new: On<Add<Arrival>>, arrivals: Query<(&Person, &Arrival)>, feel: Res
     }
 }
 
+/// What another player looks like (`bodies.rs`, `view.rs`).
+fn look(new: On<Add<Person>>, people: Query<&Person>, mut commands: Commands) {
+    if let Ok(person) = people.get(new.entity) {
+        commands.entity(new.entity).insert(Other { nth: person.player.index(), colour: color(person.player) });
+    }
+}
+
+/// On a guest the host's poses move the others' legs.
+fn walk(mut shown: Query<(&Shown, &mut Gait)>) {
+    for (Shown(seen), mut gait) in &mut shown {
+        // A pose does not say who swims: in deep water they fall (BG-586).
+        gait.set_if_neq(Gait { velocity: seen.velocity, yaw: seen.yaw, air: !seen.grounded, swims: false });
+    }
+}
+
 fn no_swings(session: Res<Session>, mut all: Query<&mut Combatant>) {
     if session.shared() {
         for mut one in &mut all {
@@ -233,7 +250,7 @@ fn words(happened: &Happened, meeting: &Meeting, strings: &Localizer) -> String 
 }
 
 /// Another colour for each player, the same on every machine.
-pub(crate) fn color(player: PlayerId) -> [f32; 3] {
+fn color(player: PlayerId) -> [f32; 3] {
     const TURN: f32 = 137.5; // tunables: const (the golden angle: neighbours differ most)
     let c = Color::hsl(200.0 + TURN * f32::from(player.index()), 0.6, 0.5).to_srgba();
     [c.red, c.green, c.blue]

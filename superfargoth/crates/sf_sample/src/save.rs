@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
 use serde::{Deserialize, Serialize};
 use sf_action_bevy::ActionBody;
+use sf_ai_bevy::memory::{memory_load, memory_save};
 use sf_combat_bevy::Combatant;
 use sf_coords::WorldPos;
 use sf_crafting::Notebook;
@@ -125,6 +126,7 @@ pub(crate) fn add(app: &mut App, root: PathBuf, game: Option<&ModId>, level: &st
                 story.memory = Story::load_with(StorySave { memory, ..default() }, tick, story.memory.params()).memory;
             },
         ))
+        .add_save_section(sections::ai_memory(memory_save, memory_load))
         .add_save_section(
             SaveSection::value(SectionKey::new("sample", "state").expect("a valid key"), VERSION, |w| Some(state(w)), set_state)
                 .check(|_, s: &State| {

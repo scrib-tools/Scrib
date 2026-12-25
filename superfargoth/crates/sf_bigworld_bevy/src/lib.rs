@@ -19,7 +19,8 @@ mod models;
 mod near;
 mod slots;
 mod tiles;
-mod upload;
+/// Whoever fills instance batches from the processor (the scattered plants of a generated world do too).
+pub mod upload;
 mod view;
 mod wind;
 

@@ -64,6 +64,7 @@
 
 pub mod alloc;
 pub mod ambient;
+pub mod callout;
 pub mod combat;
 pub mod concern;
 pub mod concern_feed;
@@ -103,6 +104,7 @@ pub use alloc::{
     AllocConfig, AllocInput, AllocStats, Allocation, Allocator, CpuTier, Pin, Tier, TierCaps, TierChange,
     decide_due, first_decide_after,
 };
+pub use callout::{CALLOUT_KIND, CallOn, CalloutDef, Watch};
 pub use combat::{
     COMBAT_DRIVE, CombatInputs, CombatMethod, FLEE_DRIVE, combat_method, engageable,
     AttackAnswer, CombatConfig, CombatTarget, Hostile, HostileReason, Hostilities, TargetCandidate, answer_attack,
@@ -205,6 +207,8 @@ mod tests;
 mod tests_alloc;
 #[cfg(test)]
 mod tests_ambient;
+#[cfg(test)]
+mod tests_callout;
 #[cfg(test)]
 mod tests_combat;
 #[cfg(test)]

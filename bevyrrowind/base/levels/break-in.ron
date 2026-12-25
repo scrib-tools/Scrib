@@ -1,3 +1,4 @@
+// spec: none (a test scene of rules that are older than this demand: superfargoth/docs/specs/crime-locks.md)
 // A thief's evening (superfargoth docs/specs/crime.md, crime-locks.md; visual check LW-10; controls break-in.kit.ron): a guard
 // under a street lamp, a trader behind his counter, a back room he cannot see into, with a way in from behind the house.
 // Everything in the house is the trader's (`kept`). The guard's law holds here; a sentence is served in the pen on the right.

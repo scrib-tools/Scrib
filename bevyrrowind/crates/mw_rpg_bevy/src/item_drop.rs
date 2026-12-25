@@ -32,6 +32,7 @@ use sf_ui_screens::{InventoryEvent, InventoryIntent, InventoryOutcome, Inventory
 use sf_world::{PlacementId, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
+use crate::window_work::came;
 use crate::breakable::{loose_of, place_loose, spawn_live};
 use crate::dialogue::{Rpg, item_memory};
 use crate::inventory::ItemRecords;
@@ -85,6 +86,11 @@ pub fn request_item_drop(mut events: MessageReader<InventoryEvent>, screens: Que
             out.write(DropItemRequest { player, stack, count });
         }
     }
+}
+
+/// Run condition of [`apply_item_drops`]: something is dropped, or spots of the last pause are still kept.
+pub(crate) fn drops_due(mut asked: MessageReader<DropItemRequest>, spots: Res<DropSpots>) -> bool {
+    came(&mut asked) | !spots.0.is_empty()
 }
 
 /// Host side of [`DropItemRequest`] (module docs).
