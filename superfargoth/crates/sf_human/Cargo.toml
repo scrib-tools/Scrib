@@ -16,6 +16,8 @@ glam.workspace = true
 postcard.workspace = true
 ron.workspace = true
 serde.workspace = true
+# A person's proportions on a game's skeleton (`rig.rs`).
+sf_anim.workspace = true
 # The framework's own record files.
 sf_base.workspace = true
 # `ShapeWeights`: shapes by name, as a character's recipe stores them.
