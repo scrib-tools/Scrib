@@ -121,7 +121,7 @@ fn a_mods_theme_is_offered_picked_and_left_again() {
     let mut app = app(&loaded, Some("morrowind"));
     let ids: Vec<_> = choices(&app, KEY);
     let pair = |id: &str, label: &str| (id.to_owned(), label.to_owned());
-    assert_eq!(ids, [pair("morrowind", "Theme morrowind"), pair("quiet", "Theme quiet"), pair("dusk", "Dusk at sea"), pair("bare", "Bare look")]);
+    assert_eq!(ids, [pair("morrowind", "Theme morrowind"), pair("quiet", "Theme quiet"), pair("golden", "Theme golden"), pair("dusk", "Dusk at sea"), pair("bare", "Bare look")]);
 
     // The old look: one theme sheet, no ring of the framework's.
     let own = "@import url(\"sf_ui_content://ui/themes/morrowind/theme.css\") layer(theme);\n";
@@ -151,7 +151,7 @@ fn a_mods_theme_is_offered_picked_and_left_again() {
 fn a_theme_that_is_gone_shows_the_games_own_and_stays_chosen() {
     let dir = tempfile::tempdir().unwrap();
     let app = app(&with_the_mod(dir.path()), Some("gone"));
-    assert_eq!(app.world().resource::<UiSettings>().theme.as_str(), "quiet");
+    assert_eq!(app.world().resource::<UiSettings>().theme.as_str(), "golden");
     let store = &app.world().resource::<UiSettingsStore>().0;
     assert_eq!(store.get(KEY), Some(&SettingValue::Text("gone".into())));
     assert_eq!(choices(&app, KEY).last().unwrap(), &("gone".to_owned(), "gone (not installed)".to_owned()));
