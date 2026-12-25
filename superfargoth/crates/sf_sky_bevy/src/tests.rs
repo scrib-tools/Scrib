@@ -1092,6 +1092,8 @@ fn the_sky_tells_its_light_by_day_and_only_under_the_sky() {
     app.update();
     let grey = told(&app).expect("a sky");
     let sky = app.world().resource::<CurrentSky>().0;
+    let deck = app.world().resource::<DeckShare>().0;
+    assert!(deck > 0.9 && (deck * sky.flat_ambient() - sky.cloud_ambient).abs() < 1.0, "by day the flat light is the deck's: {deck}");
     eprintln!("noon: clear {clear} lx, overcast {grey} lx, flat {} nits, the old guess {} lx", sky.flat_ambient(), 0.25 * sky.sun.ground_illuminance() * sky.sun.elevation.sin());
     assert!(clear.z > clear.x && clear.min_element() > 0.0, "a clear sky is blue: {clear}");
     assert!(grey.min_element() > 0.0, "{grey}");

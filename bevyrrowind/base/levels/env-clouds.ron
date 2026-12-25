@@ -1,5 +1,7 @@
 // Synthetic test level (docs/specs/test-levels.md): what the sky lights and what mirrors it, under a closed cloud deck
-// (superfargoth sky-lighting.md "Clouds in the environment map"; visual check ENV-CLOUDS-1). Meters, y up, x east, z south.
+// (visual check ENV-CLOUDS-1).
+// spec: superfargoth/docs/specs/clouds-in-sky-light.md
+// Meters, y up, x east, z south.
 // Open with `bevyrrowind scene level-env-clouds`; the switch is on the panel (Insert).
 (
     name: "env-clouds",

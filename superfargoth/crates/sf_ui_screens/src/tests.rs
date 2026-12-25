@@ -273,15 +273,14 @@ fn the_talk_fills_the_screen_and_the_journal_opens_centred() {
     ui.frames(2);
     let (centre, size) = centre_of(&ui, root);
     assert_eq!(size, TARGET.as_vec2());
-    // Nothing stands before the person in the middle.
+    // Nothing stands before the person at the left; without records everything is in one frame at the right.
     let parts = dialogue(&ui, root).1;
-    let edge = |e: Entity, side: f32| {
+    let left = |e: Entity| {
         let (at, size) = centre_of(&ui, e);
-        at.x + side * size.x / 2.0
+        at.x - size.x / 2.0
     };
     let row = parts.topics().next().unwrap().1;
-    assert!(edge(parts.log(), 1.0) < TARGET.as_vec2().x * 0.42, "the words end before the middle");
-    assert!(edge(row, -1.0) > TARGET.as_vec2().x * 0.58, "the answers begin after it");
+    assert!(left(parts.log()).min(left(row)) > TARGET.as_vec2().x * 0.57, "words and answers begin after them");
     // A name stands on one line, not letter under letter.
     let words = ui.world().get::<Children>(row).unwrap()[0];
     let (_, size) = centre_of(&ui, words);
@@ -374,7 +373,7 @@ fn dialogue_syncs_entries_topics_and_choices_by_key() {
 /// More topics than fit: a mark at the list's edge says so and follows it; with few there is none.
 #[test]
 fn a_long_list_of_topics_shows_that_there_is_more() {
-    for (case, more) in [("dialogue empty", false), ("dialogue persuade", false), ("dialogue", false), ("dialogue fifty", true)] {
+    for (case, more) in [("dialogue empty", false), ("dialogue persuade", false), ("dialogue", true), ("dialogue fifty", true)] {
         let mut ui = Ui::new();
         let open = [demo::sizes::WINDOWS, demo::sizes::VIEWS, demo::sizes::MENUS, demo::sizes::SMALL, demo::sizes::amounts::AMOUNTS].into_iter().flatten().find(|c| c.name == case).expect("the demo has it").open;
         open(ui.world_mut(), false);
@@ -4954,6 +4953,8 @@ mod tests_rest;
 mod tests_level_up;
 #[path = "tests_sheet.rs"]
 mod tests_sheet;
+#[path = "tests_talk_layout.rs"]
+mod tests_talk_layout;
 #[path = "tests_standing.rs"]
 mod tests_standing;
 #[path = "tests_map.rs"]

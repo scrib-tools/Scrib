@@ -49,6 +49,7 @@ use sf_stats_bevy::sf_stats::{Role, StatTable};
 use sf_stats_bevy::{StatTableRes, Stats};
 use sf_ui::Layer;
 use sf_world_bevy::FadeTransition;
+use sf_ui_screens::talk_layout::TalkLayouts;
 use sf_ui_bevy::{HudLayout, ScreenOverPlay, ScreenStackRes, Toasts, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{HudBar, HudReticle, HudScreen, HudView, ScreenSystems, SecondaryPrompt, UsePrompt};
 
@@ -112,11 +113,16 @@ pub(crate) fn add_layout(app: &mut App, db: Option<&RecordDb>) {
     if let Some(db) = db {
         layout.set_records(db);
     }
+    let mut talk = app.world_mut().get_resource_or_init::<TalkLayouts>();
+    if let Some(db) = db {
+        talk.set_records(db);
+    }
     app.add_systems(Update, (live_layout.run_if(resource_exists_and_changed::<LiveRecords>), tell_unread.after(show_hud)));
 }
 
-fn live_layout(live: Res<LiveRecords>, mut layout: ResMut<HudLayout>) {
+fn live_layout(live: Res<LiveRecords>, mut layout: ResMut<HudLayout>, mut talk: ResMut<TalkLayouts>) {
     layout.set_records(&live.0);
+    talk.set_records(&live.0);
 }
 
 /// The player's own arrangement did not read: said once, when the HUD they miss it on is in view.

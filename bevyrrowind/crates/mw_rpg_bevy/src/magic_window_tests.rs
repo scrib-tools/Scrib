@@ -38,7 +38,7 @@ fn spell(id: &str, magic_effect: EffectId2) -> Spell {
 
 /// The player knows the made-up spells.
 fn playing() -> App {
-    playing_over(magic_db([spell(DEAD_SPELL, EffectId2::Mark), spell(SCHOOL_SPELL, EffectId2::Dispel)]))
+    playing_over(magic_db([spell(DEAD_SPELL, EffectId2::Mark), spell(SCHOOL_SPELL, EffectId2::Dispel)]), |_| {})
 }
 
 /// As [`playing`], with a bag, items cast by hand allowed, and where the player stands.
@@ -52,20 +52,15 @@ pub(crate) fn with_a_bag_of(more: impl FnOnce(&mut sf_records::RecordDb)) -> (Ap
     let records = Arc::get_mut(&mut db).expect("not shared yet");
     items_tests::define_items(records);
     more(records);
-    let mut app = playing_built(db.clone(), |app| items_tests::add_bag(app, db));
+    let mut app = playing_over(db.clone(), |app| items_tests::add_bag(app, db));
     items_tests::switch(&mut app, true);
     let body = items_tests::stand(&mut app);
     frames(&mut app);
     (app, body)
 }
 
-/// The host with the real UI and the shipped words over `db`.
-fn playing_over(db: Arc<sf_records::RecordDb>) -> App {
-    playing_built(db, |_| {})
-}
-
-/// As [`playing_over`], with `more` before the app is finished: a host may bring plugins.
-fn playing_built(db: Arc<sf_records::RecordDb>, more: impl FnOnce(&mut App)) -> App {
+/// The host with the real UI and the shipped words over `db`, and what `more` adds: plugins cannot come later.
+fn playing_over(db: Arc<sf_records::RecordDb>, more: impl FnOnce(&mut App)) -> App {
     use bevy::prelude::*;
     let mut app = App::new();
     app.add_plugins(TimePlugin)

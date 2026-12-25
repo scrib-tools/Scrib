@@ -72,7 +72,7 @@ pub use aerial_shadow::{
     aerial_height_shadow, wanted_height_shadow, AerialShadow, FarShadowShape, AERIAL_SHADOW, AERIAL_SHADOW_SWITCH, FAR_SHADOW_BIAS, FAR_SHADOW_BIAS_PER_M,
     FAR_SHADOW_FADE_START, FAR_SHADOW_PENUMBRA_MIN, FAR_SHADOW_PENUMBRA_PER_M,
 };
-pub use env_clouds::{EnvClouds, CLOUDS_ENV, CLOUDS_ENV_SIZE, CLOUDS_ENV_STEPS, CLOUDS_ENV_SWITCH};
+pub use env_clouds::{EnvClouds, CLOUDS_ENV, CLOUDS_ENV_FLAT_SHARE, CLOUDS_ENV_SIZE, CLOUDS_ENV_STEPS, CLOUDS_ENV_SWITCH};
 pub use fog_translucents::FogTranslucentsPlugin;
 pub use shafts::{
     track_sun, LightShafts, ShaftsBloomCamera, ShaftsCamera, ShaftsSun, ShaftsViewParams, SHAFTS_BLOOM, SHAFTS_BLOOM_MAX, SHAFTS_BLOOM_RADIUS,
@@ -93,7 +93,7 @@ pub use sun_visibility::{aerial_hook, SunVisCamera, SunVisViewParams, SunVisibil
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &TRANSLUCENT_FOG_REACH,
     &TRANSLUCENT_FAR_MEDIA, &TRANSLUCENT_DEPTH_CUT, &FAR_WEATHER_VOLUME, &CLOUD_NEAR_EDGES, &VALLEY_FADE, &VALLEY_GROUND_RADIUS,
-    &CLOUDS_ENV, &CLOUDS_ENV_SIZE, &CLOUDS_ENV_STEPS,
+    &CLOUDS_ENV, &CLOUDS_ENV_SIZE, &CLOUDS_ENV_STEPS, &CLOUDS_ENV_FLAT_SHARE,
     &AERIAL_SHADOW,
     &FAR_SHADOW_PENUMBRA_PER_M,
     &FAR_SHADOW_PENUMBRA_MIN,

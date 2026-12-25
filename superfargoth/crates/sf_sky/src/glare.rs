@@ -1,4 +1,4 @@
-//! The sun's glare over what stands before it (`docs/specs/sky-lighting.md`, "Glare over silhouettes"): what the host binds, and the
+//! The sun's glare over what stands before it (`docs/specs/sun-glare.md`): what the host binds, and the
 //! numbers a renderer needs. The glow in the sky itself is [`crate::SunDiskLook::glare`]; this one is made in the lens, so trees, roofs
 //! and ridges have it too, as far as the disk is seen.
 
@@ -6,6 +6,7 @@ use glam::{Mat4, Vec2, Vec3};
 use sf_tunables::{AnyDef, Cost, Def, Effect, FeatureSwitch, Group, Source, Unit, def};
 
 /// `sky.sun_glare.enabled`.
+// spec: superfargoth/docs/specs/sun-glare.md
 pub const ENABLED: Def<bool> = def!(bool "sky.sun_glare.enabled" = false)
     .help("The sun's glare bleeds over trees, roofs and ridges before it (off until the owner passed its look and its cost)")
     .source(Source::Guess)
@@ -39,6 +40,7 @@ pub const SETTLE: Def<f32> = def!(float "sky.sun_glare.settle_s" = 0.1)
 pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &STRENGTH, &SPREAD, &SETTLE];
 
 /// The feature switch on [`ENABLED`].
+// spec: superfargoth/docs/specs/sun-glare.md
 pub const SWITCH: FeatureSwitch = FeatureSwitch::new(&ENABLED).label("Sun glare over silhouettes").effect(Effect::Skips).cost(&[Cost::Gpu("sun_glare")]).at(file!(), line!());
 
 /// Where a direction lands in a picture, from -1 to 1 both ways; none behind the eye. `clip_from_view` is a perspective of any kind.
