@@ -9,7 +9,9 @@ one more deed is a file (`records/deeds.ron`, and `deed` of a creature). Researc
 **What ran:** all tests of `sf_ai_bevy` (255), `sf_save_bevy` (99) and `sf_sample` (187) on the merged branch, and clippy of these and `mw_devtools_bevy`.
 CI, hakari and deny never ran. Another lane's: `character.human.enabled` is missing in the game's `CATALOG` (`tools/tunables-catalog.mjs --check`).
 Said aloud: `sf_sample/src/chat.rs` over the engine's `ExchangeRunner`; `exchanges.*` settings are now the engine's (`talk_host::bind_exchanges`);
-the research is in `dialogue-exchanges.md` and `ai-memory.md`, none was done again. What ran for it: see the last merge's message.
+the research is in `dialogue-exchanges.md` and `ai-memory.md`, none was done again. Ran for it on 25 December: all tests of `sf_ai_bevy`, `sf_sample` and `mw_rpg_bevy` (the one red
+one, the new gossip test, was repaired and is green), the exchange tests of `sf_rpg`, the three of `talk_host`, clippy of the five crates. CI, hakari and deny did not run.
+Known: news told while one of the two still talks is not said aloud (it is known all the same); at 20 s between swaps that is rare.
 **Nobody has looked at the scene.** To judge by eye: whether the turning looks natural, and whether the gesture starts and ends well.
 
 ## The nine stages
