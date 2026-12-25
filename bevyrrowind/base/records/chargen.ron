@@ -5,7 +5,7 @@
 // `default`, or with one that does not fit them, the first is picked. A race without any does not block the start.
 // `skip: true` beside `steps`: New Game starts as the defaults without asking.
 // `grants`: what every new character starts with. `item(id, count, wear)`; `best_of([(<stat>, [<grants>]), ..])` gives those of
-// the listed stat the character is best at (a tie: the first). One more weapon or gift is one more line.
+// the listed stat the character is best at (a tie: the first). None here: a new character has empty hands, as in Morrowind.
 // `question`: the Fluent text over the step on the full screen; without one its title. `pictures`: the files an option's picture may be in, tried in
 // order; the first that the player's data has is shown, none takes no room. `{id}` is the option's record id, `{picture}` the file its record
 // names, without the ending (birthsigns only).
@@ -56,13 +56,5 @@
     ]),
     (id: "birthsign", title: Host("sBirthSign"), steps: [(id: "birthsign")]),
     (id: "review", title: Text("chargen-step-review"), steps: [(id: "review")]),
-  ], grants: [
-    best_of([
-      ("longblade", [item(id: "iron longsword", wear: true)]),
-      ("shortblade", [item(id: "iron shortsword", wear: true)]),
-      ("bluntweapon", [item(id: "iron club", wear: true)]),
-      ("axe", [item(id: "iron war axe", wear: true)]),
-      ("spear", [item(id: "iron spear", wear: true)]),
-    ]),
   ])),
 ]

@@ -34,6 +34,7 @@ mod talk;
 mod tunables;
 mod usable;
 mod view;
+mod world;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -192,6 +193,9 @@ impl Plugin for SamplePlugin {
         fights.add(app);
         meters::add(app, doings);
         pool::add(app, &content.level, &content.records);
+        if let Some(folder) = &content.world {
+            world::add(app, folder);
+        }
         if let Some(folder) = saves {
             save::add(app, folder.clone(), content.game.as_ref(), &content.level.name);
         }

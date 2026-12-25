@@ -102,7 +102,10 @@ fn refresh_file(path: &Path, render: impl Fn(&str) -> String) -> io::Result<bool
 }
 
 /// Writes beside `path`, then renames over it: a crash leaves the old file or the new one, whole.
-fn write_whole(path: &Path, text: &str) -> io::Result<()> {
+///
+/// # Errors
+/// The disk's; the old file is then still there.
+pub fn write_whole(path: &Path, text: &str) -> io::Result<()> {
     // A linked file is replaced where it is, not by a file in the link's place.
     let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let mut temp = path.as_os_str().to_owned();

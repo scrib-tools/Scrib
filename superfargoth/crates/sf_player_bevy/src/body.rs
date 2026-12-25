@@ -2,6 +2,9 @@
 //! own marker, its grid, what is drawn and its controls.
 
 use bevy_ecs::prelude::*;
+use bevy_math::Vec3;
+use bevy_transform::components::Transform;
+use big_space::prelude::CellCoord;
 use sf_action::{ActionState, CharacterId, CharacterParams, PlayerId};
 use sf_action_bevy::{ActionBody, ActionCharacter, PlayerControls, PlayerInput};
 use sf_camera::Look;
@@ -46,4 +49,15 @@ pub fn view_of(body: Entity, look: Look) -> PlayerCamera {
     let mut camera = PlayerCamera::new(body);
     camera.set_look(look);
     camera
+}
+
+/// On a floating origin: brings the drawn body of every `M` back into its grid's own coordinates. After the interpolation
+/// (`ActionSystems::Interpolate`), which writes the body relative to [`ActionBody::frame_origin`].
+pub fn regrid<M: Component>(mut bodies: Query<(&mut ActionBody, &mut CellCoord, &mut Transform), With<M>>) {
+    for (mut body, mut cell, mut transform) in &mut bodies {
+        let world = body.frame_origin.offset(transform.translation);
+        cell.set_if_neq(CellCoord::new(world.cell.x, world.cell.y, world.cell.z));
+        transform.translation = world.local;
+        body.frame_origin = WorldPos::new(world.cell, Vec3::ZERO);
+    }
 }

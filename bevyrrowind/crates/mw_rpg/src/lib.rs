@@ -55,7 +55,7 @@ pub use equip::{
     MwEquipKind, MwEquipRules, MwSlot, SLOT_NAMES, clothing_value, give_outfit, record_outfit, slot_table, worn_items,
 };
 pub use filter::{ActorFacts, MwDialogueRules, MwView, SAY_CHOICE, rank_name};
-pub use levelled::{LevelledRoll, initial_items, levelled_item};
+pub use levelled::{LevelledRoll, initial_items, levelled_creature, levelled_item};
 pub use look::MwLookRules;
 pub use persuasion::{
     AiNudge, MwPersuasionRules, PersuaderStats, PersuasionInput, PersuasionKind, PersuasionOutcome, PersuasionRatings,

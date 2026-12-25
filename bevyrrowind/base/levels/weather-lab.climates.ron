@@ -22,4 +22,23 @@
         "      mmmmmmmmmmmm      ",
         "                        ",
     ],
+    // The ridge in the east, 300 m high: rain on the side the wind comes from, little behind it.
+    relief: Some((step_m: 50.0, rows: [
+        "",
+        "",
+        "               363",
+        "               363",
+        "               363",
+        "               363",
+        "               363",
+        "               363",
+        "               363",
+        "               363",
+        "               363",
+        "               363",
+        "               363",
+        "               363",
+        "",
+        "",
+    ])),
 )

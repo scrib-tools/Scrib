@@ -48,7 +48,7 @@ fn rig() -> (App, BodyId) {
         .insert_resource(PlayerMode { on: true, paused: false, body: None, last_ground: None });
     add_focus(&mut app, Some(Arc::new(RecordDb::new())));
     let root = WorldspaceRegistry::ensure_in(app.world_mut(), &ws("yard")).root;
-    app.world_mut().spawn((mw_doors_bevy::DoorUser, CellCoord::default(), Transform::default(), GlobalTransform::default(), ChildOf(root)));
+    app.world_mut().spawn((mw_doors_bevy::DoorUser, sf_world_bevy::big_space::prelude::CellCoord::default(), Transform::default(), GlobalTransform::default(), ChildOf(root)));
     let body = a_box(&mut app, "yard");
     for i in 0..CROWD {
         load(&mut app, 100 + i, "crowd", "yard");

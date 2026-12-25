@@ -24,6 +24,19 @@ pub struct ClimateDrawing {
     pub legend: BTreeMap<char, String>,
     /// Rows from north to south, letters from west to east; short rows end in sea.
     pub squares: Vec<String>,
+    /// How high the squares lie (none: nobody has said, and the weather does not heed the land).
+    #[serde(default)]
+    pub relief: Option<Relief>,
+}
+
+/// The heights of a [`ClimateDrawing`], drawn as digits over the same squares.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Relief {
+    /// Meters over the sea for each step of a digit.
+    pub step_m: f32,
+    /// Rows as in [`ClimateDrawing::squares`]; anything but a digit, and what is missing, is the sea's height.
+    pub rows: Vec<String>,
 }
 
 impl ClimateDrawing {
@@ -53,6 +66,18 @@ impl ClimateDrawing {
             }
         }
         let size = |n: usize| u32::try_from(n).map_err(|_| "too many squares".to_owned());
-        ClimateRaster::new(DVec2::from(self.corner), self.cell_m, size(width)?, size(self.squares.len())?, &cells, BORDER_BAND_M).ok_or_else(|| "no land".to_owned())
+        let raster = ClimateRaster::new(DVec2::from(self.corner), self.cell_m, size(width)?, size(self.squares.len())?, &cells, BORDER_BAND_M);
+        let mut raster = raster.ok_or_else(|| "no land".to_owned())?;
+        if let Some(relief) = &self.relief {
+            raster.set_heights(|p| self.height(relief, p));
+        }
+        Ok(raster)
+    }
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+    fn height(&self, relief: &Relief, p: DVec2) -> f32 {
+        let at = ((p - DVec2::from(self.corner)) / self.cell_m).floor().max(DVec2::ZERO);
+        let digit = relief.rows.get(at.y as usize).and_then(|r| r.chars().nth(at.x as usize)?.to_digit(10));
+        digit.unwrap_or(0) as f32 * relief.step_m
     }
 }
