@@ -341,7 +341,7 @@ def wild():
 
 
 if __name__ == '__main__':
-    limit = {'world': 190, 'forest': 130}.get(sys.argv[1], 85)
+    limit = {'world': 190, 'forest': 130, 'sea': 170}.get(sys.argv[1], 85)
     late = threading.Timer(limit, lambda: (print(f'LATE: stopped after {limit} s', flush=True), stop(), os._exit(2)))
     late.daemon = True
     late.start()

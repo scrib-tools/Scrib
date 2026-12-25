@@ -1,0 +1,18 @@
+// The controls of fire on usable things (scene `level-fire-things`; test-scene-kit.md). Open the panel with Insert (pad L3+R3).
+Kit(
+  title: "Fire and things",
+  sections: [
+    ( name: "World", rows: [
+      Toggle( id: "reacts", label: "Things burn, break and light each other (off: as before)", tunable: "magic.world.enabled" ),
+      Button( id: "over", label: "Put out all fires (what broke stays broken)", action: "start_over" ),
+      Button( id: "fill", label: "Fill magicka and health", action: "fill_pools" ),
+    ]),
+  ],
+  checks: [
+    ( id: "IN-FIRE", look_for: "Set a crate alight and watch the row; put one out with Water Dart; light and put out the pit; snuff and light a lamp by hand and with the two bolts; break the lit lamp on the ground with the club", questions: [
+      "Does a burning crate fall apart at a good moment, neither at once nor after a long wait?",
+      "Is it clear at a glance which lamp is lit?",
+      "Does the broken lamp set the crate beside it on fire as you expect?",
+    ]),
+  ],
+)
