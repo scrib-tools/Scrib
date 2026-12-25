@@ -18,7 +18,11 @@ game measured. Not run: `cargo deny`, clippy with the `dev` feature, a real inst
 
 **Slice 7b, in the world** (`sf_cloth_world_bevy`): with `cloth.enabled` on, streamed models that a rule in `bevyrrowind/base/records/cloth/parts.ron` names hang real cloth in place of their
 cloth parts. Headless tests with made-up models only. The words in the rules are guesses. No test: sleeping worldspaces, an origin shift. Clippy also clean on `mw_exterior_bevy`, `mw_devtools_bevy`,
-`sf_scene_bevy`, `sf_lod_bevy`, `sf_interaction_bevy`. Merges clean with main 01880ee3e. **The row is built; next is the owner's look.** The lane goes on with `claude/after-lamps`.
+`sf_scene_bevy`, `sf_lod_bevy`, `sf_interaction_bevy`. **The row is built; next is the owner's look.** The lane goes on with `claude/after-lamps`.
+
+**`main` with batch 18 (238dcb31e) is merged in** (2026-12-25), without a conflict. Green on it: all of `sf_cloth`, `sf_cloth_bevy`, `sf_cloth_push_bevy`, `sf_cloth_world_bevy`, `sf_wind`, `sf_wind_bevy`, `sf_level`;
+`cloth`, `catalog` and `lod_live` of `mw_fx_bevy`, `mw_exterior_bevy`, `mw_devtools_bevy`, `sf_world_bevy`; clippy of the two game crates, `sf_cloth_world_bevy` and `sf_cloth_push_bevy`; the three censuses.
+Left for when the interface pass is in `main` (trial merge with `claude/ui` ae91bbeca): 2 conflicts, `mw_exterior_bevy/src/exterior.rs` and `mw_fx_bevy/src/lib.rs`.
 
 **Known**
 - Near and far differ in how far the end sways (table in the spec); `cloth.sim.flutter` is on the panel.
