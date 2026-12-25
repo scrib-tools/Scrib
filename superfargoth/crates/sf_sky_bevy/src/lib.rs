@@ -124,7 +124,7 @@ pub use background::ExposedBackground;
 pub use exposure::{AutoExposureSupport, CameraExposureConfig, CameraPlace, ExposureCut, ExposureReadout};
 pub use quality::{ShadowQualityPlugin, SunShadowQuality, ViewPrepassBase, ViewQuality, ViewQualityCamera, ViewQualityParam};
 pub use shadow_atlas::{LampShadowAtlas, LampShadowAtlasReports, LampShadowAtlasStats};
-pub use sun_glare::{SunGlare, SunGlareSettings};
+pub use sun_glare::{SunGlare, SunGlareSettings, SunGlow};
 pub use sun_gate::{ShadowGateState, SunLightOcclusion, SunShadowGateStats, SunShadowGating};
 pub use sun_step::{SunDirectionStepping, bind_tunables as bind_sun_step_tunables};
 

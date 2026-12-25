@@ -36,7 +36,7 @@ impl Run {
         run
     }
 
-    fn kill(&mut self, who: Entity) {
+    pub(super) fn kill(&mut self, who: Entity) {
         self.app.world_mut().get_mut::<Combatant>(who).expect("it fights").fighter.vitals.health.cur = 0.0;
         self.frames(30);
     }

@@ -1,4 +1,24 @@
-# human-faces (lane climb), 25 December
+# human-faces (lane climb), 25 December, evening
+
+**Owner, 18:00: the way of the six heads works, all faces like this.** New for it: Google's fitter over every head, and the step from its head to our body. On the laptop, in this order:
+
+1. The converter, if `target/human/gnm_body.sfhuman` is not there yet: `human-core.md`.
+2. Pictures of all heads, and our own fit as a stand-in:
+   `bash bevyrrowind/tools/cargo_turn.sh run --release -p mw_bake --example old_faces -- target/human/gnm_body.sfhuman`
+3. Google's fitter over them, in its own Python: `python superfargoth/tools/fit_heads.py target/human/faces --steps 500`. One `<head>.fitted.obj` each. It may be stopped and started again; a head that
+   has its file is left out. The laptop measured 335 s a head at 500 steps, so a hundred heads are about nine hours: try it first with `--only` and one head. **This script was never run** (the cloud cannot reach the models). If the laptop's
+   own script for the six already works, let it write the same file: lines `v x y z`, the head model's vertices for the found identity with no expression, no turn.
+4. Step 2 again: heads with a `.fitted.obj` print `fitted head, gap N mm`, the others `OWN FIT`. A gap over about 2 mm (a guess) = our body cannot make that face: say which heads.
+5. Show the owner `target/human/faces/page.html`. In the game: `head: "<name of the file without .face.ron>"` beside `model: "gnm_body"` in `bevyrrowind/base/levels/human.ron`, then `scene level-human` (camera `head`).
+   Colours are in the file but not yet on the person.
+
+Built: `sf_human/src/faces/fitted.rs` (spec "A head fitted elsewhere"), `HumanLibrary::face`, the word `head` of a level's `humans`. On the made-up head of 196 triangles whose nose our own fit loses, the
+right face is found again to under 0.5 mm. Nothing of it has seen a real head. No person of the game wears such a face yet.
+
+**In `claude/after` since 87c4a500f** (25th, 19:35 Bangkok). Green there or one merge before: 28 named tests of the four crates, clippy of the five with all targets. CI has not run on it yet.
+huggingface.co was still refused for the cloud session that wrote this (403, about 18:40 Bangkok), although the owner said yes: with it open, a cloud session can run the converter and the script itself.
+
+**The text below is from the afternoon; the choice on its page is made (B).**
 
 **For the owner:** a program that takes an old painted head and finds the realistic one nearest to it, with skin, brow, lip and eye colour. Nobody has seen a real result:
 the heads and the human model are on the laptop only. Page with one choice to make: `docs/reviews/sheet-human-faces-2026-12-25.html`.
@@ -20,13 +40,14 @@ CI never ran; `cargo hakari` and `cargo deny` are not installed in the cloud (ne
 **Not known, or a guess**
 - All sigmas, reaches and sizes in the record. First thing to turn when faces come out too average: `surface_sigma` down; too strange: up.
 - The fit starts without points from heads that face forward: ears and a long neck may lead it wrong; "worst" in the printed lines shows it.
-- Vertex n of the body's group `head` = vertex n of the head model (the named points rest on it, as for `human-measures`).
+- FALSE, seen on the real body: vertex n of the body's group `head` is not vertex n of the head model (same vertices, another order; `human-core.md`, end). The named points are
+  repaired; a `.fitted.obj` and marks `head#1234` made with the head model's numbers must first be put in the body's order, by position.
 - From 196 triangles the made-up nose was lost, and `sure` still said 0.92: do not trust `sure` on coarse heads.
 - Khajiit, Argonians, elf ears, tusks: outside of the model; expected `NO FIT` or the wrong ears (`human-peoples`).
 
 **Waits (15:00) for** the converter: it does not exist yet, so the command above cannot run. Asked for in `human-core.md`.
 
-**Next:** the owner's look at the page; then the painted marks (page, way B); then a named person's record names its `.face.ron`, and Morrowind's set-up runs the fit as a bake step (today it is a tool); a `.glb` front end for heads of other games.
+**Next:** the five steps above; the found colours on the person's skin, brows, lips and eyes (`human-looks` has the materials); the painted marks (way B, chosen); then a named person's record names its `.face.ron`, and Morrowind's set-up runs the fit as a bake step (today it is a tool); a `.glb` front end for heads of other games.
 
 Lines to add. CHANGELOG: "Old heads to faces of the ready-made human: the fit, its file and a comparison page (`sf_human::faces`, tool `old_faces`); not in the game." Ledger: none (nothing measured on real data).
 

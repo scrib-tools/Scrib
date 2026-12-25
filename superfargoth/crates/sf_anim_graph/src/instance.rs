@@ -194,6 +194,8 @@ pub struct UpdateInputs<'a> {
     /// Per warp target slot ([`CompiledGraph::warp_targets`]), refreshed
     /// every update so moving targets are tracked.
     pub warp_targets: &'a [Option<WarpTarget>],
+    /// The stop the character is on its way to, meters: to where it will stand, and the last of it, once it brakes for good.
+    pub stop: Option<(f32, f32)>,
     /// Turn rate, rad/s (`SpineBend`).
     pub turn_rate: f32,
     /// Acceleration, m/s², character space (`Lean`).
@@ -503,6 +505,8 @@ pub struct GraphInstance {
     led: bool,
     /// Where the looping players a transition of this update enters begin ([`parts`]).
     entry: Option<parts::Entry>,
+    /// The gait that fits its strides to the stop ahead: its state's nodes and the factor on their pace ([`parts`]).
+    fit: Option<parts::Fit>,
     /// This update's velocity, for the transitions' conditions.
     going: Vec3,
     /// `prepare` is in an input a montage hid until this update: a machine there switches unseen.
@@ -709,6 +713,7 @@ impl GraphInstance {
             strode: false,
             led: false,
             entry: None,
+            fit: None,
             going: Vec3::ZERO,
             join_from: ModelPose::new(0),
             inertial: Inertializer::default(),
@@ -1197,6 +1202,7 @@ impl GraphInstance {
         let map = std::mem::take(&mut self.clip_map);
         let cx = Cx { g, clips: b.clips, map: &map, dt };
         self.prepare(b, &cx, g.root, 1.0, 1.0, 0);
+        self.fit_strides(&cx, inputs);
         self.advance(b, &cx, inputs);
         // A slot switch inertializes where the slot is seen.
         for st in &mut self.slots {
@@ -1902,6 +1908,7 @@ impl GraphInstance {
         };
         // Distance matching replaces the speed match: the distance sets the pace.
         let speed_match = if def.distance.is_some() { None } else { self.speed_match };
+        let fit = self.fit.map_or(1.0, |f| f.of(n));
         let matched = def.distance.map(|d| (d, self.params.value(d.value)));
         let mut stride = None;
         let mut led = false;
@@ -1951,6 +1958,7 @@ impl GraphInstance {
         } else {
             dt * rate * leader_len * def.lane_rates[leader] / weighted
         };
+        delta *= fit;
         if let Some((d, value)) = matched
             && let Some(curve) = clip.curves.get(usize::from(d.curve))
         {

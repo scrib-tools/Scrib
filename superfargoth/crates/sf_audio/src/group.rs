@@ -13,6 +13,18 @@ use crate::{Attenuation, Bus, Rng};
 pub struct Variant {
     pub sound: RecordId,
     pub weight: f32,
+    /// Times the group's volume: brings sounds recorded louder or softer to one level.
+    pub volume: f32,
+    /// Times the group's playback rate.
+    pub pitch: f32,
+}
+
+impl Variant {
+    /// As likely, as loud and as fast as the group says.
+    #[must_use]
+    pub const fn of(sound: RecordId) -> Self {
+        Self { sound, weight: 1.0, volume: 1.0, pitch: 1.0 }
+    }
 }
 
 /// A cue's playback rules.
@@ -50,7 +62,7 @@ impl Default for SoundGroup {
 impl SoundGroup {
     /// A group of equally likely sounds with the defaults.
     pub fn of(sounds: impl IntoIterator<Item = RecordId>) -> Self {
-        Self { variants: sounds.into_iter().map(|sound| Variant { sound, weight: 1.0 }).collect(), ..Self::default() }
+        Self { variants: sounds.into_iter().map(Variant::of).collect(), ..Self::default() }
     }
 
     /// Picks a variant index by weight, skipping `last` when `no_repeat` and another variant
@@ -116,20 +128,20 @@ impl CueBank {
 
     /// Picks a variant and the instance's random volume and pitch. `None` for an empty group.
     pub fn resolve(&mut self, cue: &RecordId) -> Option<Cue> {
-        let (group, sound) = if let Some(group) = self.groups.get(cue) {
+        let (group, Variant { sound, volume, pitch, .. }) = if let Some(group) = self.groups.get(cue) {
             let i = group.pick(&mut self.rng, self.last.get(cue).copied())?;
             self.last.insert(cue.clone(), i);
-            (group, group.variants[i].sound.clone())
+            (group, group.variants[i].clone())
         } else {
-            (&self.default_group, cue.clone())
+            (&self.default_group, Variant::of(cue.clone()))
         };
         Some(Cue {
             cue: cue.clone(),
             sound,
             bus: group.bus,
             attenuation: group.attenuation,
-            volume: self.rng.range(group.volume[0], group.volume[1]).max(0.0),
-            pitch: self.rng.range(group.pitch[0], group.pitch[1]).max(0.01),
+            volume: (volume * self.rng.range(group.volume[0], group.volume[1])).max(0.0),
+            pitch: (pitch * self.rng.range(group.pitch[0], group.pitch[1])).max(0.01),
             max_instances: group.max_instances,
         })
     }

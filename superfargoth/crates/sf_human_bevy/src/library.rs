@@ -8,8 +8,10 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use sf_human::fit::{BoundGarment, Garment, Wardrobe, bind};
+use sf_human::faces::Likeness;
 use sf_human::measures::Sliders;
-use sf_human::{HumanLook, HumanModel, JointMap, ModelError, Parts, sample};
+use sf_human::races::Races;
+use sf_human::{HumanLook, HumanModel, HumanShape, JointMap, ModelError, Parts, sample};
 
 /// The model that is always there ([`sample::made_up`]).
 pub const MADE_UP: &str = "made-up";
@@ -38,6 +40,7 @@ pub struct HumanLibrary {
     wardrobe: Arc<Wardrobe>,
     joints: Arc<JointMap>,
     parts: Arc<Parts>,
+    races: Arc<Races>,
     /// Garments a game hands over, before the wardrobe's.
     garments: HashMap<String, Arc<Garment>>,
     tied: Arc<Mutex<HashMap<(String, String), Tied>>>,
@@ -75,7 +78,11 @@ impl HumanLibrary {
             warn!("the parts of humans: {e}");
             Parts::default()
         });
-        Self { look: Arc::new(look), wardrobe: Arc::new(wardrobe), parts: Arc::new(parts), joints: Arc::new(joints), garments: HashMap::new(), tied: Arc::default(), given: HashMap::from([(MADE_UP.to_owned(), Arc::new(sample::made_up()))]), folder: None, read: Arc::default(), version: 0 }
+        let races = Races::framework().unwrap_or_else(|e| {
+            warn!("the rule for peoples: {e}");
+            Races::default()
+        });
+        Self { look: Arc::new(look), races: Arc::new(races), wardrobe: Arc::new(wardrobe), parts: Arc::new(parts), joints: Arc::new(joints), garments: HashMap::new(), tied: Arc::default(), given: HashMap::from([(MADE_UP.to_owned(), Arc::new(sample::made_up()))]), folder: None, read: Arc::default(), version: 0 }
     }
 
     #[must_use]
@@ -97,6 +104,17 @@ impl HumanLibrary {
     /// In place of the framework's own, as the host read it through its VFS.
     pub fn set_joints(&mut self, joints: JointMap) {
         self.joints = Arc::new(joints);
+        self.version += 1;
+    }
+
+    #[must_use]
+    pub fn races(&self) -> &Arc<Races> {
+        &self.races
+    }
+
+    /// The peoples there are, from the host's records.
+    pub fn set_races(&mut self, races: Races) {
+        self.races = Arc::new(races);
         self.version += 1;
     }
 
@@ -189,15 +207,29 @@ impl HumanLibrary {
         .clone()
     }
 
+    /// The face found for an old head called `name` (`faces/<name>.face.ron` beside the models), as weights of the model it was found for.
+    ///
+    /// # Errors
+    /// No such file, or it is none; the reason in words.
+    pub fn face(&self, name: &str) -> Result<HumanShape, String> {
+        let path = self.file(name, "faces", "face.ron")?;
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Likeness::from_text(&text).map(|found| found.shown()).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
     /// The file of the model called `name`.
     fn path(&self, name: &str) -> Result<PathBuf, String> {
+        self.file(name, "", "sfhuman")
+    }
+
+    fn file(&self, name: &str, below: &str, ending: &str) -> Result<PathBuf, String> {
         let folder = self.folder.as_ref().ok_or("no folder of human models is set")?;
         // A name from a level or a save stays inside the folder.
         let plain = Path::new(name).components().all(|c| matches!(c, Component::Normal(_)));
         if !plain || name.is_empty() || name.contains(['/', '\\']) {
             return Err("that is no name of a file".to_owned());
         }
-        Ok(folder.join(format!("{name}.sfhuman")))
+        Ok(folder.join(below).join(format!("{name}.{ending}")))
     }
 }
 

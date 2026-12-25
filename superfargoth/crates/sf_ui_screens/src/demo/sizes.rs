@@ -731,6 +731,7 @@ fn list(w: &mut World, long: bool, count: usize) -> Entity {
         value: (i * 7).to_string(),
         chosen: i == 1,
         muted: i == 2,
+        act: String::new(),
         detail: detail(i),
     };
     let rows: Vec<usize> = (0..count).collect();
@@ -935,6 +936,8 @@ fn start_mod(long: bool, i: usize) -> StartMod {
         loses_to: vec![name(long, i + 1, "Best knots")],
         errors: Vec::new(),
         unused: if i == 1 { vec![if long { description() } else { "Not used: songs for the pipe (3 files)".into() }] } else { Vec::new() },
+        asks: false,
+        parts: Vec::new(),
     }
 }
 

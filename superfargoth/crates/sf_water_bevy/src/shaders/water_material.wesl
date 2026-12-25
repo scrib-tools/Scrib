@@ -33,6 +33,7 @@ import super::water_foam_swash::{FoamInput, FoamLight, foam_input_load, foam_sha
 import super::water_shore::sample_smooth;
 import super::water_thin_film::{film_cover, film_shows, film_thin};
 import super::water_local_swell::ocean_attenuation;
+import super::water_crest_light::{crest_share, crest_toward};
 @if(WATER_FALL) import package::shaders::water_fall::{Strands, fall_air, fall_strands, fall_torn};
 import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
 import bevy_pbr::render::pbr_types::{PbrInput, pbr_input_new};
@@ -315,6 +316,20 @@ fn key_light_index(to_light: vec3<f32>) -> u32 {
         let c = dot(lights.directional_lights[i].direction_to_light.xyz, to_light);
         if c > best {
             best = c;
+            li = i;
+        }
+    }
+    return li;
+}
+
+// The brightest directional light above the horizon, with or without caustics; none (0xffffffff) on a dark night.
+fn brightest_light() -> u32 {
+    var best = 0.0;
+    var li = 0xffffffffu;
+    for (var i = 0u; i < lights.n_directional_lights; i += 1u) {
+        let e = dot(lights.directional_lights[i].color.rgb, vec3(0.2126, 0.7152, 0.0722));
+        if e > best && lights.directional_lights[i].direction_to_light.y > 0.0 {
+            best = e;
             li = i;
         }
     }
@@ -1047,8 +1062,11 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     @if(WATER_FALL) transmittance = mix(transmittance, exp(-sigma_t * fall_thick / max(abs(dot(fall_out, V)), 0.15)), falls);
     let albedo = look.scattering / sigma_t;
     var body = albedo * (1.0 - transmittance);
-    // Thin crests lit from behind: a little more scattering at the wave tops.
-    body *= 1.0 + 0.4 * saturate(in.height);
+    // Without `water.crest_light`: a little more scattering at the wave tops, wherever the sun stands.
+    let lit_crests = water.crest_light.w > 0.0;
+    if !lit_crests {
+        body *= 1.0 + 0.4 * saturate(in.height);
+    }
 
     // Foam: whitecaps (persistent Jacobian foam), a shore band whose bands run shoreward with the
     // swell (aqua's shoreline foam), and contact foam where the bed or an object is close.
@@ -1305,6 +1323,22 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         return vec4(below, 1.0);
     }
     var color = apply_pbr_lighting(pbr).rgb;
+    // The sun through a thin crest, in the water's own scattering colour (`water_crest_light.wesl`), under the foam. The shadow is
+    // read only where there is a crest to light.
+    var crest_glow = vec3(0.0);
+    if lit_crests && is_front {
+        let crest = crest_share(water.crest_light, (1.0 + s.z) * (1.0 + s.w), in.height) * sea_look * (1.0 - foam);
+        if crest > 0.0 {
+            let li = brightest_light();
+            if li != 0xffffffffu {
+                let glow = crest * crest_toward(water.crest_light, V, lights.directional_lights[li].direction_to_light.xyz);
+                if glow > 1e-4 {
+                    crest_glow = glow * key_light_visibility(li, in.world_position.xyz, in.position.xy) * albedo * lights.directional_lights[li].color.rgb * view.exposure;
+                }
+            }
+        }
+        color += crest_glow;
+    }
     let R = reflect(-V, N);
     // The sky's mirror image, read only where something replaces it: below the horizon, under a local reflection.
     var sky = vec3(0.0);
@@ -1317,8 +1351,8 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         let mirrored = apply_pbr_lighting(black).rgb;
         let foam_part = foam * foam_rgb / max(mix(body, foam_rgb, foam), vec3(1e-5));
         terms.glint = mirrored - view.exposure * environment_specular(pbr, R);
-        terms.foam = (color - mirrored) * foam_part;
-        terms.body = (color - mirrored) * (1.0 - foam_part);
+        terms.foam = (color - crest_glow - mirrored) * foam_part;
+        terms.body = (color - crest_glow - mirrored) * (1.0 - foam_part) + crest_glow;
     }
     if is_front {
         @if(WATER_TERMS) {

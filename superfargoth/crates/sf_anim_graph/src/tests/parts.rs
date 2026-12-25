@@ -155,12 +155,21 @@ struct Shot {
 
 /// A body told to go for `script`'s updates at a time, to stand between them (go first): 8 m/s2 up to speed, `brake` down.
 fn play(rig: &Rig, parts: bool, brake: f32, script: &[usize]) -> Vec<Shot> {
+    play_to(rig, parts, brake, script, None)
+}
+
+/// The same, by a body that knows where its first way ends, whose strides change by at most `fit`.
+fn play_to(rig: &Rig, parts: bool, brake: f32, script: &[usize], fit: Option<f32>) -> Vec<Shot> {
     let (mut inst, mut out) = (GraphInstance::new(&rig.binding()), GraphOutput::new(&rig.graph));
     inst.params.set_bool(rig.param("parts"), parts);
     inst.params.set_float(rig.param("gear"), 1.0);
     let (mut at, mut speed, mut gone) = (0.0f32, 0.0f32, 0.0f32);
     let mut shots = Vec::new();
     let sm = rig.graph.node("sm").unwrap();
+    // Up to speed, on, and down: the way of the first stop.
+    let coast = 0.5 * SPEED * SPEED / brake;
+    let stands = SPEED * (script[0] as f32 * DT) - 0.5 * SPEED * SPEED / 8.0 + coast;
+    let steps = crate::foot_steps::StepTuning { fit_pace: fit.unwrap_or_default(), ..crate::foot_steps::StepTuning::default() };
     for (k, &updates) in std::iter::once(&20).chain(script).enumerate() {
         let go = k % 2 == 1;
         for _ in 0..updates {
@@ -175,6 +184,8 @@ fn play(rig: &Rig, parts: bool, brake: f32, script: &[usize]) -> Vec<Shot> {
             inst.params.set_float(rig.param("left"), -left.max(0.0));
             let inputs = UpdateInputs {
                 ground: &FLAT,
+                steps,
+                stop: fit.map(|_| (stands - at, coast)),
                 moved: RootDelta::new(Vec3::new(0.0, 0.0, step), 0.0),
                 velocity: Vec3::new(0.0, 0.0, speed),
                 acceleration: Vec3::new(0.0, 0.0, (speed - before) / DT),
@@ -242,6 +253,24 @@ fn the_last_step_is_taken_when_the_way_left_fits_it() {
     for onset in 60..120 {
         assert!(first(&play(&rig, true, 8.0, &[onset, 40]), "pull_up").is_none(), "6 cm are no step");
     }
+}
+
+/// A body that knows where it will stand comes there on the right foot, by strides that change a little.
+#[test]
+fn a_known_stop_is_reached_on_the_right_foot() {
+    let rig = rig(true);
+    let taken = |fit: Option<f32>, long: usize| (long..long + 60).filter(|&onset| first(&play_to(&rig, true, 1.6, &[onset, 80], fit), "pull_up").is_some()).count();
+    let (blind, short, long) = (taken(None, 300), taken(Some(0.12), 90), taken(Some(0.12), 300));
+    println!("the last step plays in {blind} of 60 without the stop known, {short} after 1.5 m, {long} after 5 m");
+    assert!(long >= 55 && short > blind, "{blind}, {short}, {long}");
+    // No stride changes with 0, nor without the step to fit them to.
+    let feet = |s: &[Shot]| s.iter().flat_map(|s| s.feet.map(|f| f.to_array().map(f32::to_bits))).collect::<Vec<_>>();
+    assert_eq!(feet(&play_to(&rig, true, 1.6, &[317, 80], Some(0.0))), feet(&play(&rig, true, 1.6, &[317, 80])));
+    assert_eq!(feet(&play_to(&rig, false, 1.6, &[317, 80], Some(0.12))), feet(&play(&rig, false, 1.6, &[317, 80])));
+    // The feet on the ground slide little under it.
+    let [on, off] = [Some(0.12), None].map(|fit| play_to(&rig, true, 1.6, &[317, 80], fit));
+    let (fitted, plain) = (slid(&on, 60, 317), slid(&off, 60, 317));
+    println!("slide on the way: {:.1} cm fitted, {:.1} cm plain", fitted * 100.0, plain * 100.0);
 }
 
 #[test]

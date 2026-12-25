@@ -2,7 +2,7 @@
 
 **Try it:** `cargo run -p sf_sample callouts`. Walk up to the two blue foes until one shouts, run behind the grey wall on the right and wait, step out again, then fight one down. Look for: words over the head of who speaks; "Where did you go?" when you hide, "Found you!", "Gone, then.", "That hurt badly!", "You killed them!". The switch is `ai.callouts.enabled` (Ctrl+F3, "Shouts in fights and searches"); off, only the first shout is left. **Nobody has seen it yet.**
 
-Row `call-outs` of `NEXT.md`, branch `claude/after-call-outs`, from `claude/after`. All 4 slices are built. **Only slice 1 is in `claude/after`; 2 to 4 are on this branch, after the last cut.** CI never ran them.
+Row `call-outs` of `NEXT.md`, branch `claude/after-call-outs`, from `claude/after`. All 4 slices are built. **Only slice 1 is in `claude/after`; 2 to 4 are on this branch, after the last cut.** CI never ran them. `claude/after` of 25 December, 21:45 is merged in: the sample's 6 call-out tests are green there. Before that merge, not again after it: the named tests of `sf_ai_bevy`, `mw_rpg`, `mw_mods`, `mw_rpg_bevy`, and clippy on these, `sf_ai` and `sf_sample`.
 
 - Spec: `superfargoth/docs/specs/call-outs.md` (sources, record, slices as built). Page: `docs/reviews/sheet-call-outs-2026-12-25.html`, answered on 25 December: C, talkative, and subtitles where there is no voice. Both are built, in the sample and in Morrowind.
 - When: `sf_ai/src/callout.rs`, `sf_ai_bevy/src/callouts.rs`. Who and what: the bark queue, `sf_rpg/src/barks`. Words over a head: `sf_ui_bevy/src/over_heads.rs`. The sample: `src/shouts.rs`, `records/callouts.ron`, `tests/it/callouts.rs`.
