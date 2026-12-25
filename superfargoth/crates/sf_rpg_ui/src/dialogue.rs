@@ -32,8 +32,16 @@ use crate::option_rows::OptionRowView;
 pub const DEFAULT_MAX_ENTRIES: usize = 256;
 
 /// The game's host reads it: off, it gives the view no [`Standing`].
-pub const SHOW_STANDING: Def<bool> = def!(bool "ui.dialogue.standing" = false)
+pub const SHOW_STANDING: Def<bool> = def!(bool "ui.dialogue.standing" = true)
     .help("The talk window shows under the name how much the speaker likes the player: a bar and a number")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// `ui.dialogue.layout`: the layout of the talk window, the id of a `ui.talk_layout` record; one that is gone gives the first there is.
+pub const LAYOUT: Def<&'static str> = def!(text "ui.dialogue.layout" = "column")
+    .help("How a conversation stands on the screen: the id of a ui.talk_layout record")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Presentation)

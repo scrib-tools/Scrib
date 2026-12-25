@@ -310,8 +310,9 @@ fn paint(
     let [r, g, b] = colour.srgb();
     let h = materials.add(StandardMaterial {
         base_color: Color::srgb(r, g, b),
-        base_color_texture: Some(grid.clone()),
-        perceptual_roughness: 0.85,
+        base_color_texture: (!colour.is_metal()).then(|| grid.clone()),
+        perceptual_roughness: colour.roughness(),
+        metallic: if colour.is_metal() { 1.0 } else { 0.0 },
         ..StandardMaterial::default()
     });
     palette.push((colour, h.clone()));

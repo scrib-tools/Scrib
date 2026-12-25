@@ -75,6 +75,8 @@ pub const WORLD_READOUT: &str = "worldgen.world";
 pub struct WorldgenSetup {
     /// The terrain tiles (for the exterior worldspace).
     pub tiles: Arc<dyn TerrainTiles>,
+    /// The ground's height at world X, Z, as [`crate::strike_land`] reads it.
+    pub ground: crate::worldgen_roads::GroundHeight,
     /// The start line: `worldgen world: <dir>, <w>x<h> @ <s> m, ...`.
     pub label: String,
     /// Added to every cloud base, meters ([`CLOUD_BASE_LIFT_M`] unless the app chose another).
