@@ -38,7 +38,12 @@ All are on in their scene, off in the game. Nobody has seen any. No cost measure
 - Animals have one way up or none in their graph; without one they rise from a made-up lying pose, as before.
 
 ## Next
-1. The owner's answers as tunable values (three pages). 2. `hit-host`: `hit-host-draft.md` in this folder, not started. 3. Cost of `meet` with a full town, before it goes on in the game.
+1. The owner's answers as tunable values (three pages). 2. `level-hosts-home` (`direction.md`, 17:50) comes before any new feature; for this lane see below. Then `hit-host`: `hit-host-draft.md` in this folder, not started (a move of code: the direction of 17:50 allows none on the evening of the 25th). 3. Cost of `meet` with a full town, before it goes on in the game.
+
+## Test scene hosts that should move into the engine
+- `bevyrrowind/crates/mw_exterior_bevy/src/level/body_parts.rs` (74 lines): names no `mw_*` crate. It needs only `super::LampTurn` (the lamps' turn)
+  and `crate::exterior::WorldSetup` (an ordering set) from the game crate; with these two in `sf_level_bevy` it can move beside `sf_skin_bevy`.
+- The three scenes of this lane have no host of their own: they are level files. Their people come from the level's `actors`, Morrowind's records.
 
 ## For the laptop
 - `bevyrrowind scene level-stumble-lab`: do the feet step or slide sideways and backward? Does the right one get up?
