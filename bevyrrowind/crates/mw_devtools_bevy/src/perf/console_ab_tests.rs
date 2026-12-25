@@ -293,6 +293,34 @@ fn every_abort_restores_the_value_and_reports_no_number() {
     }
 }
 
+/// `diag.ab.moving`: a run in a fight or on a walk ends with a number, and both places say that the camera moved.
+#[test]
+fn a_free_camera_gives_a_number_that_says_it_moved() {
+    let t = Temp::new("free");
+    let ledger = t.0.join("perf.md");
+    std::fs::write(&ledger, LEDGER).unwrap();
+    let mut app = app(&ledger);
+    {
+        let mut t = app.world_mut().resource_mut::<Tunables>();
+        let id = t.id("diag.ab.moving").unwrap();
+        t.0.set_by(id, Value::Bool(true), SetBy::Code).unwrap();
+    }
+    let e = camera(&mut app);
+    app.world_mut().entity_mut(e).insert(GlobalTransform::default());
+    let line = ab(&mut app, "test.ab.live", "1,2", "2").unwrap();
+    assert!(line.contains("the camera may move"), "{line}");
+    for _ in 0..8 {
+        frame(&mut app, 2.5);
+    }
+    app.world_mut().entity_mut(e).insert(GlobalTransform::from_translation(bevy_math::Vec3::new(5.0, 0.0, 0.0)));
+    run_to_end(&mut app, 2.5);
+    let text = last(&app);
+    assert!(text.contains("d +2.50 ms") && text.contains("verdict: B slower"), "{text}");
+    assert!(text.contains("camera free, went up to 5.0 m"), "{text}");
+    let file = std::fs::read_to_string(&ledger).unwrap();
+    assert!(file.lines().any(|l| l.contains("console `ab test.ab.live 1,2`") && l.contains("camera free, went up to 5.0 m")), "{file}");
+}
+
 #[test]
 fn a_queue_waits_for_the_console_to_close_and_gives_up() {
     let t = Temp::new("wait");
@@ -365,13 +393,14 @@ fn the_ledger_line_says_what_it_ran_at_and_flags_battery() {
         upscaler: Some("DLSS quality".to_owned()),
         build: "release",
         on_battery: Some(true),
+        moving: None,
     };
     let line = meta.place();
     assert!(line.contains("window 2560x1440, render 1707x960, DLSS quality, release build, battery, tree abc1234"), "{line}");
-    assert_eq!(meta.with_power_note("B slower".to_owned()), "B slower; on battery: not comparable");
+    assert_eq!(meta.with_notes("B slower".to_owned()), "B slower; on battery: not comparable");
     let same = Meta { render: Some((2560, 1440)), on_battery: Some(false), ..meta };
     let line = same.place();
     assert!(line.contains("window 2560x1440, DLSS quality, release build, mains,"), "{line}");
     assert!(!line.contains("render "), "{line}");
-    assert_eq!(same.with_power_note("B slower".to_owned()), "B slower");
+    assert_eq!(same.with_notes("B slower".to_owned()), "B slower");
 }

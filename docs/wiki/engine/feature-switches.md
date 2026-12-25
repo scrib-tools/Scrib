@@ -49,7 +49,8 @@ and stats `sf_diag::flip_ab` / `sf_diag::sweep`). Camera still, window focused:
 - It queues, and starts when the console is closed (an open console draws its overlay). Phase `diag.ab.phase_s` (3 s), wait
   `diag.ab.wait_s` (30 s), settle, noise line and still limits are the `diag.switch.*` tunables. The F3 gauges are kept running.
 - Ends with no number ("moved", "unfocused", "stopped") when the camera moves past `still_m`/`still_deg`, the window loses focus,
-  the console opens again or `stop`; the console layer's value always goes back. One line is added at the top of the entries of
+  the console opens again or `stop`; the console layer's value always goes back. `diag.ab.moving = on` (off by default) measures
+  while the camera moves (a fight, a walk); the result and the ledger line then say how far it went. One line is added at the top of the entries of
   `docs/ledger/perf.md` (found from the working folder or the exe's; an installed copy without it prints the line instead).
   The line says what it ran at: window size (and the render size when it differs), upscaler (MSAA / TAA / DLSS mode), build
   (dev / release), mains or battery (`?` when unknown); on battery the verdict adds "on battery: not comparable"
