@@ -47,6 +47,8 @@
   define(kind: "ui.screen", id: "trade", value: (layer: Menu, implementation: Template("trade"))),
   define(kind: "ui.screen", id: "service", value: (layer: Menu, implementation: Template("service"))),
   define(kind: "ui.screen", id: "spellmaking", value: (layer: Menu, implementation: Template("spellmaking"))),
+  // A spell put together from words (magic.md "Making a spell"); so far only a test scene opens it.
+  define(kind: "ui.screen", id: "spell_words", value: (layer: Menu, implementation: Template("spell_words"))),
 
   // Questions the player must answer.
   define(kind: "ui.screen", id: "sf.message_box", value: (layer: Modal, input: "modal", implementation: Template("message_box"))),

@@ -231,7 +231,7 @@ fn a_second_file_adds_a_word_and_a_spell() {
     );
     let mut r = rig(true, &[&file], &["thrifty_breath"]);
     let made = tes3::esp::Spell { id: "made".into(), ..Default::default() };
-    crate::effects::show_made_spells(r.app.world_mut(), &[(RecordId::new("made"), made)]);
+    crate::effects::show_made_spells(r.app.world_mut(), &[(RecordId::new("made"), made)], Vec::new());
     let full = r.magicka();
     assert!(r.press("thrifty_breath"));
     assert!((full - r.magicka() - 1.2).abs() < 1e-3, "costs {}", full - r.magicka());

@@ -3,7 +3,7 @@
 //!
 //! - [`GameFxPlugin`]: particle effects (superfargoth `docs/specs/particles.md`; `sf.fx.effect`, by custom one file each in
 //!   `records/fx/`). `fx.enabled` is the switch of them all; who asks has one of its own
-//!   (`fx.hits.enabled` ...). The eye is the game's camera (`sf_view_bevy::GameView`).
+//!   (`fx.hits.enabled` ...). With them what trees shed (`sf.fx.shed`, `fall-leaves.md`; `fx.leaves.enabled`, off). The eye is the game's camera (`sf_view_bevy::GameView`).
 //! - [`GameClothPlugin`]: cloth in the wind (`docs/specs/cloth.md`; `sf.cloth.kind`, `records/cloth/`). Off until `cloth.enabled` is on.
 //!   What hangs where is said by whoever spawns a `sf_cloth_bevy::Cloth`, and in the world by the rules `sf.cloth.parts` in the same
 //!   folder: which parts of which models are cloth (`sf_cloth_world_bevy`).
@@ -25,6 +25,7 @@ use bevy_log::error;
 use mw_boot_bevy::hot_reload::{LiveRecords, RecordsChanged};
 use sf_cloth_bevy::{Cloth, ClothLibrary, ClothPlugin};
 use sf_cloth_world_bevy::{ClothRules, ClothWorldPlugin};
+use sf_fx_bevy::sf_fx::Sheds;
 use sf_fx_bevy::{FxLibrary, FxPlugin};
 use sf_records::RecordDb;
 use sf_sky_bevy::MovesInPlace;
@@ -47,8 +48,9 @@ pub struct GameFxPlugin(pub Option<Arc<RecordDb>>);
 
 impl Plugin for GameFxPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FxPlugin);
+        app.add_plugins(FxPlugin).init_resource::<Sheds>();
         keep_filled::<FxLibrary>(app, self.0.as_deref());
+        keep_filled::<Sheds>(app, self.0.as_deref());
     }
 }
 
@@ -78,6 +80,13 @@ impl FromRecords for FxLibrary {
     const WHAT: &'static str = "particle effects";
     fn take(&mut self, db: &RecordDb) -> Vec<String> {
         self.0.refill(db)
+    }
+}
+
+impl FromRecords for Sheds {
+    const WHAT: &'static str = "falling leaves";
+    fn take(&mut self, db: &RecordDb) -> Vec<String> {
+        self.refill(db)
     }
 }
 
