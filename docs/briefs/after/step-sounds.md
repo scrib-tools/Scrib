@@ -35,6 +35,14 @@ slides, touch lab, screens, the bag's levels.
 sounds' names in `event_sounds.ron`, `on`, are not checked against the install); the slide loops' seams; the frame time with impacts on (never measured).
 Not brought in, because nothing in the game plays them yet: `blow_critical`, `block_shield`, `fall_*`, `splash_thing`, `chest_closes`, `ui_level_up`.
 
+## Not in tonight's cut (25th, 21:45)
+The approved sounds came after the last cut (20:11): in `claude/after`, not in `ci/after26`, where the steps, event and impact sounds exist and are off.
+**Open, for the owner:** on by default? This lane's order says on; the audit of 21:25 (`docs/reviews/night-audit-2125.md`, 3) says off before a batch takes
+them, as they were heard on a page only and no frame time is known. Off = delete the rows `audio.step.enabled`, `audio.event.enabled`,
+`audio.impact.enabled` in `base/records/tunables.ron` (no test names those rows). Not changed by this lane.
+**To bring them in alone:** 447c34408 327f3da69 c5fee5671 e56317f3e 29bb2f2a2 84ea4c087, in this order; no conflict on `ci/after26` (1e0958cde). Tested there:
+`sf_audio`, `mw_audio` and `mw_audio_bevy` whole, green (119), and the censuses. Not run there: clippy, the tests of `mw_exterior_bevy` and `mw_rpg_bevy`, CI, the game.
+
 ## Next
 1. A place for the six above: a critical blow and a shield's block in `hit_feel.ron`'s way, a falling body, a thing into water, a chest that closes, a level gained.
 2. Locks, traps, chests and raised skills: built, `event-sounds.md`.
