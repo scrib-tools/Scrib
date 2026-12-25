@@ -1297,6 +1297,16 @@
             checks: ["HAZE-1"],
         ),
         (
+            name: "level-parkour",
+            level: "parkour-lab",
+            hour: 10.0,
+            description: "Free run: four lanes to sprint along, straight ahead of you. From the left: a low beam to slide under, gaps of 3, 4.5 and 5.5 m, a 4 m drop to roll out of, a pit with a long wall beside it. Insert opens the panel: the moves on or off, how fast speed builds, how far slides and wall runs go",
+            look_for: "crouch at a sprint slides under the beam, a sprinting jump clears the gaps, crouch just before landing rolls, a jump along the wall runs on it over the pit",
+            flags: ["--weather", "clear", "--set", "move.freerun.enabled=true"],
+            checks: ["MOVE-PK"],
+            spec: "superfargoth/docs/specs/parkour.md",
+        ),
+        (
             name: "level-human",
             level: "human",
             hour: 12.0,
