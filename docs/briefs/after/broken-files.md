@@ -1,5 +1,9 @@
 # broken-files: handoff
 
+**For the owner:** nothing to switch on. A damaged model, texture, video or level from a mod gives an error instead of a crash
+or a full memory. glTF is read more strictly: empty lists of points or keys and ranges past the end of the file are refused, no
+longer skipped.
+
 `sf_damage` (dev-dependency only) makes seeded damaged copies and runs a reader over them; a failure prints
 `SF_DAMAGE=<seed>:<case>`, which brings that one file back. Each covered crate has `src/tests_damage.rs` with a `long_run`.
 
@@ -39,3 +43,9 @@ the intro logs the path the line before.
 
 **This box:** the tests of `sf_texture` and `sf_texture_bevy` do not link without the C++ library (`intel_tex_2`):
 `cargo rustc -p sf_texture --lib --profile test -- -C link-arg=-lstdc++`, then start the program in `target/debug/deps`.
+
+**Tested on the merge with `claude/after` of 25 December, 16:20 Bangkok:** clippy of the touched crates and their users; tests of the covered
+crates, `sf_human`, `mw_bake` (191, with the real clips: `git lfs pull --include='**/UAL?_RM.glb'` works here), one merge earlier
+`mw_exterior_bevy` `level` (328) and `sf_texture` (144). CI never ran; no real video or mod folder was tried.
+
+MERGED: `claude/after-broken-files` (points 1 and 2; go on with 3 on the same branch).
