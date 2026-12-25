@@ -53,7 +53,7 @@ fn bake_world(name: &str, species: &str, threads: usize) -> (PathBuf, WorldRepor
     for (n, t) in [("small.toml", recipe.as_str()), ("rocks.toml", GEOLOGY), ("plants.toml", species)] {
         std::fs::write(dir.join(n), t).unwrap();
     }
-    let req = WorldRequest { recipe: dir.join("small.toml"), seed: None, out: dir.join("out"), sets: Vec::new() };
+    let req = WorldRequest { recipe: dir.join("small.toml"), seed: None, out: dir.join("out"), sets: Vec::new(), bare: false };
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
     (dir.join("out"), pool.install(|| run_world(&req)).unwrap())
 }

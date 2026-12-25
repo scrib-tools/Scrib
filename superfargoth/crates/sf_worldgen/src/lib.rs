@@ -52,6 +52,7 @@
 )]
 
 pub mod anchors;
+pub mod buildings;
 pub mod cliffs;
 pub mod climate;
 pub mod climate_classes;
@@ -67,6 +68,7 @@ pub mod height_curve;
 pub mod landform;
 pub mod landforms;
 pub mod landscape;
+pub mod landuse;
 pub mod layers;
 pub mod layout;
 pub mod lem;
@@ -100,6 +102,8 @@ pub mod tiles;
 pub mod valley_terrace;
 pub mod volcano;
 pub mod water;
+pub mod water_beds;
+pub mod water_check;
 pub mod world;
 
 pub use grid::Grid;

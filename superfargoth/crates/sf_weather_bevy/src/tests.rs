@@ -694,6 +694,21 @@ fn the_valley_switch_follows_its_tunable_and_survives_a_reload() {
     }
 }
 
+/// The host gives the map its ground: resolved anew once, and the slider takes the land's say away.
+fn follows_the_ground(app: &mut App) {
+    app.world_mut().resource_mut::<WorldWeatherMap>().map.set_heights(|p| if p.x > 2000.0 { 300.0 } else { 5.0 });
+    app.update();
+    let heeds = |app: &App| {
+        let w = app.world();
+        w.resource::<WorldWeather>().0.patches_between(&w.resource::<WeatherRecords>().0, 0.0, 2000.0).iter().all(|e| e.ground.is_some())
+    };
+    assert!(heeds(app), "patches follow the ground");
+    app.world_mut().write_message(sf_tunables_bevy::SetTunable::new("weather.patches.land", "0", sf_tunables_bevy::SetBy::Console));
+    app.update();
+    app.update();
+    assert!(!heeds(app));
+}
+
 /// `weather.moving` is off, and live: on, a patch over the camera brings its rain, near as on the map; off again it is gone at
 /// once; a hot reload's new book and another world's map keep the switch.
 #[test]
@@ -707,7 +722,7 @@ fn the_moving_weather_follows_its_tunable_at_the_camera() {
         [(id("land"), Climate { weights: vec![(id("clear"), 0.7), (id("rain"), 0.3)], ..Climate::default() })],
         [(id("drops"), PrecipKind::default())],
     );
-    let shower = PatchKind { preset: id("rain"), under: Some(id("clear")), ..PatchKind::default() };
+    let shower = PatchKind { preset: id("rain"), under: Some(id("clear")), ground: sf_weather::GroundEffect { climb: 0.5, ..Default::default() }, ..PatchKind::default() };
     book.set_moving_records(MovingRecords::new([(id("sky"), MainWeather::default())], [], [(id("shower"), shower)]));
     let land = book.climate(&id("land")).unwrap();
     let raster = |cells: u32| ClimateRaster::new(DVec2::ZERO, 500.0, cells, cells, &vec![Some(land); (cells * cells) as usize], 256.0).unwrap();
@@ -767,6 +782,8 @@ fn the_moving_weather_follows_its_tunable_at_the_camera() {
     let still = Arc::as_ptr(&app.world().resource::<WeatherRecords>().0);
     app.update();
     assert_eq!(Arc::as_ptr(&app.world().resource::<WeatherRecords>().0), still, "nothing is resolved again while nothing changes");
+
+    follows_the_ground(&mut app);
 
     // Asked for, one stands over the camera whatever drifts by, and goes when it is let go; an unknown kind is refused.
     let row = |app: &App| app.world().resource::<WeatherRecords>().0.patch_rows().next().unwrap();
