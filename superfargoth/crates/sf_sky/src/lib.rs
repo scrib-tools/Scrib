@@ -188,9 +188,9 @@ impl UpscaleQuality {
         // tunables: const (external contract: the modes' ratios, and DLSS's bounds in pixels)
         match self {
             Self::Auto => match u64::from(output[0]) * u64::from(output[1]) {
-                ..2_030_000 => Self::Native,
-                ..3_680_000 => Self::Quality,
-                ..8_290_000 => Self::Performance,
+                0..2_030_000 => Self::Native,
+                2_030_000..3_680_000 => Self::Quality,
+                3_680_000..8_290_000 => Self::Performance,
                 _ => Self::UltraPerformance,
             }
             .ratio(output),
