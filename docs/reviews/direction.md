@@ -17,8 +17,6 @@
 2. **The procedure: 8 followed it, 5 did not** (features worked on since 12:15, by the dates in git). Followed: the human's core, rig, measures and creator (specs with all three sections and 4 to 7 opened links, in or before the first code commit, 12:45 to 13:08; the creator has its page), `sun-glare` (page and spec), `env-clouds`, `talk`, golden. Not: `world-life`, `sea`, `wading`, `world-reacts`, `night-camp` (the lanes' lines). All five are in `claude/after`, off, which the order allowed; what it did not allow is the next slice on top. `design-gate` is the lasting cure and is not in yet (due 15:00): it comes before any other row of lane `tools`.
 3. **Still open and larger, both rightly waiting:** `sf_ui_screens` is 52,378 lines in 107 files (48,615 at 09:25; its plan still says 19.0k, `crate-splits.md`:187). The look every screen now has by default, golden, lives in the game: `bevyrrowind/base/ui/themes/golden/`, based on `quiet`, based on `morrowind` (`bevyrrowind/base/records/ui_themes.ron`:12, 31). The rows `engine-look` and `screens-split` stand in `NEXT.md` (154, 158): first rows of whoever goes on after tonight.
 
-160 checks wait for the owner (`bevyrrowind/docs/visual-checks.md`, 154 at 09:25); the owner tests today, so no line for it.
-
 Good news: the one branch worked. 28 branches are in `claude/after`, the moves among them (`sf_people_bevy`, `sf_shots_bevy`, `sf_water_host_bevy`, `sf_world_host_bevy`, `sf_menu_bevy`, `sf_player_bevy`), each feature off in the game with its scene; the sample walks in a generated world.
 
 ## Rows for `NEXT.md`
