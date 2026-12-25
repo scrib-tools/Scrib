@@ -27,6 +27,8 @@ pub use sf_ui::scroll::SCROLL_TUNABLES;
 pub use sf_ui::turn::TURN_TUNABLES;
 /// The button legend of the menus, for the game catalog.
 pub use sf_ui::legend::LEGEND_TUNABLES;
+/// The keyboard on the screen, for the game catalog (`sf_ui_screens::SfScreensPlugin` registers and wires them).
+pub use sf_ui::typing::TYPING_TUNABLES;
 
 pub(crate) fn add(app: &mut App) {
     app.register_tunables(MOTION_TUNABLES);

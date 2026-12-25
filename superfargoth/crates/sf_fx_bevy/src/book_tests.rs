@@ -99,6 +99,28 @@ fn a_sheet_with_sides_is_lit_from_where_the_light_stands() {
     }
 }
 
+/// Stripes a texel wide on a card far off, three texels to a pixel: seen as an even grey, not as a pattern that would crawl with each step.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_far_sheet_is_read_from_its_smaller_copies() {
+    let stripes = |_: usize, _: usize, x: f32, _: f32| {
+        let on = f32::from(u8::from(((x * SIDE as f32) as usize).is_multiple_of(2)));
+        [on, on, 0.5, 0.5]
+    };
+    let texture = sheet("stripes.png", 1, 1, stripes);
+    let book = Flipbook { columns: 1, rows: 1, per_s: 10.0, motion: 0.0, lit: false };
+    let mut stage = Stage::new(vec![("c".into(), EmitterDef { size_m: vec![(0.0, 0.5)], ..played(texture, book, 1000.0) })]);
+    stage.play("c", FxPlace::World(there(0.0, 0.0)), None);
+    stage.wait(1);
+    stage.run(10);
+    let shot = stage.shoot();
+    // The card is 10 pixels wide; its edges are left out.
+    let seen: Vec<u8> = (117..123).map(|x| shot.0[80 * 240 + x][1]).collect();
+    let (least, most) = (*seen.iter().min().unwrap(), *seen.iter().max().unwrap());
+    eprintln!("the stripes from far: {seen:?}");
+    assert!(least > 40 && most - least < 25, "{seen:?}");
+}
+
 /// A sheet costs only who has one, and says neither noise nor sides it has not.
 #[test]
 fn only_a_sheet_with_sides_carries_its_light() {
