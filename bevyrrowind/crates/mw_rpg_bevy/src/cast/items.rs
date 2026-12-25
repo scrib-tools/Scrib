@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::on_message;
 use bevy_ecs::system::SystemParam;
 use bevy_log::{info, warn};
 use mw_effects::{EnchantTrigger, MwEnchantment};
@@ -36,6 +37,7 @@ use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatTableRes, StatTick, Stats};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
+use sf_tunables_bevy::rest::when;
 use tes3::esp::{Armor, Book, Clothing, Weapon};
 
 use super::readied::{Readied, keep_ready, leaves_by};
@@ -105,8 +107,8 @@ pub(super) fn add(app: &mut App) {
         .add_message::<ItemCastRequest>()
         .add_message::<UseItemRequest>()
         .add_systems(Update, (wear_picked.before(apply_item_use), hold_choice.after(apply_item_use)).chain().before(keep_ready))
-        .add_systems(Update, apply_item_casts)
-        .add_systems(FixedUpdate, spend.after(EffectSystems::Out))
+        .add_systems(Update, apply_item_casts.run_if(when(on_message::<ItemCastRequest>)))
+        .add_systems(FixedUpdate, spend.in_set(super::HearsEffects))
         .add_systems(FixedUpdate, refill.after(crate::effects::feed_clock).before(EffectSystems::Commands));
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut ItemSettings, v| s.enabled = v);
 }

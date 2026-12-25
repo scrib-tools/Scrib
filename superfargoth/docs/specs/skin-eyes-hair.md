@@ -1,8 +1,8 @@
 # Skin, eyes and hair
 
 How a character's skin, eyes and hair answer to light, for any game's character. Rows `human-looks`, `human-lod` of the ready-made
-human (`parametric-human.md`). Status 2026-12-25: material and lighting built, off (`character.looks.enabled`); no scene yet, nobody
-has seen it.
+human (`parametric-human.md`). Status 2026-12-25: material and lighting built, off (`character.looks.enabled`), on in the scene `level-looks`;
+nobody has seen it.
 
 ## Owner
 - 2026-12-25: no rounder old bodies, "we'll provide humanoit - like solution"; Morrowind's heads shall become "the realistic looking
@@ -45,12 +45,17 @@ Not reachable from the build machine: Epic's, Unity's and Jimenez' own pages. No
 - **Skin**: the table by angle and curvature, made at the start from the look's scatter widths in millimetres. Curvature from the
   change of normal and place over a pixel. Second, sharper shine; light through thin parts. Medium: one curvature, one shine, none through.
 - **Eye**: the ray is bent at the surface and followed to the iris, in the frame the texture coordinates give on the pixel, so it
-  works on a skinned mesh and needs nothing in it. Pupil, iris with fibres, dark limbus, white. The iris is lit as a bowl, brighter on the
+  works on a skinned mesh and needs nothing in it. Radius and depth of the iris are shares of the texture and of the radius, so an eye of
+  any size keeps its look. Pupil, iris with fibres, dark limbus, white. The iris is lit as a bowl, brighter on the
   side away from the light. The wet shine keeps the smooth normal. Medium: no bowl.
 - **Hair**: the strand runs along `v` or `u` of the texture coordinates.
 
+- **Pores**: their grid doubles as the texture is stretched and one grid fades into the next, so they stay where they are.
+- **Scene** `level-looks` (LOOKS-1): the level word `body_parts` hangs made-up pieces under a lamp that goes round.
+
 ## Limits
 - Scattered light behind the shadow line is cut by the shadow map, as it hides what faces away.
-- The iris' place in the texture coordinates is the look's; GNM's are not known here yet. Eyes painted on a head need a mask first.
+- The iris' place in the texture coordinates is the look's; the file has GNM's, measured (`docs/research/realdata/5-human-model.md`). GNM's eye is two surfaces: the
+  clear outer one takes the look, the inner one must be hidden (nobody does it yet). Eyes painted on a head need a mask first.
 - Light from the sky is not scattered by colour.
 - Not covered: lids darkening the eye, a tear line, wet skin, transparent hair cards.

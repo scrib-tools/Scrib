@@ -45,6 +45,9 @@ pub struct Body {
     /// The joint that carries the figure along in clips that travel; the game moves the body, so its way is taken out.
     #[serde(default)]
     pub root: Option<String>,
+    /// Worn by the others in a game played together (feature `net`); several such bodies go round, in the order of their ids.
+    #[serde(default)]
+    pub others: bool,
 }
 
 /// A model with a graph on it: every wearer of the same pair shares it.
@@ -67,7 +70,7 @@ impl Bodies {
     pub(crate) fn read(records: &RecordDb, vfs: &Vfs, known: impl Fn(&RecordId) -> bool) -> Result<Self, String> {
         let mut bodies = Self::default();
         for (id, body) in records.iter::<Body>() {
-            if id.as_str() != PLAYER && !known(id) {
+            if id.as_str() != PLAYER && !body.others && !known(id) {
                 return Err(format!("`{BODY_KIND}` record `{id}`: no person or creature of that id"));
             }
             for path in [&body.model, &body.graph] {
@@ -79,6 +82,12 @@ impl Bodies {
             bodies.worn.insert(id.clone(), body.clone());
         }
         Ok(bodies)
+    }
+
+    /// What the `nth` player wears for the others.
+    fn of_other(&self, nth: u8) -> Option<&RecordId> {
+        let all = || self.worn.iter().filter(|(_, body)| body.others).map(|(id, _)| id);
+        all().cycle().nth(usize::from(nth) % all().count().max(1))
     }
 }
 
@@ -233,9 +242,34 @@ pub struct Worn {
     own: f32,
 }
 
-type Drawn = (Entity, Option<&'static Standing>, Option<&'static ChildOf>, Option<&'static Children>);
+/// Another player's body, which hangs on no [`Figure`]: the [`Body::others`] say what it wears.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Other {
+    /// Which player.
+    pub nth: u8,
+    pub colour: [f32; 3],
+}
+
+/// How a body moves, as far as its clips go. A component where no [`ActionBody`] says it: on who is only drawn.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gait {
+    /// Meters per second.
+    pub velocity: Vec3,
+    pub yaw: f32,
+    pub air: bool,
+    pub swims: bool,
+}
+
+impl From<&ActionBody> for Gait {
+    fn from(body: &ActionBody) -> Self {
+        let swims = matches!(body.loco.mode, MoverMode::Swim { .. });
+        Self { velocity: body.loco.motion.velocity, yaw: body.loco.motion.yaw, air: !swims && body.loco.grounded.is_none(), swims }
+    }
+}
+
+type Drawn = (Entity, Option<&'static Other>, Option<&'static Standing>, Option<&'static ChildOf>, Option<&'static Children>);
 type Creatures<'w, 's> = Query<'w, 's, (&'static Placed, &'static Creature)>;
-type Undressed = (Or<(With<Figure>, With<Standing>)>, Without<Dressed>);
+type Undressed = (Or<(With<Figure>, With<Standing>, With<Other>)>, Without<Dressed>);
 
 fn dress(
     mut commands: Commands,
@@ -246,14 +280,16 @@ fn dress(
     skins: Query<(), With<Skin>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    for (entity, standing, parent, children) in &drawn {
+    for (entity, other, standing, parent, children) in &drawn {
         let wearer = parent.map_or(entity, ChildOf::parent);
-        let who = if let Some(Standing { id, person, .. }) = standing {
-            Some((entity, id.clone(), person.height, person.material))
+        let who = if let Some(Other { nth, colour }) = other {
+            bodies.of_other(*nth).map(|id| (entity, id.clone(), feel.height, *colour))
+        } else if let Some(Standing { id, person, .. }) = standing {
+            Some((entity, id.clone(), person.height, person.material.srgb()))
         } else if let Ok((Placed(_, id), creature)) = creatures.get(wearer) {
-            Some((wearer, id.clone(), creature.height, creature.material))
+            Some((wearer, id.clone(), creature.height, creature.material.srgb()))
         } else {
-            players.contains(wearer).then(|| (wearer, RecordId::new(PLAYER), feel.height, sf_level::Material::White))
+            players.contains(wearer).then(|| (wearer, RecordId::new(PLAYER), feel.height, sf_level::Material::White.srgb()))
         };
         let Some((wearer, id, height, colour)) = who else { continue };
         let Some(body) = bodies.worn.get(&id) else { continue };
@@ -277,7 +313,7 @@ fn dress(
                     let material = &ready.asset.materials[n as usize];
                     let [r, g, b, a] = material.base_color;
                     let own = StandardMaterial { base_color: Color::linear_rgba(r, g, b, a), ..view::paint([1.0; 3]) };
-                    let look = if body.paint.contains(&material.name) { view::paint(colour.srgb()) } else { own };
+                    let look = if body.paint.contains(&material.name) { view::paint(colour) } else { own };
                     mesh.insert(MeshMaterial3d(materials.add(look)));
                 });
                 for skin in children.into_iter().flatten().filter(|c| skins.contains(**c)) {
@@ -293,20 +329,23 @@ fn dress(
     }
 }
 
-/// Tells each graph how its wearer moves, and keeps the player's model at the height its tunable says.
-fn drive(feel: Res<Feel>, movers: Query<(&ActionBody, Has<Player>)>, mut worn: Query<(&Worn, &mut Animator, &mut Transform, &mut AnimLod)>) {
+/// Everybody who moves; the players' height is a tunable.
+type Movers<'w, 's> = Query<'w, 's, (AnyOf<(&'static ActionBody, &'static Gait)>, Has<Player>, Has<Other>)>;
+
+/// Tells each graph how its wearer moves, and keeps the players' models at the height their tunable says.
+fn drive(feel: Res<Feel>, movers: Movers, mut worn: Query<(&Worn, &mut Animator, &mut Transform, &mut AnimLod)>) {
     for (worn, mut animator, mut place, mut lod) in &mut worn {
-        let Ok((body, player)) = movers.get(worn.wearer) else { continue };
-        let height = if player { feel.height } else { worn.height };
+        let Ok(((body, told), player, other)) = movers.get(worn.wearer) else { continue };
+        let Some(gait) = body.map(Gait::from).or(told.copied()) else { continue };
+        let height = if player || other { feel.height } else { worn.height };
         let scale = height / worn.own;
         place.set_if_neq(Transform::from_scale(Vec3::splat(scale)));
         lod.height = height;
         // In the model's own meters and its own frame: a small one takes more steps for the same way.
-        let velocity = body.loco.motion.velocity / scale;
-        animator.drive.velocity = Quat::from_rotation_y(-body.loco.motion.yaw) * velocity;
-        let swims = matches!(body.loco.mode, MoverMode::Swim { .. });
+        let velocity = gait.velocity / scale;
+        animator.drive.velocity = Quat::from_rotation_y(-gait.yaw) * velocity;
         animator.set_float("speed", velocity.xz().length());
-        animator.set_bool("air", !swims && body.loco.grounded.is_none());
-        animator.set_bool("swim", swims);
+        animator.set_bool("air", gait.air);
+        animator.set_bool("swim", gait.swims);
     }
 }

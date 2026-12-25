@@ -139,6 +139,17 @@ pub fn heave_omega(g: f32, water_density: f32, body_density: f32, r: f32) -> f32
     (3.0 * g * water_density / (4.0 * body_density * r)).sqrt()
 }
 
+/// How a long hull's drag differs by direction; a drifting box has none of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HullDrag {
+    /// Where the hull points: level, of length 1 in the world's axes.
+    pub toward: Vec3,
+    /// Its linear and quadratic drag along `toward`, over a box's.
+    pub ahead: f32,
+    /// The same level across it.
+    pub across: f32,
+}
+
 /// One pontoon's state for [`pontoon_impulse`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PontoonInput {
@@ -154,6 +165,8 @@ pub struct PontoonInput {
     pub depth: f32,
     /// The pontoon point's velocity minus the water's (`v + w x (p - com) - v_water`), m/s.
     pub v_rel: Vec3,
+    /// The pontoon belongs to a hull with a bow and sides.
+    pub hull: Option<HullDrag>,
 }
 
 /// What [`pontoon_impulse`] gives back.
@@ -172,7 +185,7 @@ pub struct PontoonImpulse {
 /// non-finite or degenerate input.
 #[must_use]
 pub fn pontoon_impulse(p: &BuoyancyParams, input: &PontoonInput, g: f32, dt: f32) -> PontoonImpulse {
-    let PontoonInput { volume, radius, mass, body_density, depth, v_rel } = *input;
+    let PontoonInput { volume, radius, mass, body_density, depth, v_rel, hull } = *input;
     let sane = [volume, radius, mass, body_density, depth, g, dt, p.water_density]
         .iter()
         .all(|x| x.is_finite())
@@ -198,7 +211,13 @@ pub fn pontoon_impulse(p: &BuoyancyParams, input: &PontoonInput, g: f32, dt: f32
     // Summed per axis and clamped to 1: |dv| <= |v_rel|, never reversing it.
     let horizontal = (linear + quad).min(1.0);
     let vertical = (heave + linear + quad).min(1.0);
-    let dv = -Vec3::new(horizontal * v_rel.x, vertical * v_rel.y, horizontal * v_rel.z);
+    let level = v_rel.with_y(0.0);
+    let slowed = hull.map_or(horizontal * level, |h| {
+        let ahead = h.toward * level.dot(h.toward);
+        let rate = |share: f32| ((linear + quad) * share.max(0.0)).min(1.0);
+        rate(h.ahead) * ahead + rate(h.across) * (level - ahead)
+    });
+    let dv = -(slowed + Vec3::Y * (vertical * v_rel.y));
 
     PontoonImpulse {
         impulse: mass * (Vec3::Y * buoyant_dv + dv),

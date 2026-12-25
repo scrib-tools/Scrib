@@ -260,6 +260,7 @@ impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
         crate::fighter::add(app);
         crate::chase::add(app);
         crate::flight::add(app);
+        crate::callouts::add(app);
     }
 }
 

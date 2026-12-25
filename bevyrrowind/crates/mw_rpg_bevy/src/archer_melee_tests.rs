@@ -8,6 +8,8 @@ use mw_player_bevy::fighter_arms::{Crowd, PutAway};
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_character_bevy::Character;
 use sf_combat_bevy::CombatantDied;
+use sf_stats_bevy::StatCommand;
+use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 
 use super::*;
 
@@ -63,13 +65,18 @@ impl Rig {
         self.app.world_mut().get_mut::<ActionBody>(self.body).unwrap().loco.position = to;
     }
 
-    /// `n` ticks with the player always `m(tick)` off; how often `who` took up another weapon.
+    /// `n` ticks with the player always `m(tick)` off and never worn down (nobody fights on over a body, BG-323); how often
+    /// `who` took up another weapon.
     fn kept_off(&mut self, who: Entity, n: usize, m: impl Fn(u16) -> f32) -> usize {
         let mut changes = 0;
         for tick in (0..).take(n) {
             let before = self.sheet_of(who);
             let drew = self.draws(who);
             self.stand_off(who, m(tick));
+            let world = self.app.world_mut();
+            let pool = world.resource::<sf_stats_bevy::StatTableRes>().0.idx(&sf_stats_bevy::sf_stats::StatKey::new("health")).unwrap();
+            let heal = StatOp::PoolAdjust { pool, delta: 1000.0, below_zero: false, above_max: false };
+            world.write_message(StatCommand::new(StatOwner::Player(mw_game_core::player::HOST_KEY), CauseKind::Script, vec![heal]));
             self.ticks(1);
             if self.sheet_of(who) != before {
                 changes += 1;
