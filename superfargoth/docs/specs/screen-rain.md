@@ -43,7 +43,8 @@ How much of the view the rain may take: `docs/reviews/sheet-screen-rain-2026-12-
 
 Rain falling straight down hits a level lens with `side_share` (0.35) and one that looks up fully; looking down fades `side_share` to 0. Wind tilts the direction, so facing into a storm is wetter than turning away. The direction is the falling rain's own (`sf_precip_bevy::velocity`).
 
-**Under a roof.** `LensShelter(Option<Arc<dyn Fn(WorldPos) -> bool>>)`, the form of `FireShelter`: the game answers with the ray it already uses for fires. Asked five times a second, only while it rains, at the camera and at four points 0.5 m around;
+**Under a roof.** `LensShelter(Option<Arc<dyn Fn(WorldPos) -> bool>>)`, the form of `FireShelter` (`sf_interaction_bevy/src/fire.rs`:81), which no game code fills yet: the host answers both with one ray up
+against the world's collision. Asked five times a second, only while it rains, at the camera and at four points 0.5 m around;
 the share is `open_sky`, so an eave fades instead of cutting. Leaves count as open.
 
 **What is drawn** (`water_lens.wesl`). In place of `running`: per column a hashed event with size, hold time, release and speed; small drops stay put and dry, big ones let go, follow a gently bent path and leave a film that thins. The dive uses the same drops.
