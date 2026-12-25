@@ -454,11 +454,14 @@ fn the_shape_is_the_characters_own() {
     send(&mut app, screen, ChargenIntent::Confirm);
     let made: Vec<ChargenConfirmed> = app.world_mut().resource_mut::<Messages<ChargenConfirmed>>().drain().collect();
     assert_eq!(made[0].identity.shape, shape);
-    let screen = open_screen(&mut app, true);
-    assert_eq!(drafted(&app, screen), sf_character::ShapeWeights::default());
     console(app.world_mut(), "shape none").unwrap();
     app.update();
     assert_eq!(body(&app, avatar).unwrap().shape, sf_character::ShapeWeights::default());
+    // A new game over a character that has one.
+    let (mut app, _) = self::app(&[]);
+    console(app.world_mut(), "shape jaw width -0.5").unwrap();
+    let screen = open_screen(&mut app, true);
+    assert_eq!(drafted(&app, screen), sf_character::ShapeWeights::default());
 }
 
 /// The owner's order (2026-12-23): who the character is first, the name last, then Confirm.

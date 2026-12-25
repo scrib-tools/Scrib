@@ -61,7 +61,7 @@ pub struct OpenChargen {
 }
 
 /// The player confirmed a character; the screen has closed.
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
+#[derive(Message, Clone, Debug, PartialEq)]
 pub struct ChargenConfirmed {
     pub identity: PlayerIdentity,
     pub new_game: bool,
