@@ -41,7 +41,8 @@ pub(crate) fn asset() -> Arc<AnimAsset> {
     let skeleton = biped();
     let clip = walk_clip(&skeleton);
     let ron = r#"(
-        params: [(name: "moving", kind: Bool(false)), (name: "on_ground", kind: Bool(true)), (name: "jumping", kind: Bool(false)), (name: "swimming", kind: Bool(false))],
+        params: [(name: "moving", kind: Bool(false)), (name: "on_ground", kind: Bool(true)), (name: "jumping", kind: Bool(false)), (name: "swimming", kind: Bool(false)),
+            (name: "way_gone", kind: Float(0.0)), (name: "way_left", kind: Float(-1000.0))],
         clips: {"walk": (source: "walk"), "traverse.mantle.waist": (source: "climb"),
                 "attack.sword_1h.light1": (source: "a1"), "attack.sword_1h.light1_rec": (source: "a1r"),
                 "seat.chair.b48.enter.front": (source: "se"), "seat.chair.b48.exit.front": (source: "sx"), "use.drink": (source: "dr")},
@@ -95,6 +96,41 @@ fn walking_feeds_the_graph_motion() {
     let v = a.drive.velocity;
     println!("drive velocity after 1 s walking: {v:?}");
     assert!(v.is_finite() && v.z > 0.5, "moving forward in the character frame: {v:?}");
+}
+
+/// The player's body is fed the way it has gone and has left as the walkers are, for the first and last step of its walk.
+#[test]
+fn the_player_is_fed_the_way_gone_and_the_way_left() {
+    let (mut app, player) = app(60);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
+        .add_systems(PostUpdate, avatar::feed::<Statics>);
+    let animator = app.world_mut().spawn((Animator::new(asset()), Transform::default())).id();
+    let mut feed = PlayerFeed::default();
+    feed.animator = Some(animator);
+    app.world_mut().entity_mut(player).insert((PlayerBody, feed));
+    let stick = action(&mut app, PlayerAction::Stick);
+    let mut run = |to: Vec2, frames: usize| -> Vec<(Vec3, f32, f32)> {
+        mock(&mut app, stick, to);
+        (0..frames)
+            .map(|_| {
+                app.update();
+                let a = app.world().get::<Animator>(animator).unwrap();
+                let get = |name: &str| a.instance.params.get(a.param(name).unwrap())[0];
+                (app.world().get::<Transform>(player).unwrap().translation.with_y(0.0), get("way_gone"), get("way_left"))
+            })
+            .collect()
+    };
+    let from = run(Vec2::ZERO, 60).last().unwrap().0;
+    let go = run(Vec2::Y, 60);
+    let last = go.last().unwrap();
+    assert!((last.1 - last.0.distance(from)).abs() < 0.02 && last.2 < -500.0, "{last:?} from {from}");
+    let stop = run(Vec2::ZERO, 90);
+    let end = stop.last().unwrap();
+    assert_eq!(end.1, 0.0, "it stands");
+    // From the third frame on: the first ones may be drawn before the tick has heard of the stop.
+    for f in &stop[3..] {
+        assert!((f.2 + f.0.distance(end.0)).abs() < 0.01, "{f:?}, it stops at {end:?}");
+    }
 }
 
 #[test]
