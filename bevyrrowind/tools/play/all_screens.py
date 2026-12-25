@@ -163,7 +163,7 @@ def rows():
     enter()
     for name, row, sign in (
         ('character', 'Character', ['Attributes', 'Strength']), ('magic', 'Magic', ['Powers', 'Other spells', 'Spells']),
-        ('rest', 'Rest / Wait', ['Rest or wait', 'Wait']), ('save', 'Save game', ['Save']), ('load', 'Load game', ['Load']),
+        ('rest', 'Rest / Wait', ['Rest or wait', 'Wait']), ('save', 'Save game', ['Save']), ('load', 'Load game', ['Load', 'No saves yet.']),
         ('quit', 'Quit', ['Yes', 'No']), ('leave', 'Main menu', ['Yes', 'No'])):
         screen(name, pause(row), sign)
         back()
