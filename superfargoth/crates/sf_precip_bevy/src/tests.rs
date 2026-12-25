@@ -207,6 +207,11 @@ fn occlusion_redraw_makes_its_casters_visible() {
     let roof = caster(&mut app, eye + Vec3::new(-3.0, 4.0, 2.0), None);
     let near = caster(&mut app, eye + Vec3::new(15.0, 0.0, 0.0), Some(VisibilityRange::abrupt(0.0, 20.0)));
     let far = caster(&mut app, eye + Vec3::new(15.0, 0.0, 0.0), Some(VisibilityRange::abrupt(20.0, 200.0)));
+    // Somebody beside the camera, skin and helmet: they walk on, the map stays.
+    let skin = caster(&mut app, eye + Vec3::X, None);
+    app.world_mut().entity_mut(skin).insert(bevy_mesh::skinning::SkinnedMesh::default());
+    let helmet = caster(&mut app, eye + Vec3::X, None);
+    app.world_mut().entity_mut(helmet).insert(NoPrecipOcclusion);
     // BG-276: a static scene batch casts wherever its entity stands; another batch does not.
     let batch = || {
         let mesh = bevy_pbr::gpu_instance_batch::GpuBatchedMesh3d { mesh: Handle::default(), max_capacity: 1, ranges: Vec::new() };
@@ -222,7 +227,7 @@ fn occlusion_redraw_makes_its_casters_visible() {
     ids.sort_unstable();
     let mut expected = vec![roof, near, scene];
     expected.sort_unstable();
-    assert_eq!(ids, expected, "the finest level only");
+    assert_eq!(ids, expected, "the finest level only, nobody's body");
     assert!(visible(&app, roof) && visible(&app, near) && !visible(&app, far));
     // A small move (under the 6 m recenter): no redraw, nothing marked.
     for e in [roof, near] {

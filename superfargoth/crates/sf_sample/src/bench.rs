@@ -83,7 +83,7 @@ impl Benchmark {
             spike_factor: file.spike_factor,
             tolerance: Tolerance::default(),
             ab: None,
-            // The sample has no quality levels.
+            // The sample has no quality levels to give a budget to.
             budgets: BTreeMap::new(),
             level_gates: BTreeMap::new(),
         };

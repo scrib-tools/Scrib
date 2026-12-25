@@ -51,7 +51,7 @@ const NO_GAME: &str = "no game is running";
 pub(crate) fn add(app: &mut App) {
     // Without saves there is no main menu, but a pause.
     app.add_message::<LoadRequest>().add_message::<SaveRequest>().add_message::<VerifyRequest>();
-    let menu = PauseMenu { hud: HUD, keep_hud: false, hud_layout: None };
+    let menu = PauseMenu { hud: HUD, keep_hud: false };
     sf_menu_bevy::pause::add(app, menu, may_pause, || false);
     app.add_systems(Startup, words).add_systems(Update, (offered.in_set(PauseMenuSystems::Offer), paused.in_set(PauseMenuSystems::Answer)));
     if !app.world().contains_resource::<SaveSession>() {
@@ -229,7 +229,7 @@ fn may_pause(In(pressed): In<bool>, death: Res<PlayerDeath>) -> bool {
 }
 
 /// Without saves only what needs none.
-fn offered(saves: Option<Res<SaveSession>>, mut opened: Query<&mut PauseMenuScreen, Added<PauseMenuScreen>>) {
+fn offered(saves: Option<Res<SaveSession>>, mut opened: Query<&mut PauseMenuScreen, Changed<sf_menu_bevy::pause::Listed>>) {
     if saves.is_none() {
         for mut menu in &mut opened {
             menu.model.entries.retain(|e| !matches!(e.choice, PauseChoice::Save | PauseChoice::Load | PauseChoice::MainMenu));

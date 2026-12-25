@@ -1,0 +1,45 @@
+/* Theme `quiet`: Escape menu, leaving, death, save and load. Kept by lane `solid`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
+   what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
+
+/* The Escape menu: the main menu's entries over the stopped game; the windows aside at the size of any row. */
+.sf-pause-entry {
+    padding: 2px 16px 2px 16px;
+    color: var(--quiet-muted);
+    font-size: var(--text-title);
+}
+
+.sf-pause-entry.aside {
+    padding: 4px 16px 4px 16px;
+    font-size: var(--text-body);
+}
+
+.sf-pause-entry:hover {
+    color: var(--mw-normal-over);
+}
+
+.sf-pause-entry:focus-visible {
+    color: var(--quiet-accent);
+}
+
+.sf-pause-entry.disabled {
+    color: var(--mw-dead);
+}
+
+/* Death: its title is the large text, so the entries are rows. */
+.sf-death-entry {
+    padding: 4px 16px 4px 16px;
+    font-size: var(--text-body);
+}
+
+/* The ground of a chosen save is the row's (kit.css); its small line stays quiet. */
+.sf-saveload-fact-value {
+    color: var(--mw-normal);
+}
+
+/* A question: the room, the width and the ground of the message box (hud.css, notify.rs); the old sheet's window leaves 8 px. */
+.sf-pause-confirm,
+.sf-saveload-confirm {
+    padding: 24px;
+    max-width: 28rem;
+    background-color: rgb(8, 8, 12);
+}

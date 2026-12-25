@@ -257,6 +257,8 @@ What items do by themselves (`src/meters.rs`; decided by the agents, owner to co
 | `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used |
 | `assets/records/meters.ron` | what an item does by itself: its meters, what empties or fills them, what they give |
 | `assets/records/containers.ron` | what can be searched besides the dead: name, shape, colour, its loot list |
+| `assets/records/making.ron`, `making_items.ron` | making: tables (shape, name, way, factor), ways, traits, what comes out, powers, pages ([format](crafting.md)); its items |
+| `assets/levels/making.ron` | a crate, a pot and a bench (`cargo run -p sf_sample making`) |
 | `assets/records/loot.ron` | what containers and dead creatures hold: weights, numbers, lists in lists, conditions |
 | `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
 | `assets/records/jobs.ron` | jobs: what each asks for step by step, who gives it, what moves it on, what it pays |
@@ -290,6 +292,7 @@ One more benchmark, box, lamp, door, item, meter, container, loot list, person, 
     awaiting the owner's look): options and keys, from both menus, kept between runs.
 11. **Starter guide** (built, awaiting the owner's look): [starter-guide.md](../starter-guide.md), from an empty folder to a room with
     one item and one person, by files alone; a test follows its files.
+    **Making** (CR4 of [crafting.md](crafting.md), built, awaiting the owner's look): a table, the making screen, the notebook; `levels/making.ron`.
 12. **Benchmark scene** (built, awaiting the owner's look and the laptop's numbers): `--bench town`, a big level from a short file, with `sf_diag`'s report.
 13. **A pool** (built, awaiting the owner's look): swim, dive, breath, drown, get out; `cargo run -p sf_sample pool`.
 
@@ -319,8 +322,10 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
 10. **Screens and the game:** the switches are the engine's, and both games use them (`sf_player_bevy`): `Standstill` (time), `Hearing` (the player's keys), `CursorHold`, `MenuCursor`. When each is thrown is
     the game's (`mw_exterior_bevy/src/pause_menu.rs` `pause_time`, `mw_player_bevy/src/lib.rs` `controls_active`, `grab_cursor`; here `src/pause.rs`). Still each game's own: a key that opens a screen
     (`mw_rpg_bevy/src/inventory_ui.rs`; here `src/list.rs`, 24).
-11. **Dialogue host:** the session, memory, effects and choice rows (`mw_rpg_bevy/src/dialogue.rs:1209` `open`, `:1267` `after`, `:2073` `host_dialogue`; here `src/talk.rs:246` `Host`).
-    The engine's `dialogue.*` tunables are registered there too (`mw_rpg_bevy/src/dialogue.rs:1595`), so in the sample they stay at their defaults.
+11. **Dialogue host:** the window's life is the engine's since 2026-12-24, and both games use it (`sf_ui_screens/src/talk_host.rs`: `OpenTalk::show`, `TalkWindow::answer`, `TalkEnd::settle`; the end is told as
+    `TalkClosed`), as are the settings (`bind_options`, `bind_memory`), the rows of choices (`sf_rpg_ui` `option_rows`), what counts as heard (`DialogueOutput::heard`) and the rules remembered
+    (`DialogueMemory::fire_all`). Still each game's: what the lines ask, carrying out what they do, and which topics are offered (`mw_rpg_bevy/src/dialogue.rs` `Rpg::after`, there from scripts; here
+    `src/talk.rs` `Host::settle`). The sample shows no interjections, so `dialogue.passive.max` does nothing here; barks, exchanges and quick replies are the other game's alone, with their tunables.
 12. **Combat host:** sheets, slot times and tracks into `ActionRules` and `CombatData`, a `Fighter` from a record (`mw_player_bevy/src/combat.rs:706` `add`, `:896` `arm`; here `src/fight.rs:144`
     `Fights::read`, `:229` `combatant`). That host registers the engine's `combat.*` tunables (`:339`); the sample only `combat.npc.*`, the others stay at their defaults.
 13. **The dead:** a body that lies and blocks no one (`mw_player_bevy/src/npc_fighters.rs:330` `bury`; here `src/fight.rs:370` `fall`), and falling out of the world for an action-driven body

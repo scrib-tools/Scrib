@@ -3,37 +3,42 @@
 //
 // `class`: the attacker's weapon weight (light, medium, heavy, unarmed); `tier`: Additive, Small, Medium, Large, Knockdown, Death;
 // `material`: what is struck. Left out: every one. A row with a tier wins over one without, field by field.
-// `feel`: `vfx` (an effect of `fx/` that ends by itself, "none": nothing), and the numbers of the spec, none of which is set here:
+// `feel`: `vfx` (an effect of `fx/` that ends by itself, "none": nothing), `sound` (cues of `blow_sounds.ron`, all
+// at once; []: silent), and the numbers of the spec, none of which is set here:
 // they come from the tunables `combat.feel.*`. `stop_s` changes the fight, the others only what is felt.
 [
   // A body: bare skin and clothing are `flesh`, a worn piece is its weight class.
-  define(kind: "sf.combat.hit_feel", id: "flesh", value: (material: "flesh", feel: (vfx: "hit_flesh"))),
-  define(kind: "sf.combat.hit_feel", id: "light_armor", value: (material: "light_armor", feel: (vfx: "hit_wood"))),
-  define(kind: "sf.combat.hit_feel", id: "medium_armor", value: (material: "medium_armor", feel: (vfx: "hit_metal"))),
-  define(kind: "sf.combat.hit_feel", id: "heavy_armor", value: (material: "heavy_armor", feel: (vfx: "hit_metal"))),
+  define(kind: "sf.combat.hit_feel", id: "flesh", value: (material: "flesh", feel: (vfx: "hit_flesh", sound: ["blow_wound"]))),
+  define(kind: "sf.combat.hit_feel", id: "light_armor", value: (material: "light_armor", feel: (vfx: "hit_wood", sound: ["blow_light_armor", "blow_wound"]))),
+  define(kind: "sf.combat.hit_feel", id: "medium_armor", value: (material: "medium_armor", feel: (vfx: "hit_metal", sound: ["blow_medium_armor", "blow_wound"]))),
+  define(kind: "sf.combat.hit_feel", id: "heavy_armor", value: (material: "heavy_armor", feel: (vfx: "hit_metal", sound: ["blow_heavy_armor", "blow_wound"]))),
   // A creature is all of one stuff, by its record's blood type: type 0 is `flesh`, type n is `blood_n`, up to 7. The original game's
   // names for them (OpenMW 47de293, files/openmw.cfg 198-200): 0 "Default (Red)", 1 "Skeleton (White)", 2 "Metal Sparks (Gold)"; the
   // others have none and bleed like 0. To change one here, `patch` its row: a second row for the same material is refused.
-  define(kind: "sf.combat.hit_feel", id: "blood_1", value: (material: "blood_1", feel: (vfx: "hit_bone"))),
-  define(kind: "sf.combat.hit_feel", id: "blood_2", value: (material: "blood_2", feel: (vfx: "hit_metal"))),
-  define(kind: "sf.combat.hit_feel", id: "blood_3", value: (material: "blood_3", feel: (vfx: "hit_flesh"))),
-  define(kind: "sf.combat.hit_feel", id: "blood_4", value: (material: "blood_4", feel: (vfx: "hit_flesh"))),
-  define(kind: "sf.combat.hit_feel", id: "blood_5", value: (material: "blood_5", feel: (vfx: "hit_flesh"))),
-  define(kind: "sf.combat.hit_feel", id: "blood_6", value: (material: "blood_6", feel: (vfx: "hit_flesh"))),
-  define(kind: "sf.combat.hit_feel", id: "blood_7", value: (material: "blood_7", feel: (vfx: "hit_flesh"))),
-  // A raised guard: the type of the weapon held in it (the words of `combat/weapon_classes.ron`). Bare hands: the body's.
-  define(kind: "sf.combat.hit_feel", id: "guard_short_blade_1h", value: (material: "short_blade_1h", feel: (vfx: "hit_metal"))),
-  define(kind: "sf.combat.hit_feel", id: "guard_long_blade_1h", value: (material: "long_blade_1h", feel: (vfx: "hit_metal"))),
-  define(kind: "sf.combat.hit_feel", id: "guard_long_blade_2h", value: (material: "long_blade_2h", feel: (vfx: "hit_metal"))),
-  define(kind: "sf.combat.hit_feel", id: "guard_blunt_1h", value: (material: "blunt_1h", feel: (vfx: "hit_metal"))),
-  define(kind: "sf.combat.hit_feel", id: "guard_blunt_2h_close", value: (material: "blunt_2h_close", feel: (vfx: "hit_metal"))),
-  define(kind: "sf.combat.hit_feel", id: "guard_blunt_2h_wide", value: (material: "blunt_2h_wide", feel: (vfx: "hit_wood"))),
-  define(kind: "sf.combat.hit_feel", id: "guard_spear", value: (material: "spear", feel: (vfx: "hit_wood"))),
-  define(kind: "sf.combat.hit_feel", id: "guard_axe_1h", value: (material: "axe_1h", feel: (vfx: "hit_metal"))),
-  define(kind: "sf.combat.hit_feel", id: "guard_axe_2h", value: (material: "axe_2h", feel: (vfx: "hit_metal"))),
-  define(kind: "sf.combat.hit_feel", id: "guard_bow", value: (material: "bow", feel: (vfx: "hit_wood"))),
-  define(kind: "sf.combat.hit_feel", id: "guard_crossbow", value: (material: "crossbow", feel: (vfx: "hit_wood"))),
-  define(kind: "sf.combat.hit_feel", id: "guard_thrown", value: (material: "thrown", feel: (vfx: "hit_metal"))),
-  define(kind: "sf.combat.hit_feel", id: "guard_arrow", value: (material: "arrow", feel: (vfx: "hit_wood"))),
-  define(kind: "sf.combat.hit_feel", id: "guard_bolt", value: (material: "bolt", feel: (vfx: "hit_metal"))),
+  define(kind: "sf.combat.hit_feel", id: "blood_1", value: (material: "blood_1", feel: (vfx: "hit_bone", sound: ["blow_wound"]))),
+  define(kind: "sf.combat.hit_feel", id: "blood_2", value: (material: "blood_2", feel: (vfx: "hit_metal", sound: ["blow_wound"]))),
+  define(kind: "sf.combat.hit_feel", id: "blood_3", value: (material: "blood_3", feel: (vfx: "hit_flesh", sound: ["blow_wound"]))),
+  define(kind: "sf.combat.hit_feel", id: "blood_4", value: (material: "blood_4", feel: (vfx: "hit_flesh", sound: ["blow_wound"]))),
+  define(kind: "sf.combat.hit_feel", id: "blood_5", value: (material: "blood_5", feel: (vfx: "hit_flesh", sound: ["blow_wound"]))),
+  define(kind: "sf.combat.hit_feel", id: "blood_6", value: (material: "blood_6", feel: (vfx: "hit_flesh", sound: ["blow_wound"]))),
+  define(kind: "sf.combat.hit_feel", id: "blood_7", value: (material: "blood_7", feel: (vfx: "hit_flesh", sound: ["blow_wound"]))),
+  // What no row names is heard as a wound.
+  define(kind: "sf.combat.hit_feel", id: "any", value: (feel: (sound: ["blow_wound"]))),
+  // A raised guard: the type of the weapon held in it (the words of `combat/weapon_classes.ron`). Bare hands: `guard` is heard,
+  // the body's effect seen.
+  define(kind: "sf.combat.hit_feel", id: "guard", value: (material: "guard", feel: (sound: ["blow_guard_bare"]))),
+  define(kind: "sf.combat.hit_feel", id: "guard_short_blade_1h", value: (material: "short_blade_1h", feel: (vfx: "hit_metal", sound: ["blow_guard_metal", "blow_guard_ring"]))),
+  define(kind: "sf.combat.hit_feel", id: "guard_long_blade_1h", value: (material: "long_blade_1h", feel: (vfx: "hit_metal", sound: ["blow_guard_metal", "blow_guard_ring"]))),
+  define(kind: "sf.combat.hit_feel", id: "guard_long_blade_2h", value: (material: "long_blade_2h", feel: (vfx: "hit_metal", sound: ["blow_guard_metal", "blow_guard_ring"]))),
+  define(kind: "sf.combat.hit_feel", id: "guard_blunt_1h", value: (material: "blunt_1h", feel: (vfx: "hit_metal", sound: ["blow_guard_metal", "blow_guard_ring"]))),
+  define(kind: "sf.combat.hit_feel", id: "guard_blunt_2h_close", value: (material: "blunt_2h_close", feel: (vfx: "hit_metal", sound: ["blow_guard_metal", "blow_guard_ring"]))),
+  define(kind: "sf.combat.hit_feel", id: "guard_blunt_2h_wide", value: (material: "blunt_2h_wide", feel: (vfx: "hit_wood", sound: ["blow_guard_wood"]))),
+  define(kind: "sf.combat.hit_feel", id: "guard_spear", value: (material: "spear", feel: (vfx: "hit_wood", sound: ["blow_guard_wood"]))),
+  define(kind: "sf.combat.hit_feel", id: "guard_axe_1h", value: (material: "axe_1h", feel: (vfx: "hit_metal", sound: ["blow_guard_metal", "blow_guard_ring"]))),
+  define(kind: "sf.combat.hit_feel", id: "guard_axe_2h", value: (material: "axe_2h", feel: (vfx: "hit_metal", sound: ["blow_guard_metal", "blow_guard_ring"]))),
+  define(kind: "sf.combat.hit_feel", id: "guard_bow", value: (material: "bow", feel: (vfx: "hit_wood", sound: ["blow_guard_wood"]))),
+  define(kind: "sf.combat.hit_feel", id: "guard_crossbow", value: (material: "crossbow", feel: (vfx: "hit_wood", sound: ["blow_guard_wood"]))),
+  define(kind: "sf.combat.hit_feel", id: "guard_thrown", value: (material: "thrown", feel: (vfx: "hit_metal", sound: ["blow_guard_metal", "blow_guard_ring"]))),
+  define(kind: "sf.combat.hit_feel", id: "guard_arrow", value: (material: "arrow", feel: (vfx: "hit_wood", sound: ["blow_guard_wood"]))),
+  define(kind: "sf.combat.hit_feel", id: "guard_bolt", value: (material: "bolt", feel: (vfx: "hit_metal", sound: ["blow_guard_metal", "blow_guard_ring"]))),
 ]

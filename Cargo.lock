@@ -5075,9 +5075,12 @@ dependencies = [
  "mw_testkit",
  "mw_world",
  "naga",
+ "ron",
  "sf_emitters",
+ "sf_fx",
  "sf_model",
  "sf_model_bevy",
+ "sf_records",
  "sf_render_order_bevy",
  "sf_sky_bevy",
  "sf_tunables_bevy",
@@ -5321,6 +5324,7 @@ dependencies = [
  "mw_effects",
  "mw_stats",
  "serde",
+ "sf_crafting",
  "sf_records",
  "tes3",
 ]
@@ -5746,6 +5750,7 @@ dependencies = [
  "mw_walkers_bevy",
  "mw_weather",
  "mw_world",
+ "ron",
  "serde",
  "sf_action",
  "sf_action_bevy",
@@ -6128,6 +6133,8 @@ dependencies = [
  "sf_physics",
  "sf_physics_bevy",
  "sf_player_bevy",
+ "sf_playtest",
+ "sf_playtest_bevy",
  "sf_records",
  "sf_screen_edges_bevy",
  "sf_script",
@@ -6298,6 +6305,7 @@ dependencies = [
  "sf_ai_bevy",
  "sf_anim_bevy",
  "sf_anim_graph",
+ "sf_app_bevy",
  "sf_audio_bevy",
  "sf_bake",
  "sf_calendar",
@@ -6311,6 +6319,7 @@ dependencies = [
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
+ "sf_crafting",
  "sf_diag_bevy",
  "sf_effects_bevy",
  "sf_fx",
@@ -9054,6 +9063,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_crafting"
+version = "0.1.0"
+dependencies = [
+ "postcard",
+ "ron",
+ "serde",
+ "sf_effects",
+ "sf_records",
+ "sf_rpg",
+]
+
+[[package]]
 name = "sf_crime"
 version = "0.1.0"
 dependencies = [
@@ -9226,6 +9247,7 @@ dependencies = [
  "bevy_transform",
  "sf_coords",
  "sf_fx",
+ "sf_precip_bevy",
  "sf_records",
  "sf_render_order_bevy",
  "sf_tunables_bevy",
@@ -9459,6 +9481,8 @@ dependencies = [
  "bevy_transform",
  "glam 0.33.12",
  "log",
+ "sf_camera",
+ "sf_camera_bevy",
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
@@ -10088,6 +10112,7 @@ dependencies = [
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
+ "sf_crafting",
  "sf_death_bevy",
  "sf_diag",
  "sf_diag_bevy",
@@ -10367,6 +10392,7 @@ dependencies = [
  "bevy_pbr",
  "bevy_render",
  "bevy_shader",
+ "bevy_tasks",
  "bevy_time",
  "bevy_transform",
  "futures-lite",
@@ -11114,6 +11140,7 @@ dependencies = [
  "sf_console_bevy",
  "sf_coords",
  "sf_diag_bevy",
+ "sf_fx",
  "sf_precip_bevy",
  "sf_records",
  "sf_render_order_bevy",
@@ -11121,6 +11148,7 @@ dependencies = [
  "sf_surface",
  "sf_tunables",
  "sf_tunables_bevy",
+ "sf_view_bevy",
  "sf_weather",
  "sf_wind_bevy",
  "smallvec",

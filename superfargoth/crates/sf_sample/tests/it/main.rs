@@ -14,6 +14,7 @@ mod host;
 mod items;
 mod job;
 mod loading;
+mod making;
 mod menu;
 mod meters;
 mod options;

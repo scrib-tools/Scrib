@@ -4,31 +4,36 @@ Row `hosts` of `NEXT.md`, lane `items`. Branch `claude/after-hosts`, from `main`
 
 ## Built, each used by the game and the sample (`superfargoth/crates/sf_player_bevy` unless named)
 1. Keys to controls (7bd9060ff). 2. The game under a screen, `src/pause.rs` (1dc3ddc85). 3. The body and its view, `src/body.rs` (5056ebc1e). 4. The keys that use things, `src/interact.rs` (fb950f372).
-5. Putting things down, `src/drop.rs` (5fb5e5ef2). What each changes in either game: the commit messages and this file at 9cffc2c2a.
-6. **A game's own keys and opening the options** (ca7ed9c6f): `sf_ui_bevy::GameKeys` (from the sample) and `sf_ui_screens/src/open_options.rs`. Game: inventory, character, journal, quick save and
-   load use it, which cures a fault (below). The list of verbs comes before these keys. Sample: nothing should differ.
+5. Putting things down, `src/drop.rs` (5fb5e5ef2). 6. A game's own keys, opening the options: `sf_ui_bevy::GameKeys`, `sf_ui_screens/src/open_options.rs` (ca7ed9c6f; it cures a key fault that version 1
+still has; pull request 25).
+7. **Conversations** (523bdf52f, d27735528): `sf_ui_screens/src/talk_host.rs`: the window's life, its end told once (`TalkClosed`), the `dialogue.*` settings; `sf_rpg_ui` `option_rows`, `DialogueOutput::heard`,
+   `DialogueMemory::fire_all`. Game: nothing should differ. Sample: obeys `dialogue.options.max`, `dialogue.recency_window_s`, `dialogue.memory.*`.
 
-**A fault version 1 still has, by reading `main` 01880ee3e:** in the options' keys, choosing F9 for an action loads the last quick save at once, F5 saves, and a new key for saving saves as it is
-chosen. The same test failed on this branch's old code (one save heard while the key was chosen) and passes now; it was not run on `main`. Small cure there, if wanted before this branch goes home:
-`mw_saves_bevy/src/lib.rs` `keys` does nothing while `UiRebinder` `.0.blocks_ui()`.
+**`claude/ui` 53395c495 (the interface pass) is merged** (37e17dc63), `main` 238dcb31e with it. The row that opens the keys is an options row now: `keep_tunable_rows` keeps it, the sample has it at the
+end of its one page (`options.ron`). A level's `player_view` is named by the sample as a thing it does not have (`sf_level_bevy::view::add` would do it for one level per run).
+**Tests on it (Linux):** `mw_exterior_bevy`, `mw_player_bevy`, `mw_rpg_bevy`, `mw_controls_bevy`, `mw_saves_bevy`, `sf_ui`, `sf_ui_screens`, `sf_level_bevy` whole: green. `sf_ui_bevy` green;
+`sf_sample` 122 of 124, see below. Clippy clean on `sf_sample`, `sf_ui_bevy`, `sf_level_bevy`, `mw_exterior_bevy` and the others of that run.
+**Not run:** `mw_crime_bevy`, `mw_devtools_bevy`, `mw_boot_bevy`, the app, `cargo hakari`, `cargo deny`.
+**The two unsteady `sf_sample` playtests: cured** (25th). The test player read the screens in `Last`, unordered against the save driver there, which closes the menus on a load; it reads them between
+`PostUpdate` and `Last` now (`sf_playtest_bevy/src/lib.rs` `PictureSeen`). Before: red in 6 of 6 runs; after: 15 of 15 green, 15 of 15 beside 8 spinning threads.
 
-**Merged in:** `claude/after-level-host` and with it `claude/after-sample` (e3aea16bc), 6 conflicts by hand, all in the sample and its spec.
+**To try it:** `cargo run -p sf_sample`: walk, look, jump, swing; Esc and I stop the game; Q bolts the closed door, E unbolts it, hold E for the list. Ann: E talks, choose, Esc ends, E talks again. In the game
+the same, with the console and F11; talk to people, leave by goodbye, by Esc and by walking away; give quick save F6 in the options (nothing is saved while choosing).
 
-**Tests passed (Linux), slice 6:** `mw_controls_bevy` 14, `sf_ui_bevy` 68, `sf_player_bevy` 13, `sf_sample` 114 (2 ignored), `mw_rpg_bevy` 737 (4 ignored), `mw_saves_bevy` 90, `mw_exterior_bevy` 61 by
-name (menus, options pages); clippy clean on these but `mw_rpg_bevy` and `mw_saves_bevy` (not changed, not run), and on `sf_ui_screens` (its tests not run); both censuses, wiki refs. `mw_player_bevy` and
-`mw_interaction_bevy` were last run at slice 4. **Never run on this branch:** `cargo hakari`, `cargo deny` (slice 5 changed `sf_player_bevy`'s manifest).
+## Next: 8, the combat host (`superfargoth/docs/specs/sample.md`, "What the engine lacks", 12). Read, not begun
+- **Tunables first: drafted, never compiled,** in `hosts-8-draft.md` beside this file: `sf_combat_bevy/src/tuning.rs` and its test. Then: `tuning::add(app)` in the four plugins that own a tuned resource
+  (`SfCombatPlugin`, `SfLockOnPlugin`, `NpcFightPlugin`, `CombatSettingsPlugin`); take the same parts out of the game's `read_tunables` (`mw_player_bevy/src/combat.rs`) and `tune` out of `sf_sample/src/foes.rs`.
+  Since the pass that function also fills `BlowSounds`, `EnemyBarsTuning` and `CombatDifficulty::assist`: one more `store.tune(...)` each, and `EnemyBarsPlugin` a fifth plugin. The sample then registers
+  what it obeys (lean, thuds, `combat.npc.*`).
+- **The sheets: nothing to move** (read 25th 02:10 UTC). Both games already use the engine's `CompiledSheet::add_rules`, `fill`, `TacticsBook::insert`; what is left differs (the game cooks from clips and
+  re-cooks live, the sample refuses a bad file).
+- **Leave:** `Fighter` from numbers (one struct literal each), `fit_blades` (one user until the sample has models).
+- Then of 9: taking an item, and what is kept with a piece that lies there. 13 to 15 are the row `fight-host`, 25's rest waits for 29.
 
-**To try it:** `cargo run -p sf_sample`: walk, look, jump, sprint, swing, with keys and a pad; Esc and I: the cursor comes, the game waits, both end with the screen. At the closed door: Q bolts it, E
-unbolts it; hold E, choose, let go. In the game the same, the console and F11 too; put things down from the bag, before a wall too. Options, Key bindings, from both menus and with F10: give quick save F6
-(no "saved" while choosing, then F6 saves), choose F9 for jump (nothing loads; it asks). I and J open and close their windows.
-
-## Next (`superfargoth/docs/specs/sample.md`, "What the engine lacks")
-- 11 (talk), then 12 (fights). Of 9: taking an item, and what is kept with a piece that lies there (`mw.loose` in the game, `Laid` in the sample on `claude/lane-items`).
-- What is left of 25 (carrying out a change and a reset) waits for the graphics presets: 29, row `menu-host`.
-- **`claude/lane-items` (version 1, meters) does not merge clean with this branch:** `sf_sample` `Cargo.toml`, `src/{lib,list,save,view}.rs`, `tests/it/main.rs`, `sample.md`, `Cargo.lock`, by an older
-  trial; `src/items.rs` changed since. Merge it when `main` has it.
-- Merges clean with main 01880ee3e and with `claude/after-menu-host` 85ee0854f (built on slice 5).
+## Merging
+- From 16:00 on the 25th: merge `main` with the interface pass in it (before that `claude/ui`, 32 commits further at 09:30 Bangkok), no new slice (`AFTER-V1.md` 3).
+- `claude/after-swim-host`: 4 and `claude/after-arrows`: `level.rs`, both measured before this merge.
 
 ## Lines to add
-- CHANGELOG: The engine turns a keymap into the player's and the camera's controls, makes the player's body, stops time, keys and cursor under a screen, reads the use keys and the list of verbs, finds
-  where a thing is put down, and opens the options and the keys; the game and the sample share it. A key chosen in the options no longer saves or loads at once.
+- CHANGELOG: The engine turns a keymap into the player's and the camera's controls, makes the player's body, stops time, keys and cursor under a screen, reads the use keys and the list of verbs, finds where a
+  thing is put down, opens the options and the keys, and holds a conversation's window; the game and the sample share it. A key chosen in the options no longer saves or loads at once.

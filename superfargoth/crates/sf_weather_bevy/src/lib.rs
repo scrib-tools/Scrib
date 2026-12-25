@@ -31,6 +31,9 @@
 //! host draws it), the lightning flash (a directional light, cloud glow)
 //! and [`WeatherSound`] messages (loops; thunder delayed by distance / 343).
 //!
+//! Where it lands (`landing`, particles.md "Rain on the ground"): the effects a precipitation kind names, asked for with
+//! `sf_fx::FxRequest` around the eye (`weather.precip.landing`, off).
+//!
 //! Surface weather (`surface`, surface-weather.md W1): [`WorldSurface`] (wetness and puddles per
 //! climate, snow and ash per 32 m cell of the map's worldspace) steps on the game clock after
 //! `evaluate`, from the same seed, overrides and clock; console `surface set/dump/clear`.
@@ -55,12 +58,15 @@ pub use sf_surface;
 pub use sf_weather;
 
 mod fx;
+mod landing;
 mod lightning;
 mod surface;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod counts;
+#[cfg(test)]
+mod landing_tests;
 #[cfg(test)]
 mod lightning_tests;
 #[cfg(test)]
@@ -115,9 +121,16 @@ pub const FOG_VALLEY: Def<bool> = def!(bool "sky.fog.valley" = true)
     .group(Group::Sky)
     .lifetime(Lifetime::Live);
 
+/// `weather.precip.landing`: what falls plays the effects its kind names where it lands (`landing.rs`). Needs `fx.enabled`.
+pub const PRECIP_LANDING: Def<bool> = def!(bool "weather.precip.landing" = false)
+    .help("Rain splashes on the ground, rings the water and drips off edges; needs fx.enabled")
+    .source(Source::Reference("off until the owner passed its look and its cost (CONTRIBUTING.md)"))
+    .group(Group::Sky)
+    .lifetime(Lifetime::Live);
+
 /// This crate's tunables (the game catalog lists them).
 pub const TUNABLES: &[&dyn AnyDef] = &[
-    &HAZE_SCALE, &FOG_SCALE, &FOG_PRECIP_LOCAL, &FOG_PRECIP_REACH, &FOG_VALLEY,
+    &HAZE_SCALE, &FOG_SCALE, &FOG_PRECIP_LOCAL, &FOG_PRECIP_REACH, &FOG_VALLEY, &PRECIP_LANDING,
     &BOLT_BRIGHTNESS, &BOLT_PX, &BOLT_NEAR, &BOLT_FAR, &CLOUD_GLOW, &CLOUD_GLOW_REACH, &FLASH_MAX, &MAX_FLASHES, &REDUCED, &REDUCED_LEVEL, &REDUCED_FLASHES,
 ];
 
@@ -321,6 +334,10 @@ impl Plugin for WeatherPlugin {
                     .in_set(WeatherSystems::Apply)
                     .before(sf_precip_bevy::PrecipSystems),
             );
+        // After who draws the drops: only then is it settled whether any fall here (`Precip::enabled`, the host's word).
+        app.add_message::<sf_fx::FxRequest>()
+            .add_systems(Update, landing::play.after(WeatherSystems::Apply).after(sf_precip_bevy::PrecipSystems));
+        let _read_where_used = app.add_tunable(&PRECIP_LANDING);
         app.add_systems(bevy_app::Last, surface::probe_to_console);
         surface::register_console(app);
         let _bound = app.add_tunable(&HAZE_SCALE).bind_resource(|s: &mut WeatherLookScale, v| s.haze = v);

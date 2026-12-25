@@ -17,10 +17,12 @@ mod items;
 mod jobs;
 mod lamps;
 mod list;
+mod making;
 mod menu;
 mod options;
 mod pause;
 mod people;
+mod pot;
 mod player;
 mod meters;
 mod pool;
@@ -51,6 +53,7 @@ use sf_world::WorldspaceId;
 use sf_world_bevy::{ActiveWorldspace, WorldspacePlugin};
 
 use fight::Fights;
+use making::Tables;
 use meters::Doings;
 use search::Loot;
 use talk::Known;
@@ -62,6 +65,7 @@ pub use hud::HudPlugin;
 pub use jobs::Jobs;
 pub use lamps::LampPlugin;
 pub use items::{Belongings, Held, Item, Items, Laid, Look, Lying};
+pub use making::{Book, MakingSystems, TABLE_KIND, Table};
 pub use meters::Shines;
 pub use people::{People, Person, Standing};
 pub use player::Player;
@@ -87,7 +91,7 @@ pub struct SamplePlugin {
 }
 
 /// The files, and what was read and checked from them.
-type Parts = (Content, UiKeymap, People, Lines, Jobs, Fights, Loot, Doings);
+type Parts = (Content, UiKeymap, People, Lines, Jobs, Fights, Loot, Tables, Doings);
 
 impl SamplePlugin {
     /// # Errors
@@ -102,10 +106,11 @@ impl SamplePlugin {
         let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs };
         let (loot, odd) = Loot::read(&content.records, &known)?;
         warnings.extend(odd);
-        items::check(&content.level, &content.records, &content.items, &people, fights.creatures(), &loot)?;
+        let tables = Tables::read(&content.records, &content.items)?;
+        items::check(&content.level, &content.records, &content.items, &people, fights.creatures(), &loot, &tables)?;
         let doings = Doings::read(&content.records, &content.items)?;
         let lines = Lines::read(&content.records, &known, &content.strings)?;
-        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot, doings))), saves: None, menu: false, loading: false, seed: 0, warnings })
+        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot, tables, doings))), saves: None, menu: false, loading: false, seed: 0, warnings })
     }
 
     /// What [`Self::new`] found odd, but stops nothing; for whoever starts the game to tell: there is no log yet.
@@ -143,7 +148,7 @@ impl SamplePlugin {
 impl Plugin for SamplePlugin {
     fn build(&self, app: &mut App) {
         let taken = self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (mut content, keymap, people, lines, jobs, fights, loot, doings) = taken.expect("a plugin builds once");
+        let (mut content, keymap, people, lines, jobs, fights, loot, tables, doings) = taken.expect("a plugin builds once");
         for line in &content.left_out {
             warn!("{line}");
         }
@@ -154,7 +159,7 @@ impl Plugin for SamplePlugin {
         let loading = self.loading && benchmark.is_none();
         if loading {
             sf_menu_bevy::loading::ends_when_drawn(app, first);
-            app.add_plugins(LoadingScreenPlugin).insert_resource(content.pictures());
+            app.add_plugins(LoadingScreenPlugin { phase: true }).insert_resource(content.pictures());
         }
         app.add_plugins((
             AppPhasePlugin { after_boot: if loading { AppPhase::Loading } else { first } },
@@ -174,9 +179,12 @@ impl Plugin for SamplePlugin {
         usable::add(app, &content);
         items::add(app, &content.level, content.items);
         app.insert_resource(people).insert_resource(lines).init_resource::<Story>();
+        talk::add_settings(app);
         jobs::add(app, jobs);
         doors::add(app);
         search::add(app, loot, seed);
+        making::add(app, tables);
+        pot::add(app);
         fights.add(app);
         meters::add(app, doings);
         pool::add(app, &content.level, &content.records);
@@ -195,7 +203,7 @@ impl Plugin for SamplePlugin {
             .insert_resource(keymap)
             // The body rides what the physics step has just moved (`sf_action_bevy`, crate docs).
             .configure_sets(FixedUpdate, PhysicsSystems::Step.before(ActionSystems::Sample))
-            .add_systems(Startup, (build, player::enter, people::stand, search::stand, fight::place).chain())
+            .add_systems(Startup, (build, player::enter, people::stand, search::stand, making::stand, fight::place).chain())
             .add_systems(PreUpdate, (tune, controls::look_speed).run_if(resource_changed::<Feel>).after(sf_tunables_bevy::TunableSystems::Bind).before(CameraSystems::Input))
             .add_systems(Update, controls::rebind);
         options::add(app);

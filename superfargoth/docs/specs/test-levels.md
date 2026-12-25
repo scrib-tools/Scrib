@@ -216,6 +216,8 @@ leaves out ([sample](sample.md), "Another game's level").
   host's own equip rules choose the slots. Validation: no empty ids, counts > 0.
 - `player_known` (2026-12-22, flying-spell scene): abilities the player knows on top of their own when the level starts, once
   (host ids, e.g. spells); the first is the one readied. Left out: the player's own. Validation: no empty ids.
+- `player_view` (2026-12-25, first-person scene): `Some(FirstPerson)` or `Some(ThirdPerson)`, the view the player's camera starts in
+  (`sf_level_bevy::view`); they can still switch it. Left out: the host's own.
 - `effects` (`EffectStands`, 2026-12-22, particle level): `effects: (per_row: 5, spacing: (3.0, 3.0), every_s: 2.5)`, a stand for
   every particle effect the host has loaded. No list: one more effect is one more stand. More fields, all with defaults: `at` (middle of
   the front row, on the ground; rows go toward -z), `size` (front stand), `rise` (each row higher), `lift` (effect over its stand), `speed`

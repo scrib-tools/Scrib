@@ -407,6 +407,13 @@ impl DialogueMemory {
         }
     }
 
+    /// Reports the rules a step of a conversation fired ([`crate::OptionPicked::fired`]), in order.
+    pub fn fire_all(&mut self, db: &RuleDb, fired: &[RuleIdx], ctx: &QueryCtx, now: DialogueTick) {
+        for &rule in fired {
+            self.fire(db, &RuleFired { rule, ctx: ctx.clone(), tick: now, fact: None });
+        }
+    }
+
     /// Rebuilds memory from a save at the session's `now` (stamps may land before tick 0). Rule
     /// ids no rule has any more are kept (dormant mod data); the total cap applies.
     pub fn restore(save: &DialogueMemorySave, now: DialogueTick, params: MemoryParams) -> Self {

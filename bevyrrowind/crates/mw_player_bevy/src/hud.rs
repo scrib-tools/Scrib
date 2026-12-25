@@ -48,7 +48,8 @@ use sf_records::RecordDb;
 use sf_stats_bevy::sf_stats::{Role, StatTable};
 use sf_stats_bevy::{StatTableRes, Stats};
 use sf_ui::Layer;
-use sf_ui_bevy::{HudLayout, ScreenStackRes, Toasts, UiLocalizer, UiScreenRoot};
+use sf_world_bevy::FadeTransition;
+use sf_ui_bevy::{HudLayout, ScreenOverPlay, ScreenStackRes, Toasts, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{HudBar, HudReticle, HudScreen, HudView, ScreenSystems, SecondaryPrompt, UsePrompt};
 
 use sf_combat_bevy::LockMarkerShown;
@@ -309,17 +310,26 @@ fn drive_hud(
     }
 }
 
-/// The HUD shows in player mode with a body, while no menu but its own edit mode, no modal and no console is open.
+/// The HUD shows in player mode with a body, while no menu but its own edit mode, no modal and no console is open. Such a menu
+/// also moves the notices and hides the subtitles ([`ScreenOverPlay`]), and so does the black between two places: the loading
+/// screen may stand on it, and a HUD drawn by another camera than the player's would.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn show_hud(
     mode: Res<PlayerMode>,
     stack: Option<Res<ScreenStackRes>>,
     console: Option<Res<ConsoleOpen>>,
+    fade: Option<Res<FadeTransition>>,
+    mut over: Option<ResMut<ScreenOverPlay>>,
     mut roots: Query<(&UiScreenRoot, &mut Visibility), With<HudScreen>>,
 ) {
-    let menu = stack.is_some_and(|s| s.0.top(Layer::Menu).is_some_and(|m| m.id.as_str() != HUD_EDIT_SCREEN) || s.0.top(Layer::Modal).is_some());
+    let screen = stack.as_ref().is_some_and(|s| s.0.top(Layer::Menu).is_some_and(|m| m.id.as_str() != HUD_EDIT_SCREEN));
+    let black = fade.is_some_and(|f| f.is_black());
+    if let Some(over) = &mut over {
+        over.set_if_neq(ScreenOverPlay(screen || black));
+    }
+    let menu = screen || stack.is_some_and(|s| s.0.top(Layer::Modal).is_some());
     let console = console.is_some_and(|c| c.0);
-    let shown = mode.on && mode.body.is_some() && !menu && !console;
+    let shown = mode.on && mode.body.is_some() && !menu && !console && !black;
     let want = if shown { Visibility::Inherited } else { Visibility::Hidden };
     for (root, mut visibility) in &mut roots {
         if root.0.as_str() == HUD_SCREEN {
@@ -479,6 +489,18 @@ mod tests {
         assert_eq!(hud_root(&mut app).1, Visibility::Inherited, "in view under its edit mode");
         app.world_mut().resource_mut::<ScreenStackRes>().0.close(HUD_EDIT_SCREEN);
         frames(&mut app, 2);
+
+        // The black between two places: neither the HUD nor anybody's words lie on it.
+        let to = sf_world::Location::new(sf_world::WorldspaceId::new("harbour"), sf_coords::WorldPos::default());
+        let traveler = app.world_mut().spawn_empty().id();
+        app.insert_resource(FadeTransition::held(traveler, to, 0.0));
+        frames(&mut app, 1);
+        assert_eq!(hud_root(&mut app).1, Visibility::Hidden, "hidden while a journey is black");
+        assert!(app.world().resource::<ScreenOverPlay>().0, "no subtitle on the black");
+        app.insert_resource(FadeTransition::default());
+        frames(&mut app, 1);
+        assert_eq!(hud_root(&mut app).1, Visibility::Inherited);
+        assert!(!app.world().resource::<ScreenOverPlay>().0);
 
         // The console hides it too; the free camera (no player mode) as well.
         app.world_mut().insert_resource(ConsoleOpen(true));

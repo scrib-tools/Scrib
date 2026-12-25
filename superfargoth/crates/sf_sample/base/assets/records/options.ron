@@ -2,6 +2,12 @@
 // more row and its words in l10n. `default` is only shown for what tunables.ron leaves alone: the row starts at the tunable's
 // value in force. A row whose tunable this game does not have is left out.
 [
+  // One page, the engine's row that opens the keys below the game's own.
+  define(kind: "ui.option_page", id: "gameplay", value: (order: 40, groups: [
+    (id: "camera", rows: ["sample.camera.mouse_rad", "sample.camera.stick_radps", "sample.camera.distance_m"]),
+    (id: "saving", rows: ["save.on_exit"]),
+    (id: "keys", rows: ["sf.keybinds"]),
+  ])),
   define(kind: "ui.setting", id: "sample.camera.mouse_rad", value: (
     label: "set-mouse", description: Some("set-mouse-desc"), page: Some("gameplay"), group: Some("camera"),
     kind: Float(default: 0.0025, min: 0.0005, max: 0.01, step: Some(0.0005)),

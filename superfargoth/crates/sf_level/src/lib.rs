@@ -39,7 +39,7 @@ mod scatter_tests;
 #[cfg(test)]
 mod tests;
 
-pub use effects::EffectStands;
+pub use effects::{EffectStands, StandingEffect};
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
@@ -91,12 +91,18 @@ pub struct Level {
     /// first is the one readied. Empty: the player's own, as they have them.
     #[serde(default)]
     pub player_known: Vec<String>,
+    /// The view the player's camera starts in (they can still switch it). Left out: the host's own.
+    #[serde(default)]
+    pub player_view: Option<PlayerView>,
     /// Parametric point lights (the light-cost lab, see [`LightRig`]).
     #[serde(default)]
     pub lights: Option<LightRig>,
     /// A stand for every particle effect the host has loaded (see [`EffectStands`]).
     #[serde(default)]
     pub effects: Option<EffectStands>,
+    /// Effects that burn on in their places (see [`StandingEffect`]).
+    #[serde(default)]
+    pub standing: Vec<StandingEffect>,
     /// Enclosed: no sky, this ambient (see [`Interior`]).
     #[serde(default)]
     pub interior: Option<Interior>,
@@ -127,6 +133,13 @@ pub struct Level {
     /// (`sf_terrain`); the host decides how a terrain level collides.
     #[serde(default)]
     pub land_draw: LandDraw,
+}
+
+/// The view a level's player starts in ([`Level::player_view`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PlayerView {
+    FirstPerson,
+    ThirdPerson,
 }
 
 /// How a level's [`Land`] is drawn by the host.
@@ -696,7 +709,7 @@ impl Level {
             }
         }
         out.extend(self.lights.as_ref().and_then(LightRig::problem));
-        out.extend(self.effects.as_ref().and_then(EffectStands::problem));
+        out.extend(self.effects.as_ref().and_then(EffectStands::problem).into_iter().chain(self.standing.iter().filter_map(StandingEffect::problem)));
         if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
             out.push("interior: ambient not finite".to_owned());
         }
