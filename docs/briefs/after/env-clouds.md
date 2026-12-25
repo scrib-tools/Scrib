@@ -11,7 +11,9 @@ documentation of Epic, Unity and EA was blocked here, so nothing is claimed from
 - 64 pixels a face was a guess; it is what HDRP does by default. Its source is named now. 24 samples a ray is still a guess.
 - Left as it is: no blending over time (Wicked does), no height fog in the reflected sky (Wicked has it), no cirrus.
 
-**State:** off in the game (`sky.clouds.env.enabled`). The correction is not compiled or tested yet (WIP); the page is not written yet.
+**State:** off in the game (`sky.clouds.env.enabled`). Tested on Linux: `sf_atmos_bevy` 65 tests; on a software card both drawn tests (`--ignored`): the deck greys the sky's
+light, switch off or no cover gives the clear sky back; the light by sun height (table in the spec). Clippy clean. CI never ran.
+**Watch:** with share 0 a closed sky gives 1.4 to 1.7 stops less light than before; "no weather darker than the night by day" is not checked with it.
 
 **Nobody has seen it** on a real card; no milliseconds (`ab sky.clouds.env.enabled false,true`, spans `clouds_env`, `clouds_env_apply`).
 Not with ray tracing (Solari reads the cube before the clouds are in). After a jump in time or place the reflected clouds need up to 14 frames.

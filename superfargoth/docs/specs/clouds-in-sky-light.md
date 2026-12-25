@@ -52,6 +52,21 @@ How bright the land is under a closed sky is a question nobody had asked: `docs/
 
 Not in it: cirrus, distant rain, height fog. Raster only: Solari reads the cube before the clouds are in.
 
+## Measured
+2026-12-25, llvmpipe, `print_the_deck_light_by_sun_height`: full cover, midsummer, no haze, the framework's sky without a game's weather. Light from
+above, nits. "Before" is the clear map plus the flat light (switch off); 0, 0.5 and 1 are the switch on with that `flat_share`.
+
+| Sun | Clear map | Marched deck | Flat light | Before | 0 | 0.5 | 1 |
+|---|---|---|---|---|---|---|---|
+| 6.5 deg | 424 | 175 | 134 | 558 | 175 | 242 | 309 |
+| 16.3 deg | 742 | 494 | 710 | 1452 | 494 | 849 | 1204 |
+| 26.7 deg | 947 | 841 | 1443 | 2390 | 841 | 1562 | 2284 |
+| 47.7 deg | 1194 | 1457 | 2813 | 4007 | 1457 | 2864 | 4270 |
+| 68.4 deg | 1313 | 1927 | 3735 | 5048 | 1927 | 3794 | 5662 |
+
+With 0 the light from above is 1.4 stops lower than before at a high sun and 1.7 at 6.5 degrees. The flat light was sized so that no weather is darker by day
+than the night (owner 2026-11-26, exposure-tonemap.md). **Not checked with 0:** that rule in the game's dark weathers at a low sun.
+
 ## Checks
 - `the_deck_lights_surfaces_once` (plain test). On a graphics card or llvmpipe, `--ignored`: `an_overcast_sky_is_in_the_light_of_the_sky`,
   `print_the_deck_light_by_sun_height`.
