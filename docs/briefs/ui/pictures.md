@@ -17,7 +17,7 @@ The page: `python3 tools/ui-pictures-page.py docs/reviews/ui-pictures-2026-12-25
 
 ## Handoff (lane playtest)
 Built: the command (96 screens in the quiet look: 3 min 30 s on four cores, one screen in 2 to 5 s) and the page: "before" is batch 18 in the old look, "now" is
-8a8f7fd9e (25 December, 06:55 Bangkok). Merged into `claude/ui` since then and not in the pictures: see `git log --first-parent`.
+ae91bbeca (25 December, 08:24 Bangkok). Merged into `claude/ui` since then and not in the pictures: see `git log --first-parent`.
 Next, in this order:
 1. After merges into `claude/ui`, when it has been quiet for some minutes: `bash tools/ui-pictures-round.sh <folder> "<attribution>"`, about 8 minutes once built (the first build takes 15). It does
    everything, then mend the table below by its last lines. Last one by 13:30 Bangkok, 25 December. The script ran all night from another folder; in this form (paths) it is only checked for syntax.
@@ -28,7 +28,7 @@ Next, in this order:
 5. Meant, no faults: `click` on `wear` finds texts off the screen (the view slides away to the bag); `hover` on `list`, `craft`, `trade`, `service list` and `container`
    says that something moves (it shows another row's facts).
 
-### Faults to point at, in 8a8f7fd9e. Fixed on your branch already: ignore it.
+### Faults to point at, in ae91bbeca. Fixed on your branch already: ignore it.
 | Lane | Screen | Fault |
 |---|---|---|
 | climb | `compose` | "Range", "Strength", "Time" letter under letter in every state; the ">" and "+" stand on or over the window's right edge at rest, and hang out of the row at 75 % text |
