@@ -38,7 +38,7 @@ fn on_the_name(on: bool, placed: bool) -> (Ui, Entity, Entity) {
             Last,
             |mut events: MessageReader<ChargenScreenEvent>, mut heard: ResMut<Heard>| {
                 for event in events.read() {
-                    if let crate::ChargenIntent::Text { value, .. } = &event.intent {
+                    if let ChargenIntent::Text { value, .. } = &event.intent {
                         heard.0.clone_from(value);
                     }
                 }
@@ -146,7 +146,7 @@ fn the_tunables_switch_it_and_choose_the_letters() {
     ui.world_mut().resource_mut::<TypeKeys>().set_records(&db);
     assert_eq!(ui.world().resource::<TypeKeys>().current().unwrap().small[0], "abcd", "an unknown id: the first");
     let mut tunables = ui.world_mut().resource_mut::<Tunables>();
-    for (name, value) in [("ui.typing.enabled", Value::Bool(true)), ("ui.typing.keys", Value::Text("other".into()))] {
+    for (name, value) in [("ui.typing.enabled", Value::Bool(true)), ("ui.typing.keys", Value::Str("other".into()))] {
         let id = tunables.id(name).unwrap();
         tunables.set_noted(id, value, SetBy::Console, None).unwrap();
     }

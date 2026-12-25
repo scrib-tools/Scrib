@@ -469,6 +469,7 @@ impl Plugin for SfScreensPlugin {
                     (
                         sweet_spot_screen::sweet_spot_input.in_set(Told::SweetSpot),
                         type_screen::type_screen_input.in_set(Told::Type),
+                        type_screen::open_type_screen.run_if(on_message::<sf_ui_bevy::UiTypeText>),
                         list_screen::list_screen_input.in_set(Told::List),
                         main_menu::main_menu_input.in_set(Told::MainMenu),
                         options::options_input.in_set(Told::Options),
@@ -482,7 +483,6 @@ impl Plugin for SfScreensPlugin {
             )
             .add_systems(Update, (
                     type_screen::follow_choice.run_if(resource_exists_and_changed::<sf_tunables_bevy::Tunables>),
-                    type_screen::open_type_screen.run_if(on_message::<sf_ui_bevy::UiTypeText>).in_set(ScreenSystems::Input).after(Open::Chargen),
                     hud_layouts::offer_layouts.run_if(
                         resource_changed::<sf_ui_bevy::HudLayout>
                             .or_else(resource_exists_and_changed::<sf_ui_bevy::UiSettingsStore>)

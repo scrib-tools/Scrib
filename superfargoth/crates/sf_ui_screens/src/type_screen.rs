@@ -20,10 +20,11 @@ use sf_tunables_bevy::Tunables;
 use sf_ui::typing::{ENABLED, KEYS, TypeKeysDef, TypePage, TypeSpot, TypeVerb, Typist, type_keys};
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiPadTyping, UiRegistryRes, UiScreenRoot, UiTypeText};
 
+use crate::chargen_screen::set_classes;
 use crate::kit::{GAP, KEYS_ROOM};
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
-use crate::widgets::{ScreenColors, classes, label, part, part_as, relabel, role, set_classes, set_label, spawn_framed_button, text_px};
+use crate::widgets::{ScreenColors, classes, label, part, part_as, relabel, role, set_label, spawn_framed_button, text_px};
 use crate::{is_target, on_target};
 
 /// The `ui.screen` record the keyboard opens as; without it a pad's confirm activates the field.
