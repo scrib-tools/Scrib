@@ -23,6 +23,7 @@ fn app() -> App {
     app.insert_resource(crate::dialogue::Rpg::new(db.clone()).unwrap());
     crate::inventory::add(&mut app, Some(db.clone()));
     crate::stats::add(&mut app, Some(db));
+    crate::magic_window::add(&mut app);
     app.insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()));
     app.finish();
     for id in ["magic.words.enabled", "magic.bolt.enabled"] {
