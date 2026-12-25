@@ -111,6 +111,10 @@ Two steps of the flow, `Host("head")` and `Host("hair")`: no new step kind, no t
 the field asks), its lists, answers, form fields and review are `kit::row`s in columns no wider than a reading line, texts stand free, Back and Done at the bottom left. A
 window has no size of its own any more: `size` is gone from `chargen.ron`, and a file that still has it is refused as every unknown field is.
 
+A question of a questionnaire says which of how many it is, small under the title (`ChargenWindowsModel::progress`; the count is the data's). Back in it opens the one
+before, its answers in the order they had and the focus on the one that was given, which no longer counts (`Asking::back`); in the first one Back leaves the questions,
+to the class step or the menu. The result is not a question: Back there leaves too.
+
 ## The figure (built 2026-12-22, headless only; nobody has seen it)
 
 A column of the screen shows the body of the picks, in New Game and over a running game (`mw_rpg_bevy/src/chargen_figure.rs`).

@@ -102,7 +102,8 @@ Decided here: Enter on an option nobody picked yet picks it and goes on. A revie
 
 Nobody has seen slice 3 in the game (no data here): the real questions, their length, the real words of the buttons (`sClassChoiceMenu1` and `3`).
 - While a way is open the body is not shown; coming back builds it again.
-- The questions have no "3 of 10", and one cannot go back a single question.
+- The questions say "3 of 10", and Back goes back a single one, the focus on the answer it had (2026-12-24). Left as it was: leaving from the eighth takes eight times Back, and from
+  the result one cannot go back into the tenth question.
 
 For `menu`: a focus mark drawn as a gradient needs a resting value that draws nothing (`background-image: linear-gradient(transparent, transparent)`): without one, or with `initial`, bevy_flair
 does not take the mark away and the bar can stay on rows the focus has left. `creation.css` has it for its rows; the shared `.sf-row` and `.sf-framed` could have it for all. A picked row in focus has the bar but not
@@ -127,10 +128,8 @@ For `menu`, red on `claude/ui` 9a9dc5058, not from this branch:
 The four `*_small*` tests the order gave this lane are green: `sf-chargen-option` is off both lists of known faults.
 
 Next for whoever goes on, small first:
-1. The ten questions: "3 of 10" and one question back. Plan: `sf_rpg::chargen::Asking` keeps the place of each answer; `back()` takes the last one off its tally and gives its place.
-   `chargen_ways.rs`: Back in a question does that and starts the focus on the earlier answer; on the first question as now, in both callers. The count is a Fluent message with
-   two numbers (`at() + 1`, how many there are) in a small text over the question, a new field of `ChargenWindowsModel`. Its tests in `chargen_questions_tests.rs` ("back_leads_to_the_menu_from_a_question")
-   and `chargen_aside_tests.rs` press Back once after several answers and must change.
+1. Not this lane's file: `bevyrrowind/docs/specs/chargen-classic.md` (row 3 "Ten questions", "a question has a Back ... to the class menu, which forgets the answers") is out of date:
+   Back opens the question before, and only in the first leaves.
 2. A body per people passed while a key is held (repeat: 0.08 s): in `dress` (`mw_rpg_bevy/src/chargen_figure.rs`) keep the wanted person and when it was first wanted (real time), and
    build once it stood for a tunable of about 0.15 s; the first body at once. The system runs each frame while the screen is there, so nothing has to wake it.
 3. `cargo test -p bevyrrowind --test made_up_install` (the scripts that press Begin twice): not run.

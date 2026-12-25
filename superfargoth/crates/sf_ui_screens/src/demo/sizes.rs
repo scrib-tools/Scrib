@@ -1121,6 +1121,7 @@ fn creation_window(w: &mut World, long: bool, parts: Vec<ChargenWindowPart>, det
         parts,
         figure: None,
         start: None,
+        progress: String::new(),
         detail,
         notice: name(long, 0, "Say who you are."),
         back: Some(pick(long, "Back", LONG_BUTTON)),
@@ -1156,7 +1157,11 @@ fn creation_window_menu(w: &mut World, long: bool) -> Entity {
 fn creation_window_question(w: &mut World, long: bool) -> Entity {
     let labels = (0..3).map(|i| pick(long, "Wait for the ferry.", &description().repeat(1 + i % 2))).collect();
     let answers = ChargenWindowPart::Buttons { title: String::new(), labels, marked: None, under: false };
-    creation_window(w, long, vec![answers], pick(long, "It rains. What now?", &description()))
+    let root = creation_window(w, long, vec![answers], pick(long, "It rains. What now?", &description()));
+    if let Some(mut screen) = w.get_mut::<ChargenWindowsScreen>(root) {
+        screen.model.progress = pick(long, "3 of 10", LONG_BUTTON);
+    }
+    root
 }
 
 /// What the answers come to: a text alone.
