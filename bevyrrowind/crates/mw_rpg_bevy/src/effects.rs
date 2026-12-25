@@ -619,6 +619,7 @@ pub mod test_records {
         let mut shared = build(&[("rat", 200)], true);
         let db = Arc::get_mut(&mut shared).expect("not shared yet");
         sf_effects_bevy::sf_effects::register_kinds(db).expect("the magic kinds register");
+        sf_effects_bevy::sf_effects::page::register_kinds(db).expect("the group kind registers");
         let shipped = mw_base::GAME.text("records/magic_words.ron");
         for (n, file) in std::iter::once(&*shipped).chain(more.iter().copied()).enumerate() {
             let src = db.add_source(format!("words-{n}"), &[]);

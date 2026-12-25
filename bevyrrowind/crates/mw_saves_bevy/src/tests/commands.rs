@@ -265,3 +265,40 @@ fn a_potion_drunk_before_the_save_works_after_the_load() {
     }
     let _ = (std::fs::remove_dir_all(&root), std::fs::remove_dir_all(&other));
 }
+
+/// BG-457: a taunt's new will to fight waits for the tick while the talk is open. Saved there, it is on the person after the
+/// load, who may only come back later; once, as in the game that went on.
+#[test]
+fn what_a_persons_sheet_was_asked_for_before_the_save_is_there_after_the_load() {
+    use bevy_ecs::system::RunSystemOnce;
+    use sf_character_bevy::{Character, CharacterPlacement};
+    let root = temp_root("taunt");
+    let mut app = game_over(root.clone(), test_records::db(&[("rat", 20)]));
+    let at = PlacementId(0xF00 << 64 | 0x2D);
+    let spawn = |app: &mut App| {
+        let e = app.world_mut().spawn((Character::record("CREA", RecordId::new("rat")), CharacterPlacement(at))).id();
+        app.world_mut().run_system_once(mw_rpg_bevy::stats::attach_actor_stats).unwrap();
+        app.world_mut().flush();
+        e
+    };
+    let fight = app.world().resource::<mw_rpg_bevy::stats::MwStats>().table.idx.ai_settings[1];
+    let table = app.world().resource::<StatTableRes>().0.clone();
+    let will = |app: &App, e: Entity| app.world().get::<Stats>(e).unwrap().sheet.view(&table).base(fight);
+    let rat = spawn(&mut app);
+    let before = will(&app, rat);
+    stand_still(&mut app);
+    let owner = StatOwner::Actor(ActorKey(at.0));
+    app.world_mut().write_message(StatCommand::new(owner, CauseKind::Dialogue, vec![StatOp::ModBase { stat: fight, delta: 7.0 }]));
+    app.update();
+    let file = save_file(&mut app);
+    assert_eq!(will(&app, rat), before, "the save changes nothing in the game");
+    ticks(&mut app);
+    assert_eq!(will(&app, rat), before + 7.0);
+    app.world_mut().despawn(rat);
+    stand_still(&mut app);
+    load_file(&mut app, file);
+    let rat = spawn(&mut app);
+    ticks(&mut app);
+    assert_eq!(will(&app, rat), before + 7.0);
+    let _ = std::fs::remove_dir_all(&root);
+}

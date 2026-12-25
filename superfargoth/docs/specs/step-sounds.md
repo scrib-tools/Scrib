@@ -1,7 +1,7 @@
 # Step sounds: feet by ground and footwear, landings, swimming strokes
 
-Status 2026-12-25 (lane `sound`): slices 1 and 1b built, off, not heard by anybody yet. Part of [audio.md](audio.md)
-"Footsteps". Switch `audio.step.enabled`, off in the game until the owner heard it; scene `level-step-sounds`.
+Status 2026-12-25 (lane `sound`): slices 1 and 1b built, on in Morrowind (its own override); the owner heard the sounds on a page, not in the game. Part of [audio.md](audio.md)
+"Footsteps". Switch `audio.step.enabled`, off by default in the framework; scene `level-step-sounds`.
 
 ## Goal
 A step sounds by what is under the foot and what is on it; a landing and a stroke in the water are heard. Which sound: a record. One more
@@ -25,7 +25,7 @@ Bevy has no footsteps; no crate found that maps them. In the engine already: the
 ## Owner
 Page: `docs/reviews/sheet-step-sounds-2026-12-25.html`, answered 2026-12-25, 15:19: C, both (boots and ground), and
 "Sneaking should be silent for us as well". The lane's order (2026-12-25): "every action has a sound that fits its material and
-place"; steps as a record are its first row.
+place"; steps as a record are its first row. 25 December 2026, 19:20, after listening to the page of sounds: "all the sounds seem very good. I think we can generally use both for diversity no?".
 
 ## Design
 Record `sf.audio.step`, any id: `events` (what the clip's step says, or `land`), `grounds` (a list of words) and `wears` (a word),
