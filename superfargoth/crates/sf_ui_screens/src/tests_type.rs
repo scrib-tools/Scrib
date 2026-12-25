@@ -180,6 +180,6 @@ fn the_options_offer_every_order_of_letters() {
     ui.frames(2);
     let offered = ui.world().resource::<UiSettingsStore>().0.offered("typing.keys").unwrap_or_default().to_vec();
     let shown: Vec<_> = offered.iter().map(|o| (o.id.as_str(), o.label.as_str())).collect();
-    assert_eq!(shown[..2], [("few", "few"), ("runes", "Old runes")]);
+    assert_eq!(shown[..2], [("few", "Few"), ("runes", "Old runes")]);
     assert_eq!((shown.len(), shown[2].0), (3, "gone"));
 }

@@ -41,7 +41,7 @@ pub fn register_type_keys_kind(db: &mut RecordDb) -> Result<(), RecordError> {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TypeKeysDef {
-    /// Its name in the options, a text id or the words themselves; empty: the record's id.
+    /// Its name in the options, a text id or the words themselves; empty: the record's id, made readable.
     #[serde(default)]
     pub label: String,
     /// Lowest first; ties by id.

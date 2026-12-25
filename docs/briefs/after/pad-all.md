@@ -36,4 +36,11 @@ creation with a controller, the hints at the bottom.
 **For whoever has the creation's shaping step** (`chargen_rows.rs`): its value line was cut in the game's themes. One cause is repaired (`breaks_as_measured`);
 the other stands as known in `ui_theme_sizes_tests.rs` `RESIZED_SMALLEST`: 1280x720, text and interface 150 %, the arrows' words leave the value no room.
 
-MERGED: `claude/after-pad-all`. Next: the owner's look at the keyboard, then Left, 1.
+**Fourth run (25 December, 20:20), the owner's answer:** "A (keyboard on the screen, ON now); letter order is a choice in Options". `ui.typing.enabled` is true by
+default, and Options, Controls has the row "On-screen keyboard" (QWERTY, AZERTY, ABC; each `ui.type_keys` record is a choice by its `label`).
+How to try: Options, Controls, pick an order; then character creation with a controller, A on the name.
+
+**NOT MERGED: this fourth run is only on `claude/after-pad-all`.** It was ready after the last cut (20:12), so tonight's `main` has the keyboard switched off
+and no row in Options; there `ui.typing.enabled` switches it on. The first three runs are in `claude/after`.
+**Next step:** merge `claude/after-pad-all` into `claude/after`; then the owner's look at the keyboard; then Left, 1.
+RAN
