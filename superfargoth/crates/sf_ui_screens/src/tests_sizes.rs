@@ -178,11 +178,12 @@ fn a_list_at_rest_shows_whole_lines_only() {
                         let node = app.world().get::<Node>(e).unwrap();
                         let [top, bottom] = edges(&app, e);
                         let tall = bottom - top > room / 2.0 - 1.0;
-                        if tall && scroll_mark::gives_its_lines(node) && (e == list || app.world().get::<bevy::ui_widgets::ScrollArea>(e).is_none()) {
+                        let section = app.world().get::<scroll_mark::Section>(e).is_some();
+                        if (section || tall && scroll_mark::gives_its_lines(node)) && (e == list || app.world().get::<bevy::ui_widgets::ScrollArea>(e).is_none()) {
                             open.extend(app.world().get::<Children>(e).into_iter().flatten().filter(|e| app.world().get::<scroll_mark::ScrollMark>(**e).is_none()));
                         }
                         let cut = at.0.iter().any(|edge| top < edge - 1.5 && bottom > edge + 1.5);
-                        assert!(!cut || tall, "{} {name} on {screen} at {percent} %, long names {long}, moved to {to:?}: {top} to {bottom} in {:?}", case.name, at.0);
+                        assert!(!cut || tall || section, "{} {name} on {screen} at {percent} %, long names {long}, moved to {to:?}: {top} to {bottom} in {:?}", case.name, at.0);
                     }
                     moved += usize::from(at.1 > 0.0);
                     (0..3).for_each(|_| app.update());

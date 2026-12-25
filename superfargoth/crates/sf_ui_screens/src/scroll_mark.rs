@@ -31,6 +31,11 @@ pub struct WholeLines {
     rest: f32,
 }
 
+/// On a part of such a list that is a section with lines of its own, however low it is: without it a section of up to half the list's room counts as one line and is
+/// hidden whole where it does not fit.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Section;
+
 const WIDTH: f32 = 3.0; // tunables: const (layout, the bar at a focused row's edge)
 
 fn spawn(commands: &mut Commands, list: Entity, colors: &ScreenColors) {
@@ -83,14 +88,14 @@ fn whole(lines: &[[f32; 2]], room: f32, at: f32, up: bool) -> [f32; 2] {
 }
 
 type Parts<'w, 's> = Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform), Without<ScrollMark>>;
-type Boxes<'w, 's> = Query<'w, 's, (&'static Node, &'static Children), (Without<ScrollArea>, Without<ScrollMark>)>;
+type Boxes<'w, 's> = Query<'w, 's, (&'static Node, &'static Children, Has<Section>), (Without<ScrollArea>, Without<ScrollMark>)>;
 
 /// Whether a tall part of a list is a group of lines and not one line.
 pub(crate) fn gives_its_lines(node: &Node) -> bool {
     node.display == Display::Flex && (node.flex_direction == FlexDirection::Column || node.flex_wrap == FlexWrap::Wrap)
 }
 
-/// The upper and lower ends of a list's lines from `top`, in order of the upper ones. A column of more than half the `room` (a section with its rows), or a line
+/// The upper and lower ends of a list's lines from `top`, in order of the upper ones. A [`Section`], a column of more than half the `room`, or a line
 /// of such columns that wraps, gives its own lines instead.
 fn lines_of(of: &Children, top: f32, room: f32, parts: &Parts, boxes: &Boxes) -> Vec<[f32; 2]> {
     let mut lines = Vec::new();
@@ -98,8 +103,8 @@ fn lines_of(of: &Children, top: f32, room: f32, parts: &Parts, boxes: &Boxes) ->
     while let Some(line) = open.pop() {
         let Ok((node, at)) = parts.get(line) else { continue };
         let height = node.size().y;
-        let inner = boxes.get(line).ok().filter(|(node, _)| height > room / 2.0 && gives_its_lines(node));
-        if let Some((_, inner)) = inner {
+        let inner = boxes.get(line).ok().filter(|(node, _, section)| *section || height > room / 2.0 && gives_its_lines(node));
+        if let Some((_, inner, _)) = inner {
             open.extend(inner.iter());
         } else if height > 0.0 {
             lines.push([-0.5, 0.5].map(|half| at.translation.y + height * half - top));
