@@ -15,12 +15,11 @@ State 2026-12-25: **built, off in the game** (`sky.sun_glare.enabled`). Nobody h
   the same glow, as far as the disk is seen.
 - Any game with `SkyPlugin` has it. The game gives nothing but its weather's `sun_glare` (0 = none), as before.
 
-## Tests (Linux)
-- `cargo test -p sf_sky --lib` 167 passed; `-p sf_sky_bevy --lib glare` 3 passed; drawn on lavapipe
-  (`-- --ignored a_seen_sun`) 1 passed: a black pole beside the sun 4.27, far up the pole 0.012, nothing once a wall hides the sun.
-- `-p mw_exterior_bevy --lib sun_glare` 2 passed: at the scene's day and hour the sun stands 6.5 degrees up in the picture of all four
-  cameras, every row of the panel binds. Clippy (all targets) of `sf_sky`, `sf_sky_bevy`, `mw_devtools_bevy`, `mw_exterior_bevy` and the censuses clean on
-  the merge with `claude/after`. The level tests ran on the last merge, the engine and drawn ones one or two merges of `claude/after` earlier. Not run: the rest of `sf_sky_bevy` and `mw_exterior_bevy`, deny, hakari.
+## Tests (Linux, 25 December, after the 32 places)
+- `cargo test -p sf_sky_bevy --lib -- --include-ignored glare` 5 passed, two of them drawn on lavapipe: a dark pole beside the sun is lit, a wall hides all; an
+  edge that crosses the disk takes the light away in even steps, half the disk half the light.
+- On a merge with `claude/after`: `-p mw_exterior_bevy --lib sun_glare` 2 passed; clippy (all targets) of `sf_sky`, `sf_sky_bevy` clean; design gate (its baseline
+  is two shorter), the other censuses, catalog and wiki refs ok. Not run: the rest of these crates' tests, deny, hakari, CI.
 
 ## Nobody has seen
 The scene, a real card, a real upscaler (the edge of a silhouette has the depth's resolution there), clouds over the sun with the real sky (the
