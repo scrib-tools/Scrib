@@ -5,6 +5,7 @@
   // One page, the engine's row that opens the keys below the game's own.
   define(kind: "ui.option_page", id: "gameplay", value: (order: 40, groups: [
     (id: "camera", rows: ["sample.camera.mouse_rad", "sample.camera.stick_radps", "sample.camera.distance_m"]),
+    (id: "ships", rows: ["ship.wheel_only"]),
     (id: "saving", rows: ["save.on_exit"]),
     (id: "keys", rows: ["sf.keybinds"]),
   ])),
@@ -19,6 +20,11 @@
   define(kind: "ui.setting", id: "sample.camera.distance_m", value: (
     label: "set-distance", description: Some("set-distance-desc"), page: Some("gameplay"), group: Some("camera"),
     kind: Float(default: 3.5, min: 1.5, max: 8.0, step: Some(0.5)),
+  )),
+  // The engine's (`sf_ship_bevy`): there only in a level with a ship.
+  define(kind: "ui.setting", id: "ship.wheel_only", value: (
+    label: "set-wheel-only", description: Some("set-wheel-only-desc"), page: Some("gameplay"), group: Some("ships"),
+    kind: Bool(default: false),
   )),
   // The engine's own (`sf_save_bevy`): there only where the game has a place for its saves.
   define(kind: "ui.setting", id: "save.on_exit", value: (
