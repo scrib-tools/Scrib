@@ -11,6 +11,9 @@ on in the scene `level-human`. Nobody has seen it. The real model is not convert
 - **In a level:** its word `humans` (`superfargoth/crates/sf_level/src/human.rs`), spawned by `bevyrrowind/crates/mw_exterior_bevy/src/level/human.rs:70`. Kit rows
   `human.shape.<name>` and `human.face.<name>` act on the first person (`:41`): one more slider is one more row.
 
-Known limits: no animation on the figure yet; every person is built alone, no levels of detail.
+- **Moved by clips:** `HumanMover` (the skeleton's `RigMap`) beside the `Animator` and the bones of `spawn_rig`; `hang` puts a new figure on them in one frame.
+  Without it, or when the skeleton does not fit (a warning), the person stands on joints of its own. Proof: `superfargoth/crates/sf_human_bevy/src/moving_tests.rs`.
+
+Known limits: every person is built alone, no levels of detail.
 
 Spec: `superfargoth/docs/specs/parametric-human.md`.
