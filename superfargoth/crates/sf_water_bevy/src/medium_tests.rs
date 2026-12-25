@@ -189,3 +189,49 @@ fn the_extract_writes_the_view_medium_of_the_post_camera() {
     let (off, uniform) = run(Drive::Deep, 2.0, false);
     assert!(uniform.is_some() && off == NO_MEDIUM, "switch off: the post draws, translucents keep the air's fog");
 }
+
+/// What is drawn in the water by the CPU's word looks as the post's reference has it, at any way and depth, and is told only while the
+/// eye is under.
+#[test]
+fn the_eye_is_told_its_water_while_it_is_under() {
+    use bevy::color::Color;
+    use bevy_camera::Camera3d;
+    use bevy_light::GlobalAmbientLight;
+    use sf_render_order_bevy::EyeMedium;
+    use sf_water::UnderwaterLight;
+
+    let mut app = App::new();
+    app.init_resource::<WaterMediumSettings>()
+        .init_resource::<WaterRegionsInput>()
+        .init_resource::<crate::WaterLook>()
+        .init_resource::<crate::WaterFrame>()
+        .insert_resource(GlobalAmbientLight { color: Color::WHITE, brightness: 40.0, ..GlobalAmbientLight::default() })
+        .add_systems(Update, crate::medium::tell_eye);
+    let medium = |depth: f32, drive: Drive| {
+        let mut m = WaterMedium { medium: sf_water::CameraMedium::default(), optics: 0, drive };
+        (m.medium.kind, m.medium.depth) = (Some(WaterKind::Lake), depth);
+        m
+    };
+    let eye = app.world_mut().spawn((Camera3d::default(), WaterCamera, medium(2.0, Drive::Deep), GlobalTransform::IDENTITY)).id();
+    app.update();
+    let told = *app.world().resource::<EyeMedium>();
+    assert_eq!(told.depth_m, 2.0);
+
+    let (look, settings) = (*app.world().resource::<crate::WaterLook>(), WaterMediumSettings { kd_scale: 0.7, ..WaterMediumSettings::default() });
+    let u = crate::UnderwaterUniform::new(&medium(2.0, Drive::Deep), &look, Vec3::new(3.0, 2.0, 1.0), Vec3::splat(0.5), &settings, 0.0);
+    let (here, light) = (crate::eye_medium(&u), UnderwaterLight { sun: u.sun.truncate(), ambient: u.ambient.truncate() });
+    for (way, depth) in [(0.0, 0.0), (3.0, 1.0), (25.0, 12.0)] {
+        let colour = Vec3::new(1.0, 0.6, 0.3);
+        let says = sf_water::underwater_colour(colour * u.optics().light_at_depth(depth), way, 2.0, &u.optics(), light);
+        assert!((here.seen(colour, way, depth) - says).abs().max_element() < 1e-5, "{way} m away, {depth} m deep");
+    }
+
+    for (depth, drive) in [(-0.05, Drive::Waterline), (-3.0, Drive::Off)] {
+        app.world_mut().entity_mut(eye).insert(medium(2.0, Drive::Deep));
+        app.update();
+        assert!(app.world().contains_resource::<EyeMedium>());
+        app.world_mut().entity_mut(eye).insert(medium(depth, drive));
+        app.update();
+        assert!(!app.world().contains_resource::<EyeMedium>(), "{depth}");
+    }
+}
