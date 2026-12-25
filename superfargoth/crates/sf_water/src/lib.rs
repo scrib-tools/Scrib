@@ -74,6 +74,9 @@ pub mod wet_tiles;
 pub mod whitecaps;
 #[cfg(test)]
 mod whitecaps_tests;
+pub mod volume;
+#[cfg(test)]
+mod volume_tests;
 pub mod window;
 #[cfg(test)]
 mod wet_tiles_tests;
@@ -110,6 +113,7 @@ pub use swim::{Medium as SwimMedium, SwimParams, medium as swim_medium};
 pub use twin::{CascadeTwin, WaveSample, WaveTwin, origin_phase, tile_coords};
 pub use underwater::{translucent_water_length, UnderwaterLight, UnderwaterOptics, ViewMediumMode, sun_term, underwater_colour};
 pub use cover::{Cover, CoverMap, CoverSample};
+pub use volume::{DryVolumes, Placement, Volume, VolumeError, VolumeShape};
 pub use wet_tiles::WetTiles;
 pub use window::Window;
 
@@ -169,6 +173,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &breath::REFILL_S,
     &breath::DAMAGE_PER_S,
     &breath::SUBMERGED_FRACTION,
+    &volume::VOLUME_REACH_M,
 ];
 
 /// Default CPU twin grid (water.md: 64²).
