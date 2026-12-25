@@ -44,4 +44,4 @@ MERGED: claude/after-human-rig into claude/after. After the merge: tests of `sf_
 `sf_anim_bevy` and clippy of `sf_anim` ran just before it.
 
 MERGED again, with the twist joints (25 December, 14:15): after the merge the tests of `sf_human` (26) and `sf_anim_bevy` (18) and clippy of `sf_anim`, `sf_human`, `sf_anim_bevy`
-are green. `sf_anim`'s own tests were not run (one new file, nothing changed). CI never ran.
+are green, and `sf_anim`'s own tests (155). CI never ran.
