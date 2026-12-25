@@ -226,8 +226,8 @@ mod tests {
             value: FilterValue::Integer(4),
             ..Filter::default()
         };
-        for (n, text, filters) in [("1", "You are dripping.", vec![rain]), ("2", "Good day.", Vec::new())] {
-            let mut info = DialogueInfo { id: n.into(), text: text.into(), filters, ..DialogueInfo::default() };
+        for (n, prev, text, filters) in [("1", "", "You are dripping.", vec![rain]), ("2", "1", "Good day.", Vec::new())] {
+            let mut info = DialogueInfo { id: n.into(), prev_id: prev.into(), text: text.into(), filters, ..DialogueInfo::default() };
             (info.data.speaker_rank, info.data.player_rank) = (-1, -1);
             db.define(src, mw_records::keys::info(&dial, &info), info).unwrap();
         }
