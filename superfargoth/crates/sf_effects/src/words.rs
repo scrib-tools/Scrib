@@ -209,7 +209,7 @@ fn sentence(id: &RecordId, words: &[Placed<'_>], effects: &EffectTable, limits: 
     let (range, travel) = match shape {
         Shape::OnSelf => (Range::OnSelf, None),
         Shape::Touch => (Range::Touch, None),
-        Shape::Bolt(projectile) => (Range::Target, Some(RecordId::new(projectile))),
+        far => (Range::Target, Some(far.clone())),
     };
     let slot = out.len();
     let mut source = SourceDef::new(id.as_str(), SourceClass::Cast, <_>::default());

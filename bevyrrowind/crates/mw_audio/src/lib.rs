@@ -22,7 +22,7 @@ use std::collections::HashMap;
 
 use sf_audio::{Attenuation, Bus, CueBank, SoundBank, SoundFile, SoundGroup};
 use sf_records::{RecordDb, RecordId};
-use tes3::esp::{Activator, Door, GameSetting, GameSettingValue, Light, Script, Sound, SoundGen, SoundGenType};
+use tes3::esp::{Activator, Container, Door, GameSetting, GameSettingValue, Light, Script, Sound, SoundGen, SoundGenType};
 
 pub mod voice;
 
@@ -145,6 +145,16 @@ pub fn build(db: &RecordDb, resolve: impl Fn(&str) -> Option<String>) -> MwSound
     add_emitters(db, &ranges, &mut out);
     out.voices = voice::add_voices(db, &resolve, &mut out.bank, &mut out.cues);
     out
+}
+
+/// The kind of a thing that opens, as the `on` of an `sf.audio.event` record calls it.
+#[must_use]
+pub fn thing_word(db: &RecordDb, id: &RecordId) -> Option<&'static str> {
+    if db.get::<Door>(id).is_some() {
+        Some("door") // content: code (format word)
+    } else {
+        db.get::<Container>(id).map(|_| "container") // content: code (format word)
+    }
 }
 
 /// `SNDG` kind as a cue suffix.

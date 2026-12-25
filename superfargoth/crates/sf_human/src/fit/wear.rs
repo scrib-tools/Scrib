@@ -6,7 +6,7 @@ use glam::{Quat, Vec3};
 use sf_model::{MeshData, MeshSkin};
 
 use super::bind::vectors;
-use super::surface::{Place, Surface, open_edges, smooth_normals};
+use super::surface::{Place, Surface, off_edges, open_edges, smooth_normals};
 use super::{BoundGarment, FitError, FitSettings, Garment};
 use crate::{EvaluatedHuman, HumanModel};
 
@@ -66,7 +66,7 @@ pub fn wear(model: &HumanModel, person: &EvaluatedHuman, garments: &[Arc<BoundGa
         let floor: Vec<f32> = bound.heights.iter().map(|h| h.clamp(settings.gap, settings.keep.max(settings.gap))).collect();
         // Everything under it at once: lifted off one, it must not sink into the other.
         let mut layers = vec![(&positions, normals.clone(), &bound.body, bound.under.clone(), floor)];
-        for (below, places) in order[..i].iter().zip(&inner) {
+        for (below, places) in order[..i].iter().zip(&inner).filter(|(below, _)| !flattens(bound, below)) {
             let under = below.anchors.iter().map(|a| a.vertices.iter().all(|&v| bound.under[v as usize])).collect();
             layers.push((places, smooth_normals(places, &below.triangles), &below.triangles, under, vec![settings.gap; points.len()]));
         }
@@ -75,8 +75,14 @@ pub fn wear(model: &HumanModel, person: &EvaluatedHuman, garments: &[Arc<BoundGa
         guard(&mut points, &bound.triangles, &bound.plates, &below, settings);
         inner.push(points);
     }
-    for (i, (bound, points)) in order.iter().zip(&inner).enumerate() {
-        let hidden: Vec<bool> = bound.anchors.iter().map(|a| order[i + 1..].iter().any(|over| a.vertices.iter().all(|&v| over.cut[v as usize]))).collect();
+    for (i, bound) in order.iter().enumerate() {
+        let (under, over) = inner.split_at_mut(i + 1);
+        let points = &mut under[i];
+        let (flat, usual): (Vec<_>, Vec<_>) = order[i + 1..].iter().zip(over.iter()).partition(|(over, _)| flattens(over, bound));
+        let mut hidden: Vec<bool> = bound.anchors.iter().map(|a| usual.iter().any(|(over, _)| a.vertices.iter().all(|&v| over.cut[v as usize]))).collect();
+        for (over, places) in flat {
+            flatten(points, &mut hidden, bound, &normals, (over, places), settings);
+        }
         let seen = |t: &&[u32; 3]| !t.iter().all(|&v| hidden[bound.point[v as usize] as usize]);
         out.garments.push(WornGarment {
             positions: bound.point.iter().map(|&p| points[p as usize].to_array()).collect(),
@@ -86,6 +92,28 @@ pub fn wear(model: &HumanModel, person: &EvaluatedHuman, garments: &[Arc<BoundGa
         });
     }
     Ok(out)
+}
+
+fn flattens(over: &BoundGarment, below: &BoundGarment) -> bool {
+    !below.garment.kind.is_empty() && over.garment.flattens.contains(&below.garment.kind)
+}
+
+/// What gives way: points that would stand out through `over` go just under it, and those well inside its open edges are `hidden`.
+/// What hangs out below stays as it is, whatever skin it grows on.
+fn flatten(points: &mut [Vec3], hidden: &mut [bool], bound: &BoundGarment, skin: &[Vec3], (over, places): (&Arc<BoundGarment>, &Vec<Vec3>), settings: &FitSettings) {
+    let normals = smooth_normals(places, &over.triangles);
+    let Some(surface) = Surface::new(places, &normals, &over.triangles) else { return };
+    let open = open_edges(&over.triangles);
+    for (i, p) in points.iter_mut().enumerate() {
+        let out = bound.anchors[i].of(skin).normalize_or(bound.offsets[i].1);
+        let faces = |at: &Place| at.of(&normals).dot(out) > 0.0;
+        if surface.ray(*p, out, settings.reach).as_ref().is_none_or(|at| !faces(at)) {
+            // Outside of it, or not under it at all: then no steel lies between here and the skin.
+            let Some(at) = surface.ray(*p, -out, bound.heights[i]).filter(faces) else { continue };
+            *p = at.of(places) - out * settings.gap;
+        }
+        hidden[i] |= off_edges(*p, &open, places, settings.margin);
+    }
 }
 
 /// Every point where its place on the skin went; loose ones partly where their neighbours went.

@@ -52,6 +52,12 @@ pub const IMPACT_ENABLED: Def<bool> = def!(bool "audio.impact.enabled" = false)
     .help("Thrown, knocked and dropped things are heard when they hit something (off until the owner passed it)")
     .source(Source::Guess);
 
+/// `audio.event.enabled`: the switch of the sounds of locks, traps, chests and raised skills.
+// spec: superfargoth/docs/specs/event-sounds.md
+pub const EVENT_ENABLED: Def<bool> = def!(bool "audio.event.enabled" = false)
+    .help("A locked door, a lock picked or not, a trap, an opened chest and a raised skill are heard (off until the owner passed it)")
+    .source(Source::Guess);
+
 /// `audio.step.enabled`: the switch of the ground, the landings, the strokes and the loudness of steps.
 // spec: superfargoth/docs/specs/step-sounds.md
 pub const STEP_ENABLED: Def<bool> = def!(bool "audio.step.enabled" = false)
@@ -132,6 +138,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &SCRIPT_SOUND,
     &SCRIPT_OVERTIME_S,
     &SCRIPT_LINE_MAX_S,
+    &EVENT_ENABLED,
     &IMPACT_ENABLED,
     &IMPACT_MIN_SPEED,
     &IMPACT_FULL_SPEED,

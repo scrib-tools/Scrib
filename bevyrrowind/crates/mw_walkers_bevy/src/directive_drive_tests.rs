@@ -354,6 +354,28 @@ fn a_stay_near_gives_an_actor_without_a_walker_one() {
     assert!(farthest > 0.5 && farthest <= radius + 1.0, "farthest {farthest} m (radius {radius})");
 }
 
+/// BG-582: how far a script's walk goes is Morrowind's rule, so the game's file says it; the framework sets no limit of its own.
+#[test]
+fn the_games_file_gives_a_walk_morrowinds_distances() {
+    use sf_tunables_bevy::sf_tunables::presets;
+    let framework = TravelSettings::default();
+    assert!(framework.max_range_m > 1000.0, "{framework:?}");
+    let mut app = app_with(|_| {});
+    let mut db = sf_records::RecordDb::default();
+    db.register_serde::<presets::TunableRecord>(presets::TUNABLE_KIND).expect("the kind");
+    let src = db.add_source("mw", &[]);
+    let read = sf_records::apply_record_file(&mut db, src, &mw_base::GAME.text("records/tunables.ron"), sf_records::RecordFormat::Ron);
+    assert!(read.expect("tunables.ron parses").errors.is_empty());
+    let values = sf_tunables_bevy::presets::mod_values(&db);
+    let mut store = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+    let refused = presets::apply_mod_values(&mut store, values.iter().map(|(n, r, m)| (n.as_str(), r, m.clone())));
+    assert!(!refused.iter().any(|r| r.contains("ai.travel.")), "{refused:?}");
+    app.update();
+    let game = app.world().resource::<TravelSettings>();
+    assert!((f64::from(game.max_range_m) - 7168.0 * UNIT_METERS_F64).abs() < 0.05, "{game:?}");
+    assert!((f64::from(game.end_tolerance_m) - 64.0 * UNIT_METERS_F64).abs() < 0.001, "{game:?}");
+}
+
 /// `AI11f`: a `GoTo` pushed with `source` toward the 8 m point, the travel range lowered to 5 m
 /// after the first frame (the tunable's binding copies its default then). Returns how far the
 /// actor got in 3 s and whether the `GoTo` still serves.

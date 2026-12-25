@@ -66,6 +66,19 @@ pub fn look_away(world: &mut World) {
     }
 }
 
+/// This computer's address on the network it is in, for a player to tell the others; `None` without a network. Nothing is sent.
+#[must_use]
+pub fn own_address() -> Option<Ipv4Addr> {
+    /// An address nobody has (RFC 5737): the system only picks the way there.
+    const AWAY: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 1); // tunables: const (an address)
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((AWAY, 9)).ok()?;
+    match socket.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(own) if !own.is_unspecified() => Some(own),
+        _ => None,
+    }
+}
+
 /// The packets that wait. An error is not the end of them: Windows reports a port nobody listens on that way.
 fn packets(socket: &UdpSocket, mut each: impl FnMut(&[u8], SocketAddr)) {
     let mut room = [0; ASK_BYTES];
