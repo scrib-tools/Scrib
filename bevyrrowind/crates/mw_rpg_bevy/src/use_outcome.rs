@@ -20,6 +20,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use bevy_math::IVec3;
 use mw_game_core::player::HOST_KEY;
+use mw_interaction_bevy::ride::RideWord;
 use mw_player_bevy::Focus;
 use mw_player_bevy::use_gesture::UseGestureAsked;
 use sf_audio_bevy::{AudioBank, AudioCues, PlaySound, SoundAt};
@@ -95,6 +96,7 @@ pub fn add(app: &mut App) {
     let _ = app.add_tunable(&FX_USES).bind_resource(|s: &mut UsesShow, v| s.0 = v);
     app.init_resource::<UseScreens>()
         .add_message::<UseScreenAsked>()
+        .add_message::<RideWord>()
         .add_message::<PlaySound>()
         .add_message::<StatCommand>()
         .add_message::<FxRequest>()
@@ -160,7 +162,10 @@ pub(crate) fn toast((toasts, localizer): &mut Texts<'_>, key: &str) {
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn tell(mut refused: MessageReader<UseRefused>, data: Res<InteractionData>, mut texts: Texts) {
+fn tell(mut refused: MessageReader<UseRefused>, mut mounts: MessageReader<RideWord>, data: Res<InteractionData>, mut texts: Texts) {
+    for word in mounts.read() {
+        toast(&mut texts, word.0);
+    }
     for r in refused.read().filter(|r| r.activation.actor == PLAYER) {
         let own = || REASONS.iter().find(|(reason, _)| TagId::of(reason) == r.reason).map(|(_, key)| *key);
         if let Some(key) = data.reason_text(r.reason).or_else(own) {
