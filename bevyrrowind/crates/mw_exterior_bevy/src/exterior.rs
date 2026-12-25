@@ -39,7 +39,7 @@ use sf_model::steps::MeshCookStep;
 use sf_model_bevy::{BAKED_SOURCE, BakedManifest, baked_source};
 use sf_sky_bevy::GameClock;
 use sf_sky_bevy::sf_sky::SkySettings;
-use sf_sky_bevy::{MoonLight, SkyCamera, SkyPlugin, SkyRenderOptions, SunLight, TemporalHistory};
+use sf_sky_bevy::{MoonLight, SkyCamera, SkyPlugin, SkyRenderOptions, SunLight};
 use sf_weather_bevy::{WindPin, WeatherOverrides, WeatherPlugin, WeatherSite, WeatherSystems};
 use sf_terrain_bevy::sf_terrain::TerrainTiles;
 use sf_terrain_bevy::sf_terrain::bake::BakedTerrain;
@@ -58,11 +58,12 @@ pub use mw_rpg_bevy::chargen_questions::IniQuestions;
 pub use mw_game_core::exterior::{
     CAPTURE_STABLE_FRAMES, CAPTURE_TIMEOUT_SECS, CLOUD_WORLD_SCALE, ExteriorCamera, Quality, Settled, pinned_clouds,
 };
-use sf_world_bevy::big_space::prelude::{CellCoord, FloatingOrigin, Grid};
+use sf_world_bevy::big_space::prelude::{CellCoord, FloatingOrigin};
+use sf_world_host_bevy::sync_origin;
 use sf_world_bevy::{
     ActiveWorldspace, FadeTransition, LoadedModel, ModelMaterials, ModelTemplate, PlacementSpawner, PlacementSpawners, SpawnCx,
     StaticSpawner, Streaming, StreamingAnchor, StreamingConfig, StreamingDebug, StreamingSystems, SubtreeLayers, SubtreeRange, TemplateLod,
-    WorldIndexSource, WorldStreamingPlugin, WorldspaceRegistry, WorldspaceRoot, spawn_template, to_grid,
+    WorldIndexSource, WorldStreamingPlugin, WorldspaceRegistry, spawn_template, to_grid,
 };
 
 /// Settings of an exterior run.
@@ -706,7 +707,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // Groundcover (GC-2b3): after the wind and the scene's GPU instance batches; `--off groundcover`.
     app.add_plugins(crate::groundcover::GroundcoverGamePlugin { store: options.store.clone(), manifest: manifest.clone(), off: perf.off.has(Part::Groundcover), world: options.worldgen.as_ref().and_then(|w| w.cover.clone()) });
     // FLICKER-1 (ST-2): origin shifts rebase motion vectors; `--off shiftrebase` resets history.
-    app.insert_resource(crate::origin_rebase::ShiftRebase(!perf.off.has(Part::ShiftRebase)));
+    app.insert_resource(sf_world_bevy::origin_rebase::ShiftRebase(!perf.off.has(Part::ShiftRebase)));
     // The cascades keep Bevy's 2048² maps: 4096² measured +1.4 ms at 1440p
     // (weather.md A1, 2026-10-12); shadows F3 sharpens them with a 250 m range instead.
     // weather.md "Clouds" and "Fog": on by default; `--off clouds` or `--off fog` drops
@@ -869,7 +870,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         .add_systems(Update, (follow_player.before(StreamingSystems::Drive), light_layers, status).in_set(InWorld))
         .add_systems(
             PostUpdate,
-            sync_origin
+            (sync_origin, follow_origin)
+                .chain()
                 .run_if(in_state(WorldAlive))
                 .in_set(TerrainSystems::Origin)
                 .after(TransformSystems::Propagate)
@@ -1417,90 +1419,27 @@ fn setup(
     ));
 }
 
-/// The floating origin's cell drives the terrain's render origin and the
-/// atmosphere's sea level; the sea scaffold follows the camera. Runs after
-/// `big_space`'s propagation, before the terrain update, the sky's atmosphere
-/// placement and the clouds' drive, so all of them move in the same frame as
-/// the origin (a frame late, the clouds jumped by a cell at every shift). The origin is that of the worldspace
-/// the terrain camera stands in (the exterior's), else the active worldspace's.
-#[allow(clippy::type_complexity, clippy::too_many_arguments)]
-fn sync_origin(
-    roots: Query<(&WorldspaceRoot, &Grid)>,
-    active: Res<ActiveWorldspace>,
+/// The sea scaffold follows the camera, and the clouds the floating origin (as a texture phase: they never move on shifts).
+/// Right after `sync_origin`, so all of it moves in the same frame as the origin (a frame late, the clouds jumped by a cell at
+/// every shift).
+#[allow(clippy::type_complexity)]
+fn follow_origin(
     camera: Query<&GlobalTransform, With<ExteriorCamera>>,
-    terrain_camera: Query<(&GlobalTransform, &ChildOf), (With<TerrainCamera>, Without<SeaPlaneScaffold>)>,
-    mut terrain_origin: ResMut<TerrainOrigin>,
-    (mut sky, mut history, cloud_origin): (
-        ResMut<SkyRenderOptions>,
-        ResMut<TemporalHistory>,
-        Option<ResMut<sf_atmos_bevy::CloudsOrigin>>,
-    ),
+    terrain_camera: Query<&GlobalTransform, (With<TerrainCamera>, Without<SeaPlaneScaffold>)>,
+    origin: Res<TerrainOrigin>,
+    cloud_origin: Option<ResMut<sf_atmos_bevy::CloudsOrigin>>,
     mut sea: Query<&mut GlobalTransform, (With<SeaPlaneScaffold>, Without<ExteriorCamera>)>,
-    counters: Option<Res<DiagCounters>>,
-    (rebase_on, mut rebase, mut last_grid): (
-        Res<crate::origin_rebase::ShiftRebase>,
-        Query<&mut bevy::render::view::OriginRebase>,
-        Local<Option<sf_world::WorldspaceId>>,
-    ),
 ) {
-    // FLICKER-1: no rebase unless this frame shifts (below).
-    for mut r in &mut rebase {
-        r.set_if_neq(bevy::render::view::OriginRebase::default());
-    }
-    let terrain_cam = terrain_camera.iter().next();
-    let by_camera = terrain_cam.and_then(|(_, parent)| roots.get(parent.parent()).ok());
-    let by_active = || active.0.as_ref().and_then(|ws| roots.iter().find(|(r, _)| r.id == *ws));
-    let Some((root, grid)) = by_camera.or_else(by_active) else { return };
-    let same_grid = last_grid.as_ref() == Some(&root.id);
-    if !same_grid {
-        *last_grid = Some(root.id.clone());
-    }
-    let c = grid.local_floating_origin().cell();
-    let origin = WorldPos::new(IVec3::new(c.x, c.y, c.z), Vec3::ZERO);
-    if terrain_origin.0 != origin {
-        // FLICKER-1 (ST-2): the terrain, impostors and GPU-batched statics pair this frame's
-        // positions with last frame's view: the camera's `OriginRebase` moves their previous
-        // positions into last frame's render space, so temporal history (TAA/DLSS) is kept.
-        // A grid change (teleport), the first frame and `--off shiftrebase` start it over
-        // instead (one frame of plain anti-aliasing: the periodic pop of ST-2).
-        let edge = sf_coords::GRID_CELL;
-        match crate::origin_rebase::on_shift(terrain_origin.0.cell, origin.cell, edge, same_grid, *rebase_on) {
-            crate::origin_rebase::ShiftHandling::Rebase(v) => {
-                for mut r in &mut rebase {
-                    r.0 = v;
-                }
-                info!("origin shift {} -> {}: rebase {v} (history kept)", terrain_origin.0.cell, origin.cell);
-            }
-            crate::origin_rebase::ShiftHandling::Reset => {
-                history.reset = true;
-                info!("origin shift {} -> {}: history reset", terrain_origin.0.cell, origin.cell);
-            }
-        }
-        terrain_origin.0 = origin;
-        // big_space re-expresses every resident transform: a hitch suspect.
-        if let Some(c) = &counters {
-            c.add_named("world/origin_shifts", "count", 1.0);
-        }
-    }
-    #[allow(clippy::cast_precision_loss)]
-    let sea_level = -(c.y as f32) * sf_coords::GRID_CELL;
-    // The clouds read the origin as a texture phase (they never move on shifts).
+    let c = origin.0.cell;
     if let Some(mut o) = cloud_origin {
-        let edge = f64::from(sf_coords::GRID_CELL);
-        let abs = DVec3::new(f64::from(c.x) * edge, f64::from(c.y) * edge, f64::from(c.z) * edge);
-        if o.0 != abs {
-            o.0 = abs;
-        }
+        o.set_if_neq(sf_atmos_bevy::CloudsOrigin(c.as_dvec3() * f64::from(sf_coords::GRID_CELL)));
     }
-    if (sky.sea_level - sea_level).abs() > f32::EPSILON {
-        sky.sea_level = sea_level;
-    }
-    let cam = terrain_cam.map(|(g, _)| g).or_else(|| camera.single().ok());
+    let cam = terrain_camera.iter().next().or_else(|| camera.single().ok());
     if let (Some(cam), Ok(mut t)) = (cam, sea.single_mut()) {
         let p = cam.translation();
         // Snapped, so the sea's own shading never swims.
         let snap = |v: f32| (v / 256.0).round() * 256.0;
-        *t = GlobalTransform::from_translation(Vec3::new(snap(p.x), sea_level, snap(p.z)));
+        *t = GlobalTransform::from_translation(Vec3::new(snap(p.x), sf_world_host_bevy::sea_level(c), snap(p.z)));
     }
 }
 

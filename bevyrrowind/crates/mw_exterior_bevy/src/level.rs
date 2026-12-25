@@ -395,6 +395,8 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     scatter::add(app, &setup.level);
     shore::add(app, &setup.level, &setup.worldspace);
     standing::add(app, &setup.level, &setup.worldspace);
+    let look = app.world().get_resource::<sf_water_host_bevy::WaterLook>().copied().unwrap_or_default();
+    sf_water_host_bevy::volumes::add(app, &setup.level, &setup.worldspace, look);
     if setup.level.name == street_life::LEVEL {
         street_life::add(app, &setup.worldspace);
     } else if let Some(weathers) = kit::find(&setup.level.name).ok().flatten().and_then(|k| weather_pick::of_kit(&k)) {

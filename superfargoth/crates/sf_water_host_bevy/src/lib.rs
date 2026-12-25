@@ -35,6 +35,9 @@ pub mod standing;
 #[cfg(test)]
 mod tests;
 pub mod tunables;
+pub mod volumes;
+#[cfg(test)]
+mod volumes_tests;
 
 pub use light::{add_light_transmittance, sky_light_transmittance};
 pub use sea::{Sea, ShoreOptics, add_sea, add_shore, sea_parts};
