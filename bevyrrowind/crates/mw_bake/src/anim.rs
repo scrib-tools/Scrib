@@ -305,7 +305,7 @@ impl GroupInfo {
     /// (`"head"`, `"tail"`: [`mw_anim::loop_part`]) or a section (`"chop"`):
     /// as `mw_graphs::AnimSet::cooked`.
     pub fn rules(&self, part: Option<&str>) -> Option<ClipRules> {
-        let once = |range| ClipRules { range: Some(range), looping: Looping::Once, root_motion: mw_anim::root_motion_rules(&self.name, part), ..ClipRules::default() };
+        let once = |range| ClipRules { range: Some(range), looping: Looping::Once, root_motion: mw_anim::root_motion_rules(&self.name, part), distance: part.and_then(|p| mw_anim::distance_rules(&self.name, p)), ..ClipRules::default() };
         match part {
             None => Some(ClipRules { looping: self.looping, ..ClipRules::default() }),
             Some(p @ ("head" | "tail")) => mw_anim::loop_part(self.loop_range, self.duration, p).map(once),
@@ -342,10 +342,11 @@ impl Step for AnimGroupsStep {
     /// 2: a zero-length loop (`Jump`) is kept as `loop_range` (its hold
     /// point), so `Group@head` / `Group@tail` resolve. 3: attack parts
     /// (`Group@slash.strike`, `.small`, `.antic`, ...). 4: a shot's parts (`Group@shoot.draw`, `.hold`, `.loose`).
+    /// 5: the way in and out of a gait has a distance curve ([`mw_anim::distance_rules`]).
     /// Raise it with [`GRAPH_RULES_VERSION`] whenever `mw_graphs::attack_part` cuts something new or other: a table
     /// kept from before lacks it, and the slots that ask for it are left out without an error.
     fn version(&self) -> u32 {
-        4
+        5
     }
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
         cx.file(subject);
@@ -627,8 +628,8 @@ struct LibraryRef {
 }
 
 /// Base of [`GraphRules::version`] (3: `pose:` references, AN37; 4: a shot's parts resolve, so a graph compiled
-/// without them is stale: a reference that did not resolve leaves no dependency behind).
-const GRAPH_RULES_VERSION: u32 = 4;
+/// without them is stale: a reference that did not resolve leaves no dependency behind; 5: the way in and out of a gait has a distance curve).
+const GRAPH_RULES_VERSION: u32 = 5;
 
 /// The adapter's `AnimRules` and `GraphRules`, built from the group tables
 /// and cooked skeletons of [`bake_animation`]'s first phase. Deterministic
@@ -1305,6 +1306,11 @@ mod tests {
         // A zero-length loop (`Jump`) splits the group at its hold point.
         let jump = GroupInfo { name: "Jump".into(), duration: 0.667, loop_range: Some((0.267, 0.267)), sections: vec![], ..g };
         assert_eq!(jump.rules(Some("head")).unwrap().range, Some((0.0, 0.267)));
+        // Only the way in and out of a gait is played by its distance.
+        assert!(jump.rules(Some("head")).unwrap().distance.is_none());
+        let walk = GroupInfo { name: "WalkForward".into(), ..jump.clone() };
+        let curve = |part| walk.rules(Some(part)).unwrap().distance.unwrap().curve;
+        assert_eq!((curve("head"), curve("tail")), (sf_anim::DistanceCurve::Start, sf_anim::DistanceCurve::Stop));
         assert_eq!(jump.rules(Some("tail")).unwrap().range, Some((0.267, 0.667)));
     }
 
@@ -1329,7 +1335,7 @@ mod tests {
     /// neither is baked again unless both versions rise. This list and the two numbers change together.
     #[test]
     fn a_new_attack_part_raises_both_versions() {
-        let known = (["strike", "small", "medium", "large", "antic", "over", "draw", "hold", "loose"], 4, 4);
+        let known = (["strike", "small", "medium", "large", "antic", "over", "draw", "hold", "loose"], 5, 5);
         assert_eq!((mw_graphs::ATTACK_SUBPARTS, AnimGroupsStep.version(), GRAPH_RULES_VERSION), known, "raise both versions, then update this line");
     }
 

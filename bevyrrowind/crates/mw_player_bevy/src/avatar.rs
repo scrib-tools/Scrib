@@ -61,7 +61,7 @@ use sf_camera_bevy::PlayerCamera;
 use sf_character_bevy::{ArmsReady, CharacterBody, RoleLayers, ViewArms, ViewModelSettings};
 use sf_combat_bevy::{CombatData, Combatant};
 use sf_controller::{CharacterFrame, Gait, GroundProbe, LocomotionIntent, MoverMode};
-use sf_controller_bevy::{ControllerSettings, FeedGait, FeedValues, FootProbes, Mover};
+use sf_controller_bevy::{ControllerSettings, FeedGait, FeedValues, FootProbes, Mover, WayMeter};
 
 use mw_game_core::player::{LocoAb, PlayerAvatar, PlayerBody};
 
@@ -126,6 +126,7 @@ pub struct PlayerFeed {
     measured: Vec3,
     turn: f32,
     gait: FeedGait,
+    way: WayMeter,
     traversal: Option<Traversal>,
     air: AirDebounce,
     /// The last `sneaking` written to the graph (its edges are logged).
@@ -369,6 +370,9 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
             let def = combat.as_deref().and_then(|c| c.movesets.sheets.get(&k.fighter.moveset)).and_then(|s| s.lean);
             (lean, def.map_or(0.0, |d| d.sunk(lean, k.fighter.hurt.top.y + k.fighter.hurt.radius)) * inv.y)
         });
+        let way = feed.way.step(&body.loco, &body.params, (drawn.position, moved), (!braking, v.moving), inv);
+        a.set_float(gp::WAY_GONE, way.gone);
+        a.set_float(gp::WAY_LEFT, way.left);
         let mut moved = moved;
         moved.translation *= inv;
         a.drive.moved = a.drive.moved.then(moved);
