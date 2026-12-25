@@ -8,7 +8,8 @@ spacing_m = 8
 sea_level_m = 0
 geology = "skerry_sound.geology.toml"
 species = "skerry_sound.species.toml"
-start_m = [-600, -500]
+# In sight of Alderstead (scrib-worldgen recipes/worlds/skerry_sound/sites.toml), between its road and the lake.
+start_m = [609, -1808]
 
 [values]
 "cliffs.scarp_amp_m" = 14

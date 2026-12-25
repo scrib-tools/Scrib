@@ -3,7 +3,7 @@
 //! and no learned models. Rocks first, then canopy (calibrated to each class's stems), understorey, ground.
 //!
 //! [`bake`] reads the folder (guide, `geology/`, `climate/`, `scatter_species.toml`, and when present `water.json`,
-//! `sites.json` / `roads.json` clearings, stamps and layers) and writes `scatter/`; the same inputs read it back.
+//! `sites.json` / `roads.json` clearings, `landuse.json` fields, stamps and layers) and writes `scatter/`; the same inputs read it back.
 //! [`WorldScatter::load`] is the reader: poses in the guide frame (x east, y north, z up, m).
 
 use std::collections::BTreeMap;
@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use crate::climate_map::ClimateMap;
 use crate::geology::GeologyGrid;
+use crate::landuse::LandUse;
 use crate::reach::VALID_FILE;
 use crate::scatter::{Candidate, CandidateKey, CandidateRules, CanopyTargets, LayerWinners, M2_PER_HA, Params, RockLayer, WaterMask, budget_cut_load, mix, unit};
 use crate::scatter_calib::{self, Calibration};
@@ -38,14 +39,15 @@ const VERSION: u32 = 1;
 
 /// Files hashed as bytes: they move the ground, the water, the clearings or the rock (absent and empty differ).
 // tunables: const (file names)
-const INPUT_FILES: [&str; 14] = [
+const INPUT_FILES: [&str; 15] = [
     SPECIES_FILE, "stamps.json", "stamps.f32", "layers.json", "layers.u16", "layers.tint", "filter.toml", "water.json",
     VALID_FILE, "sites.json", "roads.json", "geology/geology.json", "geology/unit.u8", "geology/cliff.u8",
+    crate::landuse::FILE,
 ];
 
 /// Files other tools add to a baked world, part of its hash from then on.
 // tunables: const (file names)
-const LATER_FILES: [&str; 6] = ["water.json", "sites.json", VALID_FILE, "roads.json", "stamps.json", "stamps.f32"];
+const LATER_FILES: [&str; 8] = [crate::landuse::FILE, "water.json", crate::buildings::FILE, "sites.json", VALID_FILE, "roads.json", "stamps.json", "stamps.f32"];
 
 /// Edge of the plots the open share counts, m.
 // tunables: const (a report's measuring grid, no product)
@@ -54,6 +56,8 @@ const PLOT_M: f64 = 32.0;
 /// Salts of the scatter seed and the plant poses.
 // tunables: const (hash salts)
 const SEED_SALT: u64 = 0x5ca7_7e12_0000_0004;
+// tunables: const (hash salt)
+const PASTURE_SALT: u64 = 0x7a57_0000_0000_11e5;
 // tunables: const (hash salt)
 const POSE_SALT: u64 = 0x90fe_0000_0000_6b01;
 
@@ -79,6 +83,8 @@ struct Folder {
     clearings: Option<Clearings>,
     /// The stamps that keep plants and rocks out (kept places and pads; a river's banks do not).
     kept: Option<StampIndex>,
+    /// Fields, pastures and gardens.
+    worked: Option<LandUse>,
     file: SpeciesFile,
     /// `[x0, y0, x1, y1]`, m.
     rect: [f64; 4],
@@ -109,7 +115,7 @@ impl Folder {
         let file = SpeciesFile::parse_toml(&std::fs::read_to_string(dir.join(SPECIES_FILE))?)?;
         let (x0, y1) = (g.origin_m[0], g.origin_m[1]);
         let rect = [x0, y1 - (g.h - 1) as f64 * g.spacing_m, x0 + (g.w - 1) as f64 * g.spacing_m, y1];
-        Ok(Self { tiles, geology, fields, water, clearings, kept, file, rect })
+        Ok(Self { tiles, geology, fields, water, clearings, kept, worked: LandUse::read(dir)?, file, rect })
     }
 
     /// Off the map, stamped or cleared.
@@ -118,6 +124,13 @@ impl Folder {
         !(x >= r[0] && x < r[2] && y >= r[1] && y < r[3])
             || self.kept.as_ref().and_then(|s| s.sample(x, y)).is_some_and(|(_, w)| w > 0.0)
             || self.clearings.as_ref().is_some_and(|c| c.contains(x, y))
+            || self.worked.as_ref().and_then(|w| w.cover_at(x, y)).is_some_and(|c| c.clear)
+    }
+
+    /// Whether wild plant `c` is one its land's farmers left standing (a pasture keeps few trees and shrubs).
+    fn left_standing(&self, c: &Candidate, seed: u64) -> bool {
+        let trees = self.worked.as_ref().and_then(|w| w.cover_at(c.pos[0], c.pos[1])).map_or(1.0, |c| c.trees);
+        c.key.layer == Layer::Ground || trees >= 1.0 || crate::scatter::budget_rank(seed ^ PASTURE_SALT, &c.key) < trees
     }
 
     fn inputs(&self, dir: &Path, prm: &Params, exclude: Option<&Exclusion<'_>>) -> Result<String> {
@@ -183,7 +196,8 @@ impl Folder {
         let t1 = Instant::now();
         let targets = cal.targets();
         rules.canopy = &targets;
-        let won = rules.run_tiles(&self.fields, &stand, &excluded, &rules.tiles(self.rect));
+        let mut won = rules.run_tiles(&self.fields, &stand, &excluded, &rules.tiles(self.rect));
+        won.plants.retain(|c| self.left_standing(c, prm.seed));
         Ok((won, cal, [(t1 - t0).as_secs_f64(), t1.elapsed().as_secs_f64()]))
     }
 }
@@ -505,6 +519,24 @@ impl WorldScatter {
     pub fn on_ground_of(mut self, prm: crate::filter::FilterParams) -> Self {
         self.folder.tiles = self.folder.tiles.with_params(prm);
         self
+    }
+
+    /// The shown ground at a guide point, m.
+    #[must_use]
+    pub fn ground_m(&self, x: f64, y: f64) -> f64 {
+        self.folder.height_m(x, y)
+    }
+
+    /// The worked land, when the folder has some.
+    #[must_use]
+    pub fn worked(&self) -> Option<&LandUse> {
+        self.folder.worked.as_ref()
+    }
+
+    /// Water, a place or a road is here: no crop and no wall.
+    #[must_use]
+    pub fn taken(&self, x: f64, y: f64) -> bool {
+        self.folder.water.wet(x, y, self.folder.height_m(x, y)) || self.folder.clearings.as_ref().is_some_and(|c| c.contains(x, y))
     }
 
     /// The water the passes kept clear of.

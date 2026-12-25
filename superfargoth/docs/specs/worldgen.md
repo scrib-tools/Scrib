@@ -354,7 +354,20 @@ one TOML recipe and a seed give a guide v1 folder: `meta.json`, `heights.f32`, `
 - **Trees per ha:** dry classes after Brandt et al. 2020 (abstract, by search), temperate rainforest in 230-540 (Andrews
   Forest, by search); taiga, temperate forest, grassland: this repo's table, no outside source found.
 - **Hashes:** `world.json` names only files the bake owns; strangers in the folder do not count.
-- **Water** (WG-G2, 2026-12-25): `scrib-worldgen` repo `tools/bake-world.sh <name>` runs the whole chain: `world --bare`, `worldgen-water` (Magna Urbis; recipe `recipes/worlds/<name>/water.toml`), `water-beds` ([water_beds](../../crates/sf_worldgen/src/water_beds.rs): 2 m channels and shores as `bed:` stamps, detail off under them; before it 99 % of the river length had no bank), `world-scatter`, `water-check` (no river uphill, through a hill, into nothing, buried or without a bank). A world on dry land may let rivers leave at the map edge.
+- **The whole chain** (2026-12-25; decided by the agents, owner to confirm): `bash tools/bake-world.sh <name>` in
+  `scrib-worldgen` goes from text to the finished folder: `world --bare`, water, places, roads, hamlets and houses, river
+  beds, reach, pads, fields, `world-scatter`, `water-check`. A world = `worlds/<name>.*.toml` here (ground, rock, plants)
+  + `recipes/worlds/<name>/*.toml` there (`water`; with places also `sites`, `roads`, `hamlets`, `landuse`). Each short
+  file names a shared `base` and gives only what differs.
+- **Water** (WG-G2): `worldgen-water` (Magna Urbis). `lake_lip_m` keeps a lake's shore where a later valley cut it,
+  `breach_m` cuts sills of 1-3 m instead of ending the river. `water-beds` (`water_beds.rs`): 2 m channels and shores as
+  `bed:` stamps with the runtime detail off under them (99 % of the river length had no bank without); plants grow on
+  them. `water-check` (`water_check.rs`): none uphill, through a hill, into nothing, buried or without a bank. A river may
+  leave at the map's edge. The start moves to the nearest dry, gentle ground.
+- **Places** (WG-G3; `sites.md` P1b, P1c): one `sites.toml` names the hamlets and says which farms, workplaces and ruins
+  Magna Urbis may add. Houses are stand-ins (`buildings.rs`, looks from the table's `[[kit]]`), solid, class
+  `WORLD_HOUSES`; a game's own models later take the same file. Bridges are not drawn yet (known: `worldgen_roads.rs`).
+- **Fields** (`worldgen-landuse.md` LU1a-d, LU2a, c, d): crops, orchards and walls as stand-ins, plants kept out.
 
 ## Open questions
 

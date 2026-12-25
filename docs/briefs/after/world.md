@@ -1,0 +1,35 @@
+**For the owner:** `bash tools/bake-world.sh skerry_sound` (in `scrib-worldgen`, branch `claude/lane-world`), then `bash bevyrrowind/tools/owner_launch.sh scene world-walk` (in Scrib, branch `claude/after`) opens a made-up fjord coast with rivers, lakes, three hamlets, farms, ruins, tracks and fields. You start beside the hamlet Alderstead. Look for: brooks that lie in the ground and reach the lake or the sound; houses along the streets and standing on the ground; fields and walls round them. Houses, crops and walls are plain shapes.
+
+# World lane, 25 December
+
+Exact steps on the laptop (Git Bash):
+
+```sh
+cd /d/Gamedev/scrib-worldgen && git fetch && git switch claude/lane-world      # clone it beside Scrib if it is not there
+bash tools/bake-world.sh skerry_sound        # finds Scrib beside it, else: SCRIB=/d/Gamedev/Bevyrrowind bash tools/...
+cd /d/Gamedev/Bevyrrowind && git switch claude/after
+bash bevyrrowind/tools/owner_launch.sh scene world-walk
+```
+
+The bake took 100 s on 4 cloud cores, 80 s of it rocks and plants; the first run also builds the tools (some minutes).
+The dry world: `bash tools/bake-world.sh redstep_tableland` (97 s), then `... view "world:target/worldgen/redstep_tableland" --hour 10`:
+rivers and lakes, no places yet.
+
+## What is there (all proven headless, nothing seen by anyone in the game)
+
+- **Rivers and lakes.** `water-check` at the end of each bake: no river uphill, none through a hill, every one ends in sea,
+  lake, river or at the map's edge, none buried; about 1 % of the length lacks a bank. Same files on a second run.
+- **Places and roads.** `scrib-worldgen/recipes/worlds/skerry_sound/sites.toml` says which and where; one more hamlet is
+  five lines there. 31 km of tracks reach all of them.
+- **Houses**, solid, off the water, with foundations on slopes. **Fields**, pastures, gardens, orchards with crops in rows.
+- Code: Scrib `sf_worldgen` (`water_beds`, `water_check`, `buildings`, `landuse`), `mw_worldgen/src/world_scatter.rs`,
+  `world_walk.rs`; tools: `crates/{water,sites,roads,houses,landuse,recipe}`. Why and what differs from the plans: the "As built"
+  parts of `superfargoth/docs/specs/worldgen.md`, `sites.md`, `worldgen-landuse.md`.
+
+## Known, not done
+
+- Bridges are gaps in the track (the game draws no decks yet). Fields have no ground of their own, only crops.
+- Frame cost not measured: 113,000 crop plants, 2,500 wall pieces, 200 houses, 7 MB more ground data. Crops hide with the
+  panel's ground plant switch; houses and walls have no switch.
+- Farmyards on slopes are not levelled (14 of 15 pads refused: more than 3 m to cut).
+- Continuous integration never ran on this branch. Clippy and the named tests of the touched crates ran here.
