@@ -36,7 +36,7 @@
     (id: "reading", rows: ["ui.size.text", "ui.size.interface", "ui.motion.reduce"]),
     (id: "hud", rows: ["ui.hud.layout", "ui.hud.arrange", "sf.combat_hud_enemy_bars", "sf.combat_hud_poise"]),
     (id: "edges", rows: ["camera.edges.hurt", "camera.edges.hidden", "camera.edges.sprint"]),
-    (id: "menu", rows: ["ui.theme.active", "ui.inventory.cell_px", "ui.main_menu.look", "ui.backdrop.mode", "sf.intro_videos"]),
+    (id: "menu", rows: ["ui.theme.active", "ui.dialogue.layout", "ui.inventory.cell_px", "ui.main_menu.look", "ui.backdrop.mode", "sf.intro_videos"]),
   ])),
   // Developers' switches: a new `Scope::Player` feature switch stands here until a page above names it. Kept values still count.
   // To see them: hidden: false.

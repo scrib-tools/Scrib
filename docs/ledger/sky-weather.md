@@ -2,6 +2,8 @@
 
 Format: `date | tried | result | verdict | commit or doc`. Newest first. Owner checks are SK-/WE-/FG-/RO-/NS- ids in `bevyrrowind/docs/visual-checks.md`.
 
+2026-12-25 | Sun glare: compared with OpenMW, Unity, DarkPlaces and the eye's falloff as Blender has it; the disk measured at 32 places, was 7 | drawn on lavapipe: an edge over the disk takes the light away in even steps; our wide part is 7 times the eye's at 6 degrees | in, off; the owner chooses the look | `superfargoth/docs/specs/sun-glare.md` |
+2026-12-25 | Sun glare over silhouettes (Renzora candidate 2): the disk measured in the picture and by depth, light added by blending, no copy of the picture | headless and drawn on lavapipe; no look, no ms | off (`sky.sun_glare.enabled`), GLARE-1 awaits the owner | sky-lighting.md "Glare over silhouettes"
 2026-12-25 | Number, size and speed of the drifting patches as live factors over their records; a patch parked over a place by a script | headless: double amount = twice as many a day, a place's parked storm comes and goes without a step; a slider draws other patches, those under way do not stay | in, off with `weather.moving` | patches.md "As built"
 2026-12-25 | A test level for weather that travels: climates drawn as letters under a level, a button that jumps to the next patch over the camera (`next_over`) | headless: rain, storm and fog each come over the start camera of `level-weather-lab`, fog there equals the map's; no picture, no ms | open, WE-27 awaits the owner | patches.md "As built"
 2026-12-24 | Ground under rain that drifts: wetness per 32 m cell in a hash map; then on nodes of 128 m, blended | headless, 8 km of land, 40 % rain: 21.7 ms a step and 9.1 s for three days per cell; 1.3 ms and 0.42 s on nodes (cloud machine) | nodes; laptop owed | `sf_surface/src/rained.rs`
@@ -157,3 +159,5 @@ Format: `date | tried | result | verdict | commit or doc`. Newest first. Owner c
   drifts 3 % a frame it stays 37 dB from the steady one. No look, no milliseconds, no real graphics card.
 - 2026-12-25, FSR on a Bevy camera (`sf_upscale_bevy`, upscaler.md U3) on llvmpipe, 213x120 to 320x180, a fine pattern against the scene drawn four times as large: still
   21.7 to 24.0 dB over 6 runs, full resolution without anti-aliasing 19.2; camera moving 21.3 to 21.5. Jitter sign turned: 19.2; motion sign turned: moving 14.1. No ms: needs a graphics card.
+- 2026-12-25, weather that follows the land (`sf_weather/src/ground.rs`), headless, made-up island with a 300 m ridge, 300 days: rain before the ridge 0.36, behind it 0.21
+  (flat land 0.29 on both sides); the island as a whole 0.223 against 0.226 flat. Table: 16 ms for 64 x 64 squares, 189 ms for 256 x 256 (test build). No look, no frame cost.

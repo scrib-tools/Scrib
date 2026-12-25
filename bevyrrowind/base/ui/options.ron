@@ -9,7 +9,7 @@
   // The themes are the `ui.theme` records of the game and its mods (`records/ui_themes.ron`); the default as in `records/tunables.ron`.
   define(kind: "ui.setting", id: "ui.theme.active", value: (
     label: "set-theme", description: "set-theme-desc", page: "interface", group: "menu",
-    kind: Choice(default: "quiet", options_from: "ui.themes"),
+    kind: Choice(default: "golden", options_from: "ui.themes"),
   )),
   define(kind: "ui.setting", id: "ui.size.text", value: (
     label: "set-text-size", description: "set-text-size-desc", page: "interface", group: "text",
@@ -32,6 +32,11 @@
   define(kind: "ui.setting", id: "ui.hud.layout", value: (
     label: "set-hud-layout", description: "set-hud-layout-desc", page: "interface", group: "hud",
     kind: Choice(default: "default", options: ["default"], options_from: "hud.layouts"),
+  )),
+  // The layouts are the `ui.talk_layout` records of the engine and the mods.
+  define(kind: "ui.setting", id: "ui.dialogue.layout", value: (
+    label: "set-talk-layout", description: "set-talk-layout-desc", page: "interface", group: "menu",
+    kind: Choice(default: "column", options_from: "talk.layouts"),
   )),
   define(kind: "ui.setting", id: "ui.motion.reduce", value: (
     label: "set-reduce-motion", description: "set-reduce-motion-desc", page: "interface", group: "inventory",

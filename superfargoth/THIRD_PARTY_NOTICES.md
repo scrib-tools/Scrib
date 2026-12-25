@@ -736,3 +736,16 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+## GNM (Google) face points
+
+`superfargoth/base/framework/records/human.ron` holds 24 of the 68 face points (vertex numbers and weights) of
+[google/GNM](https://github.com/google/GNM), `gnm/shape/data/landmarks/head_sparse_68.txt`, commit
+`69a73d4e70c0daacdb2af9e71cc8e52260868781`, rewritten as records. Copyright Google LLC, Apache License 2.0
+(<https://www.apache.org/licenses/LICENSE-2.0>). The model itself is not in this repository.
+
+## Renzora engine (sun glare)
+
+- Source: https://github.com/renzora/engine, commit `b16ad202f`, `crates/renzora_atmosphere/src/glare.{rs,wesl}`.
+- Licence: MIT OR Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0); Copyright (c) 2025 Nixi Studios.
+- Adapted into: `crates/sf_sky_bevy/src/sun_glare.rs`, `src/shaders/sun_glare.wesl`, with the changes the head of the shader lists.

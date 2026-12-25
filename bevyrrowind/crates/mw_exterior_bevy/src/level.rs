@@ -53,6 +53,7 @@ pub mod day;
 pub mod cloth;
 pub mod effects;
 pub mod heat;
+pub mod wildlife;
 pub mod movers;
 pub mod nav;
 mod pack;
@@ -60,6 +61,8 @@ pub mod rock_lab;
 pub mod kit;
 mod link_names;
 pub mod screen_edges_lab;
+#[cfg(test)]
+mod sun_glare_tests;
 pub mod shadow_lab;
 pub mod talk_lab;
 pub mod grip_lab;
@@ -153,6 +156,8 @@ mod archery_tests;
 mod sparring_heights_tests;
 #[cfg(test)]
 mod spell_words_tests;
+#[cfg(test)]
+mod world_reacts_tests;
 #[cfg(test)]
 mod open_sea_tests;
 
@@ -379,6 +384,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     sparring_drinks::add(app, &setup.level);
     effects::add(app, &setup.level, &setup.worldspace);
     heat::add(app, &setup.level, &setup.worldspace);
+    wildlife::add(app, &setup.level, &setup.worldspace);
     burning::add(app, &setup.level, &setup.worldspace);
     cloth::add(app, &setup.level, &setup.worldspace);
     movers::add(app, &setup.level, &setup.worldspace);
@@ -453,8 +459,11 @@ fn forget_aims(mut aims: ResMut<FocusBodies>) {
     aims.clear();
 }
 
-/// What only this game reads of an object, on its entity: the lamp shadows', the surface weather's and the held boxes'.
+/// What only this game reads of an object, on its entity: what it is to the reactions, the lamp shadows', the surface weather's and the held boxes'.
 fn mark(spawned: &mut EntityCommands, object: &sf_level::Object, kind: PlacedAs) {
+    if let Some(reacts) = crate::reacts::of(object, kind) {
+        spawned.insert(reacts);
+    }
     if kind == PlacedAs::Prop {
         return;
     }

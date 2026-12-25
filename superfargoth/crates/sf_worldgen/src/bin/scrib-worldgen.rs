@@ -164,7 +164,27 @@ enum Cmd {
         /// Overrides one value by full name (`world.young=0.6`). Repeatable.
         #[arg(long = "set", value_name = "NAME=V")]
         sets: Vec<String>,
+        /// No rocks and plants: `world-scatter` places them once water and roads are in.
+        #[arg(long)]
+        bare: bool,
     },
+    /// River beds and lake shores in the shown ground, from `water.json` (`sf_worldgen::water_beds`); before `site-pads`.
+    WaterBeds {
+        dir: PathBuf,
+        /// Overrides one value by full name (`bed.bank_m=4`). Repeatable.
+        #[arg(long = "set", value_name = "NAME=V")]
+        sets: Vec<String>,
+    },
+    /// Whether the water of a world folder holds together (`sf_worldgen::water_check`); fails on a fault.
+    WaterCheck {
+        dir: PathBuf,
+        /// The folder the water tool read: finds rivers through hills.
+        #[arg(long)]
+        before: Option<PathBuf>,
+    },
+    /// What the ground of a world folder is made of (`sf_worldgen::world::materials`), from its `materials.toml`; after
+    /// water, roads, houses and fields, before `world-scatter`.
+    WorldGround { dir: PathBuf },
     /// Rocks and plants of a finished world folder again (`sf_worldgen::world::scatter`), after water or roads came in.
     WorldScatter { dir: PathBuf },
     /// Climate product (`sf_worldgen::climate_map`, WG-E1): temperature, precipitation, moisture and climate class
@@ -653,24 +673,16 @@ fn stamp_volcano(req: StampRequest) -> ExitCode {
     }
 }
 
-// One arm per subcommand; the dispatch reads best in one place.
-#[allow(clippy::too_many_lines)]
 /// `scrib-worldgen world`.
-fn world(recipe: PathBuf, seed: Option<u64>, out: Option<PathBuf>, threads: Option<usize>, sets: &[String]) -> sf_worldgen::Result<()> {
+fn world(recipe: PathBuf, seed: Option<u64>, out: Option<PathBuf>, threads: Option<usize>, sets: &[String], bare: bool) -> sf_worldgen::Result<()> {
     let bad = |e: String| sf_worldgen::Error::Invalid(e);
     if let Some(n) = threads {
         rayon::ThreadPoolBuilder::new().num_threads(n).build_global().map_err(|e| bad(e.to_string()))?;
     }
-    let sets = sets
-        .iter()
-        .map(|s| {
-            let (k, v) = s.split_once('=').ok_or_else(|| bad(format!("--set {s}: NAME=V expected")))?;
-            Ok((k.trim().to_owned(), v.trim().parse().map_err(|_| bad(format!("--set {s}: not a number")))?))
-        })
-        .collect::<sf_worldgen::Result<Vec<(String, f64)>>>()?;
+    let sets = parse_sets(sets)?;
     let stem = recipe.file_stem().map(PathBuf::from).unwrap_or_default();
     let out = out.unwrap_or_else(|| PathBuf::from("target/worldgen").join(stem));
-    let rep = sf_worldgen::world::run_world(&sf_worldgen::world::WorldRequest { recipe, seed, out: out.clone(), sets })?;
+    let rep = sf_worldgen::world::run_world(&sf_worldgen::world::WorldRequest { recipe, seed, out: out.clone(), sets, bare })?;
     println!("{} seed {} -> {} hash {}", rep.name, rep.seed, out.display(), &rep.hash[..12]);
     for (name, s) in &rep.times_s {
         println!("  {name:<8} {s:.2} s");
@@ -695,11 +707,46 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Cmd::WorldGround { dir } => match sf_worldgen::world::materials::rebake(&dir) {
+            Ok(Some(r)) => {
+                println!("world-ground: {} x {} cells", r.dims[0], r.dims[1]);
+                r.shares.iter().for_each(|(name, share)| println!("  {:5.1} % {name}", share * 100.0));
+                ExitCode::SUCCESS
+            }
+            Ok(None) => {
+                println!("world-ground: no {} in {}; the ground keeps one look", sf_worldgen::world::materials::FILE, dir.display());
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("scrib-worldgen: {e}");
+                ExitCode::FAILURE
+            }
+        },
         Cmd::WorldScatter { dir } => match sf_worldgen::world::scatter::rebake(&dir, None) {
             Ok(b) => {
                 println!("{} {:?}", if b.reused { "read" } else { "placed" }, b.times_s);
                 print!("{}", sf_worldgen::world::scatter::summary(&b.stats));
                 ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("scrib-worldgen: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        Cmd::WaterBeds { dir, sets } => match parse_sets(&sets).and_then(|s| sf_worldgen::water_beds::run(&dir, &s)) {
+            Ok(r) => {
+                println!("water-beds: {} tiles, {} samples, cut at most {:.2} m, filled at most {:.2} m", r.tiles, r.samples, r.cut_max_m, r.fill_max_m);
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("scrib-worldgen: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        Cmd::WaterCheck { dir, before } => match sf_worldgen::water_check::check(&dir, before.as_deref(), &sf_worldgen::water_check::Limits::default()) {
+            Ok(r) => {
+                println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
+                if r.faults.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
             }
             Err(e) => {
                 eprintln!("scrib-worldgen: {e}");
@@ -718,7 +765,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Cmd::World { recipe, seed, out, threads, sets } => match world(recipe, seed, out, threads, &sets) {
+        Cmd::World { recipe, seed, out, threads, sets, bare } => match world(recipe, seed, out, threads, &sets, bare) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("scrib-worldgen: {e}");

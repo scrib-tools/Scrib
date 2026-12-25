@@ -268,7 +268,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`mw_interaction_bevy/src/door.rs:314`, owner `door`).
   At rest nothing starts (`DoorsRun`): `Doors` lists the doors that move or wait to close, and `follow_pivots` looks only at
   doors with a cause (a step, a rest, a new body, pivot or listing, an index change) until the body stands at the leaf.
-- **Rest screen** (built 2026-12-20): `RestRequested` (a bed) or the pause menu's Rest / Wait entry (no key) opens `mw_rpg_bevy/src/rest.rs`'s screen; rules and tunables in `superfargoth/docs/specs/rest.md`. The place's
+- **Rest screen** (built 2026-12-20): `RestRequested` (a bed) or the pause menu's Rest or wait entry (no key) opens `mw_rpg_bevy/src/rest.rs`'s screen; rules and tunables in `superfargoth/docs/specs/rest.md`. The place's
   rule `RestPlace` follows the player's cell (`mw_rpg_bevy/src/place.rs`): a `RESTING_IS_ILLEGAL` cell offers Wait only, a bed still sleeps.
 - **Rest hook.** An approved `VERB_SLEEP` (`sf_interaction/src/rest.rs:10`) use writes one `RestRequested`
   (`sf_interaction_bevy/src/rest.rs:28`, `rest_default` `rest.rs:45`). The game only logs it

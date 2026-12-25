@@ -3,7 +3,7 @@
 //! and no learned models. Rocks first, then canopy (calibrated to each class's stems), understorey, ground.
 //!
 //! [`bake`] reads the folder (guide, `geology/`, `climate/`, `scatter_species.toml`, and when present `water.json`,
-//! `sites.json` / `roads.json` clearings, stamps and layers) and writes `scatter/`; the same inputs read it back.
+//! `sites.json` / `roads.json` clearings, `landuse.json` fields, stamps and layers) and writes `scatter/`; the same inputs read it back.
 //! [`WorldScatter::load`] is the reader: poses in the guide frame (x east, y north, z up, m).
 
 use std::collections::BTreeMap;
@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use crate::climate_map::ClimateMap;
 use crate::geology::GeologyGrid;
+use crate::landuse::LandUse;
 use crate::reach::VALID_FILE;
 use crate::scatter::{Candidate, CandidateKey, CandidateRules, CanopyTargets, LayerWinners, M2_PER_HA, Params, RockLayer, WaterMask, budget_cut_load, mix, unit};
 use crate::scatter_calib::{self, Calibration};
@@ -22,6 +23,7 @@ use crate::scatter_species::{Layer, RockContext, RockEntry, SpeciesFile};
 use crate::scatter_stand::StandRules;
 use crate::sites::clearings::{ClearingValues, Clearings};
 use crate::sites::SitesFile;
+use crate::stamps::{StampIndex, StampSet};
 use crate::tiles::GuideTiles;
 use crate::water::GuideWater;
 use super::models::{Models, PlantModel};
@@ -37,10 +39,15 @@ const VERSION: u32 = 1;
 
 /// Files hashed as bytes: they move the ground, the water, the clearings or the rock (absent and empty differ).
 // tunables: const (file names)
-const INPUT_FILES: [&str; 14] = [
+const INPUT_FILES: [&str; 15] = [
     SPECIES_FILE, "stamps.json", "stamps.f32", "layers.json", "layers.u16", "layers.tint", "filter.toml", "water.json",
     VALID_FILE, "sites.json", "roads.json", "geology/geology.json", "geology/unit.u8", "geology/cliff.u8",
+    crate::landuse::FILE,
 ];
+
+/// Files other tools add to a baked world, part of its hash from then on.
+// tunables: const (file names)
+const LATER_FILES: [&str; 10] = ["layers.json", "layers.u16", crate::landuse::FILE, "water.json", crate::buildings::FILE, "sites.json", VALID_FILE, "roads.json", "stamps.json", "stamps.f32"];
 
 /// Edge of the plots the open share counts, m.
 // tunables: const (a report's measuring grid, no product)
@@ -49,6 +56,8 @@ const PLOT_M: f64 = 32.0;
 /// Salts of the scatter seed and the plant poses.
 // tunables: const (hash salts)
 const SEED_SALT: u64 = 0x5ca7_7e12_0000_0004;
+// tunables: const (hash salt)
+const PASTURE_SALT: u64 = 0x7a57_0000_0000_11e5;
 // tunables: const (hash salt)
 const POSE_SALT: u64 = 0x90fe_0000_0000_6b01;
 
@@ -72,6 +81,10 @@ struct Folder {
     fields: GridFields,
     water: WaterMask,
     clearings: Option<Clearings>,
+    /// The stamps that keep plants and rocks out (kept places and pads; a river's banks do not).
+    kept: Option<StampIndex>,
+    /// Fields, pastures and gardens.
+    worked: Option<LandUse>,
     file: SpeciesFile,
     /// `[x0, y0, x1, y1]`, m.
     rect: [f64; 4],
@@ -97,18 +110,27 @@ impl Folder {
         };
         let roads = crate::roads::RoadNetwork::read(dir)?;
         let clearings = Some(Clearings::new(&sites, roads.as_ref(), &ClearingValues::default())).filter(|c| !c.is_empty());
+        let kept: Vec<_> = tiles.stamps().map_or(&[][..], |s| &s.set().stamps).iter().filter(|s| !crate::water_beds::is_bed(s)).cloned().collect();
+        let kept = (!kept.is_empty()).then(|| StampIndex::new(StampSet { stamps: kept }));
         let file = SpeciesFile::parse_toml(&std::fs::read_to_string(dir.join(SPECIES_FILE))?)?;
         let (x0, y1) = (g.origin_m[0], g.origin_m[1]);
         let rect = [x0, y1 - (g.h - 1) as f64 * g.spacing_m, x0 + (g.w - 1) as f64 * g.spacing_m, y1];
-        Ok(Self { tiles, geology, fields, water, clearings, file, rect })
+        Ok(Self { tiles, geology, fields, water, clearings, kept, worked: LandUse::read(dir)?, file, rect })
     }
 
     /// Off the map, stamped or cleared.
     fn excluded(&self, x: f64, y: f64) -> bool {
         let r = self.rect;
         !(x >= r[0] && x < r[2] && y >= r[1] && y < r[3])
-            || self.tiles.stamps().and_then(|s| s.sample(x, y)).is_some_and(|(_, w)| w > 0.0)
+            || self.kept.as_ref().and_then(|s| s.sample(x, y)).is_some_and(|(_, w)| w > 0.0)
             || self.clearings.as_ref().is_some_and(|c| c.contains(x, y))
+            || self.worked.as_ref().and_then(|w| w.cover_at(x, y)).is_some_and(|c| c.clear)
+    }
+
+    /// Whether wild plant `c` is one its land's farmers left standing (a pasture keeps few trees and shrubs).
+    fn left_standing(&self, c: &Candidate, seed: u64) -> bool {
+        let trees = self.worked.as_ref().and_then(|w| w.cover_at(c.pos[0], c.pos[1])).map_or(1.0, |c| c.trees);
+        c.key.layer == Layer::Ground || trees >= 1.0 || crate::scatter::budget_rank(seed ^ PASTURE_SALT, &c.key) < trees
     }
 
     fn inputs(&self, dir: &Path, prm: &Params, exclude: Option<&Exclusion<'_>>) -> Result<String> {
@@ -174,7 +196,8 @@ impl Folder {
         let t1 = Instant::now();
         let targets = cal.targets();
         rules.canopy = &targets;
-        let won = rules.run_tiles(&self.fields, &stand, &excluded, &rules.tiles(self.rect));
+        let mut won = rules.run_tiles(&self.fields, &stand, &excluded, &rules.tiles(self.rect));
+        won.plants.retain(|c| self.left_standing(c, prm.seed));
         Ok((won, cal, [(t1 - t0).as_secs_f64(), t1.elapsed().as_secs_f64()]))
     }
 }
@@ -498,6 +521,24 @@ impl WorldScatter {
         self
     }
 
+    /// The shown ground at a guide point, m.
+    #[must_use]
+    pub fn ground_m(&self, x: f64, y: f64) -> f64 {
+        self.folder.height_m(x, y)
+    }
+
+    /// The worked land, when the folder has some.
+    #[must_use]
+    pub fn worked(&self) -> Option<&LandUse> {
+        self.folder.worked.as_ref()
+    }
+
+    /// Water, a place or a road is here: no crop and no wall.
+    #[must_use]
+    pub fn taken(&self, x: f64, y: f64) -> bool {
+        self.folder.water.wet(x, y, self.folder.height_m(x, y)) || self.folder.clearings.as_ref().is_some_and(|c| c.contains(x, y))
+    }
+
     /// The water the passes kept clear of.
     #[must_use]
     pub fn water(&self) -> &WaterMask {
@@ -618,12 +659,37 @@ pub fn rebake(dir: &Path, exclude: Option<&Exclusion<'_>>) -> Result<Baked> {
     let mut names: Vec<String> = w["files"].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
     names.extend(super::product_files(dir, scatter_product::DIR, scatter_calib::FILE)?);
     names.push(SPECIES_FILE.into());
+    // What other tools brought in since the bake: water, places, roads, pads.
+    names.extend(LATER_FILES.iter().filter(|n| dir.join(n).exists()).map(|n| (*n).to_owned()));
     let (files, hash) = super::hash_files(dir, names)?;
     w["files"] = serde_json::to_value(files)?;
     w["hash"] = hash.into();
     w["stats"]["scatter"] = serde_json::to_value(&baked.stats)?;
+    if let Some(s) = dry_start(dir, &w)? {
+        w["start_m"] = serde_json::to_value(s)?;
+    }
     std::fs::write(path, serde_json::to_string_pretty(&w)?)?;
     Ok(baked)
+}
+
+/// The start of a world whose water or roads came in after it was chosen: the nearest dry, gentle, open sample of the
+/// guide to the old one; `None` without a start.
+fn dry_start(dir: &Path, w: &serde_json::Value) -> Result<Option<[f64; 3]>> {
+    let Some([x, y, _]) = serde_json::from_value::<Option<[f64; 3]>>(w["start_m"].clone())? else { return Ok(None) };
+    let f = Folder::open(dir, &Params::default())?;
+    let g = f.tiles.guide();
+    let r = super::recipe::WorldRecipe::parse_toml(&std::fs::read_to_string(dir.join("recipe.toml"))?)?;
+    let sets: Vec<(String, f64)> = serde_json::from_value(w["set"].clone()).unwrap_or_default();
+    let max = super::WorldValues::from_declared(&r.declared("world", super::declared_defaults(), &sets)?).start_slope_deg;
+    let at = |i: usize| [g.origin_m[0] + (i % g.w) as f64 * g.spacing_m, g.origin_m[1] - (i / g.w) as f64 * g.spacing_m];
+    let far = |i: usize| (at(i)[0] - x).hypot(at(i)[1] - y);
+    let good = |i: usize| {
+        let ([x, y], z) = (at(i), f64::from(g.heights[i]));
+        !f.water.wet(x, y, z) && f.fields.sample(x, y).slope_deg <= max && f.water.distance_within_m(x, y, g.spacing_m).is_none()
+    };
+    let mut near: Vec<usize> = (0..g.heights.len()).collect();
+    near.sort_by(|&a, &b| far(a).total_cmp(&far(b)).then(a.cmp(&b)));
+    Ok(near.into_iter().find(|&i| good(i)).map(|i| [at(i)[0], at(i)[1], f64::from(g.heights[i])]))
 }
 
 /// The counts as text.

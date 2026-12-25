@@ -13,6 +13,7 @@
 //! `world.json` does not hash.
 
 pub mod cover;
+pub mod materials;
 pub mod ground;
 pub mod recipe;
 pub mod models;
@@ -117,6 +118,8 @@ pub struct WorldRequest {
     pub seed: Option<u64>,
     pub out: PathBuf,
     pub sets: Vec<(String, f64)>,
+    /// No rocks and plants yet: water or roads come in first ([`scatter::rebake`] places them).
+    pub bare: bool,
 }
 
 /// What a bake did (printed; `world.json` keeps the parts that do not depend on the machine).
@@ -190,6 +193,8 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
     let species = r.species.as_ref().map(|name| species_text(&req.recipe.with_file_name(name), &r, &req.sets)).transpose()?;
     let cover = r.cover.as_ref().map(|name| std::fs::read_to_string(req.recipe.with_file_name(name))).transpose()?;
     let cover = cover.map(|text| cover::CoverFile::parse_toml(&text).map(|_| text)).transpose()?;
+    let materials = r.materials.as_ref().map(|name| std::fs::read_to_string(req.recipe.with_file_name(name))).transpose()?;
+    let materials = materials.map(|text| materials::MaterialsFile::parse_toml(&text).map(|_| text)).transpose()?;
     if species.is_none() && r.values.keys().chain(req.sets.iter().map(|(k, _)| k)).any(|k| k.starts_with("scatter.")) {
         return Err(Error::Invalid("world recipe: a scatter value without a species file".into()));
     }
@@ -343,13 +348,28 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
     names.extend(product_files(out, "geology", "geology.json")?);
     names.extend(product_files(out, "climate", "climate.json")?);
     lap("write");
+    match &materials {
+        Some(text) => {
+            std::fs::write(out.join(materials::FILE), text)?;
+            names.push(materials::FILE.into());
+            // Before the scatter: its inputs hash names the layers. A bare world gets them with its water and fields.
+            if !req.bare {
+                materials::bake(out, seed)?;
+                names.extend(["layers.json", "layers.u16"].map(String::from));
+                lap("materials");
+            }
+        }
+        None => materials::clear(out)?,
+    }
     if let Some(text) = &species {
         std::fs::write(out.join(scatter::SPECIES_FILE), text)?;
-        let baked = scatter::bake(out, seed, None)?;
         names.push(scatter::SPECIES_FILE.into());
-        names.extend(product_files(out, crate::scatter_product::DIR, crate::scatter_calib::FILE)?);
-        stats.scatter = Some(baked.stats);
-        lap(if baked.reused { "scatter (read)" } else { "scatter" });
+        if !req.bare {
+            let baked = scatter::bake(out, seed, None)?;
+            names.extend(product_files(out, crate::scatter_product::DIR, crate::scatter_calib::FILE)?);
+            stats.scatter = Some(baked.stats);
+            lap(if baked.reused { "scatter (read)" } else { "scatter" });
+        }
     }
     match &cover {
         Some(text) => {

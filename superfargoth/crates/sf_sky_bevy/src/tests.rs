@@ -1077,3 +1077,29 @@ fn an_unfiltered_map_is_finished_off_camera_and_dropped_without_sky_light() {
     assert!(app.world().get::<SkyEnvironmentStash>(camera).is_none(), "dropped: no sky light");
     assert!(app.world().get::<EnvironmentMapLight>(camera).is_none());
 }
+
+/// BG-577: by day the camera's flat ambient is the cloud deck's alone (none in clear air); what else lights surfaces is the sky, and it is told
+/// to who is lit on the CPU. Gone with the last sky camera, so that a room's own lights are not taken for a night outside.
+#[test]
+fn the_sky_tells_its_light_by_day_and_only_under_the_sky() {
+    let mut app = app(12.0);
+    let camera = app.world_mut().spawn(SkyCamera::default()).id();
+    let told = |app: &App| app.world().resource::<SkyIrradiance>().0;
+    app.update();
+    app.update();
+    let clear = told(&app).expect("a sky");
+    app.world_mut().resource_mut::<WeatherState>().0.cloud_cover = 1.0;
+    app.update();
+    let grey = told(&app).expect("a sky");
+    let sky = app.world().resource::<CurrentSky>().0;
+    let deck = app.world().resource::<DeckShare>().0;
+    assert!(deck > 0.9 && (deck * sky.flat_ambient() - sky.cloud_ambient).abs() < 1.0, "by day the flat light is the deck's: {deck}");
+    eprintln!("noon: clear {clear} lx, overcast {grey} lx, flat {} nits, the old guess {} lx", sky.flat_ambient(), 0.25 * sky.sun.ground_illuminance() * sky.sun.elevation.sin());
+    assert!(clear.z > clear.x && clear.min_element() > 0.0, "a clear sky is blue: {clear}");
+    assert!(grey.min_element() > 0.0, "{grey}");
+    assert!((sf_sky::luminance(grey) - sky.sun.sky_fill - sky.moon.sky_fill).abs() < 1e-3 * sky.sun.sky_fill, "the same light as the lamps' shadows are weighed by");
+
+    app.world_mut().entity_mut(camera).remove::<SkyCamera>();
+    app.update();
+    assert_eq!(told(&app), None);
+}

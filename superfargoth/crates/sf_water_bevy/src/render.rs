@@ -29,7 +29,7 @@ use bevy_render::render_resource::binding_types::{
 };
 use bevy_render::render_resource::{
     BlendComponent, BlendFactor, BlendOperation, BlendState, WgpuFeatures,
-    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, Buffer, BufferDescriptor, BufferInitDescriptor, BufferUsages, CachedComputePipelineId, CompareFunction, ComputePipeline, DepthBiasState, DepthStencilState, IndexFormat, PrimitiveState, PrimitiveTopology, RenderPipeline, StencilState,
+    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, Buffer, BufferDescriptor, BufferInitDescriptor, BufferUsages, CachedComputePipelineId, CompareFunction, ComputePipeline, DepthBiasState, DepthStencilState, IndexFormat, PrimitiveState, PrimitiveTopology, RenderPipeline, StencilState, Origin3d, TexelCopyTextureInfo, TextureAspect,
     CachedRenderPipelineId, ColorTargetState, ColorWrites, ComputePassDescriptor, ComputePipelineDescriptor, Extent3d, FragmentState, LoadOp,
     MultisampleState, Operations, PipelineCache, RenderPassColorAttachment, RenderPassDepthStencilAttachment, RenderPassDescriptor, RenderPipelineDescriptor, SamplerBindingType,
     ShaderStages, ShaderType, StorageTextureAccess, StoreOp, TextureFormat, TextureSampleType, TextureViewDescriptor, TextureViewDimension, UniformBuffer,
@@ -136,8 +136,9 @@ pub(crate) struct WaterRender {
     pub fft: FftUniform,
     /// The whitecaps' step (`None`: off, or no FFT this frame).
     pub whitecaps: Option<crate::whitecaps::FoldUniform>,
-    /// Mip levels of the wave images, and the cascades (array layers) written.
+    /// Mip levels of the slopes, those of the displacement (1: `water.sea_far_waves` is off), and the cascades (array layers) written.
     pub mips: u32,
+    pub displacement_levels: u32,
     pub layers: u32,
     pub params: WaterParams,
     /// SSPR plane and scale (`None`: off, or no body below the camera).
@@ -725,7 +726,8 @@ fn prepare(
         }
     }
     gpu.mips.clear();
-    for (t, levels, layers) in [(slopes, state.mips.min(slopes.texture.mip_level_count()), state.layers.max(1))].into_iter().chain(caps.map(|(c, _)| (c, c.texture.mip_level_count(), 1))) {
+    let wave = |t, levels: u32| (t, levels.min(slopes.texture.mip_level_count()), state.layers.max(1));
+    for (t, levels, layers) in [wave(slopes, state.mips), wave(disp, state.displacement_levels)].into_iter().chain(caps.map(|(c, _)| (c, c.texture.mip_level_count(), 1))) {
         let size = t.texture.width();
         for mip in 1..levels {
             let group = device.create_bind_group(
@@ -930,17 +932,24 @@ pub(crate) fn fft_pass(_view: ViewQuery<&WaterView>, gpu: Res<WaterGpu>, state: 
     };
     let Some(image_ids) = state.images else { return };
     let (Some(disp), Some(prev)) = (images.get(image_ids.displacement), images.get(image_ids.prev_displacement)) else { return };
-    // Last frame's displacement (level 0), for the motion vectors: what was drawn, so an
+    // Last frame's displacement (the levels a vertex reads), for the motion vectors: what was drawn, so an
     // amortised cascade that is not re-evaluated this frame correctly has no motion.
     let n = state.fft.n;
     if disp.texture.width() != n || prev.texture.width() != n {
         return;
     }
-    let extent = Extent3d { width: n, height: n, depth_or_array_layers: MAX_CASCADES as u32 };
+    let copy_displacement = |ctx: &mut RenderContext| {
+        for mip_level in 0..state.displacement_levels.clamp(1, disp.texture.mip_level_count().min(prev.texture.mip_level_count())) {
+            let side = (n >> mip_level).max(1);
+            let extent = Extent3d { width: side, height: side, depth_or_array_layers: MAX_CASCADES as u32 };
+            let of = |t| TexelCopyTextureInfo { texture: t, mip_level, origin: Origin3d::ZERO, aspect: TextureAspect::All };
+            ctx.command_encoder().copy_texture_to_texture(of(&disp.texture), of(&prev.texture), extent);
+        }
+    };
     // After a frame without FFT (the gate idled it) `prev` would be older than a frame: copy after
-    // the FFT instead, so the first frame back has no wave motion rather than a too-long one.
+    // the FFT and its mips instead, so the first frame back has no wave motion rather than a too-long one.
     if state.fft_copy_before {
-        ctx.command_encoder().copy_texture_to_texture(disp.texture.as_image_copy(), prev.texture.as_image_copy(), extent);
+        copy_displacement(&mut ctx);
     }
     FFT_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let cascades = state.fft.count;
@@ -957,9 +966,6 @@ pub(crate) fn fft_pass(_view: ViewQuery<&WaterView>, gpu: Res<WaterGpu>, state: 
     }
     span.end(&mut pass);
     drop(pass);
-    if !state.fft_copy_before {
-        ctx.command_encoder().copy_texture_to_texture(disp.texture.as_image_copy(), prev.texture.as_image_copy(), extent);
-    }
     // The whitecaps, from the waves just made.
     if let Some((group, pipeline)) = gpu.whitecaps.as_ref().zip(ids.whitecaps.and_then(|id| cache.get_compute_pipeline(id))) {
         let mut pass = ctx.command_encoder().begin_compute_pass(&ComputePassDescriptor { label: Some("water_whitecaps"), timestamp_writes: None });
@@ -970,7 +976,7 @@ pub(crate) fn fft_pass(_view: ViewQuery<&WaterView>, gpu: Res<WaterGpu>, state: 
         pass.dispatch_workgroups(groups, groups, 1);
         span.end(&mut pass);
     }
-    // Mip chains of the slopes and the whitecaps (level k from k−1).
+    // Mip chains of the slopes, the displacement and the whitecaps (level k from k−1).
     if let Some(mips) = ids.mips.and_then(|id| cache.get_compute_pipeline(id)) {
         let mut pass = ctx.command_encoder().begin_compute_pass(&ComputePassDescriptor { label: Some("water_mips"), timestamp_writes: None });
         let span = diagnostics.pass_span(&mut pass, "water_mips");
@@ -980,6 +986,9 @@ pub(crate) fn fft_pass(_view: ViewQuery<&WaterView>, gpu: Res<WaterGpu>, state: 
             pass.dispatch_workgroups(size[0], size[1], size[2]);
         }
         span.end(&mut pass);
+    }
+    if !state.fft_copy_before {
+        copy_displacement(&mut ctx);
     }
 }
 

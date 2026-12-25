@@ -775,7 +775,7 @@ pub(crate) mod tests {
         frames(&mut app, 4);
         assert_eq!(app.world().resource::<Requests>().0, [(quick.clone(), false, 0)], "the good one, never the damaged one");
         assert_eq!(app.world().resource::<Loads>().0, std::slice::from_ref(&quick));
-        assert!(toasts(&app).iter().any(|t| t.starts_with("Your newest save is damaged")), "{:?}", toasts(&app));
+        assert!(toasts(&app).iter().any(|t| t.starts_with("Your newest save (") && t.contains("is damaged")), "{:?}", toasts(&app));
 
         std::fs::write(&quick, b"not a save").expect("damage the save");
         let mut app = release_with_saves(&root);

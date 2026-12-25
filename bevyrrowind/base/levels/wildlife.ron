@@ -1,0 +1,31 @@
+// Wild animals round a pond (superfargoth `sf_wildlife`; visual check WILD-1). Who lives here is `wildlife.wildlife.toml` beside this
+// file: one more herd is three lines there. Meters, y up, x east, z south. Open with `bevyrrowind scene level-wildlife`.
+(
+    name: "wildlife",
+    description: "a meadow with a pond, a hill and rocks, where made-up animals graze, drink, flee and hunt",
+    hour: Some(10.0),
+    weather: Some("clear"),
+    player_view: Some(ThirdPerson),
+    cameras: [
+        // The player starts under this camera.
+        (name: "start", eye: (0.0, 3.8, 55.0), target: (0.0, 1.0, 0.0)),
+        (name: "pond", eye: (24.0, 7.0, 18.0), target: (0.0, 0.0, -4.0)),
+        (name: "overview", eye: (0.0, 60.0, 85.0), target: (0.0, 0.0, -10.0)),
+    ],
+    spawns: [(name: "start", at: (0.0, 2.0, 55.0))],
+    objects: [],
+    // Still water at y 0; the land stands over it everywhere but in the hollow.
+    water: Some((level: 0.0)),
+    land: Some((
+        size: (240.0, 240.0), height: 2.0, cell: 1.0, material: Green, rock_material: Grey,
+        shapes: [
+            Hollow(at: (0.0, 0.0), radius: 8.0, floor: -1.5, bank: 0.35),
+            Mound(at: (-60.0, -50.0), radius: 14.0, top: 9.0, bank: 0.3),
+        ],
+        rocks: [
+            (at: (28.0, -22.0), up: 2.4, half: (3.0, 2.2), yaw: 20.0),
+            (at: (34.0, -26.0), up: 1.6, half: (2.0, 1.8), yaw: 70.0),
+            (at: (-26.0, 24.0), up: 1.8, half: (2.4, 1.7), yaw: 130.0),
+        ],
+    )),
+)

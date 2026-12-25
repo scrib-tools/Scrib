@@ -1,0 +1,56 @@
+// What magic does to the world (superfargoth magic.md "The world reacts"): states that last on things, on patches of ground and on
+// bodies (`sf.effects.state`), and what sets them off or ends them (`sf.effects.reaction`). Off in the game until the owner passed
+// it (`magic.world.enabled`); level `world-reacts`. One more state, reaction or bolt is a line here or in a mod. Every number is a
+// Guess until the owner looked. Every field: `superfargoth/crates/sf_effects/src/world.rs`.
+//
+// What arrives: the tags of the effects of a bolt that strikes (`element.*`), what a state gives off, and `weather.rain`.
+// What it meets: `material.*` and the tags a level gives its objects, `place.ground` (bare ground, a puddle), `body.living`.
+// Fire that spreads from something that burns is `spread.fire`, not `element.fire`: it lights, but only a bolt dries what is wet, so a
+// wet crate stands between burning ones until it has dried by itself.
+[
+  // --- The bolts (words: magic_words.ron; the fire bolt is `ember_dart` there). ---
+  define(kind: "sf.effects.effect", id: "lab_soak", value: (does: Mark, tags: ["element.water"], title: "effect-lab-soak")),
+  define(kind: "sf.effects.effect", id: "lab_chill", value: (does: Pool(pool: Fixed("health"), mode: Hurt), tags: ["element.frost"], flags: (harmful: true), title: "effect-lab-chill")),
+  define(kind: "sf.effects.word", id: "drench", value: (title: "word-drench", word: Does(effect: "lab_soak", magnitude: (1.0, 1.0)), tags: ["element.water"], cost: 3.0)),
+  define(kind: "sf.effects.word", id: "frost", value: (title: "word-frost", word: Does(effect: "lab_chill", magnitude: (3.0, 5.0)), tags: ["element.frost"], cost: 5.0, max: 3)),
+  define(kind: "sf.effects.word", id: "sear", value: (title: "word-sear", word: Does(effect: "lab_burn", magnitude: (2.0, 3.0)), tags: ["element.fire"], cost: 2.0)),
+  define(kind: "sf.effects.spell", id: "water_dart", value: (title: "spell-water-dart", words: ["bolt", "drench"], casting: Instant)),
+  define(kind: "sf.effects.spell", id: "frost_dart", value: (title: "spell-frost-dart", words: ["bolt", "frost"], casting: Instant)),
+  // What a burning body takes each second; nobody casts it.
+  define(kind: "sf.effects.spell", id: "on_fire", value: (title: "spell-on-fire", words: ["self", "sear"], casting: Instant)),
+
+  // --- The states. ---
+  define(kind: "sf.effects.state", id: "burning", value: (tag: "state.burning", lasts_s: 12.0, leaves: Some("burnt"),
+    gives_off: Some((tags: ["spread.fire"], reach_m: 0.8, after_s: 3.0, every_s: 1.0)), fx: Some("campfire"), fx_m: 0.6, fx_up: 1.0)),
+  // A body burns shorter and does not light its neighbours.
+  define(kind: "sf.effects.state", id: "burning_body", value: (tag: "state.burning.body", lasts_s: 6.0,
+    pulse: Some((spell: "on_fire", every_s: 1.0)), fx: Some("torch_flame"), fx_m: 0.3, fx_up: 0.5)),
+  define(kind: "sf.effects.state", id: "burnt", value: (tag: "state.burnt", fx: Some("smoulder"), fx_m: 1.0, fx_up: 1.0)),
+  define(kind: "sf.effects.state", id: "steaming", value: (tag: "state.steaming", lasts_s: 2.0, fx: Some("steam"), fx_m: 1.0, fx_up: 1.0)),
+  define(kind: "sf.effects.state", id: "wet", value: (tag: "state.wet", lasts_s: 30.0, fx: Some("wet_drips"), fx_m: 1.0, fx_up: 0.9)),
+  // A level gives a pool this tag: it is wet for good and wets whoever stands in it.
+  define(kind: "sf.effects.state", id: "puddle", value: (tag: "state.wet.standing",
+    gives_off: Some((tags: ["element.water"], reach_m: 0.0, every_s: 0.5)))),
+  define(kind: "sf.effects.state", id: "frozen", value: (tag: "state.frozen", lasts_s: 20.0, leaves: Some("wet"), grip: 0.1, patch_m: 1.5,
+    fx: Some("ice_mist"), fx_m: 2.0, fx_up: 0.5)),
+  define(kind: "sf.effects.state", id: "chilled", value: (tag: "state.chilled", lasts_s: 6.0, pace: 0.5, fx: Some("ice_mist"), fx_m: 1.0, fx_up: 0.3)),
+
+  // --- Fire. ---
+  define(kind: "sf.effects.reaction", id: "fire_lights_wood", value: (on: ["element.fire", "spread.fire"], has: ["material.wood"],
+    lacks: ["state.wet", "state.frozen", "state.burning", "state.burnt"], gives: Some("burning"))),
+  define(kind: "sf.effects.reaction", id: "fire_lights_bodies", value: (on: ["element.fire", "spread.fire"], has: ["body.living"],
+    lacks: ["state.wet"], gives: Some("burning_body"))),
+  define(kind: "sf.effects.reaction", id: "fire_dries", value: (on: ["element.fire"], has: ["state.wet"], takes: ["state.wet"])),
+  define(kind: "sf.effects.reaction", id: "fire_thaws", value: (on: ["element.fire", "spread.fire"], has: ["state.frozen"], takes: ["state.frozen"], gives: Some("wet"))),
+  define(kind: "sf.effects.reaction", id: "fire_warms", value: (on: ["element.fire", "spread.fire"], has: ["state.chilled"], takes: ["state.chilled"])),
+
+  // --- Water and rain. ---
+  define(kind: "sf.effects.reaction", id: "water_puts_out", value: (on: ["element.water", "weather.rain"], has: ["state.burning"], takes: ["state.burning"], gives: Some("steaming"))),
+  define(kind: "sf.effects.reaction", id: "water_wets", value: (on: ["element.water", "weather.rain"], lacks: ["state.frozen"], gives: Some("wet"))),
+
+  // --- Frost. ---
+  define(kind: "sf.effects.reaction", id: "frost_puts_out", value: (on: ["element.frost"], has: ["state.burning"], takes: ["state.burning"], gives: Some("steaming"))),
+  define(kind: "sf.effects.reaction", id: "frost_freezes_ground", value: (on: ["element.frost"], has: ["place.ground"], takes: ["state.wet"], gives: Some("frozen"))),
+  define(kind: "sf.effects.reaction", id: "frost_freezes_what_is_wet", value: (on: ["element.frost"], has: ["state.wet"], lacks: ["body.living"], takes: ["state.wet"], gives: Some("frozen"))),
+  define(kind: "sf.effects.reaction", id: "frost_chills_bodies", value: (on: ["element.frost"], has: ["body.living"], gives: Some("chilled"))),
+]

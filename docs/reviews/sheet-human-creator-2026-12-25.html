@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shaping a person: decision sheet (2026-12-25)</title>
+<style>
+:root{--bg:#f5f3ee;--ink:#23211d;--mute:#6b665c;--line:#cfc9bc;--acc:#8a4b1f;--card:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#171614;--ink:#e6e1d6;--mute:#a09a8c;--line:#3a3731;--acc:#d79a63;--card:#201f1c}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Georgia,serif}
+main{max-width:900px;margin:auto;padding:32px 20px 80px}
+h1{font-size:32px;line-height:1.2;margin:0 0 12px}h2{font-size:22px;margin:40px 0 8px}h3{font-size:18px;margin:20px 0 4px}
+a{color:var(--acc)}.mute{color:var(--mute)}
+.rec{border-left:4px solid var(--acc);padding:4px 16px;margin:20px 0}
+button{font:inherit;font-size:15px;background:none;color:inherit;border:1px solid var(--line);padding:6px 12px;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}button:focus-visible,input:focus-visible{outline:2px solid var(--acc)}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#game{background:#12110f;color:#ddd6c6;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;padding:24px;min-height:420px}
+#game button{border-color:#4a453b}#game button[aria-pressed=true]{border-color:#d79a63;color:#d79a63}
+#game label{display:grid;grid-template-columns:120px 1fr;gap:10px;align-items:center;font-size:15px;margin:7px 0}
+#game input{width:100%;accent-color:#d79a63;min-width:0}#game h4{margin:16px 0 4px;font-size:15px;font-weight:normal;color:#a69f8e}
+#game .people{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}#game .people button{padding:4px 2px;font-size:13px}
+#game svg{width:100%;height:400px}#fig{position:sticky;top:12px}.people svg{height:56px!important;display:block}
+table{border-collapse:collapse;width:100%;font-size:16px}td,th{text-align:left;vertical-align:top;border-top:1px solid var(--line);padding:8px 10px 8px 0}
+.wide{overflow-x:auto}ol li{margin:12px 0}
+@media(max-width:640px){#game{grid-template-columns:minmax(0,1fr);padding:14px}#game svg{height:300px}}
+</style></head><body><main>
+<h1>Shaping a person</h1>
+<p>We are building one human body and head that can take almost any adult shape. This page asks how the player sets that shape when making a character. The rest of character creation stays as you decided it: one question at a time, the figure in the middle, the name last.</p>
+<div class="rec"><p><b>We recommend C: pick a person, mix in a second one, and open the sliders only if you want them.</b> A player in a hurry is done in two clicks. A player who wants a certain nose can have it.</p></div>
+
+<h2>Try it</h2>
+<p class="mute">A drawing, not the game. It shows how each way works, not how the people will look.</p>
+<div class="tabs" id="modes"><button data-m="A">A: Pick and mix</button><button data-m="B">B: Sliders</button><button data-m="C">C: Both</button></div>
+<div id="game"><div id="left"></div><svg id="fig" viewBox="0 0 300 400" role="img" aria-label="The person being shaped"></svg></div>
+
+<h2>The three ways</h2>
+<div class="wide"><table>
+<tr><th></th><th>Feels like</th><th>Cost</th><th>Risk</th></tr>
+<tr><td><b>A. Pick and mix</b></td><td>Choosing from a row of people. One slider moves the face towards a second person. Height, build and age for the body.</td><td>Small to medium. We need about ten good people.</td><td>Low. A mix of two believable people should stay believable. But nobody can ask for just a longer nose.</td></tr>
+<tr><td><b>B. Sliders</b></td><td>A workbench. Every part of face and body has its own sliders.</td><td>Medium to large. Each slider must be made and checked.</td><td>High. It is easy to make an ugly or a lookalike face, and it is a lot to read before the game begins.</td></tr>
+<tr><td><b>C. Both</b></td><td>A first. The button "Shape further" opens the sliders of one part at a time, starting from the person you have.</td><td>A, then sliders part by part. The first version can have few.</td><td>Low at the start. The sliders can grow later without changing the screen.</td></tr>
+</table></div>
+
+<h2>What Morrowind's own faces become</h2>
+<p>Today "Face 3" and "Hair 2" are parts from Morrowind's files, and that keeps working. The new people would be offered beside them, only when the new body is switched on. If they are chosen, the player's old face is kept in the save, so switching the new body off brings it back.</p>
+<p>The new human was learned from adult humans. Elves and orcs need extra shapes, which are being worked on separately. Khajiit and Argonians may need another head altogether. Until then those peoples keep Morrowind's faces.</p>
+
+<h2>How others do it</h2>
+<ul>
+<li><b>Morrowind</b>, in its free rebuild, has arrows for the next and previous face and hair, and a slider that turns the figure. No shaping. <a href="https://github.com/OpenMW/openmw/blob/6b464b5/apps/openmw/mwgui/race.cpp">Code of its race window</a>.</li>
+<li><b>Skyrim's</b> best known creation mod can load and save a whole look as a preset. A new menu for it draws pictures of the presets, and has pages for sculpting and painting. <a href="https://github.com/Wuerfelhusten/open-racemenu/tree/04649d6/source/native">Code of that menu</a>.</li>
+<li><b>Baldur's Gate 3:</b> a mod opens the game's own creation screen again in the middle of the game, for looks only, and keeps traits, class and abilities. Somebody missed exactly that. <a href="https://github.com/Exty-0913/bg3-race-cosmetic/blob/538f0d9/README.md">The mod's description</a>.</li>
+<li><b>MakeHuman</b>, a free program for making people, is way B in full: 146 sliders for the face and neck alone. In front of them it has nine large ones, such as age, muscle, weight and height. <a href="https://github.com/makehumancommunity/makehuman/blob/a8bc2d5/makehuman/data/modifiers/modeling_sliders.json">Its list of sliders</a>.</li>
+<li><b>The human we use</b> (Google's) has hundreds of controls without names, so none of them can be shown to a player as it is. For its head it also has a tool that makes up people by sex and origin, which can give us the people to start from. <a href="https://github.com/google/GNM/blob/69a73d4/gnm/shape/README_HEAD.md">Its description</a>.</li>
+</ul>
+<p class="mute">The pages of the makers of Baldur's Gate 3, Cyberpunk 2077 and Unreal's MetaHuman could not be opened for this sheet, so nothing is claimed about how those games shape a face.</p>
+
+<h2>Three questions</h2>
+<ol>
+<li><b>A, B or C?</b> We would say C, with A alone as the first version.</li>
+<li><b>For peoples the new human can show, do Morrowind's own faces stay in the list beside the new people?</b> We would say yes, until you have seen the new ones in the game.</li>
+<li><b>Can the player change their look later in the game, for example at a mirror or a barber?</b> We would say yes, face, hair and build only, but after the first version.</li>
+</ol>
+<p class="mute">Until you answer we build what all three need: a person's shape is kept with the character, saved, loaded, and shown on the figure in the creation screen.</p>
+</main>
+<script>
+const P=['jaw','chin','cheek','nose','noseW','mouth','brow','eyes','height','build','shoulders','age'];
+const N={jaw:'Jaw width',chin:'Chin length',cheek:'Cheeks',nose:'Nose length',noseW:'Nose width',mouth:'Mouth width',brow:'Brow height',eyes:'Eye distance',height:'Height',build:'Build',shoulders:'Shoulders',age:'Age'};
+const people=[['Ada',-.5,-.2,.1,-.3,-.5,.1,.3,0,-.3,-.4,-.4,-.6],['Bram',.8,.4,.3,.3,.6,.3,-.5,.1,.5,.8,.8,.1],['Cato',-.2,.7,-.7,.8,-.2,-.3,-.1,-.4,.8,-.7,-.1,.4],['Dena',.2,-.5,.8,-.5,.3,.6,.4,.5,-.6,.6,-.2,-.2],['Egil',.5,.1,-.4,.4,.1,-.6,-.8,-.3,.1,.1,.4,.9],['Fria',-.8,.3,-.2,.1,-.7,-.2,.7,.2,.4,-.5,-.5,-.5],['Goran',.3,-.2,.6,-.1,.9,.8,-.2,.6,-.7,1,.5,.5],['Hild',-.1,.1,.2,.5,-.1,.4,.1,-.2,0,.1,0,.7]].map(([n,...v])=>({n,v:Object.fromEntries(P.map((p,i)=>[p,v[i]]))}));
+let mode='C',a=0,b=1,mix=0,part='Face',open=false,s={...people[0].v};
+const FACE=P.slice(0,8),BODY=P.slice(8);
+function face(v,x,y,k){const w=34+v.cheek*5,j=22+v.jaw*8,c=46+v.chin*8,e=13+v.eyes*4,n=12+v.nose*6,nw=5+v.noseW*3,m=11+v.mouth*5,br=-14-v.brow*4,old=Math.max(0,v.age);
+return `<g transform="translate(${x} ${y}) scale(${k})" stroke="#2a211a" stroke-width="1.6" fill="none"><path d="M${-w} -10C${-w} -58 ${w} -58 ${w} -10C${w} 12 ${j+4} 26 ${j} ${c-14}Q${j*.5} ${c} 0 ${c}Q${-j*.5} ${c} ${-j} ${c-14}C${-j-4} 26 ${-w} 12 ${-w} -10Z" fill="#c9a07c"/><path d="M${-w} -12C${-w-4} -66 ${w+4} -66 ${w} -12C${w-4} -38 ${-w+4} -38 ${-w} -12Z" fill="${old>.3?'#8d8a84':'#4a3322'}"/><g><ellipse cx="${-e}" cy="-4" rx="5.5" ry="3" fill="#efe9dc"/><ellipse cx="${e}" cy="-4" rx="5.5" ry="3" fill="#efe9dc"/><circle cx="${-e}" cy="-4" r="2" fill="#2a211a"/><circle cx="${e}" cy="-4" r="2" fill="#2a211a"/></g><path d="M${-e-8} ${br+1}Q${-e} ${br-4} ${-e+7} ${br+1}M${e-7} ${br+1}Q${e} ${br-4} ${e+8} ${br+1}" stroke-width="2.6"/><path d="M-2 -3L${-nw} ${n}Q0 ${n+4} ${nw} ${n}"/><path d="M${-m} ${n+13}Q0 ${n+17} ${m} ${n+13}" stroke="#7c3f33" stroke-width="2.6"/><path opacity="${old}" d="M${-m-4} ${n+2}L${-m-7} ${n+13}M${m+4} ${n+2}L${m+7} ${n+13}M-14 -26H14M-10 -31H10" stroke-width="1"/></g>`}
+function draw(){const v=s,h=1+v.height*.1,w=1+v.build*.28,sh=(34+v.shoulders*9)*(1+v.build*.08),wa=22*w,top=385-250*h,l=385-120*h;
+document.getElementById('fig').innerHTML=`<g fill="#57503f"><path d="M${220-sh*.8} ${top}Q220 ${top-9} ${220+sh*.8} ${top}L${220+wa} ${l}L${220-wa} ${l}Z"/><path d="M${220-wa} ${l-2}h${wa*.92}L${220-5} 385h${-11*w}ZM${220+wa} ${l-2}h${-wa*.92}L${220+5} 385h${11*w}Z"/><path d="M${220-sh*.7} ${top+5}L${220-sh-9} ${l}M${220+sh*.7} ${top+5}L${220+sh+9} ${l}" stroke="#57503f" stroke-width="${12*w}" stroke-linecap="round"/></g>`+face(v,220,top-22,.5)+face(v,85,130,1.45)}
+const sl=(id,t,v,lo=-1)=>`<label><span>${t}</span><input type="range" min="${lo}" max="1" step=".01" value="${v}" data-s="${id}" aria-label="${t}"></label>`;
+const row=(w,on)=>`<div class="people">${people.map((p,i)=>`<button data-${w}="${i}" aria-pressed="${i==on}"><svg viewBox="-45 -62 90 118" aria-hidden="true">${face(p.v,0,0,1)}</svg>${p.n}</button>`).join('')}</div>`;
+function ui(){let h='';if(mode!='B'){h+=`<h4>Who are you like?</h4>${row('a',a)}<h4>And a little like</h4>${row('b',b)}${sl('mix','How much',mix,0)}<h4>Body</h4>${['height','build','age'].map(p=>sl(p,N[p],s[p])).join('')}`;if(mode=='C')h+=`<p><button data-open aria-pressed="${open}">Shape further</button></p>`}
+if(mode=='B'||(mode=='C'&&open)){h+=`<p>${['Face','Body'].map(x=>`<button data-part="${x}" aria-pressed="${part==x}">${x}</button>`).join(' ')}</p>`;h+=(part=='Face'?FACE:mode=='B'?BODY:['shoulders']).map(p=>sl(p,N[p],s[p])).join('')}
+document.getElementById('left').innerHTML=h;document.querySelectorAll('#modes button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.m==mode));draw()}
+function blend(){const keep=Object.fromEntries(['height','build','age'].map(p=>[p,s[p]]));for(const p of P)s[p]=people[a].v[p]*(1-mix)+people[b].v[p]*mix;Object.assign(s,keep)}
+document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;if(d.m){mode=d.m}else if(d.a){a=+d.a;mix=0;s={...people[a].v}}else if(d.b){b=+d.b;if(!mix)mix=.4;blend()}else if(d.part)part=d.part;else if('open' in d)open=!open;
+const sel=['a','b','part','open','m'].filter(k=>k in d).map(k=>`[data-${k}="${d[k]}"]`)[0];ui();document.querySelector(sel)?.focus()});
+document.addEventListener('input',e=>{const k=e.target.dataset.s;if(!k)return;if(k=='mix'){mix=+e.target.value;blend()}else s[k]=+e.target.value;draw()});
+ui();
+</script></body></html>
