@@ -13,7 +13,7 @@ use sf_playtest_bevy::{
     Guide, Host, Jumps, Line, Listed, Now, Outcome, Play, Playtest, PlaytestAppExt, PlaytestPlugin, Rule, Tally, Verb, batch, begin, leave_unsaved,
 };
 use sf_save_bevy::{LoadRequest, SaveConfig};
-use sf_ui_bevy::{Toasts, UiLocalizer};
+use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer};
 
 use sf_combat_bevy::{Combatant, CombatantDied};
 
@@ -102,6 +102,22 @@ fn the_job_is_played_from_the_main_menu_to_the_medal_twice_the_same() {
     assert_eq!(state, State::Passed, "\n{}", lines(&log));
     println!("{}", lines(&log));
     same(&log, &play(&files).1);
+}
+
+/// A screen is seen as the frame shows it: what `Last` closes behind the picture is gone with the next one, on every run.
+#[test]
+fn what_is_closed_after_the_picture_is_gone_in_the_next() {
+    let files = files(r#"(description: "d", start: Level("duel"), seed: 1, skill: "careful", steps: [
+        (do: "press", with: Key("ui.open_menu"), expect: [Not(Screen("pause"))], limit: 120)])"#);
+    let run = as_played("shut", &files, Path::new("")).once(host(&files.0, |app| {
+        app.add_systems(Last, |world: &mut World| world.resource_mut::<ScreenStackRes>().0.clear(sf_ui::Layer::Menu));
+    }));
+    let run = run.expect("it plays");
+    let at = |opens: bool| {
+        let is = |e: &&sf_playtest::Event| matches!(&e.what, sf_playtest::What::Screen { name, open } if name == "pause" && *open == opens);
+        run.log.0.iter().find(is).unwrap_or_else(|| panic!("opens: {opens}\n{}", lines(&run.log))).tick.0
+    };
+    assert_eq!(at(false), at(true) + 1, "{}", lines(&run.log));
 }
 
 /// The sample's way to jump: one level, all of it there, so the body is simply put down.
