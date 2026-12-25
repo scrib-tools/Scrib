@@ -4,6 +4,8 @@ see yet. The four finished spells are in `bevyrrowind scene level-spell-words`, 
 # Lane `magic` (branch `claude/after-magic-words`)
 
 Spec: `superfargoth/docs/specs/magic.md`, "Making a spell" (sources, reuse, the owner's words). **No window opened, CI never ran.**
+In `claude/after`; all tests of `sf_effects`, `sf_effects_bevy` and `mw_rpg_bevy` green on the merge (951), clippy of the first two.
+`MERGED: claude/after-magic-words`.
 
 ## Found: most of row `magic-words` stood already
 Words, grammar, cost, triggers, casting clocks, four spells and their scene are from 23 December (spec M1). Missing was the player's part: making a spell.
