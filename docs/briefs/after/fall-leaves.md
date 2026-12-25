@@ -16,7 +16,10 @@ Spec: `superfargoth/docs/specs/fall-leaves.md`. Page: `docs/reviews/sheet-fall-l
 4. `bevyrrowind/base/records/`: `fx/leaf_fall.ron`, `fx/needle_fall.ron`, `falling_leaves.ron` (`broad_leaf`, `conifer`). One more kind of tree: one more entry.
    Pictures: `superfargoth/tools/leaf_cards`. The scene, its panel, the season row for any kit (`level/season.rs`).
 
-**Tested 25th** (CI never ran): TESTED
+**Tested 25th** (CI never ran): on the merge with `claude/after`: clippy of `sf_bigworld_bevy`, `sf_level`, `mw_exterior_bevy` and `mw_fx_bevy` with all
+targets; all library tests of `sf_bigworld_bevy` (its ten that need a graphics card were skipped) and of `mw_fx_bevy`; of `mw_exterior_bevy` only the levels' modules
+(`fall_leaves`, `forest_lab`, `kit`, `tests`, `weather_pick`, `land_tests`). Counted in the scene's test, any season, before the ceiling: 2 births a second round a camera in
+still air, 12 at 8 m/s, 33 at 15 m/s. The scene itself was never opened: this machine has no Morrowind.
 
 **Next, slice 5: Morrowind's own trees.** They are placed objects, not a planted wood: a lister of its own (as `sf_bigworld_bevy/src/crowns.rs`), a file that
 names the record per tree model, the crown's size from the model's box, none in interiors or under a roof.
