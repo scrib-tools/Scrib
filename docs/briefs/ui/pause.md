@@ -58,3 +58,11 @@ Resume, Save, Load, Options, Main menu, Quit. Under a gap, smaller: only the win
   `gaps`: four `ui_theme::sizes_tests::*_small*` in `mw_boot_bevy`: "creation window lists: sf-chargen-option is whole at 100 %, take it off the list" (`KNOWN`).
 - Nobody has judged the look: for the owner.
 - Cloud build: `apt-get install libwayland-dev libxkbcommon-dev libudev-dev libasound2-dev`, `CARGO_INCREMENTAL=0`, debug info off; the first build takes about 20 minutes.
+
+**Third slice, 07:00 to 07:40 (Bangkok), after a merge with `claude/ui`:**
+- Drawn again: Escape menu, save, load (none, one, fifty), death and the five setup screens, ten states of the main ones: no finding. The load list has the mark that it
+  goes on; the setup screens stand on the grid. Both lines of the table in `pictures.md` that named `solid` or nobody are closed for these screens.
+- Repaired, from the review of #17: quitting while a door into a place that is gone brings the player back lost what was played since the last save. The exit save
+  waits now (`mw_saves_bevy` `gate_place`). Tested headless with made-up places; the test fails without the repair. Not run in the game.
+- Green: `mw_saves_bevy` (103), `mw_exterior_bevy` `long_life_tests` (6), clippy on both. CI: not run.
+- Next: nothing open here. The lane goes on with `claude/after-switches`, FS-L4.
