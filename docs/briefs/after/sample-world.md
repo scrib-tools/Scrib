@@ -11,7 +11,7 @@ Row `sample-world`, branch `claude/after-sample-world`. **Not done: the sample c
 
 **Ran (Linux):** `sf_world` index and scheduler tests; the host's folder test (bakes a small world: dry start, every place of the ground in a cell that holds it); clippy clean on `sf_world`, the host, `sf_player_bevy`, `mw_player_bevy`,
 `mw_exterior_bevy`, `bevyrrowind`; hakari, censuses, catalog, wiki refs;
-of the game `a_baked_folder_...` and `a_hidden_tree_is_not_solid`. **Not run:** its other tests (none cover `regrid` or `sync_origin` by name), `cargo deny`, a window. Nobody has seen the game with it.
+of the game `a_baked_folder_...` and `a_hidden_tree_is_not_solid`. After it, green: all of `sf_player_bevy` (13) and `sf_sample` (139), `mw_exterior_bevy` `origin worldgen level:: tunables` (285), `mw_player_bevy` `focus grid origin spawn` (9). No test covers `regrid` or `sync_origin` by name. **Not run:** the game's other tests, `cargo deny`, a window. Nobody has seen the game with it.
 
 ## Left of slice 1
 Read, not run:
