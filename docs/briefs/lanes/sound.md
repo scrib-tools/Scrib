@@ -17,3 +17,5 @@ Rows, by what a player misses most: hits, blocks and steps by surface and armour
 3. Steps are named `step_<hard|soft>_<walk|run>_<bare|light|medium|heavy>_<left|right>`. The step table must become a record first (your first row). What the ground's own sound or the armour's share is waits for the owner's answer to your page (A, B or C); the records hold for all three.
 4. Loudness: Morrowind's interface sounds are up to 21 dB apart (a click -28.6, "not possible" -12.5, equipping a long blade -7.2); the file brings the bag's sounds to -22. All levels are a proposal, nobody has listened yet: off in the game, on in your scene.
 5. Nothing fits for an arrow in the air, a falling pot, straw, a noted quest: silence, no invention. Bells, big splashes and cooking come later.
+
+**14:37: the three files are newer now** (70 cues; 59 cues with 56 new records): take these. The owner has a page to listen and pick; nothing is final before their answer. Also silent, says a search by the laptop on trial/ui2 and main (check on `claude/after`): locked doors, chests, a lock opened or failed, a trap disarmed, a skill raised. They need wiring too.

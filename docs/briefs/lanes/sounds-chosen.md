@@ -46,8 +46,8 @@ In brackets: how clearly the ear model hears the action in the file (z: from 3 s
 | a big body falls | silent | bodyfallHVY.wav (2.63); -0.7 dB | body fall heavy.wav (3.27); -5.8 dB | the second is the better match but longer (1.1 s) |
 | a person falls | silent | bodyfallMED.wav (2.38); -0.4 dB | bodyfallSML.wav (2.76); +2.7 dB |  |
 | a small creature falls | silent | bodyfallSML.wav (2.76); +1.7 dB | - |  |
-| falling or jumping into water | silent | FOOT\splsh.wav (3.63); -0.6 dB | FOOT\swimLEFT.wav (3.73); +2.3 dB | splash_sml and splash_lrg are not listened to yet and may be better |
-| a thing falls into water | silent | FOOT\splsh.wav (3.42); -4.1 dB | - | as above |
+| falling or jumping into water | silent | envrn\splash_lrg.wav (4.58); -2.5 dB | envrn\splash_lrg2.wav (3.75); -2.8 dB | unused files; the first is the best match of all water sounds |
+| a thing falls into water | silent | FOOT\splsh.wav (3.42); -4.1 dB | envrn\splash_sml.wav (3.31); -5.1 dB | the second is an unused file, its splash comes after 0.1 s |
 | swimming | silent | FOOT\swimLEFT.wav (4.42), FOOT\swimRIGHT.wav (4.03); -2.9 dB | - | strong match |
 | locked wooden door | not checked in the code | trans\drhvy_lokd.wav (3.54); +1.3 dB | trans\drlatch_lokd.wav (3.33); -3.3 dB | the unused file fits better than the record's |
 | locked metal door or gate | not checked in the code | trans\drhvy_lokd.wav (3.79), trans\drmtl_lokd.wav (2.53); +2.3 dB | trans\lrg_gatelatch_lokd.wav (2.96); -3.7 dB |  |
@@ -76,7 +76,7 @@ In brackets: how clearly the ear model hears the action in the file (z: from 3 s
 | shield blocks | an armour hit | Light Armor Hit.wav (3.12), Heavy Armor Hit.wav (3.11); -2.1 dB | item\shield.wav (2.06); -2.0 dB |  |
 | weapon on weapon | Longblade Down, Shortblade Down | item\shrtbladAWAY.wav (3.59), item\longbladAWAY.wav (3.17); -0.8 dB | item\spearAWAY.wav (4.02); -0.8 dB | stays; the best scores are swords being drawn, too long for a parry |
 | a miss | the swing alone | none fits | - | stays the swing: Morrowind's own "miss" is heard as a wet hit (3.6) |
-| stone falls | no record | item\blunt.wav (2.22); -0.8 dB | bodyfallHVY.wav (2.06); -0.7 dB | weak match |
+| stone falls | no record | item\blunt.wav (2.22); -0.8 dB | bodyfallHVY.wav (2.06); -0.7 dB | weak match; rocks1 to rocks8 are falls of many stones (2.5 to 4.6 s, at most 3.05): too long for one stone, fit for a landslide |
 | stone slides (loop) | silent | trans\drstn_opn.wav (4.93); -9.7 dB | STONE01.wav (4.99); -15.8 dB | strong match; whether the loop has a seam is not checked |
 | wood falls | Item Weapon Blunt Down | LEFTWOD1.wav (2.23), LEFTWOD2.wav (2.16); -0.8 dB | item\bookclose.wav (2.3); -2.0 dB | weak match |
 | wood slides (loop) | silent | trans\drhvy_opn.wav (2.66); -8.4 dB | - | plausible; seam not checked |
@@ -86,8 +86,8 @@ In brackets: how clearly the ear model hears the action in the file (z: from 3 s
 | straw | Item Ingredient Down | none fits | - | none fits |
 | cloth | Item Clothes Down | item\armrLIToff.wav (2.49), item\armrLITon.wav (2.47); -0.5 dB | item\clothes.wav (1.83); -3.9 dB | weak match |
 | water poured, bottle filled | Item Potion Down | item\potnpour.wav (3.92); -3.5 dB | item\potion.wav (2.4); -5.2 dB | strong match, unused file |
-| cooking | Item Apparatus Down | item\potnpour.wav (4.85); -3.5 dB | item\potion.wav (3.6); -5.2 dB | strong match |
-| bell | Item Armor Heavy Down | none fits | - | bell1 to bell6 have records; not listened to yet |
+| cooking | Item Apparatus Down | envrn\lava_flow2.wav (5.05); -8.7 dB | envrn\mudbubbles.wav (3.88); -2.6 dB | heard as bubbling in a pot (lava, 3.6 s; mud, 4.8 s); how long the cooking on screen lasts is not checked |
+| bell | Item Armor Heavy Down | envrn\bell5.wav (2.77); +0.2 dB | envrn\bell1.wav (2.56); +0.2 dB | plausible; bell1 to bell6 are one bell at six notes a semitone apart, 3.8 to 5.1 s. touch/bell_ring in touch.ron names the sound |
 | a screen opens | silent | inter\menu1.wav (2.08); -9.6 dB | item\clothes.wav (1.24); -11.9 dB |  |
 | back, close | Menu Click | menu swap.wav (2.05); -10.6 dB | BOOKCLS2.wav (2.13); -13.6 dB |  |
 | move the mark | Menu Click | inter\menuNEWxbx.wav (2.15); -6.1 dB | menu click.wav (1.14); -5.4 dB |  |
@@ -104,8 +104,6 @@ In brackets: how clearly the ear model hears the action in the file (z: from 3 s
 - fall_large: -13 wanted, -14 possible without clipping
 - fall_medium: -15 wanted, -16 possible without clipping
 - fall_medium_2: -15 wanted, -19 possible without clipping
-- splash_body: -14 wanted, -17 possible without clipping
-- splash_body_2: -14 wanted, -15 possible without clipping
 - chest_opens: -18 wanted, -19 possible without clipping
 - shot_stone: -14 wanted, -15 possible without clipping
 - shot_wood: -17 wanted, -22 possible without clipping

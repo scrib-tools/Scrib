@@ -40,6 +40,9 @@
   define(kind: "SOUN", id: "scrib_foot_dirtfoot_land_md1", value: (flags: "", id: "scrib_foot_dirtfoot_land_md1", sound_path: "Fx\\FOOT\\dirtFOOT\\land_md1.wav", data: (volume: 255, range: (0, 0)))),
   define(kind: "SOUN", id: "scrib_foot_dirtfoot_land_hv1", value: (flags: "", id: "scrib_foot_dirtfoot_land_hv1", sound_path: "Fx\\FOOT\\dirtFOOT\\land_hv1.wav", data: (volume: 255, range: (0, 0)))),
   define(kind: "SOUN", id: "scrib_body_fall_heavy", value: (flags: "", id: "scrib_body_fall_heavy", sound_path: "Fx\\body fall heavy.wav", data: (volume: 255, range: (0, 0)))),
+  define(kind: "SOUN", id: "scrib_envrn_splash_lrg", value: (flags: "", id: "scrib_envrn_splash_lrg", sound_path: "Fx\\envrn\\splash_lrg.wav", data: (volume: 255, range: (0, 0)))),
+  define(kind: "SOUN", id: "scrib_envrn_splash_lrg2", value: (flags: "", id: "scrib_envrn_splash_lrg2", sound_path: "Fx\\envrn\\splash_lrg2.wav", data: (volume: 255, range: (0, 0)))),
+  define(kind: "SOUN", id: "scrib_envrn_splash_sml", value: (flags: "", id: "scrib_envrn_splash_sml", sound_path: "Fx\\envrn\\splash_sml.wav", data: (volume: 255, range: (0, 0)))),
   define(kind: "SOUN", id: "scrib_trans_drhvy_lokd", value: (flags: "", id: "scrib_trans_drhvy_lokd", sound_path: "Fx\\trans\\drhvy_lokd.wav", data: (volume: 255, range: (0, 0)))),
   define(kind: "SOUN", id: "scrib_trans_drmtl_lokd_v159", value: (flags: "", id: "scrib_trans_drmtl_lokd_v159", sound_path: "Fx\\trans\\drmtl_lokd.wav", data: (volume: 159, range: (0, 0)))),
   define(kind: "SOUN", id: "scrib_trans_drstn_lokd", value: (flags: "", id: "scrib_trans_drstn_lokd", sound_path: "Fx\\trans\\drstn_lokd.wav", data: (volume: 255, range: (0, 0)))),
@@ -92,6 +95,9 @@
   define(kind: "sf.audio.cue", id: "land_soft", value: (sounds: ["scrib_foot_dirtfoot_land", "scrib_foot_dirtfoot_land_md1"], pitch: (0.95, 1.05), volume: (4.874, 5.957))),
   define(kind: "sf.audio.cue", id: "land_soft_2", value: (sounds: ["scrib_foot_dirtfoot_land_hv1"], pitch: (0.95, 1.05), volume: (3.501, 4.279))),
   define(kind: "sf.audio.cue", id: "fall_large_2", value: (sounds: ["scrib_body_fall_heavy"], pitch: (0.95, 1.05), volume: (0.462, 0.564))),
+  define(kind: "sf.audio.cue", id: "splash_body", value: (sounds: ["scrib_envrn_splash_lrg"], pitch: (0.95, 1.05), volume: (0.675, 0.825))),
+  define(kind: "sf.audio.cue", id: "splash_body_2", value: (sounds: ["scrib_envrn_splash_lrg2"], pitch: (0.95, 1.05), volume: (0.652, 0.797))),
+  define(kind: "sf.audio.cue", id: "splash_thing_2", value: (sounds: ["scrib_envrn_splash_sml"], pitch: (0.95, 1.05), volume: (0.500, 0.611))),
 
   // Doors, chests, locks, levers
   define(kind: "sf.audio.cue", id: "door_locked_wood", value: (sounds: ["scrib_trans_drhvy_lokd"], pitch: (0.95, 1.05), volume: (1.045, 1.278))),
@@ -125,7 +131,6 @@
   define(kind: "sf.audio.cue", id: "hit_cloth", value: (sounds: ["scrib_item_armrlitoff_v198", "scrib_item_armrliton"], pitch: (0.95, 1.05), volume: (0.850, 1.038))),
   define(kind: "sf.audio.impact", id: "cloth", value: (hits: [(0.0, "hit_cloth")])),
   define(kind: "sf.audio.cue", id: "pour_water", value: (sounds: ["scrib_item_potnpour"], pitch: (0.95, 1.05), volume: (0.602, 0.735))),
-  define(kind: "sf.audio.cue", id: "cook_pot", value: (sounds: ["scrib_item_potnpour"], pitch: (0.8, 0.9), volume: (0.602, 0.735))),
 
   // Screens. The ear says little about clicks of 0.05 s (all below 2.5): the owner listens
   define(kind: "sf.audio.cue", id: "ui_open", value: (sounds: ["scrib_inter_menu1"], pitch: (0.98, 1.02), volume: (0.298, 0.364))),
