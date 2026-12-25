@@ -4,7 +4,8 @@
 //!
 //! - `players`: per player (by [`PlayerKey`]: saves name players by profile), the stolen ledger,
 //!   the crime ledgers per jurisdiction, the open reports and a sentence being served. Bounty is a
-//!   stat (`sf.character`), witness ids are AI facts, heat is AI's directive: none is here.
+//!   stat (`sf.character`), witness ids are AI facts, heat is AI's directive: none is here. Who fights the player for the
+//!   law's sake is: AI saves the fight, and only this says that a pardon ends it.
 //! - `objects`: a sparse overlay of the objects play changed, each field `None` when it equals
 //!   the content base ([`ObjectLawSave::diff`]); reverting an object to its base removes it.
 //! - Empty parts are omitted by the host (`None` = no section).
@@ -12,7 +13,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use sf_ids::PlayerKey;
+use sf_ids::{ActorKey, PlayerKey};
 use sf_records::RecordId;
 use sf_world::PlacementId;
 
@@ -23,10 +24,10 @@ use crate::ownership::Ownership;
 use crate::report::Report;
 use crate::stolen::StolenLedger;
 
-/// The `sf/crime` section's current version.
-pub const CRIME_VERSION: u32 = 1;
+/// The `sf/crime` section's current version. v2: [`PlayerLaw::fights`]; v1 is frozen in [`legacy::v1`].
+pub const CRIME_VERSION: u32 = 2;
 
-/// The `sf/crime` section (v1).
+/// The `sf/crime` section.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CrimeSave {
     pub players: BTreeMap<PlayerKey, PlayerLaw>,
@@ -41,12 +42,14 @@ pub struct PlayerLaw {
     pub crime: Vec<(JurisdictionId, CrimeLedger)>,
     pub reports: Vec<Report>,
     pub sentence: Option<Sentence>,
+    /// Whom crime, not their own nature, made hostile to the player, in key order (v2).
+    pub fights: Vec<ActorKey>,
 }
 
 impl PlayerLaw {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.stolen.is_empty() && self.crime.is_empty() && self.reports.is_empty() && self.sentence.is_none()
+        self.stolen.is_empty() && self.crime.is_empty() && self.reports.is_empty() && self.sentence.is_none() && self.fights.is_empty()
     }
 }
 
@@ -133,5 +136,45 @@ impl CrimeSave {
             }
         }
         Ok(())
+    }
+}
+
+/// Frozen older shapes (save.md "Versioning and migration").
+pub mod legacy {
+    /// `sf/crime` v1: who fights for the law was not saved.
+    pub mod v1 {
+        use std::collections::BTreeMap;
+
+        use serde::{Deserialize, Serialize};
+        use sf_ids::PlayerKey;
+
+        use crate::law::Sentence;
+        use crate::offence::{CrimeLedger, JurisdictionId};
+        use crate::report::Report;
+        use crate::save::ObjectLawSave;
+        use crate::stolen::StolenLedger;
+
+        #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+        pub struct CrimeSave {
+            pub players: BTreeMap<PlayerKey, PlayerLaw>,
+            pub objects: Vec<ObjectLawSave>,
+        }
+
+        #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+        pub struct PlayerLaw {
+            pub stolen: StolenLedger,
+            pub crime: Vec<(JurisdictionId, CrimeLedger)>,
+            pub reports: Vec<Report>,
+            pub sentence: Option<Sentence>,
+        }
+
+        impl CrimeSave {
+            /// The same with nobody known to fight for the law.
+            #[must_use]
+            pub fn migrate(self) -> super::super::CrimeSave {
+                let law = |PlayerLaw { stolen, crime, reports, sentence }| super::super::PlayerLaw { stolen, crime, reports, sentence, fights: Vec::new() };
+                super::super::CrimeSave { players: self.players.into_iter().map(|(key, l)| (key, law(l))).collect(), objects: self.objects }
+            }
+        }
     }
 }
