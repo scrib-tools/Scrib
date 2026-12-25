@@ -194,16 +194,15 @@ fn base_kinds() -> RecordDb {
     sf_fx::register_kinds(&mut db).expect("effect kind registers once");
     sf_cloth::register_kinds(&mut db).expect("cloth kind registers once");
     sf_human::measures::register_kinds(&mut db).expect("human kinds register once");
+    sf_human::faces::register_face_kinds(&mut db).expect("face kind registers once");
     sf_heat::register_kinds(&mut db).expect("hot air kind registers once");
     mw_world::light_heat::register_kinds(&mut db).expect("light heat kind registers once");
     sf_audio::register_kinds(&mut db).expect("audio kinds register once");
     db
 }
 
-/// Modern formats and the legacy ones they replace (`mw_assets::TEXTURE_ALTERNATES`,
-/// the glTF importer); see [`ContentAdapter::modern_alternates`].
-pub const MODERN_ALTERNATES: &[(&str, &[&str])] =
-    &[("ktx2", &["dds", "tga", "bmp"]), ("png", &["dds", "tga", "bmp"]), ("glb", &["nif"]), ("gltf", &["nif"])];
+/// The list behind [`ContentAdapter::modern_alternates`].
+pub use mw_vfs::MODERN_ALTERNATES;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -783,6 +782,7 @@ impl ContentAdapter for MwAdapter {
         sf_cloth::register_kinds(db).expect("cloth kind registers once");
         // The human's sliders and ready people (`sf.human.*`; any mod may add or patch them, human-measures.md).
         sf_human::measures::register_kinds(db).expect("human kinds register once");
+        sf_human::faces::register_face_kinds(db).expect("face kind registers once");
         // Hot air that bends the picture (`sf.heat.source`; any mod may add or patch them, heat-haze.md).
         sf_heat::register_kinds(db).expect("hot air kind registers once");
         // Which placed fires have it (`mw.light.heat`; any mod may add or patch them, heat-haze.md).

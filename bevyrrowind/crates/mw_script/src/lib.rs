@@ -18,6 +18,7 @@
 //! for lenient legacy front ends.
 
 pub mod aifn;
+pub mod askfn;
 pub mod ast;
 pub mod coverage;
 pub mod diag;
@@ -49,6 +50,7 @@ pub use interp::{
 };
 pub use resolve::{Env, MemberLookup, NoEnv};
 pub use aifn::{AiCall, AiFn};
+pub use askfn::{AskCall, AskFn};
 pub use statfn::{AI_STATS, Dynamic, StatCall, StatFn};
 
 /// A parsed script and everything reported on the way.

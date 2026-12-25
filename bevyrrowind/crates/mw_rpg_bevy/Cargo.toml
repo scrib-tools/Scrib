@@ -66,7 +66,6 @@ mw_world.workspace = true
 # Script AI pushes onto the actors' directive stacks and the AI reads (`script_ai`, MA2c2); already
 # in the graph through `mw_scripts_bevy` -> `mw_player_bevy`.
 mw_walkers_bevy.workspace = true
-sf_people_bevy.workspace = true
 # Overlay `stats` blobs (`stats`).
 postcard.workspace = true
 # Where what the player drops lands, and the step out of the bag (`item_drop`); already in the graph through `mw_player_bevy`.
@@ -117,6 +116,8 @@ sf_reactions_bevy.workspace = true
 # `UseApproved` and `ActivationSystems`: talk and take run on an approved use (IN32c2); already in
 # the graph through `mw_doors_bevy`.
 sf_interaction_bevy.workspace = true
+# Whether a person can turn to the player (`dialogue::talk_camera`); already in the graph through `mw_walkers_bevy`.
+sf_people_bevy.workspace = true
 # The map in the player's hands (`map_ui`); already in the graph through `mw_player_bevy`.
 sf_held_page_bevy.workspace = true
 # The inventory's pictures of items (`item_pictures`): the studio, and the nodes that show them.

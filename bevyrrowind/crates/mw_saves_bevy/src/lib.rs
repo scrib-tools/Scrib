@@ -828,14 +828,15 @@ fn travel_autosave(app: &mut App) {
 }
 
 /// A rest or wait that passed ([`mw_rpg_bevy::rest::RestEnded`]) asks for an [`sf_save_bevy::AutosaveTrigger::Rest`]
-/// (its switch `save.autosave.on_rest` decides). Not for a player who died meanwhile; a load drops the rest itself
+/// (its switch `save.autosave.on_rest` decides). Not for one that somebody broke off: the last autosave would hold the
+/// attack, with the good one gone. Not for a player who died meanwhile; a load drops the rest itself
 /// ([`forget_rest`]).
 fn autosave_on_rest(
     mut ended: MessageReader<mw_rpg_bevy::rest::RestEnded>,
     death: Option<Res<sf_death_bevy::PlayerDeath>>,
     mut out: MessageWriter<sf_save_bevy::AutosaveTrigger>,
 ) {
-    if ended.read().count() > 0 && !death.is_some_and(|d| d.is_dead()) {
+    if ended.read().filter(|e| e.plan.interrupt_at.is_none()).count() > 0 && !death.is_some_and(|d| d.is_dead()) {
         out.write(sf_save_bevy::AutosaveTrigger::Rest);
     }
 }
@@ -1284,6 +1285,21 @@ mod tests {
         app.update();
         let got: Vec<_> = app.world_mut().resource_mut::<Messages<AutosaveTrigger>>().drain().collect();
         assert_eq!(got, [AutosaveTrigger::Rest]);
+    }
+
+    /// Broken off by a visitor: the save from before stays the last one.
+    #[test]
+    fn a_rest_that_was_broken_off_asks_for_no_autosave() {
+        use mw_rpg_bevy::rest::RestEnded;
+        use sf_rpg::rest::{RestKind, RestPlan};
+        use sf_save_bevy::AutosaveTrigger;
+        let mut app = App::new();
+        app.add_message::<AutosaveTrigger>().add_message::<sf_world_bevy::TravelArrived>();
+        travel_autosave(&mut app);
+        let plan = RestPlan { interrupt_at: Some(3), ..RestPlan::new(8, RestKind::Sleep, 24) };
+        app.world_mut().write_message(RestEnded { plan });
+        app.update();
+        assert!(app.world_mut().resource_mut::<Messages<AutosaveTrigger>>().drain().next().is_none());
     }
 
     /// Dead when the rest ends: nothing to autosave.

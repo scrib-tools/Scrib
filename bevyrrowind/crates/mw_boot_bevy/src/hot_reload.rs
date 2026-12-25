@@ -100,7 +100,7 @@ mod dev {
     pub static PROFILE: OnceLock<Mutex<(mw_mods::Mods, sf_mods::LoadedProfile)>> = OnceLock::new();
 
     /// Bake inputs: a change re-bakes products (cooked models), which isn't wired during play yet.
-    const BAKE_INPUTS: [&str; 2] = ["nif", "kf"];
+    const BAKE_INPUTS: [&str; 4] = ["nif", "kf", "glb", "gltf"];
 
     #[derive(Resource)]
     struct HotReload {
