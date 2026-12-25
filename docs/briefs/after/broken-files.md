@@ -57,6 +57,7 @@ CI never ran on this branch; no real mod archive and no real `.sfhuman` was trie
 
 **Tested, slice 5 (20:25 Bangkok, Linux):** `mw_bake`'s `textures::` tests (17), its long run (50,000 copies of each of 8 files), clippy of `mw_bake`.
 With `claude/after` of 19:34 (87c4a500f) merged in, all tests of `mw_boot_bevy` (98), `sf_net_bevy` (7) and `sf_sample` `it` (194) are green.
-All tests of `mw_exterior_bevy` on the same state: still running, no result yet.
+`mw_exterior_bevy` on the same state: 582 of 584 green (the walking people only after `git lfs pull` of their clips); red: the two of
+`come_back_tests` for `mw/talked`, whose repair came into `claude/after` afterwards (not run here again). The whole of `claude/after` as it is now was not built here.
 
 MERGED: `claude/after-broken-files` (slices 1 to 4). Not merged: slice 5.
