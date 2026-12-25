@@ -63,6 +63,7 @@ mod standard;
 pub mod strike;
 pub mod swing_path;
 pub mod swing_world;
+mod tuning;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -89,6 +90,8 @@ mod tests_rest;
 mod tests_shot_line;
 #[cfg(test)]
 mod tests_settings;
+#[cfg(test)]
+mod tests_tuning;
 
 pub use bar_nodes::{BarKind, EnemyBarNode, EnemyBarStyle};
 pub use bars::{BossBar, BossBarView, CombatHudSettings, EnemyBars, EnemyBarsPlugin, EnemyBarsTuning, Taken, TargetBar};
@@ -137,6 +140,7 @@ impl<R> Default for SfCombatPlugin<R> {
 
 impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
     fn build(&self, app: &mut App) {
+        tuning::add(app);
         app.init_resource::<CombatData>()
             .init_resource::<CombatLoadTiers>()
             .add_message::<HitLanded>()
@@ -178,7 +182,7 @@ pub struct CombatData {
     pub difficulty: Option<sf_combat::difficulty::DifficultyRow>,
     /// How strong the assists are (`combat.assist.*`; set by the same bridge).
     pub assist: sf_combat::difficulty::AssistTuning,
-    /// Whether and how fast fighters lean into their swings (`combat.lean.*`, copied in by the host); the default: never.
+    /// Whether and how fast fighters lean into their swings (`combat.lean.*`, live); without them: never.
     pub lean: sf_combat::LeanRules,
     /// The last step's events (tests, overlays); cleared each tick.
     pub events: Vec<CombatEvent>,
