@@ -142,7 +142,6 @@ impl Plugin for MwAssetsPlugin {
                 (
                     animation::animate_materials,
                     (animation::assign_phases, animation::animate_nodes).chain(),
-                    (particles::sync_materials, particles::start_particles, particles::simulate_particles, particles::upload_particles).chain(),
                     lights::mark_lamp_bodies,
                     lights::animate_lights,
                     cooked::spawn_cooked,
@@ -155,6 +154,7 @@ impl Plugin for MwAssetsPlugin {
         // it on from code (tests, A/B tools).
         animation::add_live_gate(app);
         particles::add_tunables(app);
+        particles::add_update(app);
         lights::add_emitter_attach(app);
         emitters::add(app);
         leaf_light::add(app);

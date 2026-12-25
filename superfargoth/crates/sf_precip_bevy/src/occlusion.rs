@@ -179,17 +179,24 @@ pub fn lod_casts(range: Option<&VisibilityRange>, lod_distance: f32) -> bool {
 }
 
 pub(crate) fn build(app: &mut App) {
-    app.init_resource::<PrecipOcclusionConfig>()
-        .init_resource::<DebugTextures>()
-        .init_resource::<PrecipOcclusionStats>()
-        .add_message::<StaticCastersChanged>()
+    app.init_resource::<DebugTextures>()
         .add_systems(Startup, setup)
-        .add_systems(PreUpdate, update)
         .add_systems(PostUpdate, mark_casters_visible.in_set(VisibilitySystems::CheckVisibility).after(check_visibility_ranges));
     add_sun_view::<Frame>(app);
+    add_update(app);
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
         render_app.init_resource::<RenderViewLodDistances>().add_systems(ExtractSchedule, extract_lod_distance);
     }
+}
+
+/// What decides on a redraw; the drawing itself is [`build`]'s.
+pub(crate) fn add_update(app: &mut App) {
+    app.init_resource::<crate::Drawn>()
+        .init_resource::<PrecipOcclusionConfig>()
+        .init_resource::<PrecipOcclusionStats>()
+        .init_resource::<Frame>()
+        .add_message::<StaticCastersChanged>()
+        .add_systems(PreUpdate, update.run_if(crate::drawn).after(sf_tunables_bevy::TunableSystems::Bind));
 }
 
 /// `VisibilitySystems::CheckVisibility`: a redraw's casters are visible to a view (the map), so
@@ -287,7 +294,8 @@ fn update(
         return;
     };
     let pos = camera_tf.translation();
-    let moved = last.is_none_or(|l| (l - pos).with_y(0.0).length() > RECENTER_M || (l.y - pos.y).abs() > RECENTER_Y_M);
+    // An empty map (switched off meanwhile) is drawn afresh, wherever the last one was.
+    let moved = out.params.x == 0.0 || last.is_none_or(|l| (l - pos).with_y(0.0).length() > RECENTER_M || (l.y - pos.y).abs() > RECENTER_Y_M);
     let streamed = since.0 && since.1 >= REFRESH_FRAMES;
     let turned = since.1 >= REDIRECT_FRAMES && last_dir.is_none_or(|l| l.dot(dir) < REDIRECT_DEG.to_radians().cos());
     // Cleared and not drawn (its casters' pipelines were building): the map says open sky.
