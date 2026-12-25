@@ -477,6 +477,11 @@ impl UiRegistry {
         }
     }
 
+    /// Keeps the settings `keep` says yes to, the built-ins included; it may change what it keeps.
+    pub fn retain_settings(&mut self, mut keep: impl FnMut(&SettingKey, &mut SettingDef) -> bool) {
+        self.settings.retain(|key, d| keep(key, &mut d.def));
+    }
+
     /// Takes the option pages' order (`ui.option_page`) from `db` instead of its own: for a host that builds its settings
     /// itself, at the start and after a record reload.
     pub fn set_option_pages(&mut self, db: &RecordDb) {

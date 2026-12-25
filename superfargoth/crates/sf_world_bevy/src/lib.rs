@@ -78,9 +78,9 @@ pub use stream::{
     ActiveWorldspace, AuthoredPoses, CellLoaded, CellUnloaded, DoorLinks, HiddenPlacements, PromoteToEntity, RayTracingVariants, Rehomed, SpawnWhenReady, SpawnedInto, StreamCell, StreamStats, Streaming,
     StreamingAnchor, StreamingConfig, WorldIndexSource, WorldOverlay, WorldspaceActivated, WorldspaceRecords,
 };
-pub use worldspace::{OriginProxy, WorldspaceEntry, WorldspaceLayers, WorldspaceRegistry, WorldspaceRoot, dynamic_layer};
+pub use worldspace::{OriginProxy, WorldspaceEntry, WorldspaceLayers, WorldspacePlugin, WorldspaceRegistry, WorldspaceRoot, dynamic_layer};
 
-use bevy_app::{App, Last, Plugin, PostStartup, PostUpdate, Update};
+use bevy_app::{App, Last, Plugin, PostUpdate, Update};
 use bevy_asset::{AssetApp, Assets};
 use bevy_image::Image;
 use bevy_ecs::prelude::*;
@@ -90,8 +90,6 @@ use bevy_render::render_asset::RenderAssetBytesPerFrame;
 use bevy_render::renderer::render_system;
 use bevy_render::texture::SharedImageSamplers;
 use bevy_render::{ExtractSchedule, Render, RenderApp, RenderSystems};
-use big_space::plugin::{BigSpaceCorePlugin, BigSpaceMinimalPlugins, BigSpaceSystems, BigSpaceTimingStatsPlugin};
-use big_space::stationary::BigSpaceStationaryPlugin;
 use big_space::timing::PropagationStats;
 use sf_diag_bevy::DiagCounters;
 
@@ -110,8 +108,7 @@ pub enum StreamingSystems {
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct TerrainBlend(pub sf_world::terrain_blend::TerrainBlendRules);
 
-/// Adds `big_space` (minimal + stationary + timing plugins, unless already
-/// added), the streaming runtime, the fade scaffold, the world-origin
+/// Adds [`WorldspacePlugin`] unless already added, the streaming runtime, the fade scaffold, the world-origin
 /// uniform, and (feature `debug`) the ring overlay.
 #[derive(Default)]
 pub struct WorldStreamingPlugin {
@@ -120,8 +117,8 @@ pub struct WorldStreamingPlugin {
 
 impl Plugin for WorldStreamingPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<BigSpaceCorePlugin>() {
-            app.add_plugins((BigSpaceMinimalPlugins, BigSpaceStationaryPlugin, BigSpaceTimingStatsPlugin));
+        if !app.is_plugin_added::<WorldspacePlugin>() {
+            app.add_plugins(WorldspacePlugin);
         }
         if !app.is_plugin_added::<sf_model_bevy::SfModelPlugin>() {
             app.add_plugins(sf_model_bevy::SfModelPlugin);
@@ -152,8 +149,7 @@ impl Plugin for WorldStreamingPlugin {
                 .add_tunable(&sf_world::terrain_blend::TERRAIN_BLEND_MIN_HEIGHT_M)
                 .bind_resource(|b: &mut TerrainBlend, v| b.0.min_height_m = v);
         }
-        app.init_resource::<WorldspaceRegistry>()
-            .init_resource::<WorldspaceParking>()
+        app.init_resource::<WorldspaceParking>()
             .init_resource::<FarProxies>()
             .init_resource::<ActiveWorldspace>()
             .init_resource::<PlayerPlace>()
@@ -208,8 +204,6 @@ impl Plugin for WorldStreamingPlugin {
             // before the hold reads it; the observer unparks on any spawn under a parked subtree.
             .add_systems(Update, park::park_worldspaces.after(StreamingSystems::Transition))
             .add_observer(park::wake_on_parent)
-            .add_systems(PostStartup, worldspace::assign_origins.before(BigSpaceSystems::RecenterLargeTransforms))
-            .add_systems(PostUpdate, worldspace::assign_origins.before(BigSpaceSystems::RecenterLargeTransforms))
             // After scene spawning (runtime-imported models), before visibility.
             .add_systems(
                 PostUpdate,

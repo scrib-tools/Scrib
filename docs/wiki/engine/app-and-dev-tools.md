@@ -34,6 +34,8 @@ a console and BRP for agents.
   `<out>/<tag>/`; `--bench` runs take `--bench-out`, `--bench-baseline`, `--bench-seconds`, `--resolution WxH`. Run the profiling build
   from the repo root. A scenario's `budgets` name one gate file per graphics preset (`sf_diag` `Scenario::load`, `gates_at`;
   `benchmarks/budget.<level>.json`). Frame sections: see frame-and-views. Counters come from `sf_diag_bevy`.
+- **Sample benchmark** (no game data): `sf_sample --bench <name>` flies `benchmarks/<name>.ron`'s way through its level, writes `sf_diag`'s
+  report and exits (`superfargoth/crates/sf_sample/src/bench.rs`); `--mod <folder>` measures a mod's. Spec: sample.md "Benchmark".
 - **Nightly check:** `bevyrrowind/tools/nightly_bench.mjs` benches the built profiling exe against the last good night and logs a confirmed
   loss over 0.5 ms (`frame-budget.md` section 6). Nothing starts it by itself yet.
 - **Work without a cause:** `sf_diag_bevy::still::Still` watches the systems of the main and fixed schedules (not `RunFixedMainLoop`, state transitions or the render world) in a headless app and counts those
