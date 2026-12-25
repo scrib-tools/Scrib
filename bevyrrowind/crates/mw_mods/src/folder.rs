@@ -35,7 +35,7 @@ pub(crate) struct ModPart {
     pub root: PathBuf,
     /// What of it is laid over `Data Files`, seen from `root`.
     pub data: PathBuf,
-    /// Content files directly in it: masters first, OpenMW's own last, then by name.
+    /// Content files directly in it: masters first, `OpenMW`'s own last, then by name.
     pub plugins: Vec<String>,
 }
 
@@ -157,7 +157,7 @@ fn usable(dir: &Path, files: &[String], folders: &[String]) -> Option<Vec<String
     (!plugins.is_empty() || files.iter().any(|f| has_extension(f, "bsa")) || folders.iter().any(filled)).then_some(plugins)
 }
 
-/// Whether a content file is one of OpenMW's own. Beside others it is mostly the same mod once more, made for that engine.
+/// Whether a content file is one of `OpenMW`'s own. Beside others it is mostly the same mod once more, made for that engine.
 pub(crate) fn is_addon(name: &str) -> bool {
     has_extension(name, "omwaddon")
 }

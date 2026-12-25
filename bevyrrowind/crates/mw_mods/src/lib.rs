@@ -9,7 +9,7 @@
 //!   under `scripts/mw/`).
 //!   [`pin_builtin`] keeps it first in every profile, so it mounts lowest and
 //!   any mod overrides its files;
-//! - one mod per **content file** (ESM, ESP, OpenMW's add-ons) in `Data Files`, id from
+//! - one mod per **content file** (ESM, ESP, `OpenMW`'s add-ons) in `Data Files`, id from
 //!   [`mw_records::mod_id_for`] (`morrowind.esm`): masters are dependencies,
 //!   [`mw_records::KNOWN_ORDER`] adds `load_after` hints, `content.records`
 //!   lists the file, and its archive (the `Morrowind.ini` BSA with the same
