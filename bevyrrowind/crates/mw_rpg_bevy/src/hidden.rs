@@ -20,7 +20,7 @@ use bevy_camera::visibility::Visibility;
 use bevy_ecs::prelude::*;
 use bevy_transform::components::Transform;
 use mw_scripts_bevy::LiveRoot;
-use mw_walkers_bevy::hidden::{FindEntity, HiddenClasses, HideWaits, Toggled, settle_toggled};
+use mw_walkers_bevy::hidden::{FindEntity, HiddenClasses, HideWaits, Moved, Toggled, settle_moved};
 use sf_physics_bevy::ItemPivot;
 use sf_world::{IndexedPlacement, PlacementClass, PlacementId};
 use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx};
@@ -49,11 +49,16 @@ pub(crate) fn add(app: &mut App) {
     app.init_resource::<Toggled>()
         .insert_resource(HideWaits(Arc::new(talks_with)))
         .add_systems(PostStartup, hook_roots)
-        .add_systems(FixedLast, hand_over.before(settle_toggled).run_if(resource_exists::<Rpg>));
+        .add_systems(FixedLast, hand_over.before(settle_moved).run_if(resource_exists::<Rpg>));
     app.world_mut().get_resource_or_init::<HiddenClasses>().0.extend(THINGS);
 }
 
-fn hand_over(mut rpg: ResMut<Rpg>, mut toggled: ResMut<Toggled>) {
+fn hand_over(mut rpg: ResMut<Rpg>, mut toggled: ResMut<Toggled>, mut moved: ResMut<Moved>) {
+    if !rpg.placed.is_empty() {
+        for (worldspace, placement) in std::mem::take(&mut rpg.placed) {
+            moved.push(worldspace, placement);
+        }
+    }
     // Checked before taking: `Rpg` counts as changed otherwise.
     if rpg.toggled.is_empty() {
         return;

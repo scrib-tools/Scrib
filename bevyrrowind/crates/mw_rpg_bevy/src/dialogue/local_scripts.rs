@@ -426,6 +426,11 @@ impl ObjectLocals {
         moved.or_else(|| self.refs.refs.get(&placement).map(|r| (&r.cell, r.pos)))
     }
 
+    /// The cell `placement`'s record stands in.
+    pub(super) fn record_cell(&self, placement: u128) -> Option<&RegionCell> {
+        self.refs.refs.get(&placement).map(|r| &r.cell)
+    }
+
     /// Is `placement` in the script-active region: at `moved`, where play put it, else at its [`Self::place`]? Before the
     /// region is known every place is.
     pub(super) fn in_region(&self, placement: u128, moved: Option<&RegionCell>) -> bool {

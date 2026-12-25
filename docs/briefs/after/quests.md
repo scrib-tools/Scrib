@@ -30,11 +30,21 @@ Counts: call sites in the original, `scripting-adapter.md` "The corpus"; "?" = n
   known for good. `RpgState::talked`, saved as `mw/talked`; a save from before greets once more as a stranger.
 - `PcVampire`, `PcCorprus`: from the abilities and diseases the player has. Nothing gives either yet.
 
+## Third slice, 25th: scripts put people elsewhere
+- `Position`, `PositionCell` (1,113 calls in Tamriel Rebuilt, Tamriel Data, Doors of Oblivion; 127 in the original):
+  `mw_rpg_bevy/src/dialogue/script_places.rs`, ported from OpenMW 6b464b5f. The player goes by the door fade, alone; a person or
+  a thing leaves its place and stands at the new one, loaded or not (`mw_walkers_bevy/src/hidden.rs` `Moved`).
+- Limits: somebody the player talks to goes when the talk ends, and a save made before that has them at the old place;
+  a wandering person may still walk about their old spot (OpenMW starts the wandering anew: not checked here); `GetPos` in
+  the same run reads the old place. No ground check of our own at the new place.
+
 ## Next (hosts read, nothing built)
 1. `Lock` / `Unlock`: `CrimeCommand::Lock` / `Unlock` in `sf_crime_bevy/src/host.rs` do the work; `mw_crime_bevy` depends on
    `mw_rpg_bevy`, so send a message from `dialogue/crime_hooks.rs` and forward it there. `GetLocked` needs `ObjectLaws` copied back.
-2. `PositionCell`, `Position`, `PlaceAtPC`: `PlacementOverlay::move_to` / `spawn` (`sf_world/src/overlay.rs`) for people and
-   things, `StartTravel` (`sf_world_bevy/src/fade.rs`) for the player. A person already standing in a loaded cell: not looked into.
+2. `PlaceAtPC`, `PlaceAtMe` (1,200 calls in the big mods): build the placement as `visitors.rs` `arrive` does (`overlay.spawn`,
+   `breakable::spawn_live`), levelled lists by `mw_rpg::levelled_creature`, room by `stand_place`. Its script will not run:
+   `ScriptRefs` only knows placed references. Then `SetPos` / `SetAngle` of people and things (often said every tick, so not by
+   the way of `Moved`, which takes the body out and in).
 3. `GetTarget`, `CreatureTarget`, `GetAttacked`: `AiHostilities` (`sf_ai_bevy/src/combat.rs`). `GetEffect`: the `Effects` of a body.
 4. `ModFactionReaction`: overrides in `RpgState` with a save section, read in `mw_rpg/src/disposition.rs` `faction_reaction`.
 5. `quest-effects`: `Cast`, catching a disease, `AddToLev*`; the 86 effects without a kind are listed in

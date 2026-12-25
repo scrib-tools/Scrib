@@ -783,6 +783,7 @@ fn only_queued(op: &ResultEffect) -> bool {
             | ResultEffect::ShowRestMenu { .. }
             | ResultEffect::ForceGreeting { .. }
             | ResultEffect::SetEnabled { .. }
+            | ResultEffect::Place { .. }
             | ResultEffect::MoveObject { .. }
             | ResultEffect::Spell { .. }
     )

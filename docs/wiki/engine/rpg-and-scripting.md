@@ -203,6 +203,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   changed. `GetAngle`, `GetPos` and the starting ones -> `Host::placed`. `MwWorld::script_pose` says what scripts can move
   (`None`, the default: logged once as not implemented). `first_unbound` still names these calls, so an object whose script
   uses them keeps its default use (activators have none).
+- **`Position`, `PositionCell`** (2026-12-25): `Host::place` -> `GameOp::Place` -> `Rpg::place`
+  (`mw_rpg_bevy/src/dialogue/script_places.rs`): the player by the door fade (`StartTravel`), anybody else through
+  `Moved` (`mw_walkers_bevy/src/hidden.rs`): out of the loaded cell, into the overlay at the new place, in there.
 - **`Disable`, `Enable`, `GetDisabled`** (DQ-7, 2026-12-23): `Host::set_enabled` / `disabled` -> `GameRun::set_enabled`
   (`mw_rpg/src/api.rs`: the run reads its own writes, keyed by actor or placement, so an object and its name agree; no op
   when nothing changes; never the player or a carried item) -> `GameOp::SetEnabled` -> `Rpg::apply` sets
