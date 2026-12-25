@@ -90,7 +90,7 @@ fn the_scene_its_panel_and_its_shore_are_there() {
     for name in kit.tunables() {
         assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
     }
-    assert!(kit.quick_keys().is_empty() && kit.["WA-50", "WA-51"].iter().all(|id| kit.checks.iter().any(|c| c.id == *id)));
+    assert!(kit.quick_keys().is_empty() && ["WA-50", "WA-51"].iter().all(|id| kit.checks.iter().any(|c| c.id == *id)));
     assert!(mw_base::GAME.text("scenes.ron").contains("level: \"source-sea\""));
     let level = crate::level::find(LEVEL).expect("the level parses").1;
     let setup = crate::level::shore::setup_of(&level, 64).expect("the shore builds");
