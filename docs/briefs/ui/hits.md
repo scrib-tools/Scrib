@@ -4,8 +4,13 @@ The owner, after the cave fight: "it also lacks feedback: we don't have a lot of
 ## State (2026-12-25) and next step
 - Points 1, 2 and 3 are built; the hits are in `claude/ui` since 9dcbe184e. Point 3 is `first-fights.md`: Normal is milder. Its aim is only
   half met (two foes at once still win, and care does not pay more than swinging): that needs a rule, so a word from the owner.
-- **Next step, not begun** (`UI-PASS.md`, fourth round in the real game): the dust on a plain wall is not to be seen, find out why (too faint, too
-  short, hidden by the body); the wood post of `level-sparring` gave neither sound nor burst: a headless test with that level's post.
+- **Dust on a wall: repaired** (fourth round in the real game). It was too faint and too small, and it stayed behind the striker's back: on a
+  middle-grey wall nothing of it could be told apart 0.2 s after the blow, and none of it ever came 0.35 m aside. The puffs of a plain and of a
+  stone wall are bigger, denser and go aside along the wall. Not seen in the game; look first whether they are now too much (files
+  `bevyrrowind/base/records/fx/hit_dust.ron`, `hit_stone.ron`; a dev build takes a saved file at the next blow). Measure any burst:
+  `FX_FILE=<whole path> cargo test -p sf_fx_bevy --lib how_much_a_burst_shows -- --ignored --nocapture` (10 s, a software renderer will do).
+- **"Slower enemy attacks" in Options works now** (it did nothing), and Story's foes wind up at 0.85: `first-fights.md`.
+- **Next step:** none open for version 1 in this part but what a look in the game or CI finds. After 16:00: `AFTER-V1.md`, `claude/after-arrows` (merge `main`, compile).
 - For lane `menu`: `node tools/content-census.mjs --check` is red in `claude/ui` on `sf_ui_screens/src/feel.rs`:22, 23 (`BACK`, `REFUSE`).
 - **Try it:** `bevyrrowind scene level-sparring` with sound, Insert, or any fight. Strike, strike past, strike into a guard, strike a wall: can you tell the four apart with your eyes shut, and with the sound off?
 - Look first at: whether the swish and the fist sounds exist in the real install (a missing one is one warning in the log), whether the bursts are too much, whether a light hit's view kick is now too strong.
