@@ -28,6 +28,7 @@ mod cloth;
 mod effects;
 mod heat;
 mod human;
+mod ships;
 mod volumes;
 mod land;
 #[cfg(test)]
@@ -48,6 +49,7 @@ pub use cloth::{LevelCloth, LevelShelter, LevelWind};
 pub use effects::{EffectStands, StandingEffect};
 pub use heat::HeatPlace;
 pub use human::HumanPlace;
+pub use ships::LevelShip;
 pub use volumes::{LevelVolume, VolumeForm};
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
@@ -153,6 +155,9 @@ pub struct Level {
     /// Closed shapes with no water in them, whatever water is round them. Empty: none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dry: Vec<LevelVolume>,
+    /// Ships afloat in the level's water. Empty: none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ships: Vec<LevelShip>,
     /// An open sea at the level's edge with its swell (see [`LevelSea`]); `None`: no sea. Not with `water`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sea: Option<LevelSea>,
@@ -719,7 +724,7 @@ impl Level {
 
     /// Everything wrong with the level (empty when valid).
     pub fn problems(&self) -> Vec<String> {
-        let mut out = Vec::new();
+        let mut out = ships::problems(&self.ships);
         if self.name.trim().is_empty() {
             out.push("empty name".to_owned());
         }

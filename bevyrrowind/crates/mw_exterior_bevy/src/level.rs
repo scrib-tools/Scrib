@@ -96,6 +96,8 @@ mod live;
 #[cfg(test)]
 mod turns_tests;
 #[cfg(test)]
+mod foot_steps_tests;
+#[cfg(test)]
 mod village_tests;
 #[cfg(test)]
 mod climb_lab_tests;

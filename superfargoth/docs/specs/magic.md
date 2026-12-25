@@ -10,7 +10,9 @@ flight and areas: [combat-delivery.md](combat-delivery.md). There is **one** eff
 A modder ships new magic, or a whole different magic, as text files; the player builds spells from words found in the world. Items use the same
 triggers. No verb is made for one spell.
 
-**The owner's answers, 2026-12-23** (binding):
+## Owner
+
+Pages: `docs/reviews/magic-brainstorm-2026-12-20.html` (answered), `docs/reviews/sheet-spell-words-2026-12-25.html` (open). The answers, 2026-12-23 (binding):
 
 1. New magic: the basics are bought from trainers, rare words are only found by exploring.
 2. A spell is a sentence of words: how it travels, what it does, modifiers. Ready-made spells are finished sentences.
@@ -151,6 +153,7 @@ pub enum Word {
     Does { effect: String, arg: Option<ArgRef> /* the stat or record, when the effect leaves it open */, magnitude: (f32, f32), duration_s: f32, area_m: f32 },
     Changes { fits: Vec<Tag> /* empty: all */, what: Vec<Change> },
     Then { effect: String, duration_s: f32, on: When, to: Toward, when: Vec<String>, chance: f32, cooldown_s: f32 }, // `effect`: a Mark
+    Casts { casting: Casting, what: Vec<Change> },                   // "Making a spell"
 }
 pub struct Change { pub of: Quantity /* Magnitude | Duration | Area | WindUp */, pub plus: f32 /* 0 */, pub times: f32 /* 1 */ }
 ```
@@ -196,7 +199,7 @@ sf.effects.spell `echo_a`: releases itself through `echo_b`; one of them needs a
 ### Grammar
 
 ```
-sentence = travels  changes*  part+            // changes right after `travels` apply to every part
+sentence = travels  casts?  changes*  part+    // changes right after `travels` apply to every part
 part     = does  changes*                      // changes apply to the `does` before them
          | then  changes*  sentence            // everything behind it is the sentence that is released; nothing follows it
 ```
@@ -380,6 +383,27 @@ For a triggered `Touch` the body struck is the trigger's `Other`; no reach is me
 - Game, headless: `mw_rpg_bevy` with `spell-words` content reaches all four spells through the press; with the switch off none is offered; the existing cast, bolt, strike, worn and save tests unchanged.
 
 The owner's look: is each way of casting clear, does the ward answer, is a broken cast understood.
+
+## Making a spell (M5; 2026-12-25)
+
+**Industry comparison** (opened in this run). Hosts that were blocked (noita.wiki.gg, tyranny.fandom.com, gamedeveloper.com, gamepressure.com) are not used.
+
+| Game | What its window does | Us |
+|---|---|---|
+| Ars Nouveau ([`GuiSpellBook.java`](https://github.com/baileyholl/Ars-Nouveau/blob/main/src/main/java/com/hollingsworth/arsnouveau/client/gui/book/GuiSpellBook.java)) | Glyphs under Form, Effect, Augment; after every change it tests the sentence **and each glyph as the next one**, and a click on one that does not fit does nothing; the cost is drawn against the player's mana; an invalid spell cannot be saved | **Match**: words by kind, each judged as the next word with its reason, cost, no saving of what does not work. **Differ**: a replaced first word swaps, no empty slots |
+| Morrowind, in OpenMW ([`spellcreationdialog.cpp`](https://github.com/OpenMW/openmw/blob/master/apps/openmw/mwgui/spellcreationdialog.cpp)) | Effects, a name, a price in gold; Buy tells one refusal at a time (no effect, no name, no cost, too little gold) | **Match**: name, one reason at a time. Its numbers per effect stay in the classic window |
+| Spell Engine ([`Spell.java`](https://github.com/ZsoltMolnarrr/SpellEngine/blob/1.21.1/common/src/main/java/net/spell_engine/api/spell/Spell.java)) | The way of casting is part of the spell's data | **Match**: and here the player picks it, as a word |
+
+**Reuse check:** `compile` judges, `sf_ui_screens::compose_screen` shows, the save's created records keep the sentence. Ars Nouveau's Java is read for the design only. No new crate.
+
+**Owner:** 2026-12-23, "Casting is instant, a wind-up, or held until the caster is hit, depending on the spell"; the lane's goal, 2026-12-25: "A player builds a spell from words (what, how it
+travels, on whom, how strong), chooses how it is cast". Open, on the page `docs/reviews/sheet-spell-words-2026-12-25.html`: the form of the window, where spells are made, whether making costs.
+
+- **`Word::Casts { casting, what }`** is the way of casting as a word: directly behind the first word, once in a spell, never in a released sentence. Its changes and price count for every part, so a
+  spell that is gathered can hit harder. One more way = a record. A spell with its own `casting` has no such word: both together are an error.
+- **`SentenceError`** says what is wrong with a sentence as data: the log prints it, a window gives its own text. `is_unfinished`: more words can still cure it.
+- **`SpellDraft`** (`sf_effects/src/draft.rs`, no Bevy) is the sentence under construction: `add`, `remove`, `offer` (each known word with the reason it does not fit now), `prices` (what
+  each word added to the cost), `spell` (the record to keep). It never keeps a sentence that no further word can cure. Added words that travel or say the way of casting take the place of the one there.
 
 ## The world reacts (as built)
 
