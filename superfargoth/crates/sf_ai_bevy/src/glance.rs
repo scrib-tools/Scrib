@@ -96,7 +96,7 @@ pub struct AiGlanceSystems;
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<AiGlanceConfig>()
         .init_resource::<AiGlances>()
-        .configure_sets(FixedUpdate, (AiGlanceSystems.after(AiDiscoverySystems), NoticeStage.after(AiDiscoverySystems).run_if(notices_awake)))
+        .configure_sets(FixedUpdate, (AiGlanceSystems.in_set(crate::AiThinkSystems).after(AiDiscoverySystems), NoticeStage.after(AiDiscoverySystems).run_if(notices_awake)))
         .add_systems(FixedUpdate, track_glances.in_set(AiGlanceSystems).in_set(NoticeStage));
     let _ = app.add_tunable(&GLANCE_S).bind_resource(|c: &mut AiGlanceConfig, v| c.glance_s = v);
 }

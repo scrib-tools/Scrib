@@ -45,6 +45,10 @@ pub struct AgentDef {
     pub cell_height: f32,
     /// Voxels per tile side.
     pub tile_cells: u16,
+    /// The walked surface's height is measured every so many meters, not under `cell_size`.
+    pub detail_spacing: f32,
+    /// How far that height may be off the ground there: more is a cheaper, coarser tile.
+    pub detail_error: f32,
 }
 
 /// A usable agent.
@@ -99,6 +103,8 @@ fn agent(id: &RecordId, def: &AgentDef, default_slope_deg: f32, taken: &[Agent])
         cell_size: def.cell_size,
         cell_height: def.cell_height,
         tile_cells: def.tile_cells,
+        detail_spacing: def.detail_spacing,
+        detail_error: def.detail_error,
     };
     build.validate().map_err(|e| e.to_string())?;
     if let Some(first) = taken.iter().find(|a| a.build.class.id == class) {
@@ -125,17 +131,19 @@ mod tests {
     fn a_record_is_an_agent_and_bad_ones_are_refused_by_name() {
         let (db, errors) = db(r#"[
             define(kind: "sf.nav.agent", id: "wide", value: (class: 3, radius: 1.0, height: 3.0, max_climb: 0.6, max_slope_deg: 30.0,
-                cell_size: 0.5, cell_height: 0.2, tile_cells: 64)),
+                cell_size: 0.5, cell_height: 0.2, tile_cells: 64, detail_spacing: 0.9, detail_error: 0.2)),
             define(kind: "sf.nav.agent", id: "endless", value: (class: 1, radius: inf, height: 1.0, max_climb: 0.2, cell_size: 0.2,
-                cell_height: 0.1, tile_cells: 64)),
+                cell_height: 0.1, tile_cells: 64, detail_spacing: 0.9, detail_error: 0.2)),
             define(kind: "sf.nav.agent", id: "small", value: (class: 1, radius: 0.2, height: 0.5, max_climb: 0.2, can_swim: true,
-                links: true, cell_size: 0.1, cell_height: 0.1, tile_cells: 64)),
+                links: true, cell_size: 0.1, cell_height: 0.1, tile_cells: 64, detail_spacing: 0.9, detail_error: 0.2)),
             define(kind: "sf.nav.agent", id: "late", value: (class: 3, radius: 0.2, height: 0.5, max_climb: 0.2, cell_size: 0.1,
-                cell_height: 0.1, tile_cells: 64)),
+                cell_height: 0.1, tile_cells: 64, detail_spacing: 0.9, detail_error: 0.2)),
             define(kind: "sf.nav.agent", id: "many", value: (class: 8, radius: 0.2, height: 0.5, max_climb: 0.2, cell_size: 0.1,
-                cell_height: 0.1, tile_cells: 64)),
+                cell_height: 0.1, tile_cells: 64, detail_spacing: 0.9, detail_error: 0.2)),
+            define(kind: "sf.nav.agent", id: "fine", value: (class: 5, radius: 0.2, height: 0.5, max_climb: 0.2, cell_size: 0.1,
+                cell_height: 0.1, tile_cells: 64, detail_spacing: 0.05, detail_error: 0.2)),
             define(kind: "sf.nav.agent", id: "typo", value: (class: 4, radius: 0.2, hight: 0.5, max_climb: 0.2, cell_size: 0.1,
-                cell_height: 0.1, tile_cells: 64)),
+                cell_height: 0.1, tile_cells: 64, detail_spacing: 0.9, detail_error: 0.2)),
         ]"#);
         assert!(matches!(&errors[..], [e] if e.contains("typo") && e.contains("hight")), "{errors:?}");
         let found = agents(&db, 40.0);
@@ -147,8 +155,8 @@ mod tests {
         assert_eq!(list, [("small", 1, 40.0, true, true), ("wide", 3, 30.0, false, false)]);
         let refused: Vec<_> = found.refused.iter().map(|(id, why)| (id.as_str(), why.as_str())).collect();
         assert!(
-            matches!(&refused[..], [("endless", a), ("late", b), ("many", c)]
-                if a.contains("radius") && b.contains("wide") && c.contains("0..8")),
+            matches!(&refused[..], [("endless", a), ("late", b), ("many", c), ("fine", d)]
+                if a.contains("radius") && b.contains("wide") && c.contains("0..8") && d.contains("every 0.05 m")),
             "{refused:?}"
         );
     }

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use sf_combat_bevy::Combatant;
 use sf_records::{RecordFormat, apply_record_file};
 use sf_rpg::CharacterRpg;
-use sf_sample::{Belongings, Searched};
+use sf_sample::{Belongings, Laid, Searched};
 use sf_save::{SectionKey, decode, encode};
 use sf_save_bevy::SaveSections;
 use sf_world::PlacementId;
@@ -165,14 +165,26 @@ fn an_older_save_still_loads() {
     let old = (Some((WorldPos::ORIGIN, 1.0_f32, 37.0_f32)), has, dead);
     let key = SectionKey::new("sample", "state").expect("a key");
     let (raw, moved) = run.app.world().resource::<SaveSections>().registry().migrate(&key, 1, encode(&old)).expect("a step from 1");
-    let (player, has, dead, searched): (Player1, CharacterRpg, Dead1, Searched) = decode(&raw).expect("it reads");
-    assert!(moved && (player, has, dead) == old && searched == Searched::default());
+    let (player, has, dead, searched, laid): (Player1, CharacterRpg, Dead1, Searched, Laid) = decode(&raw).expect("it reads");
+    assert!(moved && (&player, &has, &dead) == (&old.0, &old.1, &old.2) && searched == Searched::default() && laid == Laid::default());
+    // Version 2 had what was searched, too.
+    let searched = Searched { seed: 9, ..Searched::default() };
+    let (raw, moved) = run.app.world().resource::<SaveSections>().registry().migrate(&key, 2, encode(&(player, has, dead, &searched))).expect("a step from 2");
+    let (.., kept, laid): (Player1, CharacterRpg, Dead1, Searched, Laid) = decode(&raw).expect("it reads");
+    assert!(moved && kept == searched && laid == Laid::default());
 }
 
 /// A list that may ask for more draws than one opening takes still works: the sample says so and starts.
 #[test]
 fn a_list_that_may_be_too_large_stops_nothing() {
-    let mut run = chest(r#"[patch(kind: "sf.rpg.loot", id: "sample/chest", set: {"rolls": (0, 5000)})]"#, 5, None);
+    let large = r#"[patch(kind: "sf.rpg.loot", id: "sample/chest", set: {"rolls": (0, 5000)})]"#;
+    let mut content = Content::load("start").expect("the sample's files load");
+    let source = content.records.add_source("test", &[]);
+    apply_record_file(&mut content.records, source, large, RecordFormat::Ron).expect("the records parse");
+    let game = SamplePlugin::new(content).expect("it starts");
+    assert!(matches!(game.warnings(), [one] if one.contains("`sample/chest`: may take ") && one.ends_with("(written by test)")), "{:?}", game.warnings());
+    assert!(SamplePlugin::new(Content::load("start").expect("they load")).expect("it starts").warnings().is_empty());
+    let mut run = chest(large, 5, None);
     assert_eq!(run.prompt(), Some(("E", "Search Chest")));
     assert!(run.told(KeyCode::KeyE).starts_with("You found: "));
 }

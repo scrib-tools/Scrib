@@ -49,11 +49,13 @@ pub const POISE_KEY: &str = "sf.combat_hud_poise";
 pub struct CombatDifficulty {
     pub table: DifficultyTable,
     pub assist: AssistTuning,
+    /// Players have the early buffer whatever their option says (`combat.assist.early_buffer.enabled`, copied in by the host).
+    pub early_buffer: bool,
 }
 
 impl Default for CombatDifficulty {
     fn default() -> Self {
-        Self { table: DifficultyTable::builtin(), assist: AssistTuning::default() }
+        Self { table: DifficultyTable::builtin(), assist: AssistTuning::default(), early_buffer: false }
     }
 }
 
@@ -161,7 +163,8 @@ pub fn difficulty_from_settings(
     if !store.is_changed() && !difficulty.is_changed() && added.is_empty() {
         return;
     }
-    let (row, assists) = from_store(&store.0, &difficulty.table);
+    let (row, mut assists) = from_store(&store.0, &difficulty.table);
+    assists.early_buffer |= difficulty.early_buffer;
     if data.difficulty.as_ref() != Some(&row) {
         data.difficulty = Some(row);
     }

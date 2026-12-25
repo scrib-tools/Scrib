@@ -39,6 +39,10 @@ is an event and an `info!` line.
   cell's near level and unloaded with it (`emitter_census` logs counts); music (below); footsteps from clip
   `SoundGen` text keys (graph `footstep` events; walkers and action bodies alike, found from the animator up to its `Footsteps`), else a `StrideTimer`; a swing door's open or close sound on each toggle
   (`swing_door_sounds`, from the door shell's `DoorChanged`, IN33c3; travel doors: `door_sounds`).
+- **A shooter's clips** (`mw_audio_bevy/src/clip_sounds.rs` `anim_sounds`): the `Sound: <id>` keys (`mw_anim::events::SOUND`) of a move's clip play on
+  the body whose `Wielded` class shoots (`ArmedClass::shoots`): the pull and the release, as the clip has them. Each key once, whatever the clip's weight
+  (it may still blend in); never those of the first-person arms, a walk or a melee class. An id without a cue is silent. While `mw.combat.ranged.enabled`
+  is off a bow is of the sword's class, so nothing changes. What clips do not say (whoosh, wall) is not built.
 - **Music** (`mw_audio_bevy/src/music.rs`): moods from `bevyrrowind/base/records/music.ron` (explore, battle, death; one more is
   one more record, taken live in dev builds). Each frame `facts` says whether somebody fights the player and whether the
   player is dead (`sf_death_bevy::Dead`); `sf_audio_bevy/src/mood.rs` `choose` asks for the mood. A fighter is an `AiCombat` on the

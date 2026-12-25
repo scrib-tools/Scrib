@@ -1,5 +1,5 @@
 //! Self-documentation: every registered tunable as rows (for `--json` through serde) or a
-//! Markdown table (`docs/tunables-index.md`). Sorted by name, so the output is stable whatever
+//! Markdown table (a game's generated index). Sorted by name, so the output is stable whatever
 //! the registration order. Spec: `docs/specs/tunables.md` "Self-documentation".
 
 use std::fmt::Write as _;

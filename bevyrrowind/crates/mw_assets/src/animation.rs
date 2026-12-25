@@ -61,6 +61,7 @@ pub const TUNABLES: &[&dyn sf_tunables_bevy::AnyDef] = &[
     &crate::particles::FAR_EVERY,
     &crate::particles::FAR_FROM,
     &crate::emitters::EMITTERS,
+    &crate::leaf_light::LIGHT_THROUGH,
     &crate::map_ab::PARALLAX_LAYERS,
     &crate::map_ab::PARALLAX_RELIEF_STEPS,
     &crate::lights::EXPOSURE_FLOOR,

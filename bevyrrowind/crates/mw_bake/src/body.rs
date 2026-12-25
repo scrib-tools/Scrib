@@ -215,6 +215,14 @@ pub fn check_items(baker: &mut Baker, db: &RecordDb) -> ItemsReport {
     let wall = t.elapsed();
     let mut out = items_report(baker.store(), &baker.manifest(), &keys);
     out.step = report.steps.get(ITEMS_CHECK).map(|s| (*s, wall));
+    let shared = baker.shared::<sf_physics::steps::CheckShapes>();
+    let t = &shared.times;
+    out.times = (t.ticks() > 0).then(|| {
+        format!(
+            "pages {:.2} s summed (static shapes {:.2}, settling {:.2} in {} ticks), slowest page {:.2?}",
+            t.pages.seconds(), t.meshes.seconds(), t.settle.seconds(), t.ticks(), t.slowest()
+        )
+    });
     out
 }
 
@@ -338,6 +346,8 @@ pub struct ItemsReport {
     pub supports: u64,
     pub failed: Vec<(String, String)>,
     pub step: Option<(StepStats, Duration)>,
+    /// Where the pages made in this run spent their time.
+    pub times: Option<String>,
 }
 
 /// Reads every `items.check` product of `keys`.
@@ -417,6 +427,9 @@ impl fmt::Display for ItemsReport {
         }
         if let Some((s, wall)) = &self.step {
             writeln!(f, "  step: built {} hit {} failed {}, run {:.2} s summed, wall {wall:.2?}", s.built, s.hits, s.failed, s.run_time.as_secs_f64())?;
+        }
+        if let Some(times) = &self.times {
+            writeln!(f, "  {times}")?;
         }
         for (page, e) in self.failed.iter().take(5) {
             writeln!(f, "  failed: {page}: {e}")?;

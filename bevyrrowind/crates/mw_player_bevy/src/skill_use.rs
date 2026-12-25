@@ -11,7 +11,7 @@
 //! - **Block**: a hit the player's guard held, `Block_Success` 0 (`combat.cpp:173`).
 //! - **Armour**: a hit on the player that was not held and dealt damage (`healthDamage > 0`), by the armour the hit
 //!   meets: its weight class's skill or Unarmored for flesh (`Armor_HitByOpponent` 0, `loadskil.hpp:53`; call site
-//!   `files/data-mw/scripts/omw/combat/local.lua:21-29`). The piece is the hit feel's material, one of the eight places
+//!   `files/data-mw/scripts/omw/combat/local.lua:21-29`). The piece is the one the hit meets (`StruckMaterial`, hit feel on or off), one of the eight places
 //!   ([`armour_skill`]; `OpenMW` picks a random piece).
 //! - **Athletics**: one use per whole second running (`Athletics_RunOneSecond` 0) or swimming
 //!   (`Athletics_SwimOneSecond` 1), `character.cpp:2136-2153`.
@@ -28,9 +28,9 @@ use bevy_time::{Fixed, Time};
 use mw_combat::feel::{HEAVY_ARMOR, LIGHT_ARMOR, MEDIUM_ARMOR};
 use mw_game_core::player::PlayerBody;
 use sf_action::{ActionClass, TagId};
-use sf_action_bevy::{ActionBody, ActionCharacter};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionTick};
 use sf_character_bevy::Character;
-use sf_combat_bevy::{CombatSystems, HitFeelCue, HitLanded};
+use sf_combat_bevy::{CombatSystems, HitLanded, StruckMaterial};
 use sf_controller::{Gait, MoverMode};
 use sf_records::RecordId;
 use sf_stats_bevy::sf_stats::{CauseKind, IncreaseSource, StatEvent, StatOp, StatOwner, StatTable};
@@ -119,7 +119,7 @@ fn is_player(owner: StatOwner) -> bool {
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn combat_uses(
     mut hits: MessageReader<HitLanded>,
-    mut cues: MessageReader<HitFeelCue>,
+    met: StruckMaterial,
     records: Res<DefenseRecords>,
     links: Query<&CombatSheet>,
     dressed: Dressed,
@@ -127,30 +127,18 @@ pub(crate) fn combat_uses(
 ) {
     let owner_of = |e: Entity| links.get(e).ok().map(|l| l.owner).filter(|o| is_player(*o));
     let mut uses: Vec<(StatOwner, &'static str, u8)> = Vec::new();
-    // Each un-held hit on a player, and whether it dealt damage: its cue trains armour only then.
-    let mut struck: Vec<(Entity, Entity, bool)> = Vec::new();
     for hit in hits.read() {
-        if hit.guard != sf_combat::GuardResult::Held && owner_of(hit.defender).is_some() {
-            struck.push((hit.attacker, hit.defender, hit.damage.total() > 0.0));
-        }
         if let Some(owner) = owner_of(hit.attacker) {
             let held = || dressed.of(hit.attacker).map_or("handtohand", |(_, c)| held_weapon_skill(&records, c));
             let skill = hit.note.and_then(noted_skill).unwrap_or_else(held);
             uses.push((owner, skill, kind::WEAPON_HIT));
         }
-        if hit.guard == sf_combat::GuardResult::Held
-            && let Some(owner) = owner_of(hit.defender)
-        {
-            uses.push((owner, "block", kind::BLOCK));
-        }
-    }
-    for cue in cues.read() {
-        if cue.guard != sf_combat::GuardResult::Held
-            && let Some(owner) = owner_of(cue.defender)
-            && let Some(n) = struck.iter().position(|(a, d, _)| (*a, *d) == (cue.attacker, cue.defender))
-            && struck.remove(n).2
-        {
-            uses.push((owner, armour_skill(cue.material), kind::ARMOUR_HIT));
+        if let Some(owner) = owner_of(hit.defender) {
+            if hit.guard == sf_combat::GuardResult::Held {
+                uses.push((owner, "block", kind::BLOCK));
+            } else if hit.damage.total() > 0.0 {
+                uses.push((owner, armour_skill(met.of(hit)), kind::ARMOUR_HIT));
+            }
         }
     }
     for (owner, skill, use_kind) in uses {
@@ -250,7 +238,7 @@ pub(crate) fn add(app: &mut App) {
     app.add_systems(
         FixedUpdate,
         (
-            combat_uses.in_set(crate::hit_feel::HitSystems).after(CombatSystems::Apply).run_if(resource_exists::<DefenseRecords>).run_if(resource_exists::<Messages<HitLanded>>).run_if(resource_exists::<Messages<HitFeelCue>>),
+            combat_uses.in_set(crate::hit_feel::HitSystems).after(CombatSystems::Apply).run_if(resource_exists::<DefenseRecords>).run_if(resource_exists::<Messages<HitLanded>>).run_if(resource_exists::<ActionTick>),
             movement_uses.run_if(resource_exists::<Time<Fixed>>),
             raise_toasts.run_if(resource_exists::<Messages<StatMessage>>),
         ),

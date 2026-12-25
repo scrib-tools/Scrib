@@ -325,6 +325,8 @@ pub(crate) fn classes(cs_humanoid: f32, cells: u16) -> Vec<BuildConfig> {
             cell_size: cs_humanoid,
             cell_height: 0.1,
             tile_cells: cells,
+            detail_spacing: 6.0 * cs_humanoid,
+            detail_error: 0.1,
         },
         BuildConfig {
             class: AgentClass {
@@ -339,6 +341,8 @@ pub(crate) fn classes(cs_humanoid: f32, cells: u16) -> Vec<BuildConfig> {
             cell_size: 0.5,
             cell_height: 0.2,
             tile_cells: 64,
+            detail_spacing: 3.0,
+            detail_error: 0.2,
         },
     ]
 }

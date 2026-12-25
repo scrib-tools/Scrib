@@ -144,6 +144,7 @@ mod tests {
             tunables.register(Spec::float("made.up", 1.0)).unwrap();
             tunables.register_def(&sf_terrain::LAYERS_BAKE_FLOOR_PX).unwrap();
             tunables.register_def(&sf_bake::CHAINS_AT_ONCE).unwrap();
+            tunables.register_all(sf_nav_bake::area::TUNABLES).unwrap();
             let product = Store::open(dir.path().join("store")).unwrap().put(b"a product", false).unwrap();
             Self { dir, install, fingerprint: Digest::of(b"files"), executable: Digest::of(b"build 1"), tunables, texture_cap: Some(1024), product }
         }
@@ -179,6 +180,11 @@ mod tests {
         let id = w.tunables.id("made.up").unwrap();
         w.tunables.set_text(id, "2").unwrap();
         w.looks_once("a changed tunable");
+        for def in sf_nav_bake::area::TUNABLES {
+            let id = w.tunables.id(def.name()).unwrap();
+            w.tunables.set_text(id, if def.name().ends_with("_m") { "100" } else { "true" }).unwrap();
+            w.looks_once("another start of the walking tiles");
+        }
         let chains = w.tunables.id("bake.chains_at_once").unwrap();
         w.tunables.set_text(chains, "1").unwrap();
         assert!(!w.bake(false, false), "how many chains run at once changes no product");

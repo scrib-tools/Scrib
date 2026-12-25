@@ -238,7 +238,8 @@ Numbers from a busy machine are noise. One bench chain at a time holds `.session
 2026-11-16, details in "Suite runner"). The suite waits, before every run, until no `cargo`, `rustc`,
 `bevyrrowind` or `ovid` process runs and no other exe runs from the cargo target folder or `%TEMP%` (renamed bench
 copies; `cargo\bin`/`rustup` tools exempt), GPU load <= 15 % and CPU load <= 20 %
-(`--wait-for name,...` adds names; `--max-wait-min`, `--no-wait`). GPU samples below 600 MHz graphics clock
+(`--wait-for name,...` adds names; `--max-wait-min`, then the run starts and is flagged, or with `--stop-when-busy` the suite ends
+without a window; `--no-wait`). GPU samples below 600 MHz graphics clock
 count as idle: the lock screen and compositor show 25-40 % at ~210 MHz, any 3D load clocks past 1 GHz (shadowA2;
 unattended runs used to wait out `--max-wait-min`). During the run it compares system and
 process CPU (Bevy's `SystemInformationDiagnosticsPlugin`): other processes above 25 % CPU, or another process at
@@ -337,7 +338,7 @@ target/profiling/bench-ab.exe perf suite statics_ab balmora_walk balmora --resol
 A single benchmark without the runner: `view <cell> --bench benchmarks/<file>.json [--resolution WxH]
 [--bench-out dir] [--bench-baseline path|none] [--bench-seconds N] [--hitch-ms N] [--off ...] [--set name=value]`.
 
-**Tunables in runs** (tunables.md slice T3; names in `docs/tunables-index.md`). `--set name=value` is a run setting
+**Tunables in runs** (tunables.md slice T3; names: `bevyrrowind tunables --md`). `--set name=value` is a run setting
 like `--off` and `--env`: `perf suite <tag> balmora --set select.gate=on`, an arm `--arm "b:--set select.gate=on"`, or
 a sweep `perf sweep <tag> balmora --var set:stream.select.move_m --values 2,4,8` (one `--set` per step; a pair value
 `a,b` can't be swept, the values list is comma-split). A refused name or value fails the run (exit 2, reason in

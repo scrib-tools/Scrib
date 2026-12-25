@@ -72,7 +72,7 @@ use bevy_time::prelude::*;
 use sf_action::SlotKey;
 use sf_ai::slot_use::{BodyEvent, ClaimAnswer, ClaimAsk, PickKind, SlotFail, SlotGoal, SlotInput, SlotPhase, SlotPick, SlotStop, SlotUse};
 use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, ExecConfig, FaceTarget, SlotWant};
-use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiExecSettings, AiLogicalBody, AiPerceptClock, AiSlotSettings, ClaimTier};
+use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiExecSettings, AiLogicalBody, AiPerceptClock, AiSlotSettings, AiThinking, ClaimTier};
 use sf_anim::{RootPose, WarpPlan, WarpProfile};
 use sf_anim_bevy::Animator;
 use sf_anim_graph::join::JoinSpec;
@@ -842,7 +842,7 @@ pub(crate) fn drive_slot_uses(
     time: Res<Time>,
     (clock, percept): (Option<Res<GameClock>>, Option<Res<AiPerceptClock>>),
     store: Res<AiDirectives>,
-    (slots, exec, stand_ins): (Option<Res<AiSlotSettings>>, Option<Res<AiExecSettings>>, Option<Res<StandInSettings>>),
+    (slots, exec, stand_ins, thinking): (Option<Res<AiSlotSettings>>, Option<Res<AiExecSettings>>, Option<Res<StandInSettings>>, Option<Res<AiThinking>>),
     (interact, claims, index, defs, frames): (
         Res<InteractionSettings>,
         Res<InteractionClaims>,
@@ -865,6 +865,8 @@ pub(crate) fn drive_slot_uses(
     (mut seat_lists, mut lists_read): (Local<SeatLists>, ResMut<SeatListsRead>),
 ) {
     let refused = leads.refused();
+    // Nobody walks while nobody thinks (`ai.run off`): a walk round a piece stands still with its clock, and goes on after.
+    let thinks = thinking.is_none_or(|t| t.0);
     let tick = percept.map_or(0, |c| c.tick);
     let now_s = clock.map_or(0.0, |c| {
         #[allow(clippy::cast_precision_loss, reason = "game milliseconds: exact below 2^53")]
@@ -1050,7 +1052,8 @@ pub(crate) fn drive_slot_uses(
                 } else if nav.is_arrived() || (target - feet).with_y(0.0).length() <= arrive_m {
                     clear_corridor_goal(nav, queries.as_deref_mut());
                     u.event = BodyEvent::Arrived;
-                } else if u.renewed_at.is_none_or(|r| r.delta_f32(mover.loco.position).with_y(0.0).length() >= progress_m) {
+                } else if nav.stands_for_tiles() || u.renewed_at.is_none_or(|r| r.delta_f32(mover.loco.position).with_y(0.0).length() >= progress_m) {
+                    // Standing at a tile being built is no lapse: the claim on the seat stays.
                     u.renewed_at = Some(mover.loco.position);
                     u.event = BodyEvent::Progressed;
                 }
@@ -1115,6 +1118,8 @@ pub(crate) fn drive_slot_uses(
                         u.lead = None;
                         u.lead_feet = None;
                         u.lead_intent = None;
+                        // Its last step along with the piece is over; nobody else clears it while nobody thinks (`ai.run off`).
+                        intent.0 = LocomotionIntent::IDLE;
                     }
                     // `IN9b2`: from the stand spot, to the moved chair's entrance (picked again on its frame).
                     if u.reapproach {
@@ -1139,6 +1144,7 @@ pub(crate) fn drive_slot_uses(
                             }
                         }
                         let state = match u.round.as_mut() {
+                            Some(_) if !thinks => Walking::On,
                             Some(r) => r.step(feet, mover.loco.motion.yaw, dt, params.use_turn_in_m, &exec),
                             None => walk(n, queries.as_deref_mut(), space, &mut u.walk, to, feet, arrive_m),
                         };
@@ -1272,6 +1278,7 @@ pub(crate) fn drive_slot_uses(
                                 }
                             }
                             let state = match u.round.as_mut() {
+                                Some(_) if !thinks => Walking::On,
                                 Some(r) => r.step(feet, mover.loco.motion.yaw, dt, params.use_turn_in_m, &exec),
                                 None => walk(n, queries.as_deref_mut(), space, &mut u.walk, to, feet, arrive_m),
                             };
@@ -1316,6 +1323,8 @@ pub(crate) fn drive_slot_uses(
                         u.lead = None;
                         u.lead_feet = None;
                         u.lead_intent = None;
+                        // Its last step along with the piece is over; nobody else clears it while nobody thinks (`ai.run off`).
+                        intent.0 = LocomotionIntent::IDLE;
                         u.undoing = false;
                     }
                     u.stand = None;

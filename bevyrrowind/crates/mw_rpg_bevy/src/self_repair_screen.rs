@@ -24,13 +24,14 @@ use crate::dialogue::{Rpg, gmst_text};
 use crate::inventory::ItemRecords;
 use crate::inventory_ui::item_info;
 use crate::magic_window::say;
-use crate::self_repair::{Bench, Refusal, RepairEvent, RepairOpen, RepairRequest, RepairSession, Repairing, apply_requests, bench};
+use crate::self_repair::{Bench, Refusal, RepairEvent, RepairOpen, RepairRequest, RepairSession, Repairing, apply_requests, bench, open_session};
+use crate::window_work::WindowWork;
 
 /// The screen's id.
 pub const SELF_REPAIR: &str = "self_repair";
 
 /// The Close row's key; a piece's is its stack's number.
-const CLOSE: &str = "close";
+pub(crate) const CLOSE: &str = "close";
 
 /// The column of the damaged pieces.
 const PIECES: usize = 0; // tunables: const (layout, a column's index)
@@ -43,9 +44,11 @@ pub fn add(app: &mut App) {
     app.add_systems(
         Update,
         (
-            forward.after(ScreenSystems::Input).before(apply_requests),
+            // Not before the first of the group: its condition is asked there, after everything that opens the window.
+            forward.after(open_session).before(apply_requests),
             (follow, refresh).chain().after(apply_requests).before(ScreenSystems::Sync),
         )
+            .in_set(WindowWork::SelfRepair)
             .run_if(ready),
     );
 }
