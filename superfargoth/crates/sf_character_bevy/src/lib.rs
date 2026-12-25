@@ -575,6 +575,8 @@ impl Plugin for SfCharacterPlugin {
                     .run_if(any_with_component::<ArmsBody>),
             )
             .configure_sets(PostUpdate, CharacterLayerSystems.before(bevy_camera::visibility::VisibilitySystems::CheckVisibility))
+            // A new copy wears its part's look in the frame it is first drawn.
+            .configure_sets(PostUpdate, sf_skin_bevy::SkinSystems.after(StageCopySystems).after(CharacterLayerSystems))
             .add_systems(
                 PostUpdate,
                 (roles::sync_role_layers, roles::follow_view_copies.run_if(any_with_component::<ViewCopy>)).chain().in_set(CharacterLayerSystems),

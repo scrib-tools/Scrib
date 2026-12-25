@@ -159,6 +159,8 @@ pub const MOVING_RECORDS: &str = "weather/moving.ron";
 
 /// VFS path of the made-up climates that test levels draw (`levels/<name>.climates.ron`); no region of the game has one.
 pub const LEVEL_CLIMATES: &str = "weather/level-climates.ron";
+/// Looks of the surface weather that no plugin has (moss), a base content file applied like [`LEVEL_CLIMATES`].
+pub const SURFACE_LOOKS: &str = "weather/surface-looks.ron";
 
 /// VFS path of the climates of generated worlds; no region of the game has one.
 pub const WORLD_CLIMATES: &str = "weather/world-climates.ron";

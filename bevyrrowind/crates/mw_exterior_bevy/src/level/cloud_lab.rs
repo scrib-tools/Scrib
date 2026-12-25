@@ -464,7 +464,7 @@ pub(crate) mod tests {
         db
     }
 
-    pub(in crate::level) fn shipped() -> String {
+    pub(crate) fn shipped() -> String {
         mw_base::GAME.text(mw_weather::CLOUD_RECORDS)
     }
 

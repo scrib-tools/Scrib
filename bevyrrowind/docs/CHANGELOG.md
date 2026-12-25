@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Moss has its look (`weather/surface-looks.ron`, drawn from noise) and a scene, `level-moss`; off in the game (`surface.moss.enabled`); a climate drawing can say how wide its borders are (`border_m`)
 - 2026-12-25 Relay: the golden look's window frames are our own drawing now, picked by the owner ("Redrawn", also in black and white; Options, Interface, Frames; Original stays in the list). Not seen in the game yet.
 - 2026-12-25 Relay: scripts of things, people and the world throw dice and read and give spells at last; the calls never reached the game (BG-593). How far a script's walk goes is the game's setting (BG-582). Headless.
 - 2026-12-25 Relay: after an update that reads another format, a normal start offers to prepare the world again instead of playing without movements (BG-590).
