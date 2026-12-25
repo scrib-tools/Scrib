@@ -48,6 +48,8 @@ pub mod character;
 mod debug;
 #[cfg(feature = "controller")]
 pub mod fallen;
+#[cfg(feature = "controller")]
+pub mod stumble;
 #[cfg(feature = "ragdoll")]
 pub mod ragdoll;
 #[cfg(feature = "controller")]
@@ -308,6 +310,8 @@ impl Plugin for PhysicsPlugin {
         body_block::add(app);
         #[cfg(feature = "controller")]
         fallen::add(app);
+        #[cfg(feature = "controller")]
+        stumble::add(app);
         #[cfg(feature = "controller")]
         proxies::add(app);
         #[cfg(feature = "ragdoll")]

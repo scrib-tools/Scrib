@@ -29,6 +29,7 @@
 #![allow(clippy::many_single_char_names)]
 
 mod avoid;
+pub mod balance;
 mod body_turn;
 mod clear;
 mod context;
