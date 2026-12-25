@@ -163,6 +163,31 @@ pub trait Facts {
     }
 }
 
+/// What it is like outside where the player stands, for the `world.*` facts any game answers alike. The host fills it in
+/// when it changes and hands `world.*` paths to [`Self::fact`]; it is worked out anew, not saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Outside {
+    /// The weather's record: `world.weather is <id>`. `None`: this game has no weather, the fact is missing.
+    pub weather: Option<RecordId>,
+    pub raining: bool,
+    pub night: bool,
+}
+
+impl Outside {
+    /// `world.weather`, `world.raining` and `world.night`; `None` for every other path.
+    pub fn fact(&self, path: &FactPath) -> Option<FactValue> {
+        if path.arg.is_some() || path.tail.is_some() {
+            return None;
+        }
+        match path.head {
+            sym::WEATHER => Some(self.weather.clone().map_or(FactValue::Missing, FactValue::Id)),
+            sym::RAINING => Some(FactValue::Int(i64::from(self.raining))),
+            sym::NIGHT => Some(FactValue::Int(i64::from(self.night))),
+            _ => None,
+        }
+    }
+}
+
 /// Framework key segments, pre-interned in this order at the head of every [`FactTable`].
 pub mod sym {
     use super::Sym;

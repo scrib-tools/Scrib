@@ -68,6 +68,10 @@ back in awake with its velocities, never held (a spill, a throw across a cell ed
 the push, the body's height and the slope); host `sf_physics_bevy/src/stumble.rs` (`Shove` in, `LostBalance` out, the driver's intent put aside per
 tick). The game asks in `mw_walkers_bevy/src/physics.rs` `knockdown`: a push the feet take reaches neither Delirium nor the ragdoll.
 
+**Brush** (brush.md; off, `body.brush.enabled`): two bodies whose outlines touch push each other by the speed they met at
+(`sf_controller/src/brush.rs`). Host `sf_physics_bevy/src/brush.rs` after both kinds moved: `Brushed` for each of the two (the trunk,
+`mw_walkers_bevy/src/brushed.rs`), `Shove` for a mover's feet, once per touch; `Rooted` (a slot has the body) keeps its feet.
+
 **Ragdolls**: `sf_ragdoll` cooks `RagdollDef` (`cook.rs`, `mw_bake/src/ragdoll.rs`: humanoids 75 kg), `RagdollInstance`
 (`instance.rs`), powered stable-PD drives (`powered.rs`), reaction machine (`react.rs`). Runtime `sf_physics_bevy/src/ragdoll.rs`;
 the time down and the way up (`sf_ragdoll/src/rise.rs`, `sf_physics_bevy/src/knockdown.rs`, ways read from the graph by
