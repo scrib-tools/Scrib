@@ -99,11 +99,11 @@ fn a_save_remembers_what_people_know() {
 fn news_is_said_aloud_face_to_face() {
     let content = Content::load("gossip").expect("the level loads");
     let mut run = Run::dressed(content);
-    run.app.world_mut().resource_mut::<AiMemorySettings>().swap_period_s = 1.0;
+    run.app.world_mut().resource_mut::<AiMemorySettings>().swap_period_s = 8.0; // longer than one exchange of words
     let (before, dora) = (run.stands("sample/cora").rotation, run.stands("sample/dora").translation);
     run.kill_the_goat();
     let (mut heard, mut faced, mut gestured) = (Vec::<String>::new(), false, false);
-    for _ in 0..1500 {
+    for _ in 0..2400 {
         run.frames(1);
         let shown: Vec<_> = run.app.world().resource::<Subtitles>().queue().visible().iter().map(|t| t.text.clone()).collect();
         for line in shown {
