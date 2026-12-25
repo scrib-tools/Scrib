@@ -29,7 +29,7 @@ use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
 use bevy_math::{DVec3, Vec3};
 use sf_coords::WorldPos;
-use sf_groundcover::{GroundSample, GroundSampler, Rect};
+use sf_groundcover::{GroundFields, GroundSample, GroundSampler, Rect};
 use sf_terrain_bevy::sf_terrain::{LAYER_SAMPLES, LayerId, LayerMap, TILE_QUADS, TerrainHeights, TileCoord, global_coords};
 use sf_terrain_bevy::{TerrainHeightsMap, TerrainLayersMap, TerrainSystems};
 use sf_world::WorldspaceId;
@@ -97,6 +97,8 @@ pub struct TerrainGround {
     ws: WorldspaceId,
     sea_level: Option<f32>,
     channels: LayerChannels,
+    /// Fills the channels instead of the layer maps.
+    fields: Option<Arc<dyn GroundFields>>,
     snapshot: RwLock<Arc<Snapshot>>,
 }
 
@@ -132,7 +134,13 @@ impl TerrainGround {
     /// The terrain of `ws`, its sea at `sea_level` (world Y, metres; `None`: no sea), layers mapped by
     /// `channels`. Nothing is resident until the first [`Self::refresh`].
     pub fn new(ws: WorldspaceId, sea_level: Option<f32>, channels: LayerChannels) -> Self {
-        Self { ws, sea_level, channels, snapshot: RwLock::new(Arc::new(Snapshot::default())) }
+        Self { ws, sea_level, channels, fields: None, snapshot: RwLock::new(Arc::new(Snapshot::default())) }
+    }
+
+    /// As [`Self::new`] for a world without layer maps: `fields` says what grows (a generated world's climate and
+    /// rock). A tile is ready once its heights are.
+    pub fn with_fields(ws: WorldspaceId, sea_level: Option<f32>, fields: Arc<dyn GroundFields>) -> Self {
+        Self { fields: Some(fields), ..Self::new(ws, sea_level, LayerChannels::default()) }
     }
 
     pub fn worldspace(&self) -> &WorldspaceId {
@@ -213,6 +221,10 @@ impl GroundSampler for TerrainGround {
         out.normal = snap.heights.normal(p).unwrap_or(Vec3::Y);
         out.water_distance = self.sea_level.map_or(f32::MAX, |sea| height - sea);
         out.valid = true;
+        if let Some(fields) = &self.fields {
+            fields.fill(x, z, out);
+            return;
+        }
         let g = global_coords(p);
         let (tx, tz) = (tile_index(g.x), tile_index(g.y));
         if let Some(Some(map)) = snap.layers.get(&TileCoord::new(0, tx, tz)) {
@@ -235,8 +247,8 @@ impl GroundSource for TerrainGround {
                 let c = TileCoord::new(0, tx, tz);
                 match snap.layers.get(&c) {
                     None => false,
-                    Some(None) => true,
-                    Some(Some(_)) => snap.heights.get(c).is_some(),
+                    Some(None) if self.fields.is_none() => true,
+                    Some(_) => snap.heights.get(c).is_some(),
                 }
             })
         })
@@ -432,6 +444,31 @@ mod tests {
         let other = TerrainLayersMap(HashMap::from([(WorldspaceId::new("other"), l.0[&ws()].clone())]));
         assert!(src.refresh(&TerrainHeightsMap::default(), &other));
         assert!(!src.ready(across));
+    }
+
+    /// Without layer maps the fields say what grows, and a tile waits for its heights.
+    #[test]
+    fn fields_fill_the_channels_of_a_world_without_layers() {
+        struct East;
+        impl GroundFields for East {
+            fn fill(&self, x: f64, _z: f64, out: &mut GroundSample) {
+                out.channels.push(if x > 0.0 { 1.0 } else { 0.0 });
+                out.water_distance = out.water_distance.min(3.0);
+            }
+        }
+        let src = TerrainGround::with_fields(ws(), Some(20.0), Arc::new(East));
+        let a = TileCoord::new(0, 0, 0);
+        let (h, l) = resident(&[(a, false, false)]);
+        src.refresh(&h, &l);
+        assert!(!src.ready(rect(-1.0, 1.0)), "the heights are not there yet");
+        let (h, l) = resident(&[(a, true, false)]);
+        src.refresh(&h, &l);
+        assert!(src.ready(rect(-1.0, 1.0)));
+        let mut out = GroundSample::blank();
+        for (x, w) in [(50.0, 1.0), (-50.0, 0.0), (60.0, 1.0)] {
+            src.sample(x, 0.0, &mut out);
+            assert!(out.valid && out.channels == [w] && close(out.water_distance, 3.0), "{out:?}");
+        }
     }
 
     /// The plugin's system refreshes the shared ground from the terrain resources.

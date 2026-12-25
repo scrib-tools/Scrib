@@ -9,7 +9,7 @@ use parry3d::utils::Array2;
 use rapier3d::geometry::SharedShape;
 use parry3d::query::{Ray, RayCast, RayCullingMode};
 use parry3d::shape::{TriMesh, TriMeshFlags};
-use sf_controller::{CollisionMesh, StaticShape, SurfaceId};
+use sf_controller::{CollisionMesh, StaticShape, SurfaceId, TriangleSurfaces};
 
 /// Static triangle meshes are one-sided (outward normals) with internal-edge
 /// fixes: an item that starts sunk into a shelf or table deeper than half its
@@ -27,7 +27,7 @@ fn mesh_flags() -> TriMeshFlags {
 /// ([`MeshShape::release_scale`]).
 pub struct MeshShape {
     shape: SharedShape,
-    surfaces: Vec<SurfaceId>,
+    surfaces: TriangleSurfaces,
     scaled: Mutex<Vec<([u32; 3], SharedShape)>>,
 }
 
@@ -42,17 +42,18 @@ impl MeshShape {
         // Topology errors: two-sided, still a valid collider.
         let tri = tri.or_else(|_| TriMesh::new(mesh.positions.iter().map(|p| Vec3::from_array(*p)).collect(), mesh.triangles.clone())).ok()?;
         let shape = SharedShape::new(tri);
-        Some(Arc::new(Self { shape, surfaces: mesh.surfaces.clone(), scaled: Mutex::new(Vec::new()) }))
+        Some(Arc::new(Self { shape, surfaces: TriangleSurfaces::of_mesh(mesh), scaled: Mutex::new(Vec::new()) }))
     }
 
     /// The engine shape over a controller [`StaticShape`]'s mesh: a copy with
-    /// [`mesh_flags`] (the controller's queries keep their two-sided mesh); one
+    /// [`mesh_flags`] (the controller's queries keep their two-sided mesh), the
+    /// triangles in the same order with the same surfaces, not a copy of them; one
     /// per model, shared by its placements. Build it off the main thread.
     pub fn from_static(shape: &StaticShape) -> Arc<Self> {
         let mut mesh: TriMesh = (**shape.trimesh()).clone();
         // Topology errors leave the mesh two-sided: still a valid collider.
         let _ = mesh.set_flags(mesh_flags());
-        Arc::new(Self { shape: SharedShape::new(mesh), surfaces: shape.surfaces().to_vec(), scaled: Mutex::new(Vec::new()) })
+        Arc::new(Self { shape: SharedShape::new(mesh), surfaces: shape.surfaces().clone(), scaled: Mutex::new(Vec::new()) })
     }
 
     /// Whether a model-space `point` lies inside the mesh as a closed volume:
@@ -74,7 +75,7 @@ impl MeshShape {
     }
 
     pub(crate) fn surface(&self, triangle: u32) -> SurfaceId {
-        self.surfaces.get(triangle as usize).copied().unwrap_or_default()
+        self.surfaces.at(triangle)
     }
 
     /// Whether `scale` needs no build: unit scale, or a cached scaled copy.

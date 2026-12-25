@@ -14,28 +14,33 @@ use bevy_math::{DVec3, Vec3};
 use bevy_mesh::MeshPlugin;
 use bevy_pbr::StandardMaterial;
 use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
-use mw_interaction::LOOSE_STATE_OWNER;
+use bevy_tasks::AsyncComputeTaskPool;
+use mw_interaction::{LOOSE_STATE_OWNER, LooseItem};
+use mw_player_bevy::combat::CombatTuning;
 use mw_scripts_bevy::{ActivePlacements, hook_placements};
 use sf_action::CharacterId;
-use sf_combat::projectile::{End, Impact, ProjectileId};
+use sf_combat::projectile::{End, Ended, Impact, Impacts, ProjectileId};
 use sf_combat_bevy::projectile::{ClearProjectiles, ProjectileEnded};
+use sf_controller_bevy::Surfaces;
 use sf_coords::WorldPos;
 use sf_physics_bevy::sf_physics::cook::{BodyShape, FitSettings, fit_render};
-use sf_physics_bevy::{ItemBody, ItemContent, ItemMotion, PhysicsPlugin, PhysicsShapeSource, STATE_OWNER, hook_physics};
+use sf_physics_bevy::{ItemBody, ItemContent, ItemMotion, Physics, PhysicsBodySource, PhysicsPlugin, PhysicsShapeSource, SMALL_STATE_OWNER, STATE_OWNER, hook_physics};
 use sf_records::RecordDb;
-use sf_rpg::{AttrValue, Attrs, PlayerId};
-use sf_world::{IndexParams, IndexedPlacement, MemoryIndex, Placement, PlacementClass, PlacementFlags, RecordRef};
+use sf_rpg::{AttrValue, PlayerId};
+use sf_shots_bevy::stick::{Fronts, Spent, StickSettings, StoppedShots, Stopping, stick};
+use sf_shots_bevy::ShotSettings;
+use sf_world::{IndexParams, IndexedPlacement, MemoryIndex, PlacementClass, PlacementFlags, RecordRef};
 use sf_world_bevy::big_space::prelude::FloatingOrigin;
 use sf_world_bevy::{
-    LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx, StreamingAnchor, StreamingConfig, WorldIndexSource, WorldStreamingPlugin, WorldspaceRegistry, to_grid,
+    ActiveWorldspace, LoadedModel, OverlayReset, PlacementSpawner, PlacementSpawners, SpawnCx, Streaming, StreamingAnchor, StreamingConfig, WorldIndexSource, WorldOverlay, WorldStreamingPlugin, WorldspaceRegistry, to_grid,
 };
 use tes3::esp::{Weapon, WeaponData, WeaponType};
 
 use super::*;
-use crate::breakable::{CameOut, SpillHost};
+use crate::breakable::{CameOut, SpillHost, loose_attrs};
 use crate::dialogue::Rpg;
 use crate::inventory::{TakeKind, TakeRequest};
-use crate::shot::{ShotsInFlight, land};
+use crate::shot::ShotsInFlight;
 
 const DART: &str = "zing_dart";
 const POST: PlacementId = PlacementId(1);
@@ -100,7 +105,7 @@ fn records() -> Arc<RecordDb> {
 
 /// Sticks, but breaks on "zorpstuff".
 fn impacts() -> Impacts {
-    Impacts { default: Impact::Stick { depth_m: DEPTH }, surfaces: BTreeMap::from([("zorpstuff".to_owned(), Impact::Break)]), keep: 1.0 }
+    Impacts { default: Impact::Stick { depth_m: DEPTH }, surfaces: BTreeMap::from([("zorpstuff".to_owned(), Impact::Break)]), ..Impacts::default() }
 }
 
 fn worn(health: i32) -> LooseItem {
@@ -110,6 +115,11 @@ fn worn(health: i32) -> LooseItem {
 /// How often something came out of something: what the crime host learns an owner from.
 #[derive(Resource, Default)]
 struct Told(usize);
+
+/// The shots in the world, by number.
+fn marks(overlay: &PlacementOverlay) -> impl Iterator<Item = (u64, PlacementId)> {
+    sf_shots_bevy::stick::marks(overlay, MARK)
+}
 
 struct Field {
     app: App,
@@ -171,6 +181,11 @@ fn stream(app: &mut App, body: bool) -> Arc<AtomicBool> {
 impl Field {
     /// A loaded place with a post in it, both switches on. `body`: models have one.
     fn new(body: bool) -> Self {
+        Self::with(body, |_| {})
+    }
+
+    /// [`Self::new`] with what `more` adds.
+    fn with(body: bool, more: impl FnOnce(&mut App)) -> Self {
         let mut surfaces = Surfaces::default();
         let zorpstuff = surfaces.0.id("zorpstuff").0;
         let db = records();
@@ -182,23 +197,23 @@ impl Field {
             .insert_resource(surfaces)
             .insert_resource(CombatTuning { ranged: true, ..CombatTuning::default() })
             .init_resource::<OverlayReset>()
-            .init_resource::<ShotsInFlight>()
             .init_resource::<Told>()
             .add_message::<ProjectileEnded>()
             .add_message::<ClearProjectiles>()
             .add_message::<CameOut>()
-            .add_systems(FixedUpdate, land)
             .add_systems(Last, |mut told: MessageReader<CameOut>, mut n: ResMut<Told>| n.0 += told.read().count());
         let open = stream(&mut app, body);
         crate::inventory::add(&mut app, Some(db.clone()));
         app.insert_resource(Rpg::new(db.clone()).unwrap()).insert_resource(ItemRecords(db));
         add(&mut app);
+        more(&mut app);
         app.finish();
         app.cleanup();
         let mut field = Self { app, open, zorpstuff };
         field.until("the place is loaded", |f| f.drawn(POST) == 1);
         // Not before: the first update writes the declared values.
         field.app.insert_resource(StickSettings { enabled: true, max: 64, ..StickSettings::default() });
+        field.app.insert_resource(ShotSettings { enabled: true, ..ShotSettings::default() });
         field
     }
 
@@ -250,18 +265,21 @@ impl Field {
 
     /// [`Self::ends`] of a piece of `ammo`.
     fn ends_as(&mut self, ammo: &RecordId, dir: Vec3, more: impl FnOnce(&mut Spent, &mut Ended)) {
-        let mut spent = Spent { impact: impacts(), radius: RADIUS, piece: Some(worn(3)) };
+        let mut spent = Spent { impact: impacts(), radius: RADIUS, piece: Some(loose_attrs(&worn(3))) };
         let mut ended = Ended {
             id: ProjectileId(0),
             token: 5,
             owner: CharacterId(1),
             at: here(),
             dir: dir.normalize(),
+            speed: 40.0,
             normal: Vec3::NEG_Z,
             burst_m: 0.0,
             end: End::World,
             surface: 0,
             on_mover: false,
+            body: None,
+            touch: None,
         };
         more(&mut spent, &mut ended);
         let ammo = ammo.clone();
@@ -358,7 +376,7 @@ fn three_missed(field: &mut Field) -> Vec<PlacementId> {
     field.ends(Vec3::Z, |_, _| {});
     field.settle();
     field.app.world_mut().remove_resource::<SpillHost>();
-    field.ends(Vec3::Z, |s, _| s.piece.as_mut().unwrap().extra.set("made.engraving", AttrValue::Int(1)));
+    field.ends(Vec3::Z, |s, _| s.piece.as_mut().unwrap().set("made.engraving", AttrValue::Int(1)));
     let data = WeaponData { weapon_type: WeaponType::Arrow, ..Default::default() };
     let made = Weapon { name: "Zorp Dart".into(), mesh: "zing.nif".into(), data, ..Default::default() };
     let made = crate::created::get_or_create(field.app.world_mut(), "WEAP", "dart", &made).expect("a dart is made");
@@ -437,6 +455,7 @@ fn switched_off_nothing_stays() {
         let world = field.app.world_mut();
         world.resource_mut::<StickSettings>().enabled = enabled;
         world.resource_mut::<CombatTuning>().ranged = !enabled;
+        world.resource_mut::<ShotSettings>().enabled = !enabled;
         field.app.update();
         field.ends(Vec3::Z, |_, _| {});
         (0..5).for_each(|_| field.app.update());
@@ -480,6 +499,12 @@ fn a_store_gives_the_piece_as_it_was() {
 #[path = "shot_handoff_tests.rs"]
 mod handoff;
 
+#[path = "shot_bounce_tests.rs"]
+mod bounce;
+
+#[path = "shot_movers_tests.rs"]
+mod movers;
+
 /// From the drawn bow of [`crate::shot_tests`] on.
 mod bow {
     use bevy_tasks::TaskPool;
@@ -505,7 +530,7 @@ mod bow {
         let target = rig.target;
         rig.app.world_mut().despawn(target);
         for (name, value) in [("enabled", stick.to_string()), ("max", max.to_string())] {
-            rig.app.world_mut().write_message(SetTunable::new(format!("mw.combat.ranged.stick.{name}"), value, SetBy::Console));
+            rig.app.world_mut().write_message(SetTunable::new(format!("combat.ranged.stick.{name}"), value, SetBy::Console));
         }
         rig.draw(90);
         for _ in 0..200 {

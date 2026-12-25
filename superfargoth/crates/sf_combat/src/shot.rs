@@ -56,6 +56,10 @@ pub struct Shot {
     /// shooter may hold something else, or nothing.
     #[serde(default)]
     pub note: Option<TagId>,
+    /// The token of its launch, which the host writes on it ([`crate::projectile::Launch::token`]); handed back by its hit, so the
+    /// flight behind an accepted hit is known. A burst's hits all have it.
+    #[serde(default)]
+    pub token: Option<u64>,
 }
 
 impl Shot {
@@ -76,6 +80,7 @@ impl Shot {
             feel: sheet.feel,
             ease: sheet.hit_stop.ease,
             note: None,
+            token: None,
         })
     }
 }

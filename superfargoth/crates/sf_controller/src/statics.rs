@@ -21,6 +21,7 @@ use sf_coords::{WorldPos, WorldTransform};
 
 use crate::FormatError;
 use crate::probe::{GroundHit, GroundProbe, ProbeQuery, SurfaceId};
+use crate::surface_table::TriangleSurfaces;
 
 /// Version of the cooked collision format (`collision.cook` products).
 pub const COLLISION_FORMAT: u32 = 1;
@@ -147,7 +148,7 @@ impl CollisionBuilder {
 /// every placement through an `Arc`.
 pub struct StaticShape {
     mesh: Arc<TriMesh>,
-    surfaces: Vec<SurfaceId>,
+    surfaces: TriangleSurfaces,
 }
 
 impl StaticShape {
@@ -158,7 +159,13 @@ impl StaticShape {
         }
         let vertices = mesh.positions.iter().map(|p| Vec3::from_array(*p)).collect();
         let tri = TriMesh::new(vertices, mesh.triangles.clone()).ok()?;
-        Some(Self { mesh: Arc::new(tri), surfaces: mesh.surfaces.clone() })
+        Some(Self { mesh: Arc::new(tri), surfaces: TriangleSurfaces::of_mesh(mesh) })
+    }
+
+    /// The shape with `surfaces` in place of its mesh's own, if they are as many as it has triangles.
+    #[must_use]
+    pub fn with_surfaces(self, surfaces: TriangleSurfaces) -> Self {
+        if surfaces.len() == self.triangle_count() { Self { surfaces, ..self } } else { self }
     }
 
     pub fn triangle_count(&self) -> usize {
@@ -171,13 +178,13 @@ impl StaticShape {
         &self.mesh
     }
 
-    /// The surface of each triangle, in triangle order.
-    pub fn surfaces(&self) -> &[SurfaceId] {
+    /// The surface of each triangle; a clone is the same ones, not a copy.
+    pub fn surfaces(&self) -> &TriangleSurfaces {
         &self.surfaces
     }
 
     fn surface(&self, triangle: u32) -> SurfaceId {
-        self.surfaces.get(triangle as usize).copied().unwrap_or_default()
+        self.surfaces.at(triangle)
     }
 }
 

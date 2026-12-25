@@ -51,9 +51,10 @@ mod overrides;
 mod rules;
 mod scatter;
 mod species;
+pub mod styles;
 pub mod tunables;
 
-pub use ground::{GroundSample, GroundSampler};
+pub use ground::{GroundFields, GroundSample, GroundSampler};
 pub use hash::{Stream, candidate_seed, mix64, species_hash};
 pub use overrides::{DensityPaint, ExplicitRegion, Mask, OnlyRegion, OverrideSet, OverrideView, Overrides, Rect, Region, Shape};
 pub use rules::{BuildError, ChannelRule, Groundcover, RuleTable, SpeciesIndex, WeightedSpecies};
