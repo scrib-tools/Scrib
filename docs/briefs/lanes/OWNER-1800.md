@@ -20,3 +20,6 @@ Their words win over the page and your spec; the spec's part "Owner" gets them. 
 - 26 foot steps: C (clips where they fit, small computed steps for the rest); the player's own character does NOT stop more slowly.
 - 41 brushing past: A (natural); the player is pushed a little too; running somebody over is only an angry word, no offence.
 - 37 archers and mages in cover: B (each alone behind something near, steps out to shoot); easy to flush out; driven out three times: stand and fight.
+- 27 call-outs: C (talkative); lines without a voice as subtitles: yes.
+- 35 bridges in made-up worlds: C (by road and river: planks for a path, stone for a big road over a wide river); railings only where a fall would hurt.
+- 44 houses in made-up worlds: POSTPONED: "don't spend any tokens in this, it's just placeholder". STOP the work now; the grey blocks stay, spec and page stay as they are. When it is taken up one day: you can go in, no loading screen.
