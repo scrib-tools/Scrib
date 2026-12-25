@@ -56,6 +56,7 @@ fn roles_keybinds() {
     open_keybinds(&mut ui);
     assert_role(&mut ui, "sf-keybinds", role::SCREEN);
     assert_role(&mut ui, "sf-keybinds-overlay", role::WINDOW);
+    assert_role(&mut ui, "sf-keybinds-overlay", role::QUESTION);
     assert_role(&mut ui, "sf-keybinds-reset-all", role::FRAMED);
     assert_role(&mut ui, "sf-keybinds-choice", role::FRAMED);
     assert_bare(&mut ui, "sf-keybinds-slot");

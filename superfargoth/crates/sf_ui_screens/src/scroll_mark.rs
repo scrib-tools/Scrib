@@ -46,37 +46,59 @@ fn place(shown: f32, whole: f32, scrolled: f32) -> Option<[f32; 2]> {
 }
 
 /// Where a list of `room` scrolled to `at` comes to rest, and how much of the room it leaves empty below its last whole line. `lines` are the upper and lower
-/// ends from the list's beginning, in order; `up` when it was moved up. A line of more than half the room (a long text) may be cut: hiding it would leave a hole.
+/// ends from the list's beginning, in order of the upper ones; `up` when it was moved up. A line of more than half the room (a long text) may be cut: hiding it
+/// would leave a hole. Lines may stand beside each other: an edge that would have to move by more than half the room to cut none of them stays.
 fn whole(lines: &[[f32; 2]], room: f32, at: f32, up: bool) -> [f32; 2] {
-    let fits = |line: &[f32; 2]| line[1] - line[0] <= room / 2.0;
-    let cut = |line: &&[f32; 2], edge: f32| line[0] < edge - 1.0 && line[1] > edge + 1.0;
-    let at = match lines.iter().position(|line| cut(&line, at)) {
-        Some(i) if fits(&lines[i]) => if up { lines[i][0] } else { lines.get(i + 1).map_or(lines[i][1], |next| next[0]) },
-        _ => at,
+    // The line an edge cuts, of those that may not be cut.
+    let cut = |edge: f32| lines.iter().find(|line| line[1] - line[0] <= room / 2.0 && line[0] < edge - 1.0 && line[1] > edge + 1.0);
+    // `edge` moved to where it cuts none.
+    let clear = |edge: f32, up: bool| {
+        let mut to = edge;
+        while let Some(line) = cut(to) {
+            to = if up { line[0] } else { line[1] };
+            if (to - edge).abs() > room / 2.0 {
+                return edge;
+            }
+        }
+        to
     };
-    let end = at + room;
-    let last = lines.last().map_or(0.0, |line| line[1]);
-    let shown = match lines.iter().find(|line| cut(line, end)) {
-        Some(line) if fits(line) => lines.iter().map(|l| l[1]).filter(|bottom| *bottom <= line[0] + 1.0).fold(at, f32::max),
+    let mut from = clear(at, up);
+    if from > at {
+        // Over the gap to the next line.
+        from = lines.iter().map(|line| line[0]).find(|top| *top >= from - 1.0).unwrap_or(from);
+    }
+    let end = from + room;
+    let last = lines.iter().map(|line| line[1]).fold(0.0, f32::max);
+    let edge = clear(end, true);
+    let shown = if edge < end {
+        lines.iter().map(|line| line[1]).filter(|bottom| *bottom <= edge + 1.0).fold(from, f32::max)
+    } else if from > 0.0 && last < end {
         // Moved on to a whole line at the very end: the list ends with its last one.
-        _ if at > 0.0 && last < end => last,
-        _ => end,
+        last
+    } else {
+        end
     };
     // Never all of it: a list without a whole line keeps its room.
-    [at, if shown > at + 1.0 { (end - shown).max(0.0) } else { 0.0 }]
+    [from, if shown > from + 1.0 { (end - shown).max(0.0) } else { 0.0 }]
 }
 
 type Parts<'w, 's> = Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform), Without<ScrollMark>>;
 type Boxes<'w, 's> = Query<'w, 's, (&'static Node, &'static Children), (Without<ScrollArea>, Without<ScrollMark>)>;
 
-/// The upper and lower ends of a list's lines from `top`, in order. A column of more than half the `room` (a section with its rows) gives its own lines instead.
+/// Whether a tall part of a list is a group of lines and not one line.
+pub(crate) fn gives_its_lines(node: &Node) -> bool {
+    node.display == Display::Flex && (node.flex_direction == FlexDirection::Column || node.flex_wrap == FlexWrap::Wrap)
+}
+
+/// The upper and lower ends of a list's lines from `top`, in order of the upper ones. A column of more than half the `room` (a section with its rows), or a line
+/// of such columns that wraps, gives its own lines instead.
 fn lines_of(of: &Children, top: f32, room: f32, parts: &Parts, boxes: &Boxes) -> Vec<[f32; 2]> {
     let mut lines = Vec::new();
     let mut open: Vec<Entity> = of.iter().collect();
     while let Some(line) = open.pop() {
         let Ok((node, at)) = parts.get(line) else { continue };
         let height = node.size().y;
-        let inner = boxes.get(line).ok().filter(|(node, _)| height > room / 2.0 && node.display == Display::Flex && node.flex_direction == FlexDirection::Column);
+        let inner = boxes.get(line).ok().filter(|(node, _)| height > room / 2.0 && gives_its_lines(node));
         if let Some((_, inner)) = inner {
             open.extend(inner.iter());
         } else if height > 0.0 {
@@ -117,7 +139,8 @@ pub(crate) fn sync(
         let (shown, scrolled) = (node.size().y, node.scroll_position.y);
         let top = at.translation.y - shown / 2.0;
         let ends = parts.iter_many(children).flatten().filter(|(part, _)| part.size().y > 0.0).map(|(part, at)| at.translation.y + part.size().y / 2.0);
-        let whole = ends.fold(top, f32::max) - top + scrolled + node.padding().max_inset.y;
+        // Scrolled past all of it, its parts end above its top: it comes back in one step, not a screen a frame.
+        let whole = ends.reduce(f32::max).unwrap_or(top) - top + scrolled + node.padding().max_inset.y;
         // Only what is really scrolled: a place asked for this frame is not laid out yet.
         let last = (whole - shown).max(0.0);
         if shown > 0.0
@@ -200,5 +223,15 @@ mod tests {
         assert!(rests(&[[0.0, 40.0], [40.0, 900.0]], [200.0, 0.0], false, [0.0, 0.0]), "so is a long text");
         assert!(rests(&[[24.0, 40.0], [48.0, 88.0], [88.0, 128.0]], [100.0, 0.0], false, [0.0, 12.0]), "room above a heading stays");
         assert!(rests(&[], [100.0, 0.0], false, [0.0, 0.0]));
+        // Two columns beside each other, the second with a line of twice the height.
+        let beside = [[0.0, 40.0], [0.0, 40.0], [40.0, 80.0], [40.0, 120.0], [80.0, 120.0], [120.0, 160.0], [120.0, 160.0]];
+        assert!(rests(&beside, [170.0, 0.0], false, [0.0, 0.0]), "all of it fits");
+        let wrapped = [[0.0, 40.0], [0.0, 40.0], [40.0, 80.0], [40.0, 80.0], [80.0, 120.0], [80.0, 150.0], [120.0, 160.0]];
+        assert!(rests(&wrapped, [142.0, 0.0], false, [0.0, 62.0]), "a line of three rows waits with the one beside it");
+        assert!(rests(&beside, [161.0, 60.0], false, [120.0, 121.0]), "both columns go on to a line that begins in both");
+        let long = [&beside[..], &[[160.0, 200.0]]].concat();
+        assert!(rests(&long, [180.0, 0.0], false, [0.0, 20.0]));
+        let stairs: Vec<[f32; 2]> = (0..20u8).map(|i| [f32::from(i) * 20.0, f32::from(i) * 20.0 + 40.0]).collect();
+        assert!(rests(&stairs, [210.0, 0.0], false, [0.0, 0.0]), "no edge without a cut line near: it stays, and hides nothing");
     }
 }
