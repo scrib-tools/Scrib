@@ -23,6 +23,11 @@ beside the player's back, before their face, never through a wall; in first pers
 dialogue-presentation.md "As built: the first shot"). On, because the coordination named the fault; one switch turns it off: `camera.talk.on`, on the
 panel of `talk-lab`. All its numbers are guesses, nobody has seen it: check DJ-8a.
 
+**Fourth slice (fifth round of the trial build: the back of a seated person's head).** Somebody who cannot turn to the player (a seat, work in hand)
+is shown from where their face is, at most 50 degrees beside it (`camera.talk.face_deg`, a guess), on the player's side if there is room. Third person
+only: in first person the player sees what stands before them. Tests on b772a87c4 + this: `sf_camera`, `sf_camera_bevy`, `mw_rpg_bevy`, `mw_player_bevy`, the talk camera's by name. Nobody has seen it.
+**To try:** in third person talk to Arrille from behind his seat: his face, not his hair.
+
 ## Open
 1. The bar of how much they like you is still off in the game (`ui.dialogue.standing`): persuading without it shows its effect only in words. The owner's choice.
 2. In the old look (theme `morrowind`) an open Persuade has no mark of its own; the rest is drawn there and readable.

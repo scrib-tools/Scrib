@@ -1,0 +1,44 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Moss on stones and trunks</title>
+<style>:root{color-scheme:light dark}body{font:17px/1.55 system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem}h1{font-size:1.7rem}canvas{width:100%;border:1px solid #8886;border-radius:8px;display:block}button{font:inherit;padding:.4rem .9rem;margin:.6rem .4rem .6rem 0;border:1px solid #888;border-radius:6px;background:none;color:inherit;cursor:pointer}button[aria-pressed=true]{background:#4b6b2f;color:#fff}</style></head><body>
+<h1>Moss on stones and trunks: how much, and on houses too?</h1>
+<p>25 December 2026. Two questions.</p>
+<h2>What you get</h2>
+<p>In damp places, moss grows on the top and the shady side of stones, walls and trunks. A swamp is green, a dry coast is bare, and the change between them is gradual. Under a dense roof it stays bare. Nothing that moves grows moss: no people, doors or things you pick up. Snow and ash lie on top of it. How mossy a region is stands in a file.</p>
+<h2>The options</h2>
+<p>A rough drawing, not the game. The sun comes from the right, so the left side is the shady one.</p>
+<div><button data-o="0">A: A touch</button><button data-o="1">B: Grown</button><button data-o="2">C: Overgrown</button></div>
+<canvas id="c" width="900" height="400" role="img" aria-label="A boulder, a wall and a trunk with moss"></canvas>
+<ul>
+<li><b>A: a touch.</b> Moss in cracks and on tops only. Stones keep their look. Risk: you may not notice it from a few metres away.</li>
+<li><b>B: grown.</b> Cushions on the tops, and the shady side is green halfway down. A damp place is clear at first sight, and the stone still shows.</li>
+<li><b>C: overgrown.</b> Tops and shady sides are nearly covered in damp places. Strongest mood in swamps and old ruins. Risk: different stones look alike.</li>
+</ul>
+<p>The options differ only in how strong it is, so they should cost about the same. Nothing is measured yet.</p>
+<h2>How others do it</h2>
+<ul>
+<li><a href="https://github.com/community-shaders/skyrim-community-shaders/blob/b0451bf/package/Shaders/Lighting.hlsl">Skyrim</a>, as its open shaders show: a second material on whatever looks up, broken up by noise. It knows neither shade nor damp.</li>
+<li><a href="https://github.com/KospY/BasSDK/blob/736d210/Assets/SDK/Shaders/Lit_Moss.shader">Blade &amp; Sorcery</a>: on tops, in the hollows or on the bumps of the stone; an artist sets the amount for each material.</li>
+<li><a href="https://github.com/alexderbin/sketch3d-blender-ground-cover/blob/2b699f7/components/grass/cover.py">A ground cover tool for Blender</a>: moss where it is shady and damp and nobody walks. Closest to what we want, but for the ground only.</li>
+</ul>
+<p>Articles by the makers of big games could not be opened from here, so nothing is said about them.</p>
+<h2>Recommendation</h2>
+<p><b>B</b> in damp regions, fading to nothing in dry ones. On houses too, but weaker than on wild stones.</p>
+<h2>The questions</h2>
+<ol><li><b>A, B or C?</b></li><li><b>Should lived-in houses get moss as well,</b> or only wild stones, trunks and ruins?</li></ol>
+<p>It stays off in the game until you have seen it.</p>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d'),B=[...document.querySelectorAll('[data-o]')];
+function R(n){const s=Math.sin(n*127.1)*43758.5;return s-Math.floor(s)}
+function shape(i){x.beginPath();if(i===0){x.moveTo(50,340);x.bezierCurveTo(30,200,120,130,200,140);x.bezierCurveTo(300,145,330,240,315,340)}else if(i===1)x.rect(390,150,230,190);else{x.moveTo(735,340);x.lineTo(750,20);x.lineTo(815,20);x.lineTo(835,340)}x.closePath()}
+const box=[[40,135,285],[390,150,230],[735,20,100]];
+function draw(o){B.forEach((b,i)=>b.setAttribute('aria-pressed',i===o));x.fillStyle='#b9c4c6';x.fillRect(0,0,900,400);x.fillStyle='#6f6a4c';x.fillRect(0,335,900,65);
+const top=[14,34,62][o],side=[0,.38,.75][o],n=[260,1500,3600][o];
+for(let i=0;i<3;i++){const[bx,by,w]=box[i];x.save();shape(i);x.clip();const g=x.createLinearGradient(bx,0,bx+w,0);g.addColorStop(0,i===2?'#4a3b2c':'#5f6264');g.addColorStop(1,i===2?'#8a7055':'#a3a5a2');x.fillStyle=g;x.fillRect(bx-20,by-20,w+60,400);
+x.strokeStyle='rgba(40,40,40,.35)';x.lineWidth=2;if(i===1)for(let r=0;r<5;r++){x.beginPath();x.moveTo(390,150+r*38);x.lineTo(620,150+r*38);for(let k=0;k<5;k++){x.moveTo(400+k*50+(r%2)*25,150+r*38);x.lineTo(400+k*50+(r%2)*25,188+r*38)}x.stroke()}
+for(let k=0;k<n;k++){const u=R(k+i*9999),v=R(k*1.7+i*777+5),px=bx+u*w,py=by+v*(340-by);const edge=i===0?135+Math.pow(Math.abs(px-190)/150,2.6)*175:by;
+const onTop=i!==2&&py-edge<top*(.5+R(k*3.1)),onSide=side>0&&u<side*(.45+.6*R(Math.floor(py/22)+i*40));if(!onTop&&!onSide)continue;x.fillStyle=`hsla(${78+R(k*2.3)*22},${38+R(k)*18}%,${22+R(k*4.1)*18}%,.8)`;x.beginPath();x.arc(px,py,2+R(k*5.3)*5,0,7);x.fill()}
+x.restore()}
+for(let k=0;k<[60,350,1100][o];k++){x.fillStyle=`hsla(${80+R(k)*20},42%,${24+R(k*3)*14}%,.75)`;x.beginPath();x.arc(R(k*7.7)*900,340+R(k*1.3)*55,3+R(k*9)*4,0,7);x.fill()}
+x.fillStyle='#222';x.font='15px system-ui';x.fillText('boulder',165,390);x.fillText('wall',490,390);x.fillText('trunk',768,390)}
+B.forEach((b,i)=>b.onclick=()=>draw(i));draw(1);
+</script></body></html>
