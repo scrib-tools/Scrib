@@ -1,0 +1,17 @@
+// The raised water level's controls (scene `level-raised-water`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Raised water",
+  sections: [
+    ( name: "Water", rows: [
+      Toggle( id: "on", label: "Raised water and dry room", tunable: "water.volume.enabled" ),
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WA-48", look_for: "up the stairs into the high pool, down the chute into the basin, then dive to the orange room and walk in through its door. The water outside an open door is not drawn as a wall: from inside it looks like air", questions: [
+      "Do you swim in the high pool, and does the chute carry you down?",
+      "In the orange room: do you stand on the floor, breathe and see clearly?",
+      "Does the water of the pool and the chute look like the water of the basin?",
+    ]),
+  ],
+)

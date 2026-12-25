@@ -1536,6 +1536,15 @@
             checks: ["WA-22", "WA-23"],
         ),
         (
+            name: "level-raised-water",
+            level: "raised-water",
+            hour: 12.0,
+            description: "Water in any shape at any height: a pool on a block 5 m up, a chute that runs down from it into the basin, and a dry room on the basin's floor with an open door (cameras: overview, chute, room; Insert kit panel: on / off). You start on the deck, the stairs to the pool are ahead",
+            look_for: "up the stairs and into the high pool: you swim there; the chute carries you down into the basin; dive to the room and through its door: you stand on a dry floor and breathe, the picture is no longer under water",
+            flags: ["--weather", "clear"],
+            checks: ["WA-48"],
+        ),
+        (
             name: "level-river",
             level: "river-lab",
             hour: 10.0,

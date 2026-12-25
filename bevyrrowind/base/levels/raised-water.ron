@@ -1,0 +1,69 @@
+// Synthetic test level (docs/specs/test-levels.md): water in closed shapes at any height, and a dry room under water (superfargoth
+// water-volumes.md; visual check WA-48). Open with `bevyrrowind scene level-raised-water`.
+// Meters, y up, x east, z south; `at` = footprint center at the bottom.
+//
+// A still pool at y 0 in a basin 6 m deep (x 0..24); west of it a deck (top +0.3). On the deck a block with a pool on top, its
+// surface at +5.0, 2 m deep; stairs lead up its south side. From its east side a chute 3 m wide falls 5 m over 14 m and ends in
+// the basin at the basin's own level. On the basin's floor a room with an open door to the west: no water in it.
+(
+    name: "raised-water",
+    description: "water volumes: a pool 5 m up, a chute down into the basin, a dry room on its floor with an open door",
+    cameras: [
+        (name: "overview", eye: (16.0, 12.0, 20.0), target: (-6.0, 1.0, -5.0)),
+        (name: "chute", eye: (-15.0, 7.5, -6.0), target: (4.0, 0.0, -6.0)),
+        (name: "room", eye: (5.0, -4.4, 0.0), target: (15.0, -4.6, 0.0)),
+    ],
+    spawns: [
+        (name: "start", at: (-15.0, 0.3, 9.0), yaw: 0.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (50.0, 26.0)), at: (0.0, -6.0, 0.0), material: Floor),
+        (name: "deck", shape: Box(size: (21.0, 6.3, 24.0)), at: (-13.5, -6.0, 0.0), material: Grey),
+        (name: "deck_s", shape: Box(size: (3.0, 6.3, 16.2)), at: (-1.5, -6.0, 3.9), material: Grey),
+        (name: "deck_n", shape: Box(size: (3.0, 6.3, 4.2)), at: (-1.5, -6.0, -9.9), material: Grey),
+        (name: "wall_n", shape: Box(size: (48.6, 7.5, 0.3)), at: (0.0, -6.0, -12.15), material: Grey),
+        (name: "wall_s", shape: Box(size: (48.6, 7.5, 0.3)), at: (0.0, -6.0, 12.15), material: Grey),
+        (name: "wall_e", shape: Box(size: (0.3, 7.5, 24.0)), at: (24.15, -6.0, 0.0), material: Grey),
+        (name: "wall_w", shape: Box(size: (0.3, 7.5, 24.0)), at: (-24.15, -6.0, 0.0), material: Grey),
+        // Out of the basin: a flight of stairs up to the deck.
+        (name: "basin_stairs", shape: Stairs(width: 3.0, steps: 21, rise: 0.3, run: 0.35), at: (3.675, -6.0, 10.4), yaw: 90.0, material: Grey),
+        // The high pool: its floor is the block's top.
+        (name: "block", shape: Box(size: (10.0, 2.7, 10.0)), at: (-15.0, 0.3, -6.0), material: Grey),
+        (name: "rim_s", shape: Box(size: (10.8, 5.1, 0.4)), at: (-15.0, 0.3, -0.8), material: Grey),
+        (name: "rim_n", shape: Box(size: (10.8, 5.1, 0.4)), at: (-15.0, 0.3, -11.2), material: Grey),
+        (name: "rim_w", shape: Box(size: (0.4, 5.1, 10.0)), at: (-20.2, 0.3, -6.0), material: Grey),
+        (name: "rim_e_s", shape: Box(size: (0.4, 5.1, 3.2)), at: (-10.2, 0.3, -2.6), material: Grey),
+        (name: "rim_e_n", shape: Box(size: (0.4, 5.1, 3.2)), at: (-10.2, 0.3, -9.4), material: Grey),
+        (name: "stairs", shape: Stairs(width: 3.0, steps: 17, rise: 0.3, run: 0.35), at: (-15.0, 0.3, 2.375), material: Grey),
+        // The chute's bed lies 1.9 m under its water; its sides go down in three steps.
+        (name: "chute_bed", shape: Ramp(width: 3.0, rise: 5.0, angle: 19.654), at: (-3.0, -1.9, -6.0), yaw: 90.0, material: Dark),
+        (name: "chute_foot", shape: Box(size: (7.0, 4.1, 3.0)), at: (0.5, -6.0, -6.0), material: Grey),
+        (name: "chute_s1", shape: Box(size: (4.8, 5.1, 0.3)), at: (-7.6, 0.3, -4.35), material: Grey),
+        (name: "chute_n1", shape: Box(size: (4.8, 5.1, 0.3)), at: (-7.6, 0.3, -7.65), material: Grey),
+        (name: "chute_s2", shape: Box(size: (4.6, 9.7, 0.3)), at: (-2.9, -6.0, -4.35), material: Grey),
+        (name: "chute_n2", shape: Box(size: (4.6, 9.7, 0.3)), at: (-2.9, -6.0, -7.65), material: Grey),
+        (name: "chute_s3", shape: Box(size: (4.6, 8.0, 0.3)), at: (1.7, -6.0, -4.35), material: Grey),
+        (name: "chute_n3", shape: Box(size: (4.6, 8.0, 0.3)), at: (1.7, -6.0, -7.65), material: Grey),
+        // The room on the basin's floor, its door 2 m wide and 2.2 m high.
+        (name: "room_floor", shape: Box(size: (6.6, 0.3, 6.6)), at: (15.0, -6.0, 0.0), material: Orange),
+        (name: "room_roof", shape: Box(size: (6.6, 0.3, 6.6)), at: (15.0, -3.0, 0.0), material: Orange),
+        (name: "room_n", shape: Box(size: (6.6, 2.7, 0.3)), at: (15.0, -5.7, -3.15), material: Orange),
+        (name: "room_s", shape: Box(size: (6.6, 2.7, 0.3)), at: (15.0, -5.7, 3.15), material: Orange),
+        (name: "room_e", shape: Box(size: (0.3, 2.7, 6.0)), at: (18.15, -5.7, 0.0), material: Orange),
+        (name: "room_w1", shape: Box(size: (0.3, 2.7, 2.0)), at: (11.85, -5.7, -2.0), material: Orange),
+        (name: "room_w2", shape: Box(size: (0.3, 2.7, 2.0)), at: (11.85, -5.7, 2.0), material: Orange),
+        (name: "room_lintel", shape: Box(size: (0.3, 0.5, 2.0)), at: (11.85, -3.5, 0.0), material: Orange),
+    ],
+    hour: Some(12.0),
+    weather: Some("clear"),
+    water: Some((level: 0.0)),
+    volumes: [
+        (name: "high-pool", shape: Box(size: (10.0, 2.0, 10.0)), at: (-15.0, 3.0, -6.0)),
+        // Its raised end points west; the water runs the other way, along its own +z.
+        (name: "chute", shape: Slope(width: 3.0, run: 14.0, rise: 5.0, depth: 1.9), at: (-3.0, 0.0, -6.0), yaw: 90.0, current: (0.0, 0.0, 2.5)),
+    ],
+    dry: [
+        // To the outside of the door, and a little into the walls, so that no water stands in the corners.
+        (name: "room", shape: Box(size: (6.4, 2.85, 6.2)), at: (14.9, -5.75, 0.0)),
+    ],
+)

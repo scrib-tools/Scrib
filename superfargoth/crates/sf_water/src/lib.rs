@@ -174,6 +174,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &breath::DAMAGE_PER_S,
     &breath::SUBMERGED_FRACTION,
     &volume::VOLUME_REACH_M,
+    &volume::VOLUMES,
 ];
 
 /// Default CPU twin grid (water.md: 64²).

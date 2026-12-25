@@ -27,10 +27,22 @@ pub const VOLUME_REACH_M: Def<f32> = def!("water.volume.reach" = 2.0_f32)
     .help("Water volumes: metres above a raised pool or channel at which a body still finds its surface below it")
     .source(Source::Guess);
 
+/// `water.volume.enabled`: whether there are any.
+// cost: none (nothing runs or is drawn without a level or a mod that names a volume)
+pub const VOLUMES: Def<bool> = def!(bool "water.volume.enabled" = true)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("Water volumes: raised pools, chutes and dry rooms under water that the content names; off = as if it named none")
+    .source(Source::Guess);
+
 /// Points closer than this are one point.
 const WELD_M: f32 = 1e-3; // tunables: const (maths: what a mesh file's rounding leaves between equal corners)
 /// A point this little under a floor stands on it.
 const FLOOR_SLACK_M: f32 = 0.03; // tunables: const (maths: a resting body's own tolerance)
+
+/// A side whose normal rises less than this is a wall, not a surface.
+const UPRIGHT: f32 = 0.05; // tunables: const (maths: 87 degrees)
 
 /// Why a mesh is no volume.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -287,6 +299,22 @@ impl Volume {
         let up = |y: f32| self.placement.translation.y + f64::from(y);
         // Rounding on a wall seen edge-on can leave one side of the pair out: no water rather than a wrong one.
         (surface.0.is_finite() && floor.is_finite()).then(|| Column { surface: up(surface.0), floor: up(floor), normal: surface.1 })
+    }
+
+    /// The triangles water is seen by from above, in the world's axes about [`Placement::translation`]: air over them, water under.
+    #[must_use]
+    pub fn top(&self) -> Vec<[Vec3; 3]> {
+        let corners = self.shape.triangles.iter().map(|t| t.map(|i| self.turned[i as usize]));
+        let steep = |t: &[Vec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero().y.abs() < UPRIGHT;
+        corners
+            .filter(|t| !steep(t))
+            .filter(|t| {
+                let middle = self.placement.translation + ((t[0] + t[1] + t[2]) / 3.0).as_dvec3();
+                let off = DVec3::Y * f64::from(FLOOR_SLACK_M);
+                !self.holds(middle + off) && self.column(middle - off, 0.0).is_some_and(|c| c.surface < middle.y + off.y)
+            })
+            .map(|t| if (t[1] - t[0]).cross(t[2] - t[0]).y < 0.0 { [t[0], t[2], t[1]] } else { t })
+            .collect()
     }
 
     /// Where the vertical line through `p` meets triangle `t`, and the triangle's normal turned upward.
