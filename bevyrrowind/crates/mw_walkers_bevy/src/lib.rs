@@ -31,6 +31,7 @@ mod actor_index;
 pub mod actor_states;
 pub mod ambient;
 pub mod bodiless;
+mod brushed;
 pub mod concerns;
 pub mod crossing;
 pub mod deaths;

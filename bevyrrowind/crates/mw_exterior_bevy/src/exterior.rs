@@ -1037,7 +1037,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
             .add_systems(Update, capture)
             .add_systems(OnEnter(WorldAlive), |mut s: ResMut<Streaming>| s.begin_burst());
     }
-    perf.add_plugins(&mut app)?;
+    perf.add_plugins(&mut app, crate::quality_presets::CATALOG)?;
     // The GI's GPU timer (`gi: probe_update ...` log); benchmark runs already have it.
     if gi && !app.is_plugin_added::<bevy::render::diagnostic::RenderDiagnosticsPlugin>() {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);

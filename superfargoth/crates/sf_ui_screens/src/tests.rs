@@ -4967,6 +4967,8 @@ mod tests_start;
 mod tests_start_run;
 #[path = "tests_stick.rs"]
 mod tests_stick;
+#[path = "tests_type.rs"]
+mod tests_type;
 #[path = "tests_pad.rs"]
 mod tests_pad;
 #[path = "tests_ways_out.rs"]
