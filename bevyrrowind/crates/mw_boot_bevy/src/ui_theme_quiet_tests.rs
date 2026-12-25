@@ -51,7 +51,8 @@ fn part(app: &mut App, parent: Entity, classes: &str, button: bool) -> Entity {
 
 /// The original picture on `entity`, by its path.
 fn picture(app: &App, entity: Entity) -> Option<String> {
-    app.world().get::<ImageNode>(entity)?.image.path().map(ToString::to_string)
+    // Windows writes the path with its own separators.
+    app.world().get::<ImageNode>(entity)?.image.path().map(|p| p.to_string().replace('\\', "/"))
 }
 
 fn text_color(app: &App, entity: Entity) -> Color {
