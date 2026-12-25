@@ -31,7 +31,7 @@ A bake took 75 to 140 s on 4 cloud cores; the first run also builds the tools. B
 - **For the laptop, BG-578:** how long until `scene world-walk` is ready now (83 s before `stream.burst.far`)? And `scatter.batched` ("Plants in
   batches") on and off, standing still: which frame time is lower?
 
-**Next:** 1. The laptop's pages: `human-measures.md`, `human-races.md`. 2. The two numbers above. 3. The answers on houses and bridges: first the houses' file and its reader
+**Next:** 1. The laptop's pages: `human-measures.md`, `human-races.md`. New there: scene `level-human-races`, persons with the build and skin of their people. 2. The two numbers above. 3. The answers on houses and bridges: first the houses' file and its reader
 (`worldgen-houses.md`, Design 1 and 2, if the answer is A or B), then the stone arch.
 
 Lines to add. Ledger `worldgen.md`: "2026-12-25 | BG-578: `stream.burst.far`; `scatter.batched` | headless, 61.7k far trees: 284 -> 29 frames; batches on llvmpipe

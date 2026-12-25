@@ -796,6 +796,12 @@ Scene `level-human` (`levels/human.ron` + `.kit.ron`): three people of the model
 `human.face.<name>`; one more slider is one more row. They walk on the spot: `level/human_moves.rs` reads
 `human/moves.ron` (Quaternius `Walk_Loop`, `Idle_Loop` on the pack's own skeleton, Git LFS, no install needed). Panel: shown or not, what they do, camera, leg length, weight, jaw, open mouth. Proof: `level/human_tests.rs`.
 
+## Peoples level (2026-12-25; awaiting owner, HUM-3)
+
+Scene `level-human-races` (`levels/human-races.ron` + `.kit.ron`): three persons of each of two made-up peoples (`records/human_lab.ron`), by the
+words `race` and `person` of `humans`. Panel: of which people the first is (every loaded `sf.human.race`), who of them, leg length on top, skin in
+the light, camera. Proof: `level/human_tests.rs` `the_peoples_of_their_scene_are_there_and_the_panel_picks_among_them`.
+
 ## Looks level (2026-12-25; awaiting owner, LOOKS-1)
 
 Scene `level-looks` (`levels/looks.ron` + `.kit.ron`): skin, an ear, eyes and hair in a dark room under a lamp that goes round;
