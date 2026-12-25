@@ -31,7 +31,7 @@ use crate::search::{Games, Searched};
 use crate::{chat, people, shouts, usable};
 
 /// The records of the screens this module fills.
-const MAIN: &str = "main_menu"; // content: code (the screen this module fills)
+pub(crate) const MAIN: &str = "main_menu"; // content: code (the screen this module fills)
 const SAVES: &str = "saveload"; // content: code (the screen this module fills)
 
 /// The main menu's entries; their words are `menu-<entry>`.
@@ -40,6 +40,13 @@ const NEW: &str = "new"; // content: code (as above)
 const LOAD: &str = "load"; // content: code (as above)
 const OPTIONS: &str = "options"; // content: code (as above)
 const QUIT: &str = "quit"; // content: code (as above)
+
+/// There is playing together (feature `net`): both menus have an entry for it, whose windows are `net/screens.rs`.
+#[derive(Resource)]
+pub(crate) struct WithOthers;
+
+/// The main menu's way to somebody else's game, with [`WithOthers`].
+pub(crate) const JOIN: &str = "join"; // content: code (the entry `net/screens.rs` carries out)
 
 /// The newest save of any playthrough that loads.
 const NEWEST: LoadSource = LoadSource::Newest(None);
@@ -89,14 +96,14 @@ fn words(strings: Res<UiLocalizer>, mut labels: ResMut<ScreenLabels>) {
 
 /// Opens a screen on the ones that are open.
 #[derive(SystemParam)]
-struct Screens<'w, 's> {
-    commands: Commands<'w, 's>,
-    stack: ResMut<'w, ScreenStackRes>,
+pub(crate) struct Screens<'w, 's> {
+    pub(crate) commands: Commands<'w, 's>,
+    pub(crate) stack: ResMut<'w, ScreenStackRes>,
     registry: Res<'w, UiRegistryRes>,
 }
 
 impl Screens<'_, '_> {
-    fn open(&mut self, id: &str, screen: impl Bundle) {
+    pub(crate) fn open(&mut self, id: &str, screen: impl Bundle) {
         match self.stack.0.push(&self.registry.0, id) {
             Ok(_) => _ = self.commands.spawn((UiScreenRoot(id.into()), screen)),
             Err(e) => error!("no screen {id}: {e}"),
@@ -168,9 +175,9 @@ fn front_end(mut screens: Screens, mut gate: ResMut<SaveGate>, mut verify: Messa
 }
 
 /// Continue is there with a save that loads, Load with any.
-fn offer(mut done: MessageReader<VerifyDone>, folder: Folder, mut menus: Query<&mut MainMenuScreen>) {
+fn offer(mut done: MessageReader<VerifyDone>, folder: Folder, others: Option<Res<WithOthers>>, mut menus: Query<&mut MainMenuScreen>) {
     let Some(loads) = done.read().filter(|d| d.source == NEWEST).last().map(|d| d.result.is_ok()) else { return };
-    let there = [(CONTINUE, loads), (NEW, true), (LOAD, !folder.saves().is_empty()), (OPTIONS, true), (QUIT, true)];
+    let there = [(CONTINUE, loads), (NEW, true), (LOAD, !folder.saves().is_empty()), (JOIN, others.is_some()), (OPTIONS, true), (QUIT, true)];
     let entries = there.into_iter().filter(|(_, there)| *there).map(|(id, _)| MainMenuEntry::new(id, folder.words(&format!("menu-{id}"))));
     let model = MainMenuModel { title_text: folder.words("menu-title"), ..MainMenuModel::new(entries).with_quit(QUIT) };
     for mut menu in menus.iter_mut().filter(|m| m.model != model) {
@@ -186,6 +193,7 @@ fn chosen(mut choices: MessageReader<MainMenuEvent>, mut screens: Screens, folde
             NEW => screens.commands.queue(new_game),
             LOAD => screens.open(SAVES, saves(&folder)),
             OPTIONS => screens.commands.run_system_cached_with(open_options, PHASE_FRONTEND),
+            JOIN => {}
             QUIT => _ = exit.write(AppExit::Success),
             other => warn!("main menu: no entry {other}"),
         }
@@ -198,7 +206,7 @@ fn saves(folder: &Folder) -> impl Bundle + use<> {
 }
 
 /// The level as at the first start, and a playthrough of its own for the saves.
-fn new_game(world: &mut World) {
+pub(crate) fn new_game(world: &mut World) {
     // A load asked for just before must not end in this game.
     abandon_session(world);
     let seed = world.resource_mut::<Games>().next();
@@ -230,12 +238,14 @@ fn may_pause(In(pressed): In<bool>, death: Res<PlayerDeath>) -> bool {
     pressed && alive(death)
 }
 
-/// Without saves only what needs none.
-fn offered(saves: Option<Res<SaveSession>>, mut opened: Query<&mut PauseMenuScreen, Changed<sf_menu_bevy::pause::Listed>>) {
-    if saves.is_none() {
-        for mut menu in &mut opened {
-            menu.model.entries.retain(|e| !matches!(e.choice, PauseChoice::Save | PauseChoice::Load | PauseChoice::MainMenu));
-        }
+/// Without saves only what needs none, and nobody else without [`WithOthers`].
+fn offered(saves: Option<Res<SaveSession>>, others: Option<Res<WithOthers>>, mut opened: Query<&mut PauseMenuScreen, Changed<sf_menu_bevy::pause::Listed>>) {
+    for mut menu in &mut opened {
+        menu.model.entries.retain(|e| match e.choice {
+            PauseChoice::Save | PauseChoice::Load | PauseChoice::MainMenu => saves.is_some(),
+            PauseChoice::Others => others.is_some(),
+            _ => true,
+        });
     }
 }
 

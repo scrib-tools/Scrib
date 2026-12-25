@@ -13,8 +13,8 @@ use sf_combat::sf_tunables::Def;
 use sf_combat::tokens::TokenKind;
 use sf_coords::WorldPos;
 
-use crate::npc::{DuelistSteer, FighterIntent, NpcEngage, NpcFightPlugin, NpcTuning, TacticsBook, TokenLedger};
-use crate::npc_shot::Launcher;
+use crate::npc::{DuelistSteer, FighterIntent, NpcBrain, NpcEngage, NpcFightPlugin, NpcTuning, TacticsBook, TokenLedger};
+use crate::npc_shot::{HoldsFire, Launcher};
 use crate::tests::{DUMMY, SHEET, Sheet, app_with, spawn};
 use crate::{CombatSystems, Combatant, ShotReleased};
 
@@ -234,6 +234,29 @@ fn without_a_launcher_nobody_shoots() {
     assert_eq!(shots(&app), []);
 }
 
+/// Told to hold its fire it starts no draw and keeps no token; a draw it has begun ends in its shot, whose tick it remembers.
+#[test]
+fn who_holds_its_fire_starts_no_draw_and_ends_the_one_it_began() {
+    let mut app = range_with(DRAW, TABLE);
+    let e = archer(&mut app, 3, Vec3::Z * 15.0);
+    app.world_mut().entity_mut(e).insert(HoldsFire);
+    for _ in 0..200 {
+        app.update();
+        assert!(!playing(&app, e, "draw") && !holds(&app, ARCHER));
+    }
+    app.world_mut().entity_mut(e).remove::<HoldsFire>();
+    while !playing(&app, e, "draw") {
+        app.update();
+    }
+    app.world_mut().entity_mut(e).insert(HoldsFire);
+    for _ in 0..400 {
+        app.update();
+    }
+    let left: Vec<u32> = shots(&app).iter().map(|s| s.0).collect();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(app.world().get::<NpcBrain>(e).unwrap().shot_left.map(|t| t.0), Some(left[0]));
+}
+
 /// A click draw with a reload, and a row that would shoot again out of the loose: no press and no token until it is loaded.
 #[test]
 fn it_keeps_no_token_while_it_reloads() {
@@ -291,7 +314,7 @@ fn a_draw_reads_as_a_cast_and_a_loose_as_no_swing() {
     let (mut casts, mut open) = (0, 0);
     while shots(&app).len() < 2 && casts < 400 {
         app.update();
-        let seen = app.world().get::<crate::npc::NpcBrain>(reader).unwrap().trace.at(app.world().resource::<ActionTick>().0, 0).copied();
+        let seen = app.world().get::<NpcBrain>(reader).unwrap().trace.at(app.world().resource::<ActionTick>().0, 0).copied();
         let Some(seen) = seen else { continue };
         assert_eq!(seen.swing, None);
         casts += usize::from(seen.view.phase == TargetPhase::Casting);

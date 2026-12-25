@@ -585,6 +585,11 @@ impl Compiler<'_> {
         let compiled = match &spec {
             NodeSpec::Clip { clip, rate, looping, start, sync, root_motion, distance } => 'clip: {
                 let Some(slot) = self.clip_slot(scope, clip).map_err(at)? else { break 'clip None };
+                // An optional clip that goes nowhere (cooked in place) has no way to match: it drops as a missing one does.
+                let optional = self.scopes[scope].asset.clips.get(clip).is_some_and(|c| c.optional);
+                if distance.is_some() && optional && self.clips[usize::from(slot)].find_curve(DISTANCE_CURVE).is_none() {
+                    break 'clip None;
+                }
                 let distance = match distance {
                     Some(d) => Some(self.distance_match(slot, clip, d, sync.is_some()).map_err(at)?),
                     None => None,

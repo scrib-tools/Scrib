@@ -13,6 +13,9 @@ inside water, but nothing asks for one yet.
   crates it brought. CI never ran. Nobody has seen it, no cost is measured.
 
 - 25 December, 18:00 run: no new slice (`direction.md` 17:50); the spec's sources got their `path:line`, `design-census --spec` is ok. Slice 2 is NOT begun, whatever the commit "At work" says.
+  Tests again at 202fd632f, Linux: `sf_water_bevy` 157, `sf_fx_bevy` 16, `sf_fx` 25, all green (the ignored picture tests were not run again).
+- Red in `ci/after15` and `ci/b20c`, not water's: `sf_sample` `dev::the_list_has_every_tunable_of_a_run` (lanes bodies, sample: `sf_physics_bevy::knockdown::TUNABLES` and
+  `physics.shapes.unused_triangles` are missing in `sf_sample/src/dev.rs` `TUNABLES`, still so at d7470e02b); `a_frame_set_may_draw_the_strip` (a Windows path; repair waits on `claude/after-mod-install`).
 
 ## Next
 1. Slice 2, `drift`: `below` in the record `sf.fx.water` (`sf_fx/src/water.rs`, beside `wade`), `sf_water_fx_bevy/src/below.rs` (new), an effect file `water_specks.ron` in `bevyrrowind/base/records/fx/`, the

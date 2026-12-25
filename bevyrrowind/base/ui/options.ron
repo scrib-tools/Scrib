@@ -88,6 +88,12 @@
     label: "set-fov", description: "set-fov-desc", page: "gameplay", group: "view",
     kind: Float(default: 70.0, min: 30.0, max: 110.0, step: Some(1.0)),
   )),
+  // The styles are `framework/human/look_styles.ron`: one more there is one more option here. Shown while people have such skin (`looks_option.rs`).
+  define(kind: "ui.setting", id: "character.looks.style", value: (
+    label: "set-skin", description: "set-skin-desc", page: "graphics", group: "details",
+    kind: Choice(default: "natural", options: ["natural", "painted"]),
+    visible_if: [(trait: "looks")],
+  )),
   define(kind: "ui.setting", id: "save.autosave.interval_min", value: (
     label: "set-autosave-interval", description: "set-autosave-interval-desc", page: "gameplay", group: "saves",
     kind: Int(default: 10, min: 0, max: 60, step: 5),

@@ -160,7 +160,7 @@ fn shout(
     mut cues: MessageReader<BarkCue>,
     mut queue: ResMut<BarkQueue>,
     mut shown: ResMut<Shown>,
-    mut chats: ResMut<ExchangeRunner>,
+    mut talks: ResMut<ExchangeRunner>,
     words: Query<(), With<WordsOverHead>>,
     mut host: Host,
 ) {
@@ -193,7 +193,7 @@ fn shout(
         commands.entity(body).remove::<WordsOverHead>();
     }
     for speaker in broken_off {
-        chats.cancel(speaker);
+        talks.cancel(speaker);
     }
     for (speaker, text) in lines {
         let Some(mouth) = scene.mouths.get(&speaker) else { continue };

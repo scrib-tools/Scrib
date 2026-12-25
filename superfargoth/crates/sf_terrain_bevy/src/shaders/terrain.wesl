@@ -291,6 +291,7 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
     si.porosity = surface_porosity(0.0, pbr.material.perceptual_roughness);
     si.surface_class = CLASS_TERRAIN;
     si.instance_wet = 0.0;
+    si.grows = true;
     si.footprint = max(length(dpx), length(dpy));
     si.dpdx = dpx;
     si.dpdy = dpy;

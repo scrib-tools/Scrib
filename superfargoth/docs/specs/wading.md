@@ -1,6 +1,6 @@
 # Wading: what a leg does to the water it goes through
 
-Status 2026-12-25 (lane `touch`): slice 1 built, off, seen by nobody; researched after it was built, compared below. Switch `fx.wading.enabled`, scene `level-wade`.
+Status 2026-12-25 (lane `touch`): slice 1 built, off, seen by nobody; researched after it was built, compared below; the owner has answered, slice 2 is under "Left". Switch `fx.wading.enabled`, scene `level-wade`.
 How it works now: [particles.md](../../../docs/wiki/engine/particles.md) "Splashes". The surface itself (rings, wakes, wet clothes): [water.md](water.md).
 
 ## Industry comparison
@@ -27,12 +27,20 @@ TIDAL 07, the method the old row names, has no licence and was not opened.
 
 ## Owner
 Row WH-1 (`bevyrrowind/docs/archive/ROADMAP-to-2026-12-21.md`:164): "droplets on entry, push-through and exit, then draining; strength from the limb's own speed, never the wave's".
-Page: `docs/reviews/sheet-wading-2026-12-25.html`, no answer yet. All its ways are numbers of one record, so what is built serves each.
+Page: `docs/reviews/sheet-wading-2026-12-25.html`. Answer, 2026-12-25 (`OWNER-1800.md` 24 on `claude/orders`): "B (rings when slow, water thrown when fast) PLUS the spray of C; a fast river foams
+round standing legs: yes."
 
 ## Design
 Field `wade` of the record `sf.fx.water`: `goes_in`, `pushes`, `comes_out` (speeds and the effect from each on), `drips`, `reach_m`, `max_size`. One more look needs: a file.
 
-## Left, after the page's answer
-1. Rings under a slow foot, by the water's own ring simulation, not by a card.
-2. `pushes` weaker towards `to_depth_m`.
-3. The current, if wanted: the foot's speed less the river's flow, never the waves'.
+## Left, by the answer
+Read in the code on 2026-12-25, not tried: half of it stands already, by the body and not by the leg.
+`mw_environment_bevy/src/reactive_bodies.rs` `person` lists everybody in the water as one round body, and
+`sf_water_bevy/src/reactive.rs` `follow` makes rings of its speed *less the current* (from `water.reactive.rest_mps` 0.08) and foam from
+`water.reactive.foam_start_mps` 1.2, all of it at 4 m/s. So who stands in a river of over 1.2 m/s should foam today.
+1. **Spray (data only):** a second, higher step in `pushes.steps` and `goes_in` for a runner's foot, with an effect file of its own.
+2. **River:** a test that a standing person in a current of 2 m/s gives a foam source and in 0.5 m/s none, and a river strip on `level-wade`
+   (today a still pool). Whether 1.2 m/s is "fast" is the owner's look. Drops off a standing leg only if the foam is not enough.
+3. **Rings under a slow foot:** the body's ring is there. A ring per foot would be more `WaterBody`s, of 16 at once (`water.reactive.bodies`), and
+   a foot is smaller than a texel (0.125 m; 0.25 m on Medium): look at the body's ring first.
+4. `pushes` weaker towards `to_depth_m`.
