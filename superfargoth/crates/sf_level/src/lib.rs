@@ -33,6 +33,7 @@ mod heat;
 mod ships;
 mod volumes;
 mod land;
+mod law;
 #[cfg(test)]
 mod land_tests;
 mod lights;
@@ -54,6 +55,7 @@ pub use heat::HeatPlace;
 pub use ships::LevelShip;
 pub use volumes::{LevelVolume, VolumeForm};
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
+pub use law::{Kept, LevelLaw};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
 pub use movers::{LevelMover, MoverShape, Points};
@@ -82,6 +84,9 @@ pub struct Level {
     /// Content records the host places as it places them in its own world (see [`Placed`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub placed: Vec<Placed>,
+    /// Who keeps the law here (see [`LevelLaw`]); none: the host's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub law: Option<LevelLaw>,
     /// Pieces of the level many times over (see [`Repeat`]). Empty once parsed: the copies are in `objects` and `placed`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repeat: Vec<Repeat>,
@@ -453,6 +458,9 @@ pub struct Placed {
     /// `at` is where it stands: the lowest point of its shape, which only the host knows, not its origin.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stands: bool,
+    /// Whose it is and how it is shut (see [`Kept`]); none: nobody's, open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<Kept>,
 }
 
 /// An item the player wears from the start (see [`Level::player_worn`]).
@@ -793,13 +801,11 @@ impl Level {
                 out.push(format!("placed #{i} {:?}: position or yaw not finite", p.id));
             }
         }
+        self.law_problems(&mut out);
         out.extend(self.lights.as_ref().and_then(LightRig::problem));
         self.problems_of_what_moves(&mut out);
         if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
             out.push("interior: ambient not finite".to_owned());
-        }
-        if self.water.is_some_and(|w| !w.level.is_finite()) {
-            out.push("water: level not finite".to_owned());
         }
         if let Some(sea) = self.sea {
             if self.water.is_some() {
@@ -833,8 +839,11 @@ impl Level {
         self.cloth_problems(out);
     }
 
-    /// What is wrong with the volumes and the dry rooms.
+    /// What is wrong with the still water, the volumes and the dry rooms.
     fn volume_problems(&self, out: &mut Vec<String>) {
+        if self.water.is_some_and(|w| !w.level.is_finite()) {
+            out.push("water: level not finite".to_owned());
+        }
         let mut names = HashSet::new();
         for v in self.volumes.iter().chain(&self.dry) {
             if !names.insert(v.name.to_ascii_lowercase()) {
