@@ -27,3 +27,5 @@ CI never ran; `cargo hakari` and `cargo deny` are not installed in the cloud (ne
 **Next:** the owner's look at the page; then the painted marks (page, way B); then a named person's record names its `.face.ron`, and Morrowind's set-up runs the fit as a bake step (today it is a tool); a `.glb` front end for heads of other games.
 
 Lines to add. CHANGELOG: "Old heads to faces of the ready-made human: the fit, its file and a comparison page (`sf_human::faces`, tool `old_faces`); not in the game." Ledger: none (nothing measured on real data).
+
+MERGED: `claude/after-human-faces`. On the merged state: `sf_human` 32 tests green; `mw_bake` 226 green, 1 red here only (`the_climb_and_use_slots_cook_from_the_bundled_pack`: its GLB is a Git LFS pointer in this checkout).
