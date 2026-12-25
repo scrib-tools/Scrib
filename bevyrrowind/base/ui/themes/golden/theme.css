@@ -66,7 +66,7 @@
 /* Room between the words and the frame, which is thicker than a line. */
 .sf-framed,
 #sf-message-box-button {
-    padding: 7px 16px;
+    padding: 7px 12px;
 }
 
 .sf-carry-key {

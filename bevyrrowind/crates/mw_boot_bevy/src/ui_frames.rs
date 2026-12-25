@@ -242,9 +242,9 @@ fn ink_on(image: &Rgba8) -> &'static str {
     let luminance = |[r, g, b]: [u8; 3]| 0.2126 * light(r) + 0.7152 * light(g) + 0.0722 * light(b);
     let ground = luminance(GROUND);
     let (mut sum, mut count) = (0.0, 0.0);
-    for px in image.rgba.chunks_exact(4) {
-        let alpha = f64::from(px[3]) / 255.0;
-        sum += luminance([px[0], px[1], px[2]]) * alpha + ground * (1.0 - alpha);
+    for [r, g, b, a] in image.rgba.as_chunks::<4>().0 {
+        let alpha = f64::from(*a) / 255.0;
+        sum += luminance([*r, *g, *b]) * alpha + ground * (1.0 - alpha);
         count += 1.0;
     }
     let strip = sum / f64::max(count, 1.0);
