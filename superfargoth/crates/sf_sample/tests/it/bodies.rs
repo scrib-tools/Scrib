@@ -52,12 +52,13 @@ impl Run {
         world.get::<Transform>(model).expect("placed").transform_point(point)
     }
 
-    /// How far apart the feet get, ahead and behind, within a second.
+    /// How far one foot swings past the other within a second; a stance with one foot ahead is no swing.
     fn stride(&mut self, model: Entity) -> f32 {
-        (0..60).map(|_| {
+        let (least, most) = (0..60).map(|_| {
             self.frames(1);
-            (self.joint(model, "foot_l").z - self.joint(model, "foot_r").z).abs()
-        }).fold(0.0, f32::max)
+            self.joint(model, "foot_l").z - self.joint(model, "foot_r").z
+        }).fold((f32::MAX, f32::MIN), |(lo, hi), z| (lo.min(z), hi.max(z)));
+        most - least
     }
 }
 
@@ -89,7 +90,7 @@ fn the_legs_go_when_the_player_goes_and_rest_when_they_rest() {
     run.key(KeyCode::KeyW, false);
     run.frames(90);
     let again = run.stride(mine);
-    assert!(rest < 0.35 && again < 0.35 && going > rest + 0.2, "apart: {rest}, going {going}, then {again}");
+    assert!(rest < 0.05 && again < 0.05 && going > 0.5, "swing: {rest}, going {going}, then {again}");
     let knee = run.joint(mine, "calf_l").z;
     assert!(run.joint(mine, "ball_l").z > run.joint(mine, "foot_l").z && knee.is_finite(), "the toes point where it faces");
 }

@@ -14,7 +14,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task};
 use serde::{Deserialize, Serialize};
 use sf_action_bevy::ActionBody;
 use sf_anim::{AnimImporter, Clip, ClipRules, CookSettings, GltfAnimImporter, Looping, RootMotionMode, RootMotionRules, Skeleton, SkeletonRules, cook_clip};
-use sf_anim_bevy::{AnimAsset, AnimDrive, AnimLod, Animator, SfAnimPlugin, spawn_rig};
+use sf_anim_bevy::{AnimAsset, AnimLod, Animator, SfAnimPlugin, spawn_rig};
 use sf_anim_graph::asset::GraphAsset;
 use sf_anim_graph::{CompileSource, compile_str};
 use sf_bake::ProductKey;
@@ -234,13 +234,16 @@ pub struct Worn {
 }
 
 type Drawn = (Entity, Option<&'static Standing>, Option<&'static ChildOf>, Option<&'static Children>);
+type Creatures<'w, 's> = Query<'w, 's, (&'static Placed, &'static Creature)>;
 type Undressed = (Or<(With<Figure>, With<Standing>)>, Without<Dressed>);
 
 fn dress(
     mut commands: Commands,
     (bodies, figures, feel): (Res<Bodies>, Res<Figures>, Res<Feel>),
     drawn: Query<Drawn, Undressed>,
-    (creatures, players, skins): (Query<(&Placed, &Creature)>, Query<(), With<Player>>, Query<(), With<Skin>>),
+    creatures: Creatures,
+    players: Query<(), With<Player>>,
+    skins: Query<(), With<Skin>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     for (entity, standing, parent, children) in &drawn {
@@ -259,7 +262,6 @@ fn dress(
             .spawn((
                 Worn { wearer, height, own: ready.height() },
                 Animator::new(Arc::clone(&ready.anim)),
-                AnimDrive::default(),
                 AnimLod::new(height),
                 Transform::from_scale(Vec3::splat(height / ready.height())),
                 Visibility::default(),
@@ -292,8 +294,8 @@ fn dress(
 }
 
 /// Tells each graph how its wearer moves, and keeps the player's model at the height its tunable says.
-fn drive(feel: Res<Feel>, movers: Query<(&ActionBody, Has<Player>)>, mut worn: Query<(&Worn, &mut Animator, &mut AnimDrive, &mut Transform, &mut AnimLod)>) {
-    for (worn, mut animator, mut drive, mut place, mut lod) in &mut worn {
+fn drive(feel: Res<Feel>, movers: Query<(&ActionBody, Has<Player>)>, mut worn: Query<(&Worn, &mut Animator, &mut Transform, &mut AnimLod)>) {
+    for (worn, mut animator, mut place, mut lod) in &mut worn {
         let Ok((body, player)) = movers.get(worn.wearer) else { continue };
         let height = if player { feel.height } else { worn.height };
         let scale = height / worn.own;
@@ -301,7 +303,7 @@ fn drive(feel: Res<Feel>, movers: Query<(&ActionBody, Has<Player>)>, mut worn: Q
         lod.height = height;
         // In the model's own meters and its own frame: a small one takes more steps for the same way.
         let velocity = body.loco.motion.velocity / scale;
-        drive.velocity = Quat::from_rotation_y(-body.loco.motion.yaw) * velocity;
+        animator.drive.velocity = Quat::from_rotation_y(-body.loco.motion.yaw) * velocity;
         let swims = matches!(body.loco.mode, MoverMode::Swim { .. });
         animator.set_float("speed", velocity.xz().length());
         animator.set_bool("air", !swims && body.loco.grounded.is_none());

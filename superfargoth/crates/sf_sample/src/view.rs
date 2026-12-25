@@ -105,8 +105,11 @@ fn sky_lights(mut commands: Commands, registry: Res<WorldspaceRegistry>, active:
     }
 }
 
+/// Drawn bodies that wear no model.
+type Capsules<'w, 's> = Query<'w, 's, (Entity, &'static ChildOf), (With<Figure>, Without<Dressed>)>;
+
 /// A capsule of the mover's own size, with a small box for a face, until a model is there (`bodies.rs`); rebuilt when a tunable changes.
-fn draw_player(mut commands: Commands, feel: Res<Feel>, old: Query<(Entity, &ChildOf), With<Skin>>, figures: Query<(Entity, &ChildOf), (With<Figure>, Without<Dressed>)>, players: Query<(), With<Player>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+fn draw_player(mut commands: Commands, feel: Res<Feel>, old: Query<(Entity, &ChildOf), With<Skin>>, figures: Capsules, players: Query<(), With<Player>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     for (body, _) in figures.iter().filter(|(_, of)| players.contains(of.parent())) {
         for (part, _) in old.iter().filter(|(_, of)| of.parent() == body) {
             commands.entity(part).despawn();
