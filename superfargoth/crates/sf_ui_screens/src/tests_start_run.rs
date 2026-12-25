@@ -404,7 +404,7 @@ fn a_mod_dropped_on_the_page_is_copied_in() {
     let (mut ui, root) = harbour.ready();
     let drop = |ui: &mut Ui, path: PathBuf| {
         let window = ui.world_mut().query_filtered::<Entity, With<bevy::window::PrimaryWindow>>().single(ui.world()).unwrap();
-        ui.world_mut().write_message(sf_ui_bevy::FileDragAndDrop::DroppedFile { window, path_buf: path });
+        ui.world_mut().write_message(FileDragAndDrop::DroppedFile { window, path_buf: path });
         ui.frames(1);
     };
     harbour.put("shop", "tar");

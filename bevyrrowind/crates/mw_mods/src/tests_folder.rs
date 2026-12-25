@@ -202,7 +202,7 @@ fn the_same_content_file_in_two_parts_is_one_or_the_other() {
     let on = |list: &ModList, id: &ModId| list.rows().find(|r| r.id == *id).unwrap().on;
     assert!(on(&list, &full) && !on(&list, &lite));
     list.set(&lite, true, &mods.repo);
-    assert_eq!(list.rows().find(|r| r.id == lite).unwrap().refuses, [full.clone()]);
+    assert_eq!(list.rows().find(|r| r.id == lite).unwrap().refuses, std::slice::from_ref(&full));
     list.set(&full, false, &mods.repo);
     list.apply(&mut mods.profile);
     let loaded = mods.load(&Version::new(0, 1, 0));
