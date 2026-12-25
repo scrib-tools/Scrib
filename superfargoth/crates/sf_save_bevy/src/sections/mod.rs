@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use sf_ai::AiSave;
+use sf_ai::memory::MemoryStore;
 use sf_effects::EffectIdAlloc;
 use sf_rpg::tracked::PlayerQuests;
 use sf_rpg::{PlayerKey, WorldRpg};
@@ -66,6 +67,9 @@ pub const RPG_VERSION: u32 = 1;
 /// (`AI14b`); v4: the `ambient` source (`AI27a`); older shapes in `sf_ai::save::legacy`.
 pub const AI: &str = "ai";
 pub const AI_VERSION: u32 = sf_ai::AI_VERSION;
+/// `sf/aimemory`: the deeds and who knows of them (`sf_ai::memory::MemoryStore`).
+pub const AI_MEMORY: &str = "aimemory";
+pub const AI_MEMORY_VERSION: u32 = 1;
 /// `sf/crime`: law state per player and the lock/trap/ownership overlay (crime.md "Saves"); shape
 /// and version owned by `sf_crime::save`.
 pub const CRIME: &str = "crime";
@@ -121,6 +125,8 @@ pub mod order {
     pub const CRIME: i32 = 340;
     /// `sf/ai`: after the overlay and clock it refers to, before the adapter (whose rules may read it).
     pub const AI: i32 = 350;
+    /// `sf/aimemory`: after the clock it is dated by.
+    pub const AI_MEMORY: i32 = 351;
     pub const PARTY: i32 = 400;
     pub const CHARACTERS: i32 = 450;
     /// Adapter sections (`mw/globals`): the default for game sections.
@@ -375,6 +381,15 @@ pub fn ai(
         .typed_step(5, sf_ai::save::legacy::v5::AiSave::migrate)
         .typed_step(6, sf_ai::save::legacy::v6::AiSave::migrate)
         .order(order::AI)
+}
+
+/// `sf/aimemory`: the deeds people know of (ai-memory.md "Saves"; the game wires `sf_ai_bevy::memory`'s `memory_save` /
+/// `memory_load`). `None` while nobody did anything; a save without it loads as nobody knowing anything.
+pub fn ai_memory(
+    get: impl Fn(&World) -> Option<MemoryStore> + Send + Sync + 'static,
+    set: impl Fn(&mut World, MemoryStore) + Send + Sync + 'static,
+) -> SaveSection {
+    SaveSection::value(key(AI_MEMORY), AI_MEMORY_VERSION, get, set).order(order::AI_MEMORY)
 }
 
 /// `sf/crime` (crime.md "Saves"; the game wires `sf_crime_bevy::crime_save` / `crime_load`): law

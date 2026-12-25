@@ -5207,6 +5207,7 @@ dependencies = [
  "sf_save_bevy",
  "sf_script",
  "sf_script_bevy",
+ "sf_swim_bevy",
  "sf_tunables_bevy",
  "sf_vfs",
  "sf_world",
@@ -5607,6 +5608,7 @@ dependencies = [
  "sf_groundcover",
  "sf_groundcover_bevy",
  "sf_heat",
+ "sf_human",
  "sf_interaction_bevy",
  "sf_lamp_place_bevy",
  "sf_lod_bevy",
@@ -5824,6 +5826,7 @@ dependencies = [
  "sf_audio_bevy",
  "sf_bake",
  "sf_bigworld_bevy",
+ "sf_burning_things_bevy",
  "sf_calendar",
  "sf_camera",
  "sf_camera_bevy",
@@ -5847,6 +5850,7 @@ dependencies = [
  "sf_groundcover",
  "sf_groundcover_bevy",
  "sf_heat_bevy",
+ "sf_human_bevy",
  "sf_interaction_bevy",
  "sf_lamp_place_bevy",
  "sf_level",
@@ -5939,10 +5943,12 @@ dependencies = [
  "sf_coords",
  "sf_fx_bevy",
  "sf_heat_bevy",
+ "sf_human_bevy",
  "sf_mods",
  "sf_records",
  "sf_sky_bevy",
  "sf_tunables_bevy",
+ "sf_vfs",
  "sf_world_bevy",
  "tempfile",
  "workspace-hack",
@@ -6054,6 +6060,7 @@ dependencies = [
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
+ "sf_effects",
  "sf_ids",
  "sf_interaction",
  "sf_interaction_bevy",
@@ -6176,6 +6183,7 @@ dependencies = [
  "mw_game_core",
  "mw_graphs",
  "mw_interaction",
+ "mw_stats",
  "mw_testkit",
  "mw_walkers_bevy",
  "mw_world",
@@ -7046,6 +7054,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "npyz"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a01a88a1d2f89d362475ad16f34de3994f7c86b12259236f5d33537b040bcd4"
+dependencies = [
+ "byteorder",
+ "num-bigint",
+ "py_literal",
+]
+
+[[package]]
 name = "ntapi"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7754,6 +7773,49 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
+name = "pest"
+version = "2.8.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e0848c601009d37dfa3430c4666e147e49cdcf1b92ecd3e63657d8a5f19da662"
+dependencies = [
+ "memchr",
+ "ucd-trie",
+]
+
+[[package]]
+name = "pest_derive"
+version = "2.8.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "11f486f1ea21e6c10ed15d5a7c77165d0ee443402f0780849d1768e7d9d6fe77"
+dependencies = [
+ "pest",
+ "pest_generator",
+]
+
+[[package]]
+name = "pest_generator"
+version = "2.8.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8040c4647b13b210a963c1ed407c1ff4fdfa01c31d6d2a098218702e6664f94f"
+dependencies = [
+ "pest",
+ "pest_meta",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "pest_meta"
+version = "2.8.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "89815c69d36021a140146f26659a81d6c2afa33d216d736dd4be5381a7362220"
+dependencies = [
+ "pest",
+ "sha2",
+]
+
+[[package]]
 name = "petgraph"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8021,6 +8083,19 @@ name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+
+[[package]]
+name = "py_literal"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "102df7a3d46db9d3891f178dcc826dc270a6746277a9ae6436f8d29fd490a8e1"
+dependencies = [
+ "num-bigint",
+ "num-complex",
+ "num-traits",
+ "pest",
+ "pest_derive",
+]
 
 [[package]]
 name = "quick-error"
@@ -8989,6 +9064,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_burning_things_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_time",
+ "bevy_transform",
+ "glam 0.33.12",
+ "sf_controller",
+ "sf_coords",
+ "sf_effects",
+ "sf_effects_bevy",
+ "sf_interaction",
+ "sf_interaction_bevy",
+ "sf_reactions_bevy",
+ "sf_records",
+ "sf_script_bevy",
+ "sf_tunables_bevy",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_calendar"
 version = "0.1.0"
 dependencies = [
@@ -9731,7 +9831,9 @@ name = "sf_human"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "flate2",
  "glam 0.33.12",
+ "npyz",
  "parry3d",
  "postcard",
  "ron",
@@ -9742,7 +9844,9 @@ dependencies = [
  "sf_model",
  "sf_records",
  "sf_tunables",
+ "sha2",
  "thiserror 2.0.21",
+ "zip",
 ]
 
 [[package]]
@@ -10125,7 +10229,42 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "serde",
+ "sf_tunables",
  "toml",
+]
+
+[[package]]
+name = "sf_mount_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_shape",
+ "bevy_time",
+ "bevy_transform",
+ "sf_action",
+ "sf_action_bevy",
+ "sf_controller",
+ "sf_coords",
+ "sf_ids",
+ "sf_interaction",
+ "sf_interaction_bevy",
+ "sf_mount",
+ "sf_records",
+ "sf_script_bevy",
+ "sf_tunables_bevy",
+ "sf_world",
+ "sf_world_bevy",
+ "smallvec",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -10640,6 +10779,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "bevy_enhanced_input",
+ "blake3",
  "ron",
  "semver",
  "serde",
@@ -10647,7 +10787,11 @@ dependencies = [
  "sf_action_bevy",
  "sf_ai",
  "sf_ai_bevy",
+ "sf_anim",
+ "sf_anim_bevy",
+ "sf_anim_graph",
  "sf_app_bevy",
+ "sf_bake",
  "sf_base",
  "sf_buoyancy_bevy",
  "sf_camera",
@@ -10670,7 +10814,11 @@ dependencies = [
  "sf_level_bevy",
  "sf_level_edit_bevy",
  "sf_menu_bevy",
+ "sf_model",
+ "sf_model_bevy",
  "sf_mods",
+ "sf_net",
+ "sf_net_bevy",
  "sf_physics",
  "sf_physics_bevy",
  "sf_player_bevy",
@@ -10778,6 +10926,8 @@ dependencies = [
  "bevy_mesh",
  "bevy_pbr",
  "bevy_time",
+ "bevy_transform",
+ "sf_bigworld_bevy",
  "sf_coords",
  "sf_model",
  "sf_tunables",
@@ -12836,6 +12986,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "typed-path"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
+
+[[package]]
 name = "typeid"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12852,6 +13008,12 @@ name = "typewit"
 version = "1.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "214ca0b2191785cbc06209b9ca1861e048e39b5ba33574b3cedd58363d5bb5f6"
+
+[[package]]
+name = "ucd-trie"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f20bdbfc9915686faa18fb5bbe8b4552778505defbf9f12289beefbc44092a6"
 
 [[package]]
 name = "ufbx"
@@ -14238,6 +14400,20 @@ name = "zeroize"
 version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
+dependencies = [
+ "zeroize_derive",
+]
+
+[[package]]
+name = "zeroize_derive"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "zerotrie"
@@ -14272,6 +14448,25 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "zip"
+version = "9.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2818a6b0a5ec71ca380f55ac6af397b26bfdb8e3764115e2e628245e096a6611"
+dependencies = [
+ "constant_time_eq",
+ "crc32fast",
+ "flate2",
+ "getrandom 0.4.3",
+ "indexmap",
+ "libc",
+ "memchr",
+ "nix 0.32.0",
+ "typed-path",
+ "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]

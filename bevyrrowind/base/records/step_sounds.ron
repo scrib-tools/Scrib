@@ -1,0 +1,36 @@
+// What feet sound like (`sf.audio.step`, superfargoth/docs/specs/step-sounds.md). One more ground, footwear or event is one more record;
+// the ids are free. A dev build takes a saved file at once.
+//
+// `events`: `left`, `right`, `swim_left`, `swim_right` (the clips' keys), `land`. `ground`: a surface's word (`texture_surfaces.ron`, a level's
+// `surface: ".."`), `water` for feet in it. `wears`: `bare`, `light`, `medium`, `heavy` (the boots' armour). `layer`: one row of each layer
+// plays, the one that fits best (the ground counts more than the footwear), and the layers sound together. `sounds`: SOUN ids or
+// `sf.audio.cue` ids; []: this layer is silent.
+//
+// Grounds, landings and strokes are heard while `audio.step.enabled` is on (off in the game). The ids of feet, landings and strokes are
+// those of OpenMW 6b464b5f, apps/openmw/mwclass/npc.cpp `getSoundIdFromSndGen` and mwmechanics/character.cpp `DefaultLand`. The layer `ground` is a
+// Guess made of the boots' own sounds at another pitch until somebody listened: the install has better files without a sound record.
+[
+  define(kind: "sf.audio.step", id: "left", value: (events: ["left"], sounds: ["FootBareLeft"])),
+  define(kind: "sf.audio.step", id: "right", value: (events: ["right"], sounds: ["FootBareRight"])),
+  define(kind: "sf.audio.step", id: "light_left", value: (events: ["left"], wears: Some("light"), sounds: ["FootLightLeft"])),
+  define(kind: "sf.audio.step", id: "light_right", value: (events: ["right"], wears: Some("light"), sounds: ["FootLightRight"])),
+  define(kind: "sf.audio.step", id: "medium_left", value: (events: ["left"], wears: Some("medium"), sounds: ["FootMedLeft"])),
+  define(kind: "sf.audio.step", id: "medium_right", value: (events: ["right"], wears: Some("medium"), sounds: ["FootMedRight"])),
+  define(kind: "sf.audio.step", id: "heavy_left", value: (events: ["left"], wears: Some("heavy"), sounds: ["FootHeavyLeft"])),
+  define(kind: "sf.audio.step", id: "heavy_right", value: (events: ["right"], wears: Some("heavy"), sounds: ["FootHeavyRight"])),
+
+  define(kind: "sf.audio.step", id: "water_left", value: (events: ["left"], ground: Some("water"), sounds: ["FootWaterLeft"])),
+  define(kind: "sf.audio.step", id: "water_right", value: (events: ["right"], ground: Some("water"), sounds: ["FootWaterRight"])),
+  define(kind: "sf.audio.step", id: "swim_left", value: (events: ["swim_left"], sounds: ["Swim Left"])),
+  define(kind: "sf.audio.step", id: "swim_right", value: (events: ["swim_right"], sounds: ["Swim Right"])),
+  define(kind: "sf.audio.step", id: "land", value: (events: ["land"], sounds: ["DefaultLand"])),
+  define(kind: "sf.audio.step", id: "water_land", value: (events: ["land"], ground: Some("water"), sounds: ["DefaultLandWater"])),
+
+  // What the ground adds.
+  define(kind: "sf.audio.cue", id: "step_ground_wood", value: (sounds: ["FootMedLeft", "FootMedRight"], pitch: (0.66, 0.76), volume: (0.5, 0.65))),
+  define(kind: "sf.audio.cue", id: "step_ground_stone", value: (sounds: ["FootLightLeft", "FootLightRight"], pitch: (1.25, 1.4), volume: (0.45, 0.6))),
+  define(kind: "sf.audio.cue", id: "step_ground_metal", value: (sounds: ["FootHeavyLeft", "FootHeavyRight"], pitch: (1.3, 1.45), volume: (0.5, 0.65))),
+  define(kind: "sf.audio.step", id: "ground_wood", value: (events: ["left", "right", "land"], ground: Some("wood"), layer: "ground", sounds: ["step_ground_wood"])),
+  define(kind: "sf.audio.step", id: "ground_stone", value: (events: ["left", "right", "land"], ground: Some("stone"), layer: "ground", sounds: ["step_ground_stone"])),
+  define(kind: "sf.audio.step", id: "ground_metal", value: (events: ["left", "right", "land"], ground: Some("metal"), layer: "ground", sounds: ["step_ground_metal"])),
+]

@@ -95,8 +95,12 @@ impl Default for PrintSettings {
 
 /// The print a body's feet leave (a `sf.surface.print` record), on the animator's entity; the
 /// host's rules fill it. Without one its feet leave the plain oval only.
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct FootShape(pub RecordId);
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct FootShape {
+    pub shape: RecordId,
+    /// This body's feet against the shape's own size, before the body's scale.
+    pub size: f32,
+}
 
 /// A planted foot with a shape, written beside its [`crate::TrailStamp`]. Presentation only.
 #[derive(Message, Clone, Debug, PartialEq)]

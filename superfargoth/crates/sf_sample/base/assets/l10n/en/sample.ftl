@@ -213,3 +213,36 @@ item-bomb = Fizz bomb
 
 # Behind the loading screen.
 loading = Loading
+
+# What people remember of you (records/deeds.ron). { $teller }: who told them.
+person-cora = Cora
+person-dora = Dora
+person-emil = Emil
+goat-cora = That is my goat. It gives good milk.
+goat-stranger = Good day.
+goat-saw = I saw you kill my goat.
+goat-heard = { $teller } says you killed a goat.
+
+# Playing together (the feature `net`).
+net-open = Others can join you now, on port { $port }.
+net-closed = Nobody can join you: another program uses port { $port }. Start again with another one: --host <port>
+net-joining = Knocking at { $address } ...
+net-joined = You are in the game.
+net-came = { $name } is here.
+net-left = { $name } has left.
+net-no-answer = Nobody answered at { $address }. Check the address, and that the game there is open to others. Then start again.
+net-no-address = { $address } is not an address that can be found. Try the numbers, like 192.168.1.20
+net-ended = The host has closed the game. You can go on alone.
+net-lost = The connection to the host broke. Start again to come back to where you were.
+net-full = The game is full. Try again when somebody has left.
+net-already-here = You are in this game already. If your connection just broke, wait a few seconds and start again. A second player on this computer needs a name: --name <name>
+net-build = The host plays version { $host } of the game, you have { $guest }. Both need the same.
+net-protocol = The host plays another version of the game. Both need the same.
+net-level = The host plays the level { $level }. Start with that one.
+net-level-changed = Your level { $level } is not the same as the host's. Copy the host's file.
+net-content = Your mods are not the same as the host's: { $list }. Both need the same.
+net-mod-missing = you do not have { $name }
+net-mod-extra = the host does not have { $name }
+net-mod-version = the host has { $name } { $host }, you have { $guest }
+net-mod-files = the files of { $name } differ
+net-mod-order = they load in another order

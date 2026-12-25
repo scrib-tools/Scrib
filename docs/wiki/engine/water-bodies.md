@@ -68,3 +68,9 @@ Water in a closed shape at any height and tilt, and rooms without water under wa
 - A level file names them (`volumes`, `dry`: `sf_level/src/volumes.rs`); `sf_water_host_bevy/src/volumes.rs` hands them to the water and draws each top with the water material on a mesh of its own.
 - Swimming, breath, floating and the camera ask the same query, so none knows of volumes. Foam and the level map do not see them.
 - Not drawn: water outside an open door, seen from a dry room. A sea's surface is still drawn through a hold that is only half under it.
+
+## Falls and rapids as words
+
+A point of a level's `Course` says how the bed goes down to the next one (`superfargoth/docs/specs/water-falls-rapids.md`):
+`down: Fall(at, drop, face, pool)` or `Rapids(steps, pool, stones)` (`sf_level/src/descent.rs` `Descent`, `Stones`). Only ground:
+the solve makes the quick ramps, the falls and the foam. Reading the file writes the stones out as `rocks`. Scene `level-source-sea`.

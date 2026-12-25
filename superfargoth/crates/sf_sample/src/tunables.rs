@@ -103,6 +103,8 @@ impl Feel {
 
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<Feel>();
+    #[cfg(feature = "net")]
+    app.register_tunables(sf_net::TUNABLES);
     let _ = app.add_tunable(&HEIGHT).bind_resource(|f: &mut Feel, v| f.height = v);
     let _ = app.add_tunable(&RADIUS).bind_resource(|f: &mut Feel, v| f.radius = v);
     let _ = app.add_tunable(&WALK).bind_resource(|f: &mut Feel, v| f.walk = v);

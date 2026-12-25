@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>How wild should rapids look?</title>
+<style>
+:root{--bg:#f4f6f5;--ink:#17211f;--dim:#52605c;--card:#fff;--line:#cdd6d2;--water:#2f7f8c;--white:#fff;--rock:#6d6a62;--pick:#0d6b52}
+@media(prefers-color-scheme:dark){:root{--bg:#111817;--ink:#e6ecea;--dim:#9aa8a4;--card:#1a2322;--line:#33403d;--water:#3d93a1;--rock:#8a867c;--pick:#6fd0ae}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Georgia,serif}main{max-width:760px;margin:auto;padding:32px 20px 60px}
+h1{font-size:34px;line-height:1.15;margin:0 0 12px}h2{font-size:22px;margin:34px 0 8px}.dim{color:var(--dim)}
+section.o{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px 18px;margin:16px 0}section.o h3{margin:0 0 8px;font-size:19px}
+.pick{border-color:var(--pick)!important;border-width:2px!important}.pick h3::after{content:"  recommended";color:var(--pick);font-size:14px}
+svg{width:100%;height:auto;display:block;margin:6px 0 10px}a{color:var(--water)}li{margin:6px 0}
+</style><main>
+<h1>How wild should rapids look?</h1>
+<p>A river can now be told to fall or to run over stones, with one line in a file. The water works itself out: it speeds up over each step, slows in the pool behind it and foams where it loses its force. Open is how much we add on top.</p>
+<p class="dim">To see it as it is: scene <b>level-source-sea</b>, camera <b>rapids</b>.</p>
+<h2>Three ways</h2>
+<section class="o"><h3>A. White water only</h3>
+<svg viewBox="0 0 600 110" role="img" aria-label="Smooth water over steps with foam"><path d="M0 40H130L170 58H300L340 76H470L510 94H600V110H0Z" fill="var(--rock)"/><path d="M0 22H130Q150 26 175 42H300Q322 46 345 60H470Q492 64 515 78H600V94H510L470 76H340L300 58H170L130 40H0Z" fill="var(--water)"/><path d="M168 40H230M338 58H400M508 76H570" stroke="var(--white)" stroke-width="6" stroke-dasharray="14 4 6 5"/></svg>
+<p>What stands now. Foam behind each step drifts off with the current. From the bank it reads as a quick stream. Up close the surface between the foam is smooth. Costs nothing more.</p></section>
+<section class="o pick"><h3>B. White water that stands up</h3>
+<svg viewBox="0 0 600 110" role="img" aria-label="Standing waves behind each step"><path d="M0 40H130L170 58H300L340 76H470L510 94H600V110H0Z" fill="var(--rock)"/><path d="M0 22H130Q150 26 172 46Q186 26 200 44Q214 32 228 44Q242 38 256 42H300Q322 46 342 64Q356 44 370 62Q384 50 398 62Q412 56 426 60H470Q492 64 512 82Q526 62 540 80Q554 68 568 79L600 78V94H510L470 76H340L300 58H170L130 40H0Z" fill="var(--water)"/><path d="M178 36L192 32M348 54L362 50M518 72L532 68" stroke="var(--white)" stroke-width="6"/></svg>
+<p>Behind each step the water stands in waves that stay in place while the river runs through them, each lower than the last. A swimmer and a boat feel them. Small cost: the surface is lifted where the water is fast. Risk: waves too regular look like corrugated iron.</p></section>
+<section class="o"><h3>C. B, and spray over the stones</h3>
+<svg viewBox="0 0 600 110" role="img" aria-label="Standing waves with droplets"><path d="M0 40H130L170 58H300L340 76H470L510 94H600V110H0Z" fill="var(--rock)"/><path d="M0 22H130Q150 26 172 46Q186 26 200 44Q214 32 228 44H300Q322 46 342 64Q356 44 370 62Q384 50 398 62H470Q492 64 512 82Q526 62 540 80L600 78V94H510L470 76H340L300 58H170L130 40H0Z" fill="var(--water)"/><g fill="var(--water)"><circle cx="186" cy="16" r="3"/><circle cx="198" cy="9" r="2"/><circle cx="176" cy="22" r="2"/><circle cx="356" cy="32" r="3"/><circle cx="368" cy="24" r="2"/><circle cx="526" cy="50" r="3"/><circle cx="538" cy="42" r="2"/></g></svg>
+<p>Droplets leap where the water hits stones, as they do now at the foot of a fall. The wildest, and the dearest: every rapid in sight becomes a source of particles. It can follow B later without redoing anything.</p></section>
+<h2>How others do it</h2>
+<ul>
+<li><b>Veloren</b> marks a stretch of river as a waterfall and bends its water level to the two ends. Rapids are an open wish in <a href="https://github.com/veloren/veloren/blob/master/world/src/column.rs">its own code</a>.</li>
+<li><b>Waterways</b>, a river tool for the Godot engine, makes steep water <a href="https://github.com/Arnklit/Waterways/blob/main/addons/waterways/shaders/river.shader">run faster and foam more</a>. That is A.</li>
+<li><b>Unity's</b> water system has artists <a href="https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.high-definition/Documentation~/water-deform-a-water-surface.md">lay raised water, foam and current by hand</a>. That can give B, one place at a time.</li>
+</ul>
+<p class="dim">The talks about rapids in big released games could not be opened from the machine that wrote this page, so nothing is claimed about them.</p>
+<h2>Questions</h2>
+<ol><li>A, B or C?</li><li>Should rapids push a swimmer under for a moment, or only carry them along?</li></ol>
+</main></html>

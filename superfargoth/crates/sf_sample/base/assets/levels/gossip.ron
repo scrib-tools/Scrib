@@ -1,0 +1,20 @@
+// How word gets round: kill the goat while Cora looks on, then ask Dora and Emil. They stand behind the wall and saw nothing; Cora tells
+// Dora, and Dora tells Emil, within about a minute. Killed out of Cora's sight, nobody ever knows.
+(
+    name: "gossip",
+    description: "A goat, its owner, and two people behind a wall who can only hear of it",
+    hour: Some(10.0),
+    cameras: [(name: "overview", eye: (9.0, 7.0, 9.0), target: (1.0, 1.0, -2.0))],
+    spawns: [(name: "start", at: (0.0, 0.2, 5.0), yaw: 0.0)],
+    placed: [
+        (id: "sample/goat", at: (0.0, 0.0, 1.0), yaw: 180.0),
+        // She faces the goat and whoever comes for it.
+        (id: "sample/cora", at: (0.0, 0.0, -4.0), yaw: 180.0),
+        (id: "sample/dora", at: (2.4, 0.0, -4.5), yaw: 90.0),
+        (id: "sample/emil", at: (4.8, 0.0, -4.5), yaw: 270.0),
+    ],
+    objects: [
+        (name: "ground", shape: Ground(size: (60.0, 60.0)), at: (0.0, 0.0, 0.0), material: Floor),
+        (name: "wall", shape: Box(size: (6.0, 2.6, 0.2)), at: (4.4, 0.0, -3.0), material: Grey),
+    ],
+)
