@@ -5,8 +5,10 @@
 //!   ([`AiUsesCover`], a row of [`AiCoverStyles`]). It carries an [`AiCover`] for as long as that holds; its fight, its launcher, its
 //!   life or the switch gone, so are its place, its way and what this module wrote on it.
 //! - **On its way** it follows its [`NavCorridor`], looking where it runs; the last steps, and every step between its hide and the
-//!   place beside it, it goes sideways with its face to the foe. [`crate::fighter`] keeps it engaged and leaves its steer alone,
+//!   place beside it, it walks sideways with its face to the foe and brakes to a stand. [`crate::fighter`] keeps it engaged and leaves its steer alone,
 //!   [`crate::chase`] leaves it its corridor.
+//! - **It loses its foe** (`Search`): its cover stays, with the foe where it was last seen; it comes out, looks there, and without a
+//!   sight lets the place go and searches like anybody. A search begins no cover.
 //! - **Its shots** are combat's own: it only holds its fire ([`HoldsFire`]) on its way and while nobody sees it, and goes back when
 //!   the brain says its shot left.
 //! - **Order**: after [`engage_fighters`], before [`chase_targets`]. Nobody who may use cover shoots at anybody: nothing runs.
@@ -24,7 +26,7 @@ use sf_ai::{CombatMethod, CoverAsk, CoverConfig, CoverDesk, CoverPhase, CoverPla
 use sf_combat_bevy::Combatant;
 use sf_combat_bevy::npc::{NpcBrain, NpcLook, NpcSteer};
 use sf_combat_bevy::npc_shot::{HoldsFire, Launcher};
-use sf_controller::{GroundProbe, ProbeQuery};
+use sf_controller::{ArrivalParams, Gait, GroundProbe, LocomotionIntent, ProbeQuery};
 use sf_controller_bevy::{Dormant, Held};
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
@@ -35,10 +37,10 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{Location, WorldspaceId};
 
 use crate::chase::{Ways, chase_targets};
-use crate::fighter::{arrive, engage_fighters};
+use crate::fighter::{engage_fighters, stick_of};
 use crate::link_cross::LentBody;
 use crate::sight::AiPerceptClock;
-use crate::{AiActor, AiCombat, AiDamaged, AiFighterConfig, AiFlight, AiObserver, Perceivable};
+use crate::{AiActor, AiCombat, AiDamaged, AiFlight, AiObserver, Perceivable};
 
 /// The shared metadata: gameplay, live, a guess until played.
 const fn gp<T: sf_tunables::Type>(d: Def<T>) -> Def<T> {
@@ -287,6 +289,19 @@ const RAY_END_M: f32 = 0.1;
 // tunables: const (two steps: turning round for less takes longer than it saves)
 const STRAFE_M: f32 = 2.0;
 
+/// The last steps to `goal`: a walk that brakes as the body's own mover does ([`ArrivalParams::speed`]), so it comes to rest there. A run
+/// that eases off with the distance goes on past it and sways to and fro.
+fn step_to(character: &ActionCharacter, body: &ActionBody, goal: WorldPos) -> NpcSteer {
+    let to = body.loco.position.delta_f32(goal).with_y(0.0);
+    let (dist, way) = (to.length(), to.normalize_or_zero());
+    let (motion, mover, p) = (&body.loco.motion, &body.params, &character.params);
+    let speed = motion.velocity.dot(way).max(0.0);
+    let coast = ArrivalParams::coast_distance(mover.springs.halflife_for(speed, 0.0), speed, motion.acceleration.dot(way));
+    let cruise = p.gaits.get(Gait::Walk).forward * p.profile(character.state.mode.mode).speed_scale;
+    let v = mover.arrival.speed(Gait::Walk, cruise, dist, coast).unwrap_or(0.0);
+    NpcSteer { to: goal, gait: stick_of(character, &LocomotionIntent { desired_velocity: way * v, gait: Gait::Walk, ..LocomotionIntent::IDLE }) }
+}
+
 /// Where `from` leads straight on the mesh toward `to`: there, or `None`.
 fn walk_on(mesh: &dyn NavBackend, s: (&WorldspaceId, AgentClassId, &QueryFilter), from: WorldPos, to: WorldPos) -> Option<WorldPos> {
     let start = mesh.nearest(&Location::new(s.0.clone(), from), s.1, ON_MESH, s.2)?;
@@ -355,7 +370,7 @@ type Shooters = (
 /// Every shooter's cover (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments, clippy::too_many_lines)] // system parameters
 pub(crate) fn take_cover<G: GroundProbe + Resource>(
-    (cfg, styles, fighter, clock): (Res<AiCoverConfig>, Res<AiCoverStyles>, Res<AiFighterConfig>, Res<AiPerceptClock>),
+    (cfg, styles, clock): (Res<AiCoverConfig>, Res<AiCoverStyles>, Res<AiPerceptClock>),
     probe: Option<Res<G>>,
     mut ways: Ways,
     mut desk: ResMut<AiCoverDesk>,
@@ -378,7 +393,12 @@ pub(crate) fn take_cover<G: GroundProbe + Resource>(
     for (entity, actor, (fight, uses, cover), (character, body, combatant, observer), (launcher, brain), mut nav, busy, (steer, look, holds)) in &mut shooters {
         let (lent, walked, flight, operated) = busy;
         let own = !lent && !walked && flight.is_none_or(|f| f.over) && !combatant.is_some_and(|c| c.fighter.dead());
-        let foe = fight.filter(|f| own && f.method == CombatMethod::Engage).and_then(|f| foes.get(&f.target.target)).copied();
+        let lost = fight.is_some_and(|f| f.method == CombatMethod::Search);
+        let foe = fight.filter(|f| own && (f.method == CombatMethod::Engage || (lost && cover.is_some()))).and_then(|f| {
+            let foe = *foes.get(&f.target.target)?;
+            // Lost, it knows only where it last saw it.
+            Some(if lost { Foe { feet: f.goal, ..foe } } else { foe })
+        });
         let style = uses.and_then(|u| styles.0.get(u.0));
         let (Some(foe), Some(style), Some(launcher), Some(probe), true) = (foe, style, launcher, probe.as_deref(), ways.ready()) else {
             if cover.is_some() {
@@ -409,7 +429,7 @@ pub(crate) fn take_cover<G: GroundProbe + Resource>(
             band_m: (style.leave_m, far_m),
             held: cover.run.held(),
         };
-        let hide_seen = cover.run.place().filter(|_| cover.run.looks(clock.tick)).map(|p| {
+        let hide_seen = cover.run.place().filter(|_| !lost && cover.run.looks(clock.tick)).map(|p| {
             ask.hides(p.hide).into_iter().any(|(eye, at)| {
                 looked += 1;
                 flies(probe, eye, at, 0.0)
@@ -423,6 +443,7 @@ pub(crate) fn take_cover<G: GroundProbe + Resource>(
             shooting: brain.is_some_and(|b| b.shot.is_some()),
             shot: cover.shot,
             no_way: cover.asked.is_some() && !nav.awaits_tiles() && (nav.failed.is_some() || nav.falls_short().is_some()),
+            lost,
         };
         cover.run.step(&seen, &cfg.cover, clock, desk);
         if !desk.is_idle() && matches!(cover.run.phase(), CoverPhase::Seek | CoverPhase::Hidden) {
@@ -448,7 +469,7 @@ pub(crate) fn take_cover<G: GroundProbe + Resource>(
             || (near && ways.mesh().is_some_and(|m| walk_on(m, (&nav.worldspace, nav.class, &nav.filter), feet, goal).is_some()));
         let (want, ahead) = if straight {
             cover.drop_way(&mut nav);
-            (arrive(feet, goal, fighter.arrive_m), None)
+            (step_to(character, body, goal), None)
         } else {
             if cover.asked != Some(goal) {
                 let to = Location::new(nav.worldspace.clone(), goal);
@@ -466,9 +487,10 @@ pub(crate) fn take_cover<G: GroundProbe + Resource>(
         if steer != Some(&want) {
             e.insert(want);
         }
-        // Without a look it faces its foe.
-        cover.looks = ahead.is_some();
-        match ahead {
+        // Without a look it faces its foe; one that lost it is engaged with nobody, and looks where it last saw it.
+        let look_at = ahead.or_else(|| lost.then_some(NpcLook(foe.feet)));
+        cover.looks = look_at.is_some();
+        match look_at {
             Some(ahead) if look != Some(&ahead) => {
                 e.insert(ahead);
             }

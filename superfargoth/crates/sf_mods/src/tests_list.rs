@@ -349,7 +349,7 @@ fn a_folder_without_a_manifest_is_offered_to_the_adapters_and_comes_after_those_
     page.set(&id("many"), true, &repo);
     page.shift(&id("lamp.box"), true, &repo);
     page.apply(&mut profile);
-    assert_eq!(profile.enabled, ids(&["old.box", "z.box", "many", "lamp.box", "one.box"]));
+    assert_eq!(profile.enabled, ids(&["old.box", "z.box", "many", "one.box", "lamp.box"]), "past the whole download");
     assert!(!ModList::new(&repo, &profile, []).rows().any(|r| r.new));
 
     // Its archive lies below its loose files.

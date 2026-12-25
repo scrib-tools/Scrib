@@ -15,6 +15,9 @@ pub struct EvaluatedHuman {
     pub normals: Vec<[f32; 3]>,
     /// For each joint.
     pub joints: Vec<[f32; 3]>,
+    /// For each vertex, a share of the colour of a surface that takes the person's tone ([`SurfaceLook::toned`](crate::SurfaceLook::toned),
+    /// [`races::tint`](crate::races::tint)). Empty, as [`evaluate`] leaves it: one colour everywhere.
+    pub colors: Vec<[f32; 3]>,
     /// Names the model does not have, and weights that are no numbers: left out. The host says so once.
     pub ignored: Vec<String>,
 }

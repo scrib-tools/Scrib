@@ -15,13 +15,15 @@ use sf_weather_bevy::{WeatherPlugin, WeatherSite, WorldWeatherMap};
 use super::super::cloud_lab::tests::{db_with, shipped};
 use super::*;
 
-/// The weather of `level` as the game starts it (the shipped records, the level's own climates, hour and weather), at its first
+/// The weather of `level` as the game starts it (the shipped records and looks, the level's own climates, hour and weather), at its first
 /// camera, with its cover laid down.
 pub(in crate::level) fn weather_of(level: &Level) -> App {
     let mut db = db_with(&shipped());
     let source = db.add_source("level", &[]);
-    let applied = apply_record_file(&mut db, source, &mw_base::GAME.text(mw_weather::LEVEL_CLIMATES), RecordFormat::Ron).unwrap();
-    assert!(applied.errors.is_empty(), "{:?}", applied.errors);
+    for file in [mw_weather::LEVEL_CLIMATES, mw_weather::SURFACE_LOOKS] {
+        let applied = apply_record_file(&mut db, source, &mw_base::GAME.text(file), RecordFormat::Ron).unwrap();
+        assert!(applied.errors.is_empty(), "{file}: {:?}", applied.errors);
+    }
     let (ws, hour) = (crate::level::worldspace(&level.name), level.hour.unwrap_or(12.0));
     let force = level.weather.as_deref().map(|w| parse_weather(w).expect("a weather of the game"));
     let mut setup = WeatherSetup::build(&db, DVec3::ZERO, hour, force.as_ref(), 0);
@@ -36,7 +38,9 @@ pub(in crate::level) fn weather_of(level: &Level) -> App {
         .insert_resource(GameClock::at(0.0, hour, 24 * MS_PER_HOUR))
         .add_plugins(WeatherPlugin { book: Arc::clone(&setup.book), state: setup.state.clone() })
         .insert_resource(WeatherSite { climates: map.site_at(at), altitude: 0.0 })
-        .insert_resource(map);
+        .insert_resource(map)
+        // As without the game's own files: only what is drawn has a look.
+        .insert_resource(crate::surface_looks::looks(&sf_vfs::Vfs::builder().build(), &setup.cover));
     add(&mut app, level);
     app
 }

@@ -367,6 +367,14 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - Is each way of casting clear? Does the ward answer whoever strikes you? Do you understand when a cast was broken?
 - Reachable: `mw_exterior_bevy` `level/known_tests.rs` `the_spell_words_level_teaches_its_four_spells`, `level/spell_words_tests.rs` (bolt, attacker, ward, costs); `mw_rpg_bevy` `cast/words_tests.rs`.
 
+## CB-SHAPES: spells that strike a whole shape at once (magic.md "Travel shapes")
+
+- `bevyrrowind scene level-spell-shapes` (14:00, clear, camera `middle`; the scene turns words, target spells and their particles on, all stay off in the game).
+- Do: the next-spell key goes through Ember Ring, Ember Breath (hold X), Ember Ray and Ember Fall. "Fill" on the panel (Insert) gives magicka and health back.
+- Can you see where each strikes? Do the sizes feel right? Is it right that only Ember Fall can burn you?
+- Known: the particles are balls along the shape, not a flame or a beam of their own; no sound; no sign of where Ember Fall will land before it does.
+- Reachable: `mw_exterior_bevy` `level/known_tests.rs` `the_spell_shapes_level_shows_whom_each_shape_strikes`; `mw_rpg_bevy` `cast/words_tests.rs`; `sf_combat` `field_tests.rs`.
+
 ## CB-REACTS: the world reacts to magic (magic.md "The world reacts")
 
 - **IN-FIRE** `bevyrrowind scene level-fire-things` (20:00, clear, camera `row`): set a crate alight with the use key, put it out with Water Dart,

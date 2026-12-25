@@ -5,7 +5,7 @@ use crate::foot_steps::StepTuning;
 
 const DT: f32 = 1.0 / 60.0;
 const FLAT: [Option<GroundSample>; 2] = [Some(GroundSample { point: Vec3::ZERO, normal: Vec3::Y }); 2];
-const ON: StepTuning = StepTuning { on: true, min: 0.08, time: 0.28, height: 0.2, height_max: 0.1, start_phase: false, start_swing: 0.1 };
+const ON: StepTuning = StepTuning { on: true, min: 0.08, time: 0.28, height: 0.2, height_max: 0.1, start_phase: false, start_swing: 0.1, fit_pace: 0.0 };
 /// A foot lower than this over where it stands is on the ground, m.
 const NEAR: f32 = 0.005;
 
@@ -191,7 +191,7 @@ fn without_the_switch_the_feet_glide_as_before() {
         b
     };
     // The other numbers change nothing while it is off, and the switch does.
-    let (plain, tuned) = (run(StepTuning::default()), run(StepTuning { on: false, min: 0.0, time: 1.0, height: 1.0, height_max: 1.0, start_phase: false, start_swing: 0.1 }));
+    let (plain, tuned) = (run(StepTuning::default()), run(StepTuning { on: false, min: 0.0, time: 1.0, height: 1.0, height_max: 1.0, start_phase: false, start_swing: 0.1, fit_pace: 0.0 }));
     assert!(plain.feet == tuned.feet && plain.stepped == 0);
     assert!(read(&plain.feet[29..80]).slid > 0.1, "what the steps are for");
     assert_ne!(run(ON).feet, plain.feet);
