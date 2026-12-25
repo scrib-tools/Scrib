@@ -67,7 +67,7 @@ A person with `Human::head` has the head's skin colour on all toned skin, with t
 On six real heads Google's own fitter (its points and its losses, from one picture of the front) gave faces the owner knew again; our own quick fit made every mouth too narrow (laptop, 2026-12-25).
 Its result is a head of Google's **head** model, whose numbers mean nothing for the **body** model: `README_BODY.md` "Compatibility", read at 69a73d4, says so, and that the body's
 `head` group has the same 17,821 vertices. So `Fitter::follow_head` takes the places, not the numbers:
-1. `<head>.fitted.obj`: the vertices at rest, in the model's order (`superfargoth/tools/fit_heads.py` writes it; any program or a sculptor may). Another count of vertices is refused.
+1. `<head>.fitted.obj`: the vertices at rest, in the order of the body's group `head`, which is not the head model's (`superfargoth/tools/head_order.py` finds it by place; `superfargoth/tools/fit_heads.py` writes it; any program or a sculptor may). Another count of vertices is refused.
 2. Every looked-at place of the skin is held to its own vertex, `sigma` apart, all together worth `places` separate ones (`fitted` in the record), and the face's numbers, turn, shift and size are solved as
    for points. No nearest place is searched, so a mouth cannot slide.
 3. The numbers stay; the old head is laid on that face by turn, shift and size alone. Size, colours and `error` come from there.
