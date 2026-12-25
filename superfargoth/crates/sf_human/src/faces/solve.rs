@@ -267,7 +267,7 @@ impl<'a> Fitter<'a> {
         #[expect(clippy::cast_possible_truncation, reason = "a weight")]
         let numbers = self.names.iter().cloned().zip(best.z.iter().map(|z| *z as f32)).collect();
         let colours = colours(self, old, solid, best.seat, &place, &best.z, &mut notes);
-        let marks = colours.get("skin").and_then(|tone| marks(self, old, solid, best.seat, &place, &best.z, *tone, &mut notes));
+        let marks = colours.get("skin").and_then(|tone| marks(self, old, solid, best.seat, &best.z, *tone, &mut notes));
         Ok(Likeness {
             source,
             numbers,

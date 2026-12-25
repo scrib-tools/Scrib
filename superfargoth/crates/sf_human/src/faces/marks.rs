@@ -46,11 +46,12 @@ impl PaintedMarks {
     }
 }
 
-/// Reads the marks at the places `skin` of the new face. `tone`: the colour of the skin there.
-pub(super) fn marks(fitter: &Fitter, old: &OldHead, solid: &Solid, seat: Seat, skin: &[Vec3], numbers: &[f64], tone: [f32; 3], notes: &mut Vec<String>) -> Option<PaintedMarks> {
+/// Reads the marks at the skin of the new face. `tone`: the colour of the skin there.
+pub(super) fn marks(fitter: &Fitter, old: &OldHead, solid: &Solid, seat: Seat, numbers: &[f64], tone: [f32; 3], notes: &mut Vec<String>) -> Option<PaintedMarks> {
     // tunables: const (maths: black has no logarithm)
     const DARKEST: f32 = 1e-3;
     let rule = &fitter.rule.marks;
+    let skin = fitter.skin_of(numbers);
     let picture = old.picture.as_ref().filter(|_| !old.uvs.is_empty())?;
     let log = |c: [f32; 3]| Vec3::from(c.map(|c| c.max(DARKEST).ln()));
     let level = |c: [f32; 3]| light(c).max(DARKEST).ln();
@@ -63,7 +64,7 @@ pub(super) fn marks(fitter: &Fitter, old: &OldHead, solid: &Solid, seat: Seat, s
             seen.push((i, log(texel) - log(tone), level(texel) - level(tone)));
         }
     }
-    let shade = shades(&seen, skin, rule);
+    let shades = shades(&seen, &skin, rule);
 
     // Painted eyes would lie on real lids.
     let mut eyes = Vec::new();
@@ -77,16 +78,16 @@ pub(super) fn marks(fitter: &Fitter, old: &OldHead, solid: &Solid, seat: Seat, s
     }
     let vertex = fitter.vertices();
     let mut at = Vec::new();
-    for ((i, painted, _), shade) in seen.iter().zip(shade) {
+    for ((i, painted, _), shade) in seen.iter().zip(shades) {
         let eye = eyes.iter().map(|e| (e.distance(skin[*i]) / rule.radius.max(f32::MIN_POSITIVE) - 1.0).clamp(0.0, 1.0)).fold(1.0, f32::min);
         let mark = *painted - Vec3::splat(shade);
         let strong = mark.abs().max_element();
         let kept = ((strong - rule.quiet).max(0.0) * rule.strength).min(rule.most) * eye;
         if kept > 0.0 {
             #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to a byte")]
-            let share = (mark * (kept / strong)).to_array().map(|c| (c.exp() * f32::from(PLAIN)).round().clamp(0.0, 255.0) as u8);
-            if share != [PLAIN; 3] {
-                at.push((u32::try_from(vertex[*i]).ok()?, share));
+            let factor = (mark * (kept / strong)).to_array().map(|c| (c.exp() * f32::from(PLAIN)).round().clamp(0.0, 255.0) as u8);
+            if factor != [PLAIN; 3] {
+                at.push((u32::try_from(vertex[*i]).ok()?, factor));
             }
         }
     }

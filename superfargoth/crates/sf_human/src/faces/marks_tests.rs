@@ -21,7 +21,7 @@ fn painted_brows_come_over_and_painted_shadow_stays() {
     let mut old = old_head(16, &PERSON, Quat::IDENTITY);
     // The head's picture gets a slow shadow from top to bottom: a third of the light is lost.
     let picture = old.picture.as_mut().unwrap();
-    for (i, texel) in picture.rgba.chunks_exact_mut(4).enumerate() {
+    for (i, texel) in picture.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let down = f32::from(u16::try_from(i / 64).unwrap()) / 64.0;
         #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "darker than a byte")]
         texel[..3].iter_mut().for_each(|c| *c = (f32::from(*c) * (1.0 - 0.17 * down)) as u8);
