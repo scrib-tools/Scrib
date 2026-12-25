@@ -1,0 +1,21 @@
+// The river's controls (scene `level-wade-river`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Wading in a river",
+  sections: [
+    ( name: "Wading", rows: [
+      Slider( id: "river-foam", label: "Foam round who stands in a current", tunable: "water.reactive.foam_current", min: 0, max: 12, step: 1 ),
+      Slider( id: "from", label: "Foams from this current on (m/s)", tunable: "water.reactive.foam_start_mps", min: 0, max: 4, step: 0.1 ),
+      Toggle( id: "wading", label: "Legs splash", tunable: "fx.wading.enabled" ),
+      Toggle( id: "rings", label: "Ripples around people", tunable: "water.reactive" ),
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WA-51", look_for: "one person stands in the slow stretch, one in the fast; then walk in yourself, stand, wade up and down the river", questions: [
+      "Does the fast river foam round the legs that stand in it, and trail off downstream?",
+      "Does the slow stretch stay clear round the person who stands there?",
+      "Do slow steps ring the water around you?",
+      "Is the foam too much or too little? (first slider; 0 is as it was)",
+    ]),
+  ],
+)
