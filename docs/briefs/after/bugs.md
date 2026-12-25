@@ -6,7 +6,7 @@ Repairs only: no switch, no scene. One commit per bug, each with a test that fai
 - BG-337: people outdoors had the wrong place name, so lines meant for one town could be missing or said elsewhere.
 - BG-323: enemies went on fighting a player who had fallen. The engine's rule now (`sf_ai_bevy::combat::Fallen`), for any game.
 
-Both new tests failed on the old code. Seven other tests of `mw_rpg_bevy` were red before this lane began: BG-585.
+Both new tests failed on the old code.
 
 ## Next, looked up already
 - **BG-509** (a reward could come twice), cause confirmed in code: `LocalScripts::sync` (`mw_rpg_bevy/src/dialogue/local_scripts.rs`)
