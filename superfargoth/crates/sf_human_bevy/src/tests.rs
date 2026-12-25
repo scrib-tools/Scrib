@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::mesh::morph::MeshMorphWeights;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
@@ -270,4 +271,24 @@ fn a_name_never_leaves_the_folder() {
         assert!(why.is_some(), "{name:?}");
     }
     assert!(library.model(MADE_UP).1.is_none());
+}
+
+/// Bevy gives children no layers: without this a person in a world with a layer of its own shows in every world, and no lamp lights it.
+#[test]
+fn every_mesh_is_on_the_layers_of_the_person() {
+    let mut app = app(true);
+    let who = app.world_mut().spawn((Human::default(), RenderLayers::layer(3))).id();
+    shown(&mut app, who, &HumanShape::default());
+    let on = |app: &App| -> Vec<Option<RenderLayers>> { body(app, who).meshes().map(|m| app.world().get::<RenderLayers>(m).cloned()).collect() };
+    assert_eq!(on(&app), vec![Some(RenderLayers::layer(3)); 2]);
+    let shape = weights(&[("legs", 1.0)]);
+    app.world_mut().get_mut::<Human>(who).unwrap().shape = shape.clone();
+    shown(&mut app, who, &shape);
+    assert_eq!(on(&app), vec![Some(RenderLayers::layer(3)); 2], "after a change of shape too");
+    app.world_mut().entity_mut(who).insert(RenderLayers::from_layers(&[0, 5]));
+    app.update();
+    assert_eq!(on(&app), vec![Some(RenderLayers::from_layers(&[0, 5])); 2]);
+    app.world_mut().entity_mut(who).remove::<RenderLayers>();
+    app.update();
+    assert_eq!(on(&app), vec![None; 2]);
 }

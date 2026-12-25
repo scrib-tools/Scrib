@@ -5,6 +5,7 @@
 //!   person that got finished and ends with the last.
 //! - **A change** keeps the joints' entities and moves them. The new meshes and a new asset of inverse binds (the renderer keeps a
 //!   skin's matrices by that asset) come in together with them, once they had time to reach the graphics card.
+//! - **Render layers:** Bevy hands none to children, so every mesh takes those of the person's entity, now and when they change.
 //! - **Expressions** only write the meshes' morph weights: nothing is built.
 //!
 //! Off by default ([`sf_human::HUMAN_ENABLED`]). Off, or without a [`Human`], no system runs.
@@ -14,7 +15,7 @@ use std::sync::Arc;
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_asset::{Assets, Handle};
-use bevy_camera::visibility::{DynamicSkinnedMeshBounds, Visibility};
+use bevy_camera::visibility::{DynamicSkinnedMeshBounds, RenderLayers, Visibility};
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_log::{debug, warn};
@@ -186,7 +187,7 @@ impl Plugin for HumanPlugin {
             .add_systems(
                 PostUpdate,
                 (
-                    (build, express).chain().run_if(|s: Res<HumanSettings>| s.enabled).run_if(any_with_component::<Human>),
+                    (build, (express, layer)).chain().run_if(|s: Res<HumanSettings>| s.enabled).run_if(any_with_component::<Human>),
                     clear.run_if(|s: Res<HumanSettings>| s.is_changed() && !s.enabled),
                 )
                     .before(TransformSystems::Propagate),
@@ -198,7 +199,7 @@ impl Plugin for HumanPlugin {
 fn build(
     mut commands: Commands,
     library: Res<HumanLibrary>,
-    mut people: Query<(Entity, Ref<Human>, &mut HumanBody)>,
+    mut people: Query<(Entity, Ref<Human>, &mut HumanBody, Option<&RenderLayers>)>,
     mut places: Query<&mut Transform, Without<Human>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>,
@@ -209,7 +210,7 @@ fn build(
     mut told: Local<HashSet<String>>,
 ) {
     *frame = frame.wrapping_add(1);
-    for (entity, human, mut body) in &mut people {
+    for (entity, human, mut body, layers) in &mut people {
         let b = body.bypass_change_detection();
         // A figure that waits for its frame is shown before the next is taken: a dragged slider would else show none.
         if b.ready.is_none()
@@ -236,7 +237,7 @@ fn build(
             }
         }
         if let Some(ready) = b.ready.take_if(|r| *frame >= r.from) {
-            show(&mut commands, entity, &human, b, ready, &mut places);
+            show(&mut commands, (entity, &human, layers), b, ready, &mut places);
             body.set_changed();
         }
         let b = body.bypass_change_detection();
@@ -254,7 +255,13 @@ fn build(
 }
 
 /// Puts a figure in the scene in one flush: joints to their places, the new meshes in, the old ones out.
-fn show(commands: &mut Commands, entity: Entity, human: &Human, body: &mut HumanBody, ready: Ready, places: &mut Query<&mut Transform, Without<Human>>) {
+fn show(
+    commands: &mut Commands,
+    (entity, human, layers): (Entity, &Human, Option<&RenderLayers>),
+    body: &mut HumanBody,
+    ready: Ready,
+    places: &mut Query<&mut Transform, Without<Human>>,
+) {
     let Ready { wish, model, joints, parts, bindposes, .. } = ready;
     let same = |a: &HumanModel, b: &HumanModel| a.joints.len() == b.joints.len() && a.joints.iter().zip(&b.joints).all(|(a, b)| a.name == b.name && a.parent == b.parent);
     if let Some(root) = body.root
@@ -296,6 +303,9 @@ fn show(commands: &mut Commands, entity: Entity, human: &Human, body: &mut Human
             Visibility::default(),
             ChildOf(root),
         ));
+        if let Some(layers) = layers {
+            e.insert(layers.clone());
+        }
         if !live.is_empty() {
             e.insert(MeshMorphWeights::Value { weights: weights(human, &live).collect() });
         }
@@ -325,6 +335,20 @@ fn express(people: Query<(&Human, &HumanBody), Or<(Changed<Human>, Changed<Human
                     warn!("human {:?}: no live expression {name:?}", human.model);
                 }
             }
+        }
+    }
+}
+
+/// The person's render layers changed or were taken off: its meshes follow.
+fn layer(mut commands: Commands, changed: Query<(&HumanBody, &RenderLayers), Changed<RenderLayers>>, mut bare: RemovedComponents<RenderLayers>, bodies: Query<&HumanBody, Without<RenderLayers>>) {
+    for (body, layers) in &changed {
+        for mesh in body.meshes() {
+            commands.entity(mesh).try_insert(layers.clone());
+        }
+    }
+    for body in bare.read().filter_map(|e| bodies.get(e).ok()) {
+        for mesh in body.meshes() {
+            commands.entity(mesh).try_remove::<RenderLayers>();
         }
     }
 }

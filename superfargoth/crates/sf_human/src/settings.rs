@@ -3,6 +3,7 @@
 use sf_tunables::{AnyDef, Def, Effect, FeatureSwitch, Group, Source, def};
 
 /// `character.human.enabled`.
+// spec: superfargoth/docs/specs/parametric-human.md
 pub const HUMAN_ENABLED: Def<bool> = def!(bool "character.human.enabled" = false)
     .help("People made of the adjustable human are built and shown (off until the owner passed their look and their cost)")
     .source(Source::Guess)
