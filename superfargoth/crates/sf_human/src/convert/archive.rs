@@ -1,4 +1,4 @@
-//! A NumPy archive (`.npz`): a zip of `.npy` arrays, read by name with the wanted dimensions. Nothing in it is believed: sizes have limits,
+//! A `NumPy` archive (`.npz`): a zip of `.npy` arrays, read by name with the wanted dimensions. Nothing in it is believed: sizes have limits,
 //! and every fault is an error that names the array.
 
 use std::collections::BTreeSet;
@@ -9,7 +9,7 @@ use zip::ZipArchive;
 
 use super::ConvertError;
 
-/// The longest text before an array's numbers (NumPy's own `max_header_size`).
+/// The longest text before an array's numbers (`NumPy`'s own `max_header_size`).
 const MAX_HEADER: usize = 10_000; // tunables: const (format)
 /// The largest array read, unpacked; the largest of a full body has 171 MB.
 const MAX_ARRAY: u64 = 1 << 30; // tunables: const (a guard against a broken file, above any known model)

@@ -40,7 +40,7 @@ impl Arrays {
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
         for (name, (shape, kind, bytes, columns)) in &self.0 {
             zip.start_file(format!("{name}.npy"), SimpleFileOptions::default().compression_method(CompressionMethod::Deflated)).unwrap();
-            let shape: String = shape.iter().map(|n| format!("{n}, ")).collect();
+            let shape = shape.iter().fold(String::new(), |text, n| text + &n.to_string() + ", ");
             let columns = if *columns { "True" } else { "False" };
             let mut text = format!("{{'descr': '{kind}', 'fortran_order': {columns}, 'shape': ({}), }}", shape.trim_end_matches(' '));
             text.extend(std::iter::repeat_n(' ', 63 - (10 + text.len()) % 64));

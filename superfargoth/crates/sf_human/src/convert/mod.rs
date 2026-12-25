@@ -280,10 +280,10 @@ fn surfaces(a: &mut Archive<'_>, model: &mut HumanModel, names: &[String], weigh
         };
         let inside = |v: u32| any.iter().any(|g| g[v as usize] > IN_GROUP) && all.iter().all(|g| g[v as usize] > IN_GROUP);
         for (t, of) in triangles.iter().zip(&mut tile_of) {
-            if t.iter().all(|&v| inside(v)) {
-                if let Some(other) = of.replace(tile) {
-                    return Err(ConvertError::Content(format!("a triangle lies both on {other:?} and {tile:?}")));
-                }
+            if t.iter().all(|&v| inside(v))
+                && let Some(other) = of.replace(tile)
+            {
+                return Err(ConvertError::Content(format!("a triangle lies both on {other:?} and {tile:?}")));
             }
         }
     }
@@ -420,12 +420,12 @@ fn expressions(a: &mut Archive<'_>, turn: &Turn, vertices: usize, say: &mut Note
     // How many vertices move, and the farthest in millimetres.
     let reach = |s: &Shape| {
         let far = s.vertices.iter().map(|(_, d)| Vec3::from(d).length()).fold(0.0, f32::max);
-        (s.vertices.iter().filter(|(_, d)| *d != [0.0; 3]).count(), far * 1000.0)
+        (s.vertices.iter().filter(|(_, d)| d.iter().any(|c| *c != 0.0)).count(), far * 1000.0)
     };
     let mut widest = 0;
     for (family, own) in families(&shapes) {
         let mut moved = vec![false; vertices];
-        own.iter().flat_map(|s| s.vertices.iter()).filter(|(_, d)| *d != [0.0; 3]).for_each(|(v, _)| moved[v] = true);
+        own.iter().flat_map(|s| s.vertices.iter()).filter(|(_, d)| d.iter().any(|c| *c != 0.0)).for_each(|(v, _)| moved[v] = true);
         let all: Vec<(usize, f32)> = own.iter().map(|s| reach(s)).collect();
         widest = widest.max(all.iter().map(|r| r.0).max().unwrap_or(0));
         let first: Vec<String> = own.iter().zip(&all).take(4).map(|(s, (n, far))| format!("{} {n} by {far:.1} mm", s.name)).collect();
@@ -464,6 +464,7 @@ fn twists(a: &mut Archive<'_>, joint_names: &[String], vertices: usize, say: &mu
 }
 
 /// Where the middle of an iris lies in the texture, for who paints one.
+#[expect(clippy::many_single_char_names, reason = "a triangle's points and their places in the texture")]
 fn eyes(model: &HumanModel, say: &mut Notes) {
     for surface in model.surfaces.iter().filter(|s| s.name.ends_with("eye_interior")) {
         let front = |t: &[u32; 3]| t.map(|c| model.positions[model.corners[c as usize].vertex as usize][2]).into_iter().fold(f32::NEG_INFINITY, f32::max);
@@ -483,4 +484,5 @@ fn eyes(model: &HumanModel, say: &mut Notes) {
 }
 
 #[cfg(test)]
+#[expect(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::many_single_char_names, reason = "a few dozen made-up vertices")]
 mod tests;
