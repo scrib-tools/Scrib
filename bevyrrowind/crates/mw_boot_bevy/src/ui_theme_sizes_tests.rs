@@ -248,3 +248,29 @@ fn the_places_at_full_size() {
         }
     }
 }
+
+#[test]
+fn zz_probe() {
+    for (theme, screen) in [("morrowind", UVec2::new(1280, 720)), ("quiet", UVec2::new(1280, 720)), ("morrowind", FULL_HD)] {
+        let case = SMALL.iter().find(|c| c.name == "creation shape").unwrap();
+        for long in [false, true] {
+            let mut app = app(theme, screen);
+            case.show(&mut app, long);
+            for size in sizes::SIZES {
+                size.choose(&mut app);
+                let world = app.world_mut();
+                let rows: Vec<Entity> = world.query::<(Entity, &sf_ui_bevy::UiClass)>().iter(world).filter(|(_, c)| format!("{c:?}").contains("sf-chargen-row")).map(|(e, _)| e).collect();
+                for row in rows.into_iter().take(3) {
+                    fn dump(w: &World, e: Entity, d: usize) {
+                        let n = w.get::<ComputedNode>(e).unwrap();
+                        let lines: Vec<f32> = drawn_lines(w, e).iter().map(|l| l.width).collect();
+                        eprintln!("{:d$}{:?} size {} content {:?} text {:?} lines {lines:?}", "", w.get::<sf_ui_bevy::UiClass>(e), n.size(), n.content_box().size(), w.get::<Text>(e).map(|t| t.0.clone()));
+                        for c in w.get::<Children>(e).into_iter().flatten() { dump(w, *c, d + 2) }
+                    }
+                    eprintln!("== {theme} {screen} long={long} {size:?}");
+                    dump(world, row, 0);
+                }
+            }
+        }
+    }
+}
