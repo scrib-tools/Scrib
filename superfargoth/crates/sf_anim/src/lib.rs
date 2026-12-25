@@ -50,6 +50,7 @@ mod source;
 pub mod spring;
 pub mod steps;
 pub mod tint;
+mod twist_share;
 mod warp;
 
 pub use annotate::{
@@ -94,6 +95,7 @@ pub use skeleton::{
     JointMask, LodRules, NO_PARENT, SKELETON_FORMAT, Skeleton, SkeletonError, SkeletonId, SkeletonRules, SourceJoint, guess_tag, tag,
 };
 pub use socket::{JointTracks, SocketTrack, sample_joint_tracks, sample_socket_track};
+pub use twist_share::{Bound, TwistShare};
 pub use warp::{RootChain, RootPath, RootPose, WarpPlan, WarpProfile, WarpRefused, WarpWaypoint};
 pub use source::{AnimSource, BoundSource, Curve, CurveValue, Interpolation, SourceClip, SourceCurve, SourceTrack};
 

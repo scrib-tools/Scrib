@@ -5,11 +5,11 @@
 
 use glam::{Affine3A, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
-use sf_anim::{HandsFit, LegFit, Proportions, Skeleton, SkeletonError, Sole, SourceJoint, Trs};
+use sf_anim::{Bound, HandsFit, LegFit, Proportions, Skeleton, SkeletonError, Sole, SourceJoint, Trs, TwistShare};
 use sf_character::{HumanoidBone, Limb, RetargetOptions, RigMap, RigMapError, Side};
 use sf_model::CookedJoint;
 
-use crate::{EvaluatedHuman, HumanModel};
+use crate::{EvaluatedHuman, HumanModel, TwistRig};
 
 /// Which joint of a human model is which bone: a file beside the model.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -29,7 +29,21 @@ pub struct HumanRig {
     pub proportions: Proportions,
     /// For each joint of the *model*, so [`HumanModel::skin`] stays as it is: the skeleton's joint that moves it, and its inverse bind.
     pub palette: Vec<CookedJoint>,
+    /// The finer way to move the mesh, when the model has one.
+    pub twisted: Option<TwistedRig>,
 }
+
+/// Instead of [`HumanModel::skin`] and [`HumanRig::palette`]: [`TwistRig::skin`] with this palette.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TwistedRig {
+    /// For each joint of the [`TwistRig`]. It names joints of the skeleton and those of `joints`.
+    pub palette: Vec<CookedJoint>,
+    /// Joints to add beside the skeleton. Their names begin with [`TWIST_JOINT`].
+    pub joints: Vec<(String, TwistShare)>,
+}
+
+/// Before the name of a joint that takes a share of a twist, so that it is never taken for one of the skeleton's.
+pub const TWIST_JOINT: &str = "twist#";
 
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum RigError {
@@ -81,15 +95,18 @@ pub fn rig(model: &HumanModel, person: &EvaluatedHuman, joints: &JointMap, targe
         .map(|j| target.parent(j).map_or(Affine3A::IDENTITY, |p| fitted[p]).inverse().transform_point3(fitted[j].translation.into()))
         .collect();
 
-    let palette = (0..model.joints.len())
+    let drivers: Vec<usize> =
+        place.iter().map(|&own| up(&human, own).find_map(|u| theirs.bone(human_map.bone(human.name(u))?)).unwrap_or(0)).collect();
+    let palette: Vec<CookedJoint> = (0..model.joints.len())
         .map(|j| {
-            let own = place[j];
-            let driver = up(&human, own).find_map(|u| theirs.bone(human_map.bone(human.name(u))?)).unwrap_or(0);
+            let (own, driver) = (place[j], drivers[j]);
             let bind = Affine3A::from_translation(-Vec3::from(person.joints[j]));
             let inverse = fitted[driver].inverse() * into * ours.model[own] * bind;
             CookedJoint { name: target.name(driver).to_owned(), inverse_bind: Mat4::from(inverse).to_cols_array() }
         })
         .collect();
+
+    let twisted = model.twists.as_ref().map(|t| twisted_rig(model, person, t, &palette, &drivers));
 
     let sole = |limb: Limb, side: Side| {
         let bone = HumanoidBone::limb(side, limb)?;
@@ -112,7 +129,42 @@ pub fn rig(model: &HumanModel, person: &EvaluatedHuman, joints: &JointMap, targe
     let (near, far) = joints.hands_together;
     let hands = arm(Side::Left).zip(arm(Side::Right)).map(|(l, r)| HandsFit { arms: [l, r], near, far });
     let hips = theirs.bone(HumanoidBone::Hips).unwrap_or(0);
-    Ok(HumanRig { scale, proportions: Proportions::new(target, &offsets, hips, legs.collect(), hands), palette })
+    Ok(HumanRig { scale, proportions: Proportions::new(target, &offsets, hips, legs.collect(), hands), palette, twisted })
+}
+
+/// A joint that turns with `follows`, but for a share of its driver's twist about the limb.
+fn twisted_rig(model: &HumanModel, person: &EvaluatedHuman, twists: &TwistRig, palette: &[CookedJoint], drivers: &[usize]) -> TwistedRig {
+    let bound = |j: usize| Bound { joint: drivers[j], bind: affine_rotation(&palette[j]) };
+    let mut out = TwistedRig { palette: Vec::with_capacity(twists.joints.len()), joints: Vec::new() };
+    for t in &twists.joints {
+        let follows = usize::from(t.follows);
+        let mut entry = palette[follows].clone();
+        if let Some(driver) = t.driver.map(usize::from)
+            && let Some(axis) = along(model, person, follows)
+        {
+            // What follows its own driver has the whole twist already.
+            let share = if driver == follows { t.share - 1.0 } else { t.share };
+            if share != 0.0 {
+                entry.name = format!("{TWIST_JOINT}{}", t.name);
+                let against = model.joints[driver].parent.map(|p| bound(usize::from(p)));
+                let own_axis = (bound(follows).bind * axis).normalize();
+                out.joints.push((entry.name.clone(), TwistShare { parent: drivers[follows], driver: bound(driver), against, axis, own_axis, share }));
+            }
+        }
+        out.palette.push(entry);
+    }
+    out
+}
+
+/// Which way the limb runs from a joint: to the farthest joint that hangs on it.
+fn along(model: &HumanModel, person: &EvaluatedHuman, joint: usize) -> Option<Vec3> {
+    let from = Vec3::from(person.joints[joint]);
+    let children = model.joints.iter().zip(&person.joints).filter(|(j, _)| j.parent.map(usize::from) == Some(joint));
+    children.map(|(_, at)| Vec3::from(*at) - from).max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))?.try_normalize()
+}
+
+fn affine_rotation(joint: &CookedJoint) -> Quat {
+    Mat4::from_cols_array(&joint.inverse_bind).to_scale_rotation_translation().1
 }
 
 /// The person's joints as a skeleton, unturned, and where each joint of the model went in it.

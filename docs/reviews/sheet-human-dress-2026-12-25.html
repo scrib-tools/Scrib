@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clothes and armour on every body: decision sheet (2026-12-25)</title>
+<style>
+:root{--bg:#f5f3ee;--ink:#23211d;--mute:#6b665c;--line:#cfc9bc;--acc:#8a4b1f;--skin:#c99b7c;--cloth:#5d7480;--plate:#8d8f94}
+@media(prefers-color-scheme:dark){:root{--bg:#171614;--ink:#e6e1d6;--mute:#a09a8c;--line:#3a3731;--acc:#d79a63}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Georgia,serif}
+main{max-width:900px;margin:auto;padding:32px 20px 80px}
+h1{font-size:32px;line-height:1.2;margin:0 0 12px}h2{font-size:22px;margin:40px 0 8px}
+a{color:var(--acc)}.mute{color:var(--mute)}.rec{border-left:4px solid var(--acc);padding:4px 16px;margin:20px 0}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}svg{width:100%;height:auto}
+label{display:grid;grid-template-columns:90px 1fr;gap:10px;align-items:center;max-width:420px}
+@media(max-width:640px){.row{grid-template-columns:1fr}svg{max-height:260px}}li{margin:10px 0}
+</style></head><body><main>
+<h1>Clothes and armour on every body</h1>
+<p>People will be thin, heavy, short and tall. Each shirt, hairstyle and cuirass is made once and must sit on all of them. Cloth is simple: it follows the body. The open question is armour, because steel does not stretch.</p>
+<label>Body<input id="b" type="range" min="0" max="100" value="80" aria-label="Body, thin to heavy"></label>
+<div class="row">
+<section><h2>A. It follows like cloth</h2><svg id="s0" viewBox="0 0 200 240" role="img" aria-label="Armour that hugs the body"></svg><p>The breastplate takes every curve of the belly. Always fits. On a heavy person it looks like painted skin.</p></section>
+<section><h2>B. It is made to measure</h2><svg id="s1" viewBox="0 0 200 240" role="img" aria-label="Armour that grows as a whole"></svg><p>The plate grows wider, deeper and longer as one piece and keeps its flat faces and straight edges. It looks as if a smith had made it for this person.</p></section>
+<section><h2>C. A few fixed sizes</h2><svg id="s2" viewBox="0 0 200 240" role="img" aria-label="Armour in steps of size"></svg><p>Small, medium, large. True to life, and the size could matter in shops. Between two sizes it sits loose, and most bodies are between two sizes.</p></section>
+</div>
+<div class="rec"><p><b>We recommend B.</b> Found armour then fits whoever puts it on, as players expect, and still looks like metal. Costs nothing while playing in any of the three: the work is done once, when somebody puts the thing on.</p></div>
+<h2>How others do it</h2>
+<ul>
+<li>Unreal's character tool moves each garment with the body it was made for, and lets an artist mark parts that must stay rigid (<a href="https://github.com/anticto/Mutable-Documentation/wiki/Node-Mesh-Reshape-(v5.5)">manual of its makers</a>). That is B with less growth.</li>
+<li>MakeHuman ties each point of a garment to the skin beneath it and removes the skin that is covered (<a href="https://github.com/makehumancommunity/makehuman/blob/master/makehuman/shared/proxy.py">source</a>). That is A.</li>
+<li>Outfit Studio, the tool Skyrim and Fallout modders use, moves cloth with the nearest skin, and has a "solid" way for hard pieces that only moves them (<a href="https://github.com/ousnius/BodySlide-and-Outfit-Studio/blob/dev/src/components/Automorph.cpp">source</a>).</li>
+</ul>
+<h2>Questions</h2>
+<ol><li>Armour: A, B or C? <span class="mute">(B if you say nothing)</span></li>
+<li>Hair under a helmet: hide all of it, or only what the helmet covers, so that long hair still falls over the shoulders? <span class="mute">(only what is covered, if you say nothing)</span></li></ol>
+<script>
+const W=v=>28+v*.34;
+function draw(){const v=+b.value,w=W(v),belly=w+v*.16;
+const body=(a,c)=>`<circle cx="100" cy="30" r="17" fill="var(--skin)"/><path d="M${100-a*.8} 55 H${100+a*.8} Q${100+c*1.15} 130 ${100+a*.75} 175 H${100-a*.75} Q${100-c*1.15} 130 ${100-a*.8} 55Z" fill="var(--skin)"/><path d="M${100-a*.7} 175 V235 H${100-6} V175Z M${100+a*.7} 175 V235 H106 V175Z" fill="var(--cloth)"/>`;
+const plate=(p,o)=>`<path d="${p}" fill="var(--plate)" stroke="var(--ink)" stroke-width="1.5" opacity="${o||1}"/>`;
+const hard=k=>`M${100-k*.86} 54 H${100+k*.86} L${100+k*1.12} 100 L${100+k*.95} 165 H${100-k*.95} L${100-k*1.12} 100Z`;
+s0.innerHTML=body(w,belly)+plate(`M${100-w*.86} 54 H${100+w*.86} Q${100+belly*1.22} 130 ${100+w*.8} 168 H${100-w*.8} Q${100-belly*1.22} 130 ${100-w*.86} 54Z`);
+s1.innerHTML=body(w,belly)+plate(hard(belly*1.08+3));
+const size=v<30?W(30)+30*.16:v<65?W(65)+65*.16:W(100)+16;
+s2.innerHTML=body(w,belly)+plate(hard(size*1.08+3));}
+b.oninput=draw;draw();
+</script>
+</main></body></html>

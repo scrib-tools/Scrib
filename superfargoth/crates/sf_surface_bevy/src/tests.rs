@@ -32,6 +32,7 @@ pub(crate) fn id(s: &str) -> Worldspace {
 
 /// The uniform's Rust slots follow the WGSL struct, field for field.
 #[test]
+#[allow(clippy::too_many_lines, reason = "one line per slot")]
 fn uniform_matches_the_wgsl_struct() {
     let wgsl = include_str!("layer.wesl");
     let body = wgsl
@@ -72,6 +73,8 @@ fn uniform_matches_the_wgsl_struct() {
             ("far_canopy", "vec4<f32>"),
             ("sky", "vec4<f32>"),
             ("puddle", "vec4<f32>"),
+            ("print", "vec4<f32>"),
+            ("print_cells", "vec4<i32>"),
         ]
     );
     assert_eq!(
@@ -94,9 +97,11 @@ fn uniform_matches_the_wgsl_struct() {
             U_FAR_CANOPY,
             U_SKY,
             U_PUDDLE,
+            U_PRINT,
+            U_PRINT_CELLS,
             U_SLOTS
         ],
-        [0, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 21, 22, 23, 24, 25]
+        [0, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27]
     );
     let konst = |name: &str| -> u32 {
         let line = wgsl
