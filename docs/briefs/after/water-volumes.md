@@ -14,7 +14,12 @@ Built 25 December: V1 (shapes, query), V4 but `carry`, V5 as a level of its own.
 - Under water the look is now also that of a body drawn on its own mesh (`sf_water_bevy/src/medium.rs` `held_by`; before: the sea's).
 
 ## Tests
-TESTS
+Linux, 25 December, all green: `sf_water` whole (307, V1 only), later its named ones (42); `sf_water_host_bevy` whole (8), `sf_level` 20 named; the sample's
+`it foreign::` (6: a person walks up the stairs into the high pool and floats there; the room and its door are dry); `mw_exterior_bevy --lib level::` (298).
+Clippy of `sf_water`, `sf_level`, `sf_water_bevy`, `sf_water_host_bevy`, `sf_sample`, `mw_exterior_bevy`, all targets. Censuses, catalog, wiki refs.
+After them `claude/after` was merged once more: only clippy of the water host, the sample and `mw_exterior_bevy` ran on that.
+Never run: `cargo hakari`, `cargo deny` (one manifest names two Bevy crates more). No test that a body rides the chute or that breath returns in the room:
+only that the query says so.
 
 ## Known, not done
 - V3: a sea is drawn through a hold that is only half under it; the water outside an open door is not seen from inside (accepted default).
@@ -23,3 +28,5 @@ TESTS
 
 ## Lines for the shared files
 - CHANGELOG: Water in any closed shape at any height and dry rooms under water: level words `volumes`, `dry`; scene `level-raised-water` (WA-49).
+
+MERGED: `claude/after-water-volumes`. Next: V3 (dry rooms clip the drawn sea), then V2's raster.
