@@ -55,7 +55,7 @@ fn season(pin: Option<&SeasonPin>, calendar: Option<&CalendarView>, clock: Optio
     calendar.season_name(calendar.date(clock.now).season?).map(str::to_owned)
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 pub(crate) fn shed(
     (tunables, sheds, wind, origin): (Option<Res<Tunables>>, Option<Res<Sheds>>, Option<Res<WindField>>, Option<Res<WindOrigin>>),
     (pin, calendar, clock, weather): (Option<Res<SeasonPin>>, Option<Res<CalendarView>>, Option<Res<GameClock>>, Res<CurrentWeather>),
@@ -122,7 +122,9 @@ pub(crate) fn shed(
     #[allow(clippy::cast_precision_loss)] // thousands
     let most = count(&FX_LEAVES_MAX) as f32;
     if live > most {
-        births.iter_mut().for_each(|b| *b *= most / live);
+        for b in &mut births {
+            *b *= most / live;
+        }
     }
 
     asked.crowns.retain(|(key, _)| {
