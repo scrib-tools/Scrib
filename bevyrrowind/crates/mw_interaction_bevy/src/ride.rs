@@ -6,6 +6,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use mw_game_core::player::PlayerBody;
 use mw_player_bevy::combat::PutAway;
+use mw_player_bevy::whistle::RideWord;
 use mw_player_bevy::{Focus, FocusRay, FocusUpdate};
 use sf_interaction::TagId;
 use sf_interaction_bevy::{ActivationSystems, LadderUses, PendingUses, SeatUses};
@@ -20,10 +21,6 @@ pub const CARRYING: &str = "ride_carrying";
 pub const SEATED: &str = "ride_seated";
 pub const CLIMBING: &str = "ride_climbing";
 pub const RIDING: &str = "ride_riding";
-
-/// A line for the player about its mount: a key of the texts.
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RideWord(pub &'static str);
 
 type Rider = (With<PlayerBody>, With<Riding>);
 

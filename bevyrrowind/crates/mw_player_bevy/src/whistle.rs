@@ -16,6 +16,10 @@ use crate::combat::{NextSpell, NextSpellAction};
 #[action_output(bool)]
 pub struct WhistleAction;
 
+/// A line for the player about its mount: a key of the texts.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RideWord(pub &'static str);
+
 pub(crate) fn add(app: &mut App) {
     app.add_message::<Whistle>().add_message::<NextSpell>().add_systems(Update, press);
 }
