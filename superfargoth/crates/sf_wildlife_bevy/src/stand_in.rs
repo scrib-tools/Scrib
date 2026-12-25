@@ -8,7 +8,7 @@ use bevy_camera::visibility::{RenderLayers, Visibility};
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use bevy_math::primitives::Cuboid;
+use bevy_shape::Cuboid;
 use bevy_math::{DVec2, DVec3, Quat, Vec3};
 use bevy_mesh::{Mesh, Mesh3d};
 use bevy_pbr::{MeshMaterial3d, StandardMaterial};

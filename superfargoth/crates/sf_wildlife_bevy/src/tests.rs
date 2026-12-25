@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use bevy_math::DVec2;
+use bevy_math::{DVec2, DVec3};
 use sf_coords::WorldPos;
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_wildlife::place::Spot;
@@ -21,7 +21,7 @@ name = "puffback"
 mind = "grazer"
 tags = ["small"]
 fears = ["person"]
-herds_per_km2 = 12.0
+herds_per_km2 = 60.0
 herd = [3, 5]
 awake = [0.0, 0.0]
 walk_mps = 1.0
@@ -60,7 +60,7 @@ fn wildlife(by_hand: &str, wild: bool) -> Wildlife {
         minds: Arc::new(Minds::shipped().unwrap()),
         land: Arc::new(Plain),
         wild: wild.then(|| (7, Arc::new(Plain) as Arc<dyn Habitat + Send + Sync>)),
-        day_ms: sf_ids::day_ms(24.0),
+        day_ms: level::day_ms(24.0),
     }
 }
 

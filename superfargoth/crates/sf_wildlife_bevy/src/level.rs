@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use bevy_math::DVec2;
-pub use sf_ids::day_ms;
+pub use sf_ids::clock::day_ms;
 use sf_level::Level;
 use sf_wildlife::herd::Land;
 use sf_wildlife::kinds::WildlifeFile;

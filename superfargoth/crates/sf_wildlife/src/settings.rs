@@ -104,4 +104,4 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
 
 /// The feature switch on [`WILDLIFE_ENABLED`].
 pub const WILDLIFE: FeatureSwitch =
-    FeatureSwitch::new(&WILDLIFE_ENABLED).label("Wild animals").effect(Effect::Skips).cost(&[Cost::Cpu("wildlife")]).at(file!(), line!());
+    FeatureSwitch::new(&WILDLIFE_ENABLED).label("Wild animals").effect(Effect::Skips).cost(&[Cost::Cpu("sf_wildlife_bevy::step"), Cost::Cpu("sf_wildlife_bevy::stand_in::draw")]).at(file!(), line!());
