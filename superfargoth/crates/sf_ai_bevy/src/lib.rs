@@ -201,6 +201,8 @@ mod fighter_tests;
 #[cfg(test)]
 mod cover_tests;
 #[cfg(test)]
+mod cover_brain_tests;
+#[cfg(test)]
 mod flight_tests;
 #[cfg(test)]
 mod detection_tests;
