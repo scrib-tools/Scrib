@@ -32,7 +32,7 @@ pub(crate) const H: AgentClassId = AgentClassId(0);
 const GROUND: AreaId = AreaId(1);
 
 #[derive(Resource)]
-struct Boxes(StaticWorld);
+pub(crate) struct Boxes(StaticWorld);
 
 impl GroundProbe for Boxes {
     fn probe(&self, queries: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
