@@ -14,7 +14,9 @@ Both are on in their scene, off in the game. Nobody has seen either. No cost mea
 - `sf_physics_bevy` `ragdoll.rs`, `knockdown.rs`: the engine's own ragdoll uses both; switch `body.down.enabled`.
 - Game: `mw_walkers_bevy` `knockdown` hands over the graph's ways instead of one named clip; `mw_delirium_bevy` `start` takes the time down for walkers.
   People already chose their way up in Delirium, so there the switch changes only the time; the choice by side is new for the engine's ragdoll.
-- **State: WIP, not compiled or tested yet** (builds were still running at this commit).
+- Tests green before the merge: `sf_ragdoll` `rise::` (4), `sf_anim_graph` `exits::` (1), `sf_physics_bevy` `ragdoll::` and `stumble::` (13), `mw_walkers_bevy` `physics::` (24);
+  clippy of these, `mw_delirium_bevy` and `mw_devtools_bevy`; wiki and census checks. Not run: the tests of `mw_delirium_bevy` and `mw_devtools_bevy`, the rest of
+  `mw_walkers_bevy` (the script refuses the whole), `cargo deny`, hakari (no manifest changed).
 
 ## Not in it
 - **Fighters and the player:** combat's own knockdown and get-up; its numbers are lane `combat`'s. The player waits for the pages' questions.
