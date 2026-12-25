@@ -39,7 +39,7 @@ The sites tried (en.uesp.net, allthings.how, beebom.com, dotesports.com) are blo
 
 **Level up.** Title "Level 5"; beside it, small: how many are left to choose. Left: a `kit::row` per attribute, name and "40 → 45"; a picked one has the class `selected`
 and a mark at its start. Under the list, never scrolled away: Confirm (`spawn_framed_button`). Right, for the focused row (the mouse focuses too): what the attribute
-does; the class's picture (`textures/levelup/<class id>.dds`) at its own size, never enlarged; a class without one shows none.
+does; the class's picture (`textures/levelup/<class id>.dds`) at most twice its own size; a class without one shows none.
 - `LevelUpRow { name, value, detail: ListDetail, pickable }` in place of `text`; `LevelUpScreenModel::picture: Option<String>`.
 
 **Rest and wait.** Title "Rest or wait"; beside it "It is 14:50". One column of reading width: the note; the hours ("8 hours, until 22:50") over a slider with a button
@@ -69,6 +69,8 @@ Level row. Pictures: `docs/briefs/ui/pictures.md`, `--screen sheet`, `rest`, `"l
 
 **Faults the owner's build named, closed:** rest and wait: the hours stand over a slider with a button for less and one for more. "You are ready to advance. Level up from the menu."
 goes when the level-up is offered (`R/level_up.rs` `cue`; test `the_word_that_a_level_is_ready_goes_when_the_level_up_is_offered`).
+The level-up's picture was the warrior's for a player who made no character (a scene opened without character creation): now none. The class picture is drawn up to
+twice its own pixels, as in the character creation (`S/level_up_screen.rs` `PICTURE_MOST`); it was small on 2560x1440.
 
 **Next:**
 - The owner looks at the three.

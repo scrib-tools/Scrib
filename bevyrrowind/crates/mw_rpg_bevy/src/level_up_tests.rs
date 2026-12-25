@@ -182,4 +182,5 @@ fn a_class_without_a_picture_of_its_own_shows_none() {
     assert_eq!(of("Weaver").as_deref(), Some("textures/levelup/weaver.dds"));
     assert_eq!(of("Warrior").as_deref(), Some("textures/levelup/warrior.dds"));
     assert_eq!(of("Potter"), None);
+    assert_eq!(of(""), None, "no character was made");
 }

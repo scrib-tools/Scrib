@@ -252,6 +252,10 @@ pub(crate) fn about(l: Option<&Localizer>, key: &str) -> Option<String> {
 pub(crate) fn class_picture(db: &RecordDb, class: &RecordId, there: impl Fn(&str) -> bool) -> Option<String> {
     let mut steps = db.iter::<ChargenFlow>().flat_map(|(_, flow)| &flow.steps).filter(|s| matches!(&s.source, Some(StepSource::Host(p)) if p == "class"));
     let id = class.as_str().to_lowercase();
+    // Nobody's class (no character was made) is in every file's name.
+    if id.is_empty() {
+        return None;
+    }
     // A name without `{id}` stands in for every class but the one it names.
     let own = |step: &ChargenStep, file: &str| file.contains(&id) || !step.pictures.iter().any(|p| p == file);
     steps.find_map(|step| picture_file(db, step, &id, |file| own(step, file) && there(file)))
