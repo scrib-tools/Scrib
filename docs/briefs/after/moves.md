@@ -7,7 +7,6 @@ A lane that merges its branch adds or changes its line here: in at which hash an
 |---|---|
 | `claude/ui` | in at 787caf65b |
 | `claude/after-hosts` (`items`) | in, with the live `combat.*` numbers in the engine (d77403e6d). On the merge with cloth, lamps and the fight host: `cargo check --workspace --all-targets` and clippy of `sf_combat_bevy`, `sf_sample`, `mw_player_bevy` clean, censuses green, `sf_combat_bevy` and `sf_sample` whole green; `mw_player_bevy` and `sf_ai_bevy` whole one merge of `claude/after` or two earlier. The rest: `hosts.md`. CI never ran |
-| `water-host` (brings level, menu, swim, sample), `sample-world`, `arrows` | not in yet |
 | `water-host` (brings level, menu, swim, sample), `sample-world` | not in yet |
 | `claude/after-crafting` (`screens`) | in at 0fd600f61: things thrown together, notebook, tasting, by files; the sample's level `making`. Clippy and the named tests of `sf_ui_screens`, `sf_sample`, `mw_rpg_bevy` green (`crafting.md`). CI never ran |
 | `claude/after-shore` (`menu`) | in at 0701608d6. Clean `cargo check` of its crates and the sample with tests, censuses green; named tests of `sf_shore_bevy` (22), `sf_terrain_bevy` (2), `sf_water_bevy` (71), `mw_environment_bevy` water and shore (68) on the merge before. Its repairs `water.join.look` and `shore.window.background` are on in the game. For `water-host`: one conflict with it, `mw_environment_bevy/src/water.rs` |

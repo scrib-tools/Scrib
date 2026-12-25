@@ -740,7 +740,7 @@ fn the_games_texture_surfaces_are_known_words() {
         let arrows = db.iter::<sf_combat::projectile::ProjectileSpec>().flat_map(|(_, p)| p.impact.surfaces.keys().cloned());
         let looks = db.iter::<sf_fx::SurfaceFx>().map(|(id, _)| id.as_str().to_owned());
         let sounds = db.iter::<sf_audio::ImpactSounds>().map(|(id, _)| id.as_str().to_owned());
-        let known: std::collections::BTreeSet<String> = arrows.chain(looks).chain(sounds).collect();
+        let known: BTreeSet<String> = arrows.chain(looks).chain(sounds).collect();
         for (word, texture) in db.iter::<SurfaceTexture>() {
             assert!(known.contains(&texture.surface), "{label}: {word}: nothing knows {:?}", texture.surface);
             assert!(word.as_str().len() >= 6, "{label}: {word} is short");
