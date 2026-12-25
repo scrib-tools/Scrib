@@ -44,7 +44,8 @@ CI never ran; `cargo hakari` and `cargo deny` are not installed in the cloud (ne
 **Not known, or a guess**
 - All sigmas, reaches and sizes in the record. First thing to turn when faces come out too average: `surface_sigma` down; too strange: up.
 - The fit starts without points from heads that face forward: ears and a long neck may lead it wrong; "worst" in the printed lines shows it.
-- Vertex n of the body's group `head` = vertex n of the head model (the named points rest on it, as for `human-measures`).
+- FALSE, seen on the real body: vertex n of the body's group `head` is not vertex n of the head model (same vertices, another order; `human-core.md`, end). The named points are
+  repaired; a `.fitted.obj` and marks `head#1234` made with the head model's numbers must first be put in the body's order, by position.
 - From 196 triangles the made-up nose was lost, and `sure` still said 0.92: do not trust `sure` on coarse heads.
 - Khajiit, Argonians, elf ears, tusks: outside of the model; expected `NO FIT` or the wrong ears (`human-peoples`).
 

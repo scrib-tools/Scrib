@@ -22,7 +22,8 @@ struct ToLearn(Vec<RecordId>);
 
 /// Adds the kit row to a run of `level`, and the teaching to one with `player_known`.
 pub fn add(app: &mut App, level: &Level) {
-    app.kit_action("fill_pools", |w, _| fill_pools(w)).kit_action("make_spell", |w, _| mw_rpg_bevy::cast::make::open(w));
+    app.kit_action("fill_pools", |w, _| fill_pools(w))
+        .kit_action("make_spell", |w, _| mw_rpg_bevy::cast::make::open(w).err().unwrap_or_else(|| "make a spell".to_owned()));
     if level.player_known.is_empty() {
         return;
     }

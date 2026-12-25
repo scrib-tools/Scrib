@@ -6,8 +6,8 @@
 //! - **The spell**: a line per word with what it added to the cost. Open, a word can only go out, with what means nothing without it.
 //! - **What it comes to**: the cost as the magic window will say it, the way of casting, a line per effect.
 //! - **Making**: the record, then the player learns it and has it ready. The same words under the same name are the same record; who
-//!   knows it is told so. It costs nothing yet, and the window opens from a test scene's panel only ([`open`]): both wait for the
-//!   owner's answer.
+//!   knows it is told so. It costs nothing, and one can be made anywhere outside a fight (the owner, 2026-12-25): from the magic
+//!   window's first row, or a test scene's panel ([`open`]).
 //! - **The name** follows the words until the player types one.
 //! - Nothing runs while nobody makes a spell ([`at_work`]).
 
@@ -24,12 +24,16 @@ use sf_ui::FluentValue;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{ComposeIntent, ComposeOption, ComposeScreen, ComposeScreenEvent, ComposeScreenModel, ComposeTotal, ScreenSystems};
 
-use super::readied::Plans;
+use super::readied::{Learning, Plans, Readied};
 use crate::effects::ContentSources;
+use crate::fight_gate::FightGate;
 use crate::magic_window::{SpellTexts, idle_of, number, say, shown, unmarked};
 
 /// The screen's id.
 pub const SPELL_WORDS: &str = "spell_words";
+
+/// Why no spell is made now: a text's key.
+pub(crate) const FIGHTING: &str = "spellmaking-refuse-combat"; // tunables: const (a text's key)
 
 /// The spell being put together.
 #[derive(Clone, Debug, Default)]
@@ -56,6 +60,8 @@ enum Refusal {
     /// Nothing would come of casting it: a text's key.
     Idle(&'static str),
     Known,
+    /// Somebody fights the player.
+    Fighting,
     /// Its record cannot be stored; the log says why.
     Impossible,
 }
@@ -74,14 +80,20 @@ fn at_work(desk: Res<SpellDesk>, stack: Option<Res<ScreenStackRes>>, registry: O
     registry.is_some() && stack.is_some_and(|s| desk.0.is_some() || s.0.is_open(SPELL_WORDS))
 }
 
-/// Begins a spell; what to say of it (the panel's row, `level-spell-words`).
-pub fn open(world: &mut World) -> String {
-    if !world.get_resource::<WordsEnabled>().is_some_and(|w| w.0) {
-        return "switch on spells made of words first".to_owned();
+/// Begins a spell, or tells the player why not.
+///
+/// # Errors
+/// Spells of words are switched off, or somebody fights the player.
+pub fn open(world: &mut World) -> Result<(), String> {
+    let refused = |world: &World, key| Err(say(world.get_resource::<UiLocalizer>().map(|l| &l.0), key, &[]));
+    if !world.get_resource::<WordsEnabled>().is_some_and(|w| w.0) || !world.contains_resource::<SpellDesk>() {
+        return refused(world, "magic-words-off");
     }
-    let Some(mut desk) = world.get_resource_mut::<SpellDesk>() else { return "no magic in this run".to_owned() };
-    desk.0.get_or_insert_default();
-    "make a spell".to_owned()
+    if SystemState::<FightGate>::new(world).get(world).is_ok_and(|f| f.fighting()) {
+        return refused(world, FIGHTING);
+    }
+    world.resource_mut::<SpellDesk>().0.get_or_insert_default();
+    Ok(())
 }
 
 /// Everything a draft is read against.
@@ -95,6 +107,7 @@ struct Tools<'w, 's> {
     index: Option<Res<'w, EffectIndex>>,
     books: Query<'w, 's, &'static Effects>,
     localizer: Option<Res<'w, UiLocalizer>>,
+    fight: FightGate<'w, 's>,
 }
 
 /// The order of the kinds in the list, and each one's heading.
@@ -151,7 +164,11 @@ impl Tools<'_, '_> {
         if let Some(key) = sources.first().and_then(|s| idle_of(&self.texts, s)) {
             return Err(Refusal::Idle(key));
         }
-        if m.name.trim().is_empty() { Err(Refusal::NoName) } else { Ok(sources) }
+        match () {
+            () if m.name.trim().is_empty() => Err(Refusal::NoName),
+            () if self.fight.fighting() => Err(Refusal::Fighting),
+            () => Ok(sources),
+        }
     }
 
     fn refused(&self, refusal: &Refusal, g: Grammar) -> String {
@@ -160,6 +177,7 @@ impl Tools<'_, '_> {
             Refusal::NoName => self.say("spellwords-missing-name", &[]),
             Refusal::Idle(key) => self.say(key, &[]),
             Refusal::Known => self.say("spellwords-known", &[]),
+            Refusal::Fighting => self.say(FIGHTING, &[]),
             Refusal::Impossible => self.say("spellwords-impossible", &[]),
         }
     }
@@ -331,11 +349,21 @@ fn make(world: &mut World, tools: &mut SystemState<Tools<'static, 'static>>, m: 
         Refusal::Impossible
     })?;
     let tools = tools.get(world).map_err(|_| Refusal::Impossible)?;
-    if tools.book().ok_or(Refusal::Impossible)?.book.knows(&made) {
+    let known = tools.book().ok_or(Refusal::Impossible)?.book.knows(&made);
+    let said = tools.say("spellwords-made", &[("name", spell.title.clone().into())]);
+    // The book has it on the next fixed tick, which a paused world does not reach.
+    let learn = EffectOp::Learn { source: made.clone() };
+    if known || EffectCommand::waiting(world).iter().any(|c| c.target == StatOwner::Player(HOST_KEY) && c.ops.contains(&learn)) {
         return Err(Refusal::Known);
     }
-    let said = tools.say("spellwords-made", &[("name", spell.title.clone().into())]);
-    let ops = vec![EffectOp::Learn { source: made.clone() }, EffectOp::Select { source: Some(made.clone()) }];
+    let ops = vec![learn, EffectOp::Select { source: Some(made.clone()) }];
+    if let Some(mut readied) = world.get_resource_mut::<Readied>() {
+        readied.switched_to(made.clone());
+    }
+    // Now, not with the next frame's look at the commands: who keeps the readied spell drops one that nobody is taught.
+    if let Some(mut learning) = world.get_resource_mut::<Learning>() {
+        learning.0.push(made.clone());
+    }
     world.write_message(EffectCommand::new(StatOwner::Player(HOST_KEY), ops));
     if let Some(mut toasts) = world.get_resource_mut::<Toasts>() {
         toasts.push(said);
