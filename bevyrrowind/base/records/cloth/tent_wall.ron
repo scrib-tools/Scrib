@@ -1,0 +1,15 @@
+// The wall of a tent, fast on all four sides (`sf.cloth.kind`, superfargoth/docs/specs/cloth.md "Model"): it bulges and shivers.
+// Fields: flag.ron. Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.cloth.kind", id: "tent_wall", value: (
+    size_m: (3.0, 2.2),
+    held: (edges: [Left, Right, Top, Bottom]),
+    weight_kg_m2: 0.4,
+    stiffness: 0.4,
+    air_grip: 1.2,
+    flutter_deg: 6,
+    billow: 0.05, // tight cloth only: how deep the wind can press it, share of its shorter side
+    light_through: 0.3,
+    wind_height_m: 1.2,
+  )),
+]

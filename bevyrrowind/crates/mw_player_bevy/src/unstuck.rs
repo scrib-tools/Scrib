@@ -1,6 +1,6 @@
 //! "I am stuck" of the options (BG-421): the player's body goes to the nearest free ground (`sf_nav_bevy::free_place`: the
 //! navmesh's, on an open way from where it is, with room for it). None there: where it last stood, if that is not here, else
-//! where the player came in, as after a fall ([`crate::guard_fall`]). Asked again soon and near where it was put (a pit, whose
+//! where the player came in, as after a fall ([`crate::return_fallen`]). Asked again soon and near where it was put (a pit, whose
 //! floor is the nearest ground every time): where the player came in comes first. Came in right here and no way out (a save made
 //! inside a wall): the nearest place with room, whatever is between. Not while dead, with a fight on, seated or in the middle of
 //! a climb (a notice says so, `mw_exterior_bevy::pause_menu`).
@@ -22,7 +22,7 @@ use sf_world_bevy::ActiveWorldspace;
 /// Marks a dead player, for the menu that offers the way out.
 pub use sf_death_bevy::Dead;
 
-use crate::{ARRIVAL_GROUND_MARGIN_M, ArrivalSpot, PlayerBody, PlayerMode, await_ground, guard_fall, put_back};
+use crate::{ARRIVAL_GROUND_MARGIN_M, ArrivalSpot, PlayerBody, PlayerMode, await_ground, put_back, return_fallen};
 
 /// The player asked to be freed.
 #[derive(Message, Clone, Copy, Debug, Default)]
@@ -46,7 +46,7 @@ const SOLID: Layer = Layer::STATIC.union(Layer::PROP).union(Layer::CHARACTER);
 pub(crate) fn add(app: &mut App) {
     app.add_message::<FreePlayer>();
     sf_nav_bevy::free_place::add(app);
-    app.add_systems(Update, free_player.after(guard_fall).before(await_ground::<Physics>).run_if(on_message::<FreePlayer>));
+    app.add_systems(Update, free_player.after(return_fallen).before(await_ground::<Physics>).run_if(on_message::<FreePlayer>));
 }
 
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters

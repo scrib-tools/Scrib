@@ -24,12 +24,15 @@ use std::collections::HashSet;
 use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+mod cloth;
 mod effects;
+mod heat;
 mod land;
 #[cfg(test)]
 mod land_tests;
 mod lights;
 mod mesh;
+mod movers;
 mod repeat;
 #[cfg(test)]
 mod repeat_tests;
@@ -39,10 +42,13 @@ mod scatter_tests;
 #[cfg(test)]
 mod tests;
 
+pub use cloth::{LevelCloth, LevelShelter, LevelWind};
 pub use effects::{EffectStands, StandingEffect};
+pub use heat::HeatPlace;
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
+pub use movers::{LevelMover, MoverShape, Points};
 pub use repeat::Repeat;
 pub use scatter::{Clearing, Scatter, ScatterModel, ScatterSpecies};
 
@@ -53,81 +59,96 @@ pub struct Level {
     /// Short kebab-case name (the file stem by convention).
     pub name: String,
     /// One line: what the level is for.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
     /// Named viewpoints; the first is the default.
     pub cameras: Vec<CameraDef>,
     /// Where characters start (hosts spawn the player or actors here).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spawns: Vec<Spawn>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<Object>,
     /// Characters the host spawns and drives (see [`Actor`]).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actors: Vec<Actor>,
     /// Content records the host places as it places them in its own world (see [`Placed`]).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub placed: Vec<Placed>,
     /// Pieces of the level many times over (see [`Repeat`]). Empty once parsed: the copies are in `objects` and `placed`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repeat: Vec<Repeat>,
     /// Items the player holds equipped in this level (host item ids: a
     /// weapon, a shield), shown when the host draws them. Empty: the
     /// player's own equipment.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub player_held: Vec<String>,
     /// Items (host item id, count) the player's pack holds when the level starts, once (the inventory test
     /// scene's kit). Empty: the player's own pack.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub player_items: Vec<(String, u32)>,
     /// Items the player starts with and wears, put on in this order, once (see [`WornItem`]). Empty: nothing is put on.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub player_worn: Vec<WornItem>,
     /// Items (host item id, count) the player starts the level with in the pack and equipped, once; the host's rules choose
     /// the slots. Empty: the player's own equipment.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub player_equipped: Vec<(String, u32)>,
     /// Abilities the player knows on top of their own when the level starts, once (host ids: spells, powers, skills). The
     /// first is the one readied. Empty: the player's own, as they have them.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub player_known: Vec<String>,
     /// The view the player's camera starts in (they can still switch it). Left out: the host's own.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_view: Option<PlayerView>,
     /// Parametric point lights (the light-cost lab, see [`LightRig`]).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lights: Option<LightRig>,
     /// A stand for every particle effect the host has loaded (see [`EffectStands`]).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effects: Option<EffectStands>,
     /// Effects that burn on in their places (see [`StandingEffect`]).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub standing: Vec<StandingEffect>,
-    /// Enclosed: no sky, this ambient (see [`Interior`]).
+    /// Cloth that hangs here (see [`LevelCloth`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cloths: Vec<LevelCloth>,
+    /// The wind, held fast; `None`: the weather's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wind: Option<LevelWind>,
+    /// Boxes with less wind in them (see [`LevelShelter`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shelters: Vec<LevelShelter>,
+    /// Things sent on their way when asked (see [`LevelMover`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub movers: Vec<LevelMover>,
+    /// Hot air at places of the level (see [`HeatPlace`]). Empty: none.
     #[serde(default)]
+    pub heat: Vec<HeatPlace>,
+    /// Enclosed: no sky, this ambient (see [`Interior`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interior: Option<Interior>,
     /// Time of day in hours the host starts the level at, unless told otherwise.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hour: Option<f64>,
     /// The host's weather name (e.g. "clear") it pins, unless told otherwise; opaque here.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weather: Option<String>,
     /// One still water plane over the whole level (see [`LevelWater`]); `None`: dry.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<LevelWater>,
     /// An open sea at the level's edge with its swell (see [`LevelSea`]); `None`: no sea. Not with `water`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sea: Option<LevelSea>,
     /// A simulated shore on the sea (see [`LevelShore`]); `None`: the sea's shore is not simulated. Needs `sea`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shore: Option<LevelShore>,
     /// The start camera gets the host's outdoor surface layer (shelter maps and what reads them,
     /// such as sky visibility), as an exterior camera does; off: it does not (the default, so a
     /// level pays for it only when it shows it). Opaque here, like `weather`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub surface_weather: bool,
     /// Formed ground with its rocks and waters (see [`Land`]); `None`: only `objects`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub land: Option<Land>,
     /// How the host draws `land`: greybox meshes (the default, every level stays as before) or through the terrain
     /// (`sf_terrain`); the host decides how a terrain level collides.
@@ -192,7 +213,7 @@ pub struct LevelShore {
     #[serde(default = "LevelShore::default_size")]
     pub size: f32,
     /// The way to the open sea, world (x, z); `None`: against the sea's `toward`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seaward: Option<Vec2>,
 }
 
@@ -223,38 +244,38 @@ pub struct Actor {
     /// A spawn name: where it starts and which way it faces.
     pub spawn: String,
     /// Worn items replacing the record's own equipment (host item ids).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outfit: Option<Vec<String>>,
     /// A scripted walk; none stands at the spawn.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<ActorPath>,
     /// A named animation action fired periodically while standing (at the
     /// spawn, or waiting at a path's stops).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<Action>,
     /// The host's own AI drives it (its schedules, free time, slots and doors), as it drives
     /// any placed character; no `path` or `action` with it.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ai: bool,
     /// On watch: every target concerns it, so its awareness climbs the whole stealth ladder (a
     /// sentry; without it a lawful player only gets a look and a greeting, ai.md "Who sight
     /// concerns").
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub watchful: bool,
     /// It attacks the player on sight, whatever its record says.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hostile: bool,
     /// How it bends what it answers (the host's temperament name, `freeze`: struck, it does not hit back); none: its record's.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperament: Option<String>,
     /// A step list (see [`Step`]): run in order, back to back, then again from the first. No
     /// `path`, `action` or `ai` with it.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<Vec<Step>>,
     /// Foot placement stays on while a `Play` step holds the body (the host probes the ground
     /// under the feet and carries the foot locks with the clip's root): flat-floor labs whose
     /// clips walk (the creature lab). Off (default) where a clip lies on furniture.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub feet: bool,
 }
 
@@ -346,7 +367,7 @@ pub struct ActorPath {
     #[serde(default = "walk_speed")]
     pub speed: f32,
     /// Run gait instead of walk (the speed still decides how fast).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub run: bool,
     /// Seconds standing at each stop (the ends of a back-and-forth, the
     /// last point of a one-way walk, the first point of a loop).
@@ -378,7 +399,7 @@ pub struct Action {
     pub trigger: String,
     #[serde(default = "action_every")]
     pub every: f32,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub params: Vec<(String, f32)>,
 }
 
@@ -402,14 +423,14 @@ pub struct CameraDef {
 #[serde(deny_unknown_fields)]
 pub struct Placed {
     /// Optional label other data points at (a bed, a door; unique when given).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub id: String,
     pub at: Vec3,
     #[serde(default)]
     pub yaw: f32,
     /// `at` is where it stands: the lowest point of its shape, which only the host knows, not its origin.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stands: bool,
 }
 
@@ -420,7 +441,7 @@ pub struct WornItem {
     /// The host's item id, opaque here.
     pub item: String,
     /// How much use is left in it, in the host's points; `None`: whole.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub condition: Option<u32>,
 }
 
@@ -434,7 +455,7 @@ pub struct Spawn {
     pub yaw: f32,
     /// Items (host item id, count) the character the host puts here fights with, the one in its hand first, then what that
     /// shoots. Empty: whatever the host gives it.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub carries: Vec<(String, u32)>,
 }
 
@@ -443,7 +464,7 @@ pub struct Spawn {
 #[serde(deny_unknown_fields)]
 pub struct Object {
     /// Optional label (shown as the entity name; unique when given).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub shape: Shape,
     /// Center of the footprint at the bottom, meters.
@@ -455,26 +476,26 @@ pub struct Object {
     #[serde(default)]
     pub material: Material,
     /// Whether it gets a static collider.
-    #[serde(default = "yes")]
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
     pub collide: bool,
     /// What its collider or its body is made of, a word of the host's records ("stone", or any other); `None`: the host's default.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface: Option<String>,
     /// A prop: a dynamic body of this mass (kg) instead of a static
     /// collider (boxes only).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dynamic: Option<f32>,
     /// Interaction-point hook (P11: sit, open, pick up). Parsed and kept for
     /// the host; nothing uses it yet.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interact: Option<String>,
     /// The host's shelter maps (what blocks rain and sky light from above) leave it out: ground
     /// and floors, which would otherwise cover everything. Opaque here.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_shelter: bool,
     /// A thing a character takes into its hands (boxes only, no collider: `collide: false`). It lies where the level puts it until the
     /// host starts the use, and again after.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<Held>,
 }
 
@@ -485,7 +506,7 @@ pub struct Held {
     /// The host's record of the use (which hands, where the thing goes).
     pub use_id: String,
     /// The spawn name of the actor that holds it; `None`: the player.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
 }
 
@@ -574,6 +595,18 @@ impl Shape {
         }
     }
 
+    /// This shape, `by` times as large about the middle of its foot: a ramp keeps its angle, stairs their number of steps.
+    #[must_use]
+    pub fn scaled(&self, by: f32) -> Self {
+        match *self {
+            Self::Ground { size } => Self::Ground { size: (size.0 * by, size.1 * by) },
+            Self::Box { size } => Self::Box { size: size * by },
+            Self::Ramp { width, rise, angle } => Self::Ramp { width: width * by, rise: rise * by, angle },
+            Self::Stairs { width, steps, rise, run } => Self::Stairs { width: width * by, steps, rise: rise * by, run: run * by },
+            Self::Cylinder { radius, height } => Self::Cylinder { radius: radius * by, height: height * by },
+        }
+    }
+
     /// Flat-shaded triangles in the object's frame (render and collision).
     pub fn mesh(&self) -> MeshData {
         mesh::build(self)
@@ -634,6 +667,14 @@ impl Level {
             .from_str(text)?;
         let name = file.name.clone();
         file.built().map_err(|problems| LevelError::Invalid { level: name, problems })
+    }
+
+    /// The level as a file that [`Self::parse`] reads back, one line an object; what is at its default is mostly left out.
+    ///
+    /// # Errors
+    /// The format cannot write a value.
+    pub fn to_text(&self) -> Result<String, ron::Error> {
+        ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::new().depth_limit(2))
     }
 
     /// Everything wrong with the level (empty when valid).
@@ -709,7 +750,7 @@ impl Level {
             }
         }
         out.extend(self.lights.as_ref().and_then(LightRig::problem));
-        out.extend(self.effects.as_ref().and_then(EffectStands::problem).into_iter().chain(self.standing.iter().filter_map(StandingEffect::problem)));
+        self.problems_of_what_moves(&mut out);
         if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
             out.push("interior: ambient not finite".to_owned());
         }
@@ -738,6 +779,32 @@ impl Level {
             out.push(format!("spawn {:?}: empty carries item or zero count", s.name));
         }
         out
+    }
+
+    /// What does not stand still: effects, cloth and what is sent through it.
+    fn problems_of_what_moves(&self, out: &mut Vec<String>) {
+        out.extend(self.effects.as_ref().and_then(EffectStands::problem).into_iter().chain(self.standing.iter().filter_map(StandingEffect::problem)));
+        out.extend(self.heat.iter().filter_map(HeatPlace::problem));
+        self.cloth_problems(out);
+    }
+
+    /// What is wrong with the cloths, the wind and its shelters, and what is sent through them.
+    fn cloth_problems(&self, out: &mut Vec<String>) {
+        out.extend(self.cloths.iter().enumerate().filter_map(|(i, c)| c.problem().map(|p| format!("cloth #{i} {:?}: {p}", c.kind))));
+        out.extend(self.wind.as_ref().and_then(LevelWind::problem).map(|p| format!("wind: {p}")));
+        out.extend(self.shelters.iter().enumerate().filter_map(|(i, s)| s.problem().map(|p| format!("shelter #{i}: {p}"))));
+        self.mover_problems(out);
+    }
+
+    /// What is wrong with the movers.
+    fn mover_problems(&self, out: &mut Vec<String>) {
+        let mut names = HashSet::new();
+        for m in &self.movers {
+            if !names.insert(m.name.to_ascii_lowercase()) {
+                out.push(format!("mover {:?} defined twice", m.name));
+            }
+            out.extend(m.problem().map(|p| format!("mover {:?}: {p}", m.name)));
+        }
     }
 
     /// What is wrong with `land_draw` and its land's layer names.

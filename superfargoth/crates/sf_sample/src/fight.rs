@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use sf_ai::PerceptionProfile;
 use sf_action::{ActionClass, ActionState, BASE_RULES, CharacterId, CharacterParams, ClassSet, MovesetKey, Origin, RuleKey, RuleSetBuilder, SlotInfo, SlotKey, SlotTable, WindowKind};
-use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, PhysicsHeld};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems};
 use sf_camera_bevy::Lockable;
 use sf_combat::lint::{SheetWarning, TelegraphFloors, telegraph};
 use sf_combat::npc::Tactics;
@@ -26,10 +26,10 @@ use sf_ui_screens::{HudBar, HudView, ScreenSystems};
 use sf_coords::WorldPos;
 use sf_level::Material;
 use sf_interaction_bevy::InteractionUser;
-use sf_physics_bevy::{CharacterCapsule, Physics};
+use sf_physics_bevy::{BodyFellOut, CorpseShape, lie_down, report_fallen};
 use sf_records::{RecordDb, RecordId};
+use sf_tunables_bevy::TunablesAppExt;
 use sf_world::PlacementId;
-use sf_world_bevy::ActiveWorldspace;
 
 use crate::items::{self, Held};
 use crate::search::Search;
@@ -210,6 +210,9 @@ impl Fights {
 
     /// Needs the engine's action plugin.
     pub(crate) fn add(self, app: &mut App) {
+        for def in sf_combat::ALL_TUNABLES.iter().filter(|d| obeyed(d.name())) {
+            app.register_tunables(&[*def]);
+        }
         foes::add(app, self.book);
         app.add_plugins((SfCombatPlugin::<StandardCombat>::default(), SfDeathPlugin))
             .init_resource::<StandardCombat>()
@@ -218,9 +221,18 @@ impl Fights {
             .insert_resource(self.data)
             .insert_resource(self.body)
             .insert_resource(self.cast)
-            .add_systems(FixedUpdate, (fall.after(CombatSystems::Apply), let_go.after(ActionSystems::Command).before(CombatSystems::Gate)))
+            .add_systems(FixedUpdate, ((report_fallen, fall).chain().after(CombatSystems::Apply), let_go.after(ActionSystems::Command).before(CombatSystems::Gate)))
             .add_systems(Update, (wield, sway, hold_back, show_health.before(ScreenSystems::Sync)));
     }
+}
+
+/// Whether a tunable of the engine's combat changes something here, where nobody shoots and nothing is locked on: how a creature picks
+/// its moves, the bar over who is fought, what a gamepad feels, the lean of a sheet that has one. The engine's plugins follow the values.
+fn obeyed(name: &str) -> bool {
+    const SHOTS: [&str; 2] = ["combat.npc.aim.", "combat.npc.tokens.ranged"];
+    const GROUPS: [&str; 6] = ["combat.npc.", "combat.hud.", "combat.feel.rumble.enabled", "combat.feel.thud.", "combat.lean.enabled", "combat.lean.rate_deg_s"];
+    let of = |names: &[&str]| names.iter().any(|n| name.starts_with(n));
+    of(&GROUPS) && !of(&SHOTS)
 }
 
 /// `fight` on a body of this size, with the moves it names.
@@ -361,20 +373,18 @@ fn show_health(players: Query<&Combatant, With<Player>>, strings: Res<UiLocalize
 }
 
 /// Who has not fallen yet.
-type Standing = Without<PhysicsHeld>;
+type Standing = Without<CorpseShape>;
 
-/// Who is dead uses nothing, lies where it stood and is in nobody's way. So is who fell out of the level (the engine's kill
-/// height: that far below its lowest part).
+/// Who is dead uses nothing, lies where it stood and is in nobody's way. So is who fell out of the level.
 fn fall(
     mut commands: Commands,
-    active: Res<ActiveWorldspace>,
-    physics: Res<Physics>,
+    mut fallen: MessageReader<BodyFellOut>,
     mut bodies: Query<(Entity, &mut Combatant, &ActionBody), Standing>,
     mut deaths: MessageWriter<CombatantDied>,
 ) {
-    let bottom = active.0.as_ref().and_then(|ws| physics.world(ws)?.kill_height());
+    let fallen: Vec<_> = fallen.read().map(|f| f.entity).collect();
     for (entity, mut combatant, body) in &mut bodies {
-        let out = bottom.is_some_and(|b| body.loco.position.to_f64().y < b);
+        let out = fallen.contains(&entity);
         if out && !combatant.fighter.dead() {
             combatant.fighter.vitals.health.cur = 0.0;
             deaths.write(CombatantDied { who: entity, killer: None });
@@ -385,7 +395,7 @@ fn fall(
         foes::sleep(&mut commands, entity);
         commands.entity(entity).remove::<InteractionUser>();
         if out || body.loco.grounded.is_some() {
-            commands.entity(entity).insert(PhysicsHeld).remove::<CharacterCapsule>();
+            lie_down(&mut commands, entity, body);
         }
     }
 }

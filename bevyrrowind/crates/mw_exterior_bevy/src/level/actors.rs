@@ -10,6 +10,7 @@
 //! a search, then the walk back to where it left its script) pre-empt it, and [`drive`] runs
 //! after them and after the navmesh corridor's idle write, skipping while a reaction owns the actor.
 
+use sf_people_bevy::Scripted;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -17,7 +18,7 @@ use bevy::prelude::*;
 use mw_graphs::names::params as gp;
 use mw_rpg_bevy::stats::MwStats;
 use mw_walkers_bevy::fight_sight::FightSetting;
-use mw_walkers_bevy::walkers::{Scripted, Walker};
+use mw_walkers_bevy::walkers::{Walker};
 use sf_anim_bevy::Animator;
 use sf_anim_graph::FidgetPicker;
 use sf_character::{CharacterState, WearableRef};
@@ -363,7 +364,7 @@ fn fidget_picker(action: &sf_level::Action, index: usize) -> FidgetPicker {
 fn drive(
     time: Res<Time>,
     mut actors: Query<
-        (Entity, &Mover, &mut MoveIntent, &mut ActorScript, Option<&mw_walkers_bevy::performer::WalkerBody>),
+        (Entity, &Mover, &mut MoveIntent, &mut ActorScript, Option<&sf_people_bevy::performer::WalkerBody>),
         Without<Dormant>,
     >,
     mut animators: Query<&mut Animator>,
@@ -371,7 +372,7 @@ fn drive(
 ) {
     let dt = time.delta_secs().min(0.1);
     for (entity, mover, mut intent, mut script, body) in &mut actors {
-        if body.is_some_and(mw_walkers_bevy::performer::WalkerBody::aborted) {
+        if body.is_some_and(sf_people_bevy::performer::WalkerBody::aborted) {
             continue;
         }
         let script = &mut *script;

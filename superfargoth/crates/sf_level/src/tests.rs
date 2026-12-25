@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-use crate::{Level, LevelError, LevelShore, Material, Shape, WornItem};
+use crate::{HeatPlace, Level, LevelError, LevelShore, Material, Shape, WornItem};
 
 const SAMPLE: &str = r#"
 (
@@ -438,6 +438,22 @@ fn effect_stands_parse_with_defaults_and_are_checked() {
     assert!(matches!(with("ids: []"), Err(LevelError::Parse(_))), "no list");
 }
 
+/// `heat` is a list of places under the host's record ids; what could never show, or nowhere, is refused.
+#[test]
+fn hot_places_parse_with_defaults_and_are_checked() {
+    let with = |list: &str| Level::parse(&SAMPLE.replace("objects:", &format!("heat: [{list}],\n    objects:")));
+    assert_eq!(Level::parse(SAMPLE).unwrap().heat, []);
+    let heat = with(r#"(source: "zz_fire", at: (1.0, 0.5, -2.0)), (source: "zz_embers", at: (0.0, 0.0, 4.0), yaw: 30.0, size: 2.0, area: (3.0, 1.0))"#).expect("parses").heat;
+    assert_eq!(heat, [
+        HeatPlace { source: "zz_fire".to_owned(), at: Vec3::new(1.0, 0.5, -2.0), yaw: 0.0, size: 1.0, area: glam::Vec2::ZERO },
+        HeatPlace { source: "zz_embers".to_owned(), at: Vec3::new(0.0, 0.0, 4.0), yaw: 30.0, size: 2.0, area: glam::Vec2::new(3.0, 1.0) },
+    ]);
+    for bad in [r#"source: " ""#, r#"source: "a", size: 0.0"#, r#"source: "a", size: -1.0"#, r#"source: "a", yaw: NaN"#, r#"source: "a", area: (-1.0, 1.0)"#, r#"source: "a", area: (1.0, inf)"#] {
+        assert!(matches!(with(&format!("({bad}, at: (0.0, 0.0, 0.0))")), Err(LevelError::Invalid { .. })), "{bad}");
+    }
+    assert!(matches!(with(r#"(source: "a")"#), Err(LevelError::Parse(_))), "no place");
+}
+
 #[test]
 fn effect_stands_are_apart_and_every_row_shows_over_the_one_before() {
     let level = Level::parse(&SAMPLE.replace("objects:", "effects: (at: (1.0, 0.0, 2.0)),\n    objects:")).unwrap();
@@ -472,5 +488,111 @@ fn standing_effects_have_their_places() {
     assert_eq!(field.places().collect::<Vec<_>>(), [at(0.0, 0.0), at(3.0, 0.0), at(0.0, 3.0), at(3.0, 3.0)]);
     for bad in ["size: 0", "apart: 0", "copies: (0, 1)", "copies: (1, 65)", "lamp_m: -1"] {
         assert!(with(&format!(", {bad}")).is_err(), "{bad}");
+    }
+}
+
+/// Cloth, wind and shelters are lists of plain data: one more is one more line. What cannot hang or blow is refused.
+#[test]
+fn cloth_wind_and_shelters_parse_with_defaults_and_are_checked() {
+    let with = |fields: &str| Level::parse(&SAMPLE.replace("objects:", &format!("{fields},\n    objects:")));
+    let plain = Level::parse(SAMPLE).unwrap();
+    assert!(plain.cloths.is_empty() && plain.wind.is_none() && plain.shelters.is_empty());
+    let level = with("cloths: [(kind: \"rag\", at: (1.0, 2.0, 3.0)), (name: Some(\"old\"), kind: \"rag\", at: (0.0, 2.0, 0.0), yaw: 90.0, color: (1.0, 0.0, 0.0), scale: 2.0)], wind: Some((speed: 5.0, toward: 90.0)), shelters: [(at: (0.0, 1.0, 0.0), size: (2.0, 4.0, 2.0), factor: 0.1)]").unwrap();
+    assert_eq!((level.cloths.len(), level.cloths[0].color, level.cloths[0].scale), (2, Vec3::ONE, 1.0));
+    assert_eq!(level.shelters[0].middle(), Vec3::new(0.0, 3.0, 0.0));
+    for bad in [
+        "cloths: [(kind: \" \", at: (0.0, 1.0, 0.0))]",
+        "cloths: [(kind: \"rag\", at: (0.0, 1.0, 0.0), scale: 0.0)]",
+        "cloths: [(kind: \"rag\", at: (0.0, 1.0, 0.0), color: (2.0, 0.0, 0.0))]",
+        "cloths: [(name: Some(\"\"), kind: \"rag\", at: (0.0, 1.0, 0.0))]",
+        "wind: Some((speed: -1.0, toward: 0.0))",
+        "wind: Some((speed: 1.0, toward: 0.0, gustiness: Some(1.5)))",
+        "shelters: [(at: (0.0, 0.0, 0.0), size: (0.0, 1.0, 1.0), factor: 0.1)]",
+        "shelters: [(at: (0.0, 0.0, 0.0), size: (1.0, 1.0, 1.0), factor: 1.1)]",
+    ] {
+        assert!(matches!(with(bad), Err(LevelError::Invalid { .. })), "{bad}");
+    }
+}
+
+/// `toward` turns as every other `yaw` does (0 = -z, 90 = -x), and back.
+#[test]
+fn a_levels_wind_blows_the_way_a_spawn_faces() {
+    for yaw in [0.0_f32, 45.0, 90.0, 200.0, 355.0] {
+        let faces = glam::Quat::from_rotation_y(yaw.to_radians()) * Vec3::NEG_Z;
+        let way = crate::LevelWind::way(yaw);
+        assert!((Vec3::new(way.x, 0.0, way.y) - faces).length() < 1e-6, "{yaw}");
+        let off = (crate::LevelWind::toward(way * 7.0) - yaw).rem_euclid(360.0);
+        assert!(off.min(360.0 - off) < 1e-3, "{yaw}");
+    }
+    assert!(crate::LevelWind::toward(glam::Vec2::ZERO).abs() < 1e-6);
+}
+
+/// Movers are plain data, one more is one more line; each kind of nonsense is refused with its reason.
+#[test]
+fn movers_parse_with_defaults_and_are_checked() {
+    use crate::{LevelMover, MoverShape, Points};
+    let with = |movers: &str| Level::parse(&SAMPLE.replace("objects:", &format!("movers: [{movers}],\n    objects:")));
+    assert!(Level::parse(SAMPLE).unwrap().movers.is_empty());
+    let level = with(
+        "(name: \"stone\", from: (0.0, 1.0, 0.0), to: (3.0, 1.0, 4.0), speed: 10.0, shape: Ball(radius: 0.1)),
+         (name: \"rod\", from: (0.0, 1.0, 0.0), to: (0.0, 1.0, -8.0), speed: 2.0, shape: Capsule(radius: 0.1, length: 1.0), firmness: 0.5, material: Dark),
+         (name: \"post\", from: (0.0, 1.0, 0.0), to: (5.0, 1.0, 0.0), speed: 1.0, shape: Capsule(radius: 0.3, length: 1.8, points: Upright))",
+    )
+    .unwrap();
+    let [stone, rod, post]: &[LevelMover; 3] = level.movers.as_slice().try_into().unwrap();
+    assert_eq!((stone.shape, stone.firmness, stone.ends()), (MoverShape::Ball { radius: 0.1 }, 1.0, [Vec3::ZERO; 2]));
+    // 5 m at 10 m/s, and it stays at the end.
+    assert!((stone.seconds() - 0.5).abs() < 1e-6 && (stone.at(0.25) - Vec3::new(1.5, 1.0, 2.0)).length() < 1e-6);
+    assert_eq!((stone.at(0.0), stone.at(9.0)), (stone.from, stone.to));
+    // Its tips are `length` apart, along its way or upright.
+    assert!(matches!(rod.shape, MoverShape::Capsule { points: Points::Along, .. }) && (rod.ends()[1] - Vec3::Z * -0.4).length() < 1e-6);
+    assert!((post.ends()[1] - Vec3::Y * 0.6).length() < 1e-6 && (post.ends()[0] + Vec3::Y * 0.6).length() < 1e-6);
+
+    let line = |name: &str, to: &str, speed: &str, shape: &str, more: &str| format!("(name: \"{name}\", from: (0.0, 1.0, 0.0), to: {to}, speed: {speed}, shape: {shape}{more})");
+    let (to, ball) = ("(1.0, 1.0, 0.0)", "Ball(radius: 0.1)");
+    for (bad, why) in [
+        (line(" ", to, "1.0", ball, ""), "empty name"),
+        (line("a", "(inf, 1.0, 0.0)", "1.0", ball, ""), "not finite"),
+        (line("a", "(0.0, 1.0, 0.0)", "1.0", ball, ""), "same place"),
+        (line("a", to, "0.0", ball, ""), "speed"),
+        (line("a", to, "NaN", ball, ""), "speed"),
+        (line("a", to, "1.0", "Ball(radius: 0.0)", ""), "radius"),
+        (line("a", to, "1.0", "Capsule(radius: 0.3, length: 0.5)", ""), "length"),
+        (line("a", to, "1.0", ball, ", firmness: 0.0"), "firmness"),
+        (line("a", to, "1.0", ball, ", firmness: 1.5"), "firmness"),
+        (format!("{}, {}", line("a", to, "1.0", ball, ""), line("A", to, "1.0", ball, "")), "defined twice"),
+    ] {
+        let Err(LevelError::Invalid { problems, .. }) = with(&bad) else { panic!("{bad} is taken") };
+        assert!(problems.len() == 1 && problems[0].starts_with("mover ") && problems[0].contains(why), "{bad}: {problems:?}");
+    }
+    assert!(matches!(with(&line("a", to, "1.0", ball, ", colour: 1")), Err(LevelError::Parse(_))), "an unknown word");
+}
+
+/// A level written out and read again is the same level, whatever it holds.
+#[test]
+fn a_written_level_reads_back() {
+    let text = r#"(name: "yard", description: "say \"hello\"", hour: 7.5, player_items: [("rope", 2)],
+        cameras: [(name: "all", eye: (5.0, 5.0, 5.0), target: (0.0, 0.0, 0.0))], spawns: [(name: "start", at: (0.1, 0.0, 2.0), yaw: 30.0)],
+        objects: [
+            (name: "floor", shape: Ground(size: (20.0, 20.0)), no_shelter: true, surface: "gravel"),
+            (shape: Stairs(width: 1.2, steps: 7, rise: 0.17, run: 0.29), at: (0.1, 0.2, -0.3), yaw: 12.34, material: Orange),
+            (name: "ghost", shape: Cylinder(radius: 0.3, height: 1.0), collide: false),
+            (name: "crate", shape: Box(size: (0.5, 0.5, 0.5)), dynamic: 5.0, interact: "made/bell"),
+        ],
+        repeat: [(name: "post", count: (2, 2), spacing: (3.0, 3.0), objects: [(name: "p", shape: Box(size: (0.2, 1.0, 0.2)))])])"#;
+    let level = Level::parse(text).expect("it parses");
+    let written = level.to_text().expect("it is written");
+    assert_eq!(Level::parse(&written).expect("what was written parses"), level, "{written}");
+    assert!(!written.contains("interact: None") && written.contains("collide: false"), "{written}");
+}
+
+#[test]
+fn a_scaled_shape_keeps_its_form() {
+    let ramp = Shape::Ramp { width: 2.0, rise: 1.0, angle: 30.0 };
+    for shape in [ramp, Shape::Stairs { width: 1.0, steps: 5, rise: 0.2, run: 0.3 }, Shape::Cylinder { radius: 0.5, height: 2.0 }] {
+        let twice = shape.scaled(2.0);
+        let near = |a: f32, b: f32| (a - 2.0 * b).abs() < 1e-5;
+        assert!(near(twice.length(), shape.length()) && near(twice.height(), shape.height()) && near(twice.footprint().0, shape.footprint().0), "{twice:?}");
+        assert!(twice.problem().is_none());
     }
 }

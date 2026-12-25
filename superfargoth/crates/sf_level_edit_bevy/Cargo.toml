@@ -1,0 +1,32 @@
+[package]
+name = "sf_level_edit_bevy"
+description = "Changes a sf_level level while one stands in it, from the console: move, turn, scale, copy, delete, undo, and save it as a level file (test-levels.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_shape.workspace = true
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+glam.workspace = true
+# The overlay: a click selects, and a changed object stays selected.
+sf_console_bevy.workspace = true
+sf_level.workspace = true
+sf_level_bevy.workspace = true
+sf_physics_bevy.workspace = true
+sf_world.workspace = true
+sf_world_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+sf_controller.workspace = true
+sf_coords.workspace = true
+sf_physics.workspace = true
+
+[lints]
+workspace = true

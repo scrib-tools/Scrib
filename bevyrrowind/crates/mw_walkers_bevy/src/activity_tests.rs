@@ -1,4 +1,4 @@
-//! Activities on the walker host ([`crate::activity`], activity model 2), headless on the lead-in harness (a flat navmesh room, the claim
+//! Activities on the walker host ([`sf_people_bevy::activity`], activity model 2), headless on the lead-in harness (a flat navmesh room, the claim
 //! table, two chairs, physics, the held host, the base mod's object uses) with the base mod's activities and, per test, a
 //! record of its own. Nothing is driven by hand: a `Custom` directive goes on the stack and the game's schedule runs.
 //! - Role filling: the slot nearest the actor that has the prop near it, one activity per slot and prop, no start without.
@@ -55,15 +55,15 @@ use super::held_real_tests::{SKELETON, baked_humanoid, spawn_item, spawn_table};
 use super::lead_in_tests::{PULL, PUSH, asset as biped_asset, chair_at, setup};
 use super::search_tests::{planar, raise};
 use super::slot_use_tests::HZ;
-use crate::activity::{ActivityBodiesRead, ActivityOver, Filled, LifeProps, Outcome, WalkerActivity};
+use sf_people_bevy::activity::{ActivityBodiesRead, ActivityOver, Filled, LifeProps, Outcome, WalkerActivity};
 use crate::directive_drive::DirectiveDrive;
-use crate::held_host::HeldHost;
-use crate::npc_hold::{PendingHeldUse, PendingHold, ReachRefused, UseAlign};
-use crate::performer::{Part, WalkerBody};
+use sf_people_bevy::held_host::HeldHost;
+use sf_people_bevy::npc_hold::{PendingHeldUse, PendingHold, ReachRefused, UseAlign};
+use sf_people_bevy::performer::{Part, WalkerBody};
 use crate::physics::{KNOCKDOWN_IMPULSE, Kill, kills, knockdown};
 use crate::reaction::Reaction;
-use crate::slot_use::WalkerSlotUse;
-use crate::stand_in::{InPlace, PERFORM_STAND_INS, StandIn};
+use sf_people_bevy::slot_use::WalkerSlotUse;
+use sf_people_bevy::stand_in::{InPlace, PERFORM_STAND_INS, StandIn};
 use crate::walkers::Walker;
 
 static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
@@ -940,7 +940,7 @@ fn what_the_player_moves_belongs_where_it_is_put() {
     homes::store(app.world().resource::<WorldOverlay>(), PlacementId(0x77), &pose_of(&app, cup));
     let hand = |app: &mut App, to: Vec3, keeps: bool| {
         let view = WorldTransform { pos: home().offset(to + Vec3::Y), ..WorldTransform::IDENTITY };
-        let e = app.world_mut().spawn((Holder::new(crate::npc_hold::walker_limits()), TickView(Some(view)))).id();
+        let e = app.world_mut().spawn((Holder::new(crate::walkers::walker_limits()), TickView(Some(view)))).id();
         if keeps {
             app.world_mut().entity_mut(e).insert(KeepsHome);
         }
@@ -1331,13 +1331,13 @@ fn who_is_asked_for_nothing_costs_no_body() {
         FixedUpdate,
         (
             (|now: SystemChangeTick, mut before: ResMut<BeforeActivities>| before.0 = now.this_run())
-                .after(crate::directive_drive::drive_directives)
-                .before(crate::performer::HostSystems::Activity),
+                .after(sf_people_bevy::directive_drive::DirectiveSystems)
+                .before(sf_people_bevy::performer::HostSystems::Activity),
             (|now: SystemChangeTick, before: Res<BeforeActivities>, bodies: Query<Ref<WalkerBody>>, mut writes: ResMut<BodyWrites>| {
                 writes.0 += bodies.iter().filter(|b| b.last_changed().is_newer_than(before.0, now.this_run())).count();
             })
-                .after(crate::performer::HostSystems::Activity)
-                .before(crate::performer::HostSystems::Slot),
+                .after(sf_people_bevy::performer::HostSystems::Activity)
+                .before(sf_people_bevy::performer::HostSystems::Slot),
         ),
     );
     // One wanders, one is on post, one is asleep, one serves what no record of ours names; the last sits down.

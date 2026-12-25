@@ -40,7 +40,7 @@ use sf_model_bevy::{BAKED_SOURCE, BakedManifest, baked_source};
 use sf_sky_bevy::GameClock;
 use sf_sky_bevy::sf_sky::SkySettings;
 use sf_sky_bevy::{MoonLight, SkyCamera, SkyPlugin, SkyRenderOptions, SunLight, TemporalHistory};
-use sf_weather_bevy::{WeatherOverrides, WeatherPlugin, WeatherSite, WeatherSystems};
+use sf_weather_bevy::{WindPin, WeatherOverrides, WeatherPlugin, WeatherSite, WeatherSystems};
 use sf_terrain_bevy::sf_terrain::TerrainTiles;
 use sf_terrain_bevy::sf_terrain::bake::BakedTerrain;
 use sf_terrain_bevy::{TerrainCamera, TerrainDebug, TerrainOrigin, TerrainPlugin, TerrainSettings, TerrainStats, TerrainSystems, TerrainWorld};
@@ -638,6 +638,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
             fog_scale: options.fog,
             cloud_base_lift_m,
             cloud_wind_mps: None,
+            wind: WindPin::default(),
         };
         // WE4c: the world weather map over the region raster (`sf_weather_bevy::WorldWeatherMap`):
         // distant regions show their own clouds; the camera's site comes from it.
@@ -883,8 +884,13 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         None => options.water,
     };
     mw_environment_bevy::water::add(&mut app, water_inputs, water_parts, &water_worldspaces);
-    // Particle effects from files (particles.md): the blows' are on, spells and water off until the owner passed them (`fx.*.enabled`).
-    app.add_plugins((mw_fx_bevy::GameFxPlugin(options.actors.clone()), mw_environment_bevy::water_fx::WaterFxPlugin(options.actors.clone())));
+    // Particle effects and cloth from files (particles.md, cloth.md): the blows' effects are on; spells, water and cloth off until the owner
+    // passed them (`fx.*.enabled`, `cloth.enabled`).
+    app.add_plugins((mw_fx_bevy::GameFxPlugin(options.actors.clone()), mw_fx_bevy::GameClothPlugin(options.actors.clone()), mw_environment_bevy::water_fx::WaterFxPlugin(options.actors.clone())));
+    // Who and what pushes the cloth near the camera; nothing of it runs while none swings.
+    app.add_plugins(sf_cloth_push_bevy::ClothPushPlugin);
+    // Hot air bends the picture behind it (heat-haze.md), `heat.enabled` off until the owner passed it.
+    app.add_plugins(mw_fx_bevy::GameHeatPlugin(options.actors.clone()));
     // W-SEASTATE: `--off seastate` copies the weather's wind verbatim on the classic 20 km fetch.
     mw_environment_bevy::water::add_sea_state(&mut app, !perf.off.has(Part::SeaState));
     // R1: rain rings on the water follow the weather's rain; `--off water_rain` leaves the water dry.
@@ -1055,6 +1061,9 @@ impl NifSpawner {
         // The worldspace's light layers (content and shadow-only, `WorldspaceLayers::light`):
         // lights reach only their own worldspace's meshes.
         commands.entity(light).try_insert(layers);
+        if info.fire {
+            commands.entity(light).try_insert(mw_fx_bevy::FireLight { light: placement.placement.base.id.clone(), scale: cx.local.scale.max_element() });
+        }
         if root.is_none() {
             commands.entity(light).try_insert(ChildOf(cx.parent));
         }
@@ -2295,6 +2304,10 @@ mod follow_player_tests {
         assert!((app.world().get::<Transform>(anchor).unwrap().translation.x - 3.0).abs() < 1e-6);
     }
 }
+
+#[cfg(test)]
+#[path = "fire_heat_tests.rs"]
+mod fire_heat_tests;
 
 #[cfg(test)]
 mod light_layer_tests {

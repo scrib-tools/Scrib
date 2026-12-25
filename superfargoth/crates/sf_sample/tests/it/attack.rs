@@ -1,6 +1,9 @@
 //! A creature that attacks: it comes and hurts, stays where it sees nobody, goes back, is beaten; dying breaks nothing.
 
 use sf_action_bevy::PhysicsHeld;
+use bevy::ecs::message::MessageCursor;
+use bevy::input::gamepad::GamepadRumbleRequest;
+use sf_combat_bevy::EnemyBars;
 use sf_combat_bevy::npc::{NpcEngage, NpcTuning};
 use sf_sample::Creature;
 use sf_tunables_bevy::Tunables;
@@ -121,17 +124,73 @@ fn a_table_that_names_what_is_not_there_stops_the_start() {
     assert!(e.contains("sample/brute") || e.contains("not in the sheet"), "{e}");
 }
 
+/// As a line of `records/tunables.ron` does.
+pub(super) fn set(content: &mut Content, tunable: &str, value: &str) {
+    let mut record = content.tunables[0].clone();
+    record.0 = tunable.into();
+    record.1.value = sf_tunables::presets::RecordValue::Text(value.to_owned());
+    content.tunables.push(record);
+}
+
 #[test]
 fn a_number_of_how_one_fights_is_set_by_a_file() {
     let mut content = Content::load("start").expect("the sample's files load");
-    let mut record = content.tunables[0].clone();
-    record.0 = "combat.npc.duelist.strafe".to_owned();
-    record.1.value = sf_tunables::presets::RecordValue::Text("0.9".to_owned());
-    content.tunables.push(record);
+    set(&mut content, "combat.npc.duelist.strafe", "0.9");
     let mut run = Run::new(content);
     run.frames(2);
     assert!(run.app.world().resource::<Tunables>().revision() > 0);
     assert!((run.app.world().resource::<NpcTuning>().strafe - 0.9).abs() < 1e-6);
     let world = run.app.world_mut();
     assert_eq!(world.query::<&Creature>().iter(world).filter(|c| c.senses.is_some()).count(), 1);
+}
+
+/// A jump comes down slower than what a gamepad feels at the engine's own number; a file's lower one is felt, and the switch ends it.
+#[test]
+fn how_hard_a_landing_a_gamepad_feels_is_set_by_a_file() {
+    let felt = |values: &[(&str, &str)]| {
+        let mut content = Content::load("start").expect("the sample's files load");
+        for (tunable, value) in values {
+            set(&mut content, tunable, value);
+        }
+        let mut run = Run::new(content);
+        run.frames(120);
+        run.pad(GamepadButton::DPadDown);
+        let mut read = MessageCursor::<GamepadRumbleRequest>::default();
+        read.clear(run.app.world().resource::<Messages<GamepadRumbleRequest>>());
+        run.key(KeyCode::Space, true);
+        let mut thuds = 0;
+        for frame in 0..90 {
+            run.frames(1);
+            if frame == 3 {
+                run.key(KeyCode::Space, false);
+            }
+            thuds += read.read(run.app.world().resource::<Messages<GamepadRumbleRequest>>()).count();
+        }
+        assert!(run.grounded());
+        thuds
+    };
+    assert_eq!(felt(&[]), 0);
+    assert_eq!(felt(&[("combat.feel.thud.fall_mps", "3")]), 1);
+    assert_eq!(felt(&[("combat.feel.thud.fall_mps", "3"), ("combat.feel.rumble.enabled", "false")]), 0);
+}
+
+/// How long the bar over who was hit stays.
+#[test]
+fn how_long_a_bar_stays_is_set_by_a_file() {
+    let shown = |hold: Option<&str>| {
+        let text = BASE.text("assets/levels/start.ron").replacen("placed: [", "placed: [\n(id: \"sample/post\", at: (0.0, 0.0, 7.0)),", 1);
+        let mut content = Content::load("start").expect("the sample's files load");
+        content.level = Level::parse(&text).expect("the level parses");
+        if let Some(hold) = hold {
+            set(&mut content, "combat.hud.target.hold_s", hold);
+        }
+        let mut run = Run::new(content);
+        run.frames(120);
+        run.swing();
+        assert!(run.app.world().resource::<EnemyBars>().target.is_some(), "it was not hit from {}", run.feet());
+        run.frames(60);
+        run.app.world().resource::<EnemyBars>().target.is_some()
+    };
+    assert!(shown(None), "3 s as declared");
+    assert!(!shown(Some("0.5")));
 }

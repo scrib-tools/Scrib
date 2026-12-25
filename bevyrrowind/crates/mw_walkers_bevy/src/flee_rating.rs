@@ -20,7 +20,8 @@ use sf_ai_bevy::body::AiHurry;
 use sf_ai_bevy::combat::answer_hits;
 use sf_ai_bevy::flight::start_flights;
 use sf_ai_bevy::{
-    AiActor, AiAwareness, AiCombatSystems, AiFleeRequest, AiFlight, AiFlightConfig, AiHostilities, AiPin, AiRelations, AiSeeks, AiWalks, end_fight,
+    AiActor, AiAwareness, AiCombatSystems, AiFightsOnSight, AiFleeRequest, AiFlight, AiFlightConfig, AiHostilities, AiPin, AiRelations, AiSeeks, AiWalks,
+    end_fight,
 };
 use sf_controller_bevy::Mover;
 use sf_nav_bevy::{NavCorridor, NavQueries};
@@ -42,7 +43,7 @@ pub(crate) fn add(app: &mut App) {
 fn end_fights_of_the_dead(died: On<Add<Dead>>, pins: Query<Option<&AiPin>>, mut commands: Commands) {
     let Ok(mut e) = commands.get_entity(died.entity) else { return };
     end_fight(&mut e, pins.get(died.entity).ok().flatten());
-    e.try_remove::<(AiHurry, AiSeeks, AiWalks)>();
+    e.try_remove::<(AiHurry, AiSeeks, AiWalks, AiFightsOnSight)>();
 }
 
 /// The dead run from nobody: the flight goes (and with it what `sf_ai_bevy` put on the actor), and the corridor's goal.

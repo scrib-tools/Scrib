@@ -19,7 +19,7 @@ use mw_combat::sf_tunables::Def;
 use mw_game_core::player::{PlayerAvatar, PlayerBody};
 use mw_graphs::first_person::{ArmsMotion, ArmsMoves, BodyWhile, StrideGait, stance_value};
 use mw_graphs::names::{params as gp, slots};
-use mw_walkers_bevy::held_host::HeldHost;
+use sf_people_bevy::held_host::HeldHost;
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules};
 use sf_anim_bevy::{AnimAsset, Animator};
 use sf_anim_graph::{MontageClip, MontageStatus, SlotId};

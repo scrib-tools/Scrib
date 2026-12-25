@@ -1,6 +1,8 @@
 # Vendor-neutral temporal upscaler
 
-Status: **spec, research only** (2026-12-23, ROADMAP 1.24). Nothing built, nothing run on a GPU. Choices marked
+Status: **U1 to U5 built** (2026-12-25; `sf_upscale`, `sf_upscale_bevy`, the setting `render.upscaler`), run on a software Vulkan device only; off in the game.
+Next: the owner's look at `scene level-upscale` (UP-1), then U6.
+Spec of 2026-12-23, ROADMAP 1.24. Choices marked
 "(decided by the agents, owner to confirm)" are open.
 
 **Agent summary.** FSR 3.1.4 runs under our exact stack (Bevy 0.20.1, wgpu 30.0.2) as WGSL compute, with no vendor library. Take
@@ -124,6 +126,34 @@ One commit each. "Headless" means a software Vulkan adapter or no GPU at all; th
 | U8 | Reactive mask written by precipitation and particles, given to FSR and DLSS (closes R3) | mask is non-zero where a particle draws | owner's look |
 
 U5 must come right after U3 and U4: the owner looks before U6 to U8.
+
+**As built, U1 and U2** (`superfargoth/crates/sf_upscale`, knows wgpu, not Bevy; decided by the agents, owner to confirm):
+- `sp-fidelity` is a plain dependency, pinned `=0.3.3`, not vendored: it has no dependencies of its own and we change nothing in it.
+  Ours is only the backend (`src/backend.rs`, frame generation cut out). Its two shader corrections are exact text matches;
+  `workarounds_fit_the_shaders` fails when another version no longer matches.
+- `FsrUpscaler` is `Send` through one `unsafe impl` (risk 3), so the crate has its own lint table: `unsafe_code` is denied there, not forbidden.
+- Exposure is a choice at build time (`ExposureSource`): FSR's own estimate, or our 1x1 texture with the pre-exposure of each frame.
+- `record` always gives the encoder back; a failed frame is an error, not a panic. Building compiles the pipelines: off the frame.
+- llvmpipe has every feature FSR asks for, so U3's picture tests can run there too. Numbers: `docs/ledger/sky-weather.md`.
+
+**As built, U3** (`superfargoth/crates/sf_upscale_bevy`; `FsrUpscaling` on a camera with `Msaa::Off`; decided by the agents, owner to confirm):
+- Until the pipelines are compiled, and for 12 steady frames after a new size, the camera renders at full resolution, without jitter.
+- `FsrSupport::available()` is false without the graphics features and from the first failure on: U4 falls back to TAA by it.
+- Jitter: Bevy's `TemporalJitter.offset` moves the picture the other way, so FSR gets the negated offset, as DLSS does. Proven by a rendered
+  test that fails with the sign turned; the same for the motion vectors.
+- The mip bias is written every frame: camera extraction overwrites the render world's `MipBias` with the camera's own each frame.
+- A view that does not fill its target (split screen) is not upscaled.
+
+**As built, U4** (`sf_sky` `Upscaling`, `Upscaler`, `sf_sky_bevy/src/upscale.rs`; decided by the agents, owner to confirm):
+- Two settings: `render.upscaling` keeps its values (off, taa, a quality), `render.upscaler` says who serves a quality: `dlss` (default), `auto` (DLSS,
+  else FSR), `fsr`. What cannot run becomes TAA, also when FSR fails while it runs. Old saved values parse as before.
+- `Upscaling::Dlss(q)` stays the name of a request, so nothing that asks changes; `Upscaling::Fsr(q)` is only ever what runs (`ActiveUpscaling`).
+- `auto` as a *quality* picks by the size of the output, as DLSS does (native, 1.5, 2 or 3).
+- `render.fsr.sharpness` is 0 until somebody has looked (a guess). The ray-traced path never uses FSR: it does not denoise.
+- **When `auto` becomes the default:** in `bevyrrowind/base/records/graphics_presets.ron` the levels medium, high and ultra of `sg.post.no_dlss` go, and
+  `default_upscaling` (`mw_environment_bevy/src/render.rs`) says the same: until then a build without DLSS asks for `taa` there and never reaches FSR.
+
+**As built, U5:** `level-upscale` (`bevyrrowind/base/levels/upscale-lab.ron` + `.kit.ron`), check UP-1. The panel's first line says what really runs.
 
 ## Risks
 
