@@ -900,3 +900,53 @@ fn a_load_arriving_on_the_body_respawns_a_fresh_one() {
     assert!(!e.contains::<takeover::Downed>() && !e.contains::<sf_action_bevy::PhysicsHeld>(), "no hold carried over");
     assert_eq!(app.world().resource::<PlayerMode>().body, Some(again));
 }
+
+/// parkour.md: a move with its own speed shows its slot's clip: a loop wraps, a roll fits its rule's time, and a wall run takes the clip
+/// of its side. A slot without a clip in the graph shows none (the graph's own air states do).
+#[test]
+fn a_move_with_its_own_speed_shows_its_clip() {
+    let rule = |id: &str, slots: &str, drive: &str| {
+        let ron = format!(r#"[(id: "{id}", kind: Air, category: Landing, slots: [{slots}], drive: Some({drive}), exits: [(on: Spent, to: Loco)])]"#);
+        let mut b = RuleSetBuilder::new();
+        b.add_ron(&Origin::Framework, &sf_action::BASE_RULES).add_ron(&Origin::Framework, &ron);
+        b.build().expect("the rules build").get(RuleKey::of(id)).expect("the rule").clone()
+    };
+    let animator = Animator::new(asset());
+    let slots = AvatarSlots::default();
+    let mut character = ActionCharacter::new(PLAYER_CHARACTER, ActionState::new(RuleKey::of("loco")), CharacterParams::default());
+    let mut shown = |slot: &str, playhead: f32, rule: &sf_action::CompiledRule| {
+        character.output.slot = Some(SlotKey::of(slot));
+        character.output.playhead = playhead;
+        avatar::driven_clip(rule, &character, &slots, &animator.asset, 0.0)
+    };
+    let clip = &animator.asset.clips[usize::from(animator.asset.graph.slot_clip("traverse.mantle.waist").expect("in the graph"))];
+    let (len, loops) = (clip.duration, clip.loop_range.is_some());
+    let own = rule("zorp", r#""traverse.mantle.waist""#, "Glide(time: Some(0.5))");
+    let d = shown("traverse.mantle.waist", 0.25, &own).expect("its clip");
+    let expect = if loops { 0.25 % len } else { len / 2.0 };
+    assert!((d.playhead - expect).abs() < 1e-4 && d.clip == SlotKey::of("traverse.mantle.waist"), "{d:?}, clip {len} s, loops {loops}");
+    assert_eq!(shown("air.jump", 0.1, &own), None, "no clip in the graph");
+    let plain = rule("zorp", r#""traverse.mantle.waist""#, "Glide(time: Some(0.5))");
+    let plain = sf_action::CompiledRule { rule: sf_action::MoveRule { drive: None, ..plain.rule.clone() }, ..plain };
+    assert_eq!(shown("traverse.mantle.waist", 0.1, &plain), None, "no drive");
+    let names = player_slots();
+    for s in ["move.slide.start", "move.slide.loop", "air.land.roll", "wall.run.left", "wall.run.right"] {
+        assert!(names.iter().any(|n| n == s), "{s} is loaded");
+    }
+
+    // Played in the full-body slot on that playhead, and handed back when the move ends.
+    let mut animator = Animator::new(asset());
+    let slot = animator.asset.graph.slot("full").expect("full slot");
+    let mut feed = PlayerFeed::default();
+    feed.driven = Some(avatar::DrivenClip { clip: SlotKey::of("traverse.mantle.waist"), playhead: 0.2 });
+    character.output.slot = Some(SlotKey::of("traverse.mantle.waist"));
+    for _ in 0..2 {
+        avatar::traversal(&mut feed, &mut animator, &character, None, &slots, Some((0.0, 0.0)), 1.0, sf_action::Layer::Full);
+        animator.update(1.0 / 60.0, AnimTier::A0);
+    }
+    assert!((animator.instance.montage(slot).expect("it plays").time - 0.2).abs() < 1e-3);
+    feed.driven = None;
+    avatar::traversal(&mut feed, &mut animator, &character, None, &slots, None, 1.0, sf_action::Layer::Full);
+    animator.update(1.0 / 60.0, AnimTier::A0);
+    assert!(animator.instance.montage(slot).is_none(), "back to locomotion");
+}

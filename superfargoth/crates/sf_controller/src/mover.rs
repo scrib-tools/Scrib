@@ -1402,7 +1402,7 @@ fn rise(params: &MoverParams, h: &GroundHit) -> f32 {
     params.step_up - h.distance
 }
 /// Two characters further apart than this vertically are on different floors: they never touch, metres.
-const FLOOR_GAP_M: f32 = 1.5; // tunables: const (a body's height, geometry)
+pub(crate) const FLOOR_GAP_M: f32 = 1.5; // tunables: const (a body's height, geometry)
 
 /// How far a body at `position` that moved by `moved` this tick has to go back so that it doesn't walk into a body at
 /// `other` that somebody else moves. At most the distance it went toward the other: one that stood still, or that the other
