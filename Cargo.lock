@@ -5565,6 +5565,7 @@ dependencies = [
  "sf_people_bevy",
  "sf_physics_bevy",
  "sf_picture_bevy",
+ "sf_reactions_bevy",
  "sf_records",
  "sf_rockgen",
  "sf_rockgen_bevy",
@@ -5816,6 +5817,7 @@ dependencies = [
  "sf_physics",
  "sf_physics_bevy",
  "sf_player_bevy",
+ "sf_reactions_bevy",
  "sf_records",
  "sf_render_order_bevy",
  "sf_rockgen",
@@ -6361,6 +6363,7 @@ dependencies = [
  "sf_physics_bevy",
  "sf_picture_bevy",
  "sf_player_bevy",
+ "sf_reactions_bevy",
  "sf_records",
  "sf_rpg",
  "sf_rpg_ui",
@@ -9599,11 +9602,15 @@ dependencies = [
 name = "sf_human"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "glam 0.33.12",
  "postcard",
+ "ron",
  "serde",
+ "sf_base",
  "sf_character",
  "sf_model",
+ "sf_records",
  "thiserror 2.0.21",
 ]
 
@@ -10289,6 +10296,32 @@ dependencies = [
  "sf_coords",
  "sf_physics",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sf_reactions_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_time",
+ "bevy_transform",
+ "sf_action_bevy",
+ "sf_controller",
+ "sf_controller_bevy",
+ "sf_coords",
+ "sf_effects",
+ "sf_effects_bevy",
+ "sf_fx",
+ "sf_records",
+ "sf_stats_bevy",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
 ]
 
 [[package]]

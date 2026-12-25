@@ -658,3 +658,13 @@ fn blended_and_solid_surfaces_share_the_medium() {
     let (_, size) = struct_layout(&wgsl, "Media");
     assert_eq!(size, <crate::render::MediaUniform as bevy_render::render_resource::ShaderType>::min_size().get(), "Media layout");
 }
+
+/// The environment map's clouds: both passes link and validate, and the march is the trace's own.
+#[test]
+fn clouds_in_the_environment_map_compile() {
+    let march = compile("sf_atmos_bevy::shaders::cloud_env", &[]).expect("cloud_env");
+    for read in ["env_face", "march_low", "cloud_irradiance", "form_texture"] {
+        assert!(march.contains(read), "cloud_env never reads {read}");
+    }
+    compile("sf_atmos_bevy::shaders::cloud_env_apply", &[]).expect("cloud_env_apply");
+}

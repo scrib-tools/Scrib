@@ -307,6 +307,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         app.insert_resource(sf_audio_bevy::SessionMute(true));
     }
     app.insert_resource(sf_character_bevy::CharacterSettings { bodies: options.bodies });
+    // Rain wets and puts out (`magic.world.enabled`, off).
+    crate::reacts::add(&mut app);
     // `--off farnpcs`: characters past the crowd C0 threshold hide (crowd-lod.md CROWD-1 ceiling).
     app.insert_resource(sf_character_bevy::CrowdSettings { hide_far: perf.off.has(Part::FarNpcs) });
     // CW-2 selection gates and CW-7 skin uploads as live tunables (`select.gate`,
