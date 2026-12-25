@@ -97,6 +97,7 @@ pub mod sight;
 pub mod slot_use;
 pub mod state;
 pub mod temperament;
+pub mod cover;
 pub mod trace;
 pub mod witness;
 
@@ -118,6 +119,10 @@ pub use concern_feed::{
 };
 pub use concern_rules::{CONCERN_RULE_KIND, ConcernRelation, ConcernRuleDef, ConcernRules, OwnerOrStranger, RelationOf, Rung};
 pub use moves::{MOVES_OF_KIND, MovesOf, register_move_kinds};
+pub use cover::{
+    COVER_KIND, COVER_OF_KIND, CoverAsk, CoverBook, CoverConfig, CoverDef, CoverDesk, CoverOfDef, CoverPhase, CoverRun, CoverSearch, CoverSeen,
+    CoverStyleId, CoverStyles, CoverPlace, CoverWorld, Searched,
+};
 pub use temperament::{RungSwap, TEMPERAMENT_KIND, TEMPERAMENT_OF_KIND, TemperamentDef, TemperamentId, TemperamentOfDef, Temperaments};
 pub use discover::{DiscoverConfig, concern_ray, concern_seen, room_pass, schedule_edge, sight_checks};
 pub use free_time::{
@@ -219,6 +224,8 @@ mod tests_concern_feed;
 mod tests_concern_rules;
 #[cfg(test)]
 mod tests_temperament;
+#[cfg(test)]
+mod tests_cover;
 #[cfg(test)]
 mod tests_directive;
 #[cfg(test)]

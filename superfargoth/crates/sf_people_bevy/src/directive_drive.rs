@@ -295,11 +295,11 @@ impl<P: StackPolicy> StackPolicy for Renewing<P> {
 }
 
 /// `ai.travel.end_tolerance_m`: [`TravelSettings::end_tolerance_m`].
-pub const TRAVEL_END_TOLERANCE_M: Def<f32> = def!(float "ai.travel.end_tolerance_m" = 0.9144)
+pub const TRAVEL_END_TOLERANCE_M: Def<f32> = def!(float "ai.travel.end_tolerance_m" = 1.0)
     .range(0.0, 10.0)
     .unit(Unit::Meters)
     .help("A GoTo is done once the actor stays this close (planar, minus half its height) for the finish time")
-    .source(Source::Reference("OpenMW aitravel.cpp endTolerance max(64 units, speed * dt)"))
+    .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
@@ -315,11 +315,11 @@ pub const TRAVEL_FINISH_S: Def<f32> = def!(float "ai.travel.finish_s" = 2.0)
     .lifetime(Lifetime::Live);
 
 /// `ai.travel.max_range_m`: [`TravelSettings::max_range_m`].
-pub const TRAVEL_MAX_RANGE_M: Def<f32> = def!(float "ai.travel.max_range_m" = 102.4)
+pub const TRAVEL_MAX_RANGE_M: Def<f32> = def!(float "ai.travel.max_range_m" = 10_000.0)
     .range(0.0, 10_000.0)
     .unit(Unit::Meters)
-    .help("A GoTo destination farther than this is not walked (the actor stands, the directive stays)")
-    .source(Source::Reference("OpenMW aitravel.cpp isWithinMaxRange 7168 units"))
+    .help("A GoTo destination farther than this is not walked (the actor stands, the directive stays); the default is no limit in practice, a game sets its own")
+    .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);

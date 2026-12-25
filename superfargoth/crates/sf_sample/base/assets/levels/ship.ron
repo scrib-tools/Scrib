@@ -1,13 +1,15 @@
 // spec: superfargoth/docs/specs/ships.md
-// A ship on the open sea: `cargo run -p sf_sample ship`. One starts on its deck, under sail. Spec: superfargoth/docs/specs/ships.md. Format: start.ron.
+// A ship on the open sea: `cargo run -p sf_sample ship`. One starts behind its wheel, at anchor. Spec: superfargoth/docs/specs/ships.md. Format: start.ron.
+// To sail: turn the anchor winch at the bow (push ahead), let the sail down with the halyard (left of the mast, push ahead), turn the yard
+// with the brace (right of it, push to a side), steer. `stations` are those places: `works` says which control, by which push, how fast.
 // One more ship is one more entry of `ships`; its own frame: the bow toward -z, the origin at the keel's middle.
 (
     name: "ship",
-    description: "A wooden ship under sail on a swell: its hold is dry, its deck rolls",
+    description: "A wooden ship at anchor on a swell: raise the anchor, let the sail down, turn it and steer",
     hour: Some(10.0),
     sea: Some((level: 0.0, wind: 9.0, toward: (1.0, 0.3), cell: 1.0)),
     cameras: [(name: "overview", eye: (22.0, 9.0, 22.0), target: (0.0, 1.0, 0.0))],
-    spawns: [(name: "start", at: (0.0, 2.4, 4.0), yaw: 0.0)],
+    spawns: [(name: "start", at: (0.0, 2.4, 8.3), yaw: 0.0)],
     objects: [
         (name: "seabed", shape: Ground(size: (2000.0, 2000.0)), at: (0.0, -40.0, 0.0), material: Yellow),
     ],
@@ -33,6 +35,16 @@
             forgiving: 0.1,
             rudder: Some((at: (0.0, 0.8, 10.0), area_m2: 20.0, swing_deg: 35.0)),
             anchor: Some((at: (0.0, 3.0, -10.0), chain_m: 60.0, slack_m: 8.0, holds_n: 400000.0)),
-        ), controls: Some((sails: [(set: 1.0, yard: -0.9)], wheel: 0.0, anchor: 0.0))),
+            stations: [
+                (name: "ship-wheel", place: (size: (1.1, 1.1, 0.2), at: (0.0, 3.4, 7.2)), interact: "sample/wheel",
+                    works: [(what: Wheel, by: Right, per_s: 0.7)]),
+                (name: "ship-anchor", place: (size: (1.4, 0.8, 0.8), at: (0.0, 3.4, -8.6)), interact: "sample/anchor-winch",
+                    works: [(what: Anchor, by: Ahead, per_s: -0.2)]),
+                (name: "ship-halyard", place: (size: (0.4, 1.1, 0.4), at: (-2.2, 3.4, -4.0)), interact: "sample/halyard",
+                    works: [(what: Set(0), by: Ahead, per_s: 0.3)]),
+                (name: "ship-brace", place: (size: (0.4, 1.1, 0.4), at: (2.2, 3.4, -4.0)), interact: "sample/brace",
+                    works: [(what: Yard(0), by: Right, per_s: 0.5)]),
+            ],
+        )),
     ],
 )

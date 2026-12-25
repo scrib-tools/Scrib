@@ -1,6 +1,6 @@
 # Ships: hulls that float, sail and carry people
 
-Status 2026-12-25: slice 1 (`ship-float`) built, slice 2 (`ship-sail`) built, the rest not. Research of 2026-11-25:
+Status 2026-12-25: slice 1 (`ship-float`) built, slice 2 (`ship-sail`) built, slice 3 (`ship-crew`) built, the rest not. Research of 2026-11-25:
 `docs/research/gameplay-2026-11-25/ships.md` (reuse it). Decks and based movement: [interaction-vehicles.md](interaction-vehicles.md).
 Floating: [buoyancy.md](buoyancy.md). Dry rooms: [water-volumes.md](water-volumes.md).
 
@@ -53,16 +53,18 @@ research of 25 November says of them was not checked again; no claim on the page
   beyond the slack; more than `holds_n` drags it along the bed.
 - `sf_ship::sail` is pure: controls, wind and motion in, pushes at points out. The host gives the wind (`ShipWind`).
 
-### Crew (slice 3; read in the code on 25 December, not built)
+### Crew (slice 3)
 
-- A station is data in `ShipDef`: `stations: [(name, at: (size, at), works: [Wheel | Set(sail) | Yard(sail) | Anchor], by: Across | Along, per_s, interact: "<def>")]`.
-- Taking one is a **held use** (`sf_interaction_bevy/src/held.rs`): an `sf.interact.outcome` with `held: (until: [Jump, Hit])` that adds a state
-  (`manned`); a second verb that `requires` the state removes it. Without `Move` in `until` the stick is free for the station.
-- `sf_ship_bevy::crew`, in `ActionSystems::Command` after `InteractionSystems::Apply`: whoever holds a station (`HeldUses::iter`, `target` is the
-  station's placement) has their stick read against their view as `push` in `ladder.rs` does, the controls moved by `per_s`, and the stick emptied.
-  Someone who stands still is carried by the deck already, so no `Carried`. The wheel stays where it was left.
-- Its place: `IndexChange::Insert` when the ship is launched, `IndexChange::Move` after each physics step.
-- The sample aims by `usable::Usable`, whose `lift` only knows a body's own middle: it needs a frame inside a body.
+- **A station is data** in `ShipDef::stations`: `(name, place: (size, at), interact: "<def>", works: [(what: Wheel | Anchor | Set(sail) | Yard(sail),
+  by: Ahead | Right, per_s)])`. Its box is solid like a part of the hull. `per_s` under 0 works the other way round.
+- **Taking one is a held use** (`sf_interaction_bevy/src/held.rs`): the record's `sf.interact.outcome` is `held: (until: [Jump, Hit])` and adds a state
+  (`manned` in the sample); a second verb that `requires` the state removes it. Without `Move` in `until` the stick is free for the station.
+- `sf_ship_bevy::crew` (`CrewPlugin`; the host puts `Stations::of(def, name)` on the ship). `work`, in `ActionSystems::Command` after
+  `InteractionSystems::Apply`: the stick of whoever holds a station, read against their view, goes to `sf_ship::Station::work` and no longer to
+  their feet. The deck carries someone who stands still, so no `Carried`. Everything stays where it was left.
+- **Its place** follows the hull: `berth`, before the interaction step, inserts a station the index lacks (start, changed data, a world left and
+  entered) and moves the others. A ship that is gone takes them along. Someone carried out of reach lets go.
+- The numbers of `per_s` are guesses; nobody has felt them.
 
 ## Slices
 
