@@ -533,6 +533,7 @@ fn apply_exec_output(
                 desired_velocity: Vec3::ZERO,
                 desired_facing: out.facing,
                 gait: Gait::Walk,
+                stop: None,
             };
         }
         NavCommand::None => {
@@ -541,6 +542,7 @@ fn apply_exec_output(
                     desired_velocity: Vec3::ZERO,
                     desired_facing: out.facing,
                     gait: Gait::Walk,
+                    stop: None,
                 };
             }
         }
@@ -567,6 +569,7 @@ fn apply_idle_intent(
                 desired_velocity: Vec3::ZERO,
                 desired_facing: out.facing,
                 gait: Gait::Walk,
+                stop: None,
             };
         }
     }

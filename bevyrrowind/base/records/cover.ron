@@ -1,11 +1,11 @@
 // Who of the game's people takes cover when they shoot (`sf.ai.cover_of`; superfargoth ranged-cover.md), and how gladly (`sf.ai.cover`).
 // Keys as in `temperaments.ron`: `class:<class id>` (lowercase), and `npc:<NPC record id>` for one individual, which wins over its class.
-// No row: it shoots from where it stands. Creatures have none. One more style, or one more class, is a line here. All numbers are guesses.
+// No row: it shoots from where it stands. Creatures have none. One more style, or one more class, is a line here. `moves` is the owner's (25 December: driven out three times, it stands and fights), the other numbers are guesses.
 // A style: `chance` it uses cover in a fight at all, `hidden_s` how long it hides before it comes out, `out_s` how long it stands outside at
 // most when its shot does not leave, `leave_m` a foe nearer than this drives it out, `moves` places it is driven out of before it stays in the open.
 [
   define(kind: "sf.ai.cover", id: "glad", value: (chance: 1.0, hidden_s: (1.5, 3.0), out_s: 5.0, leave_m: 5.0, moves: 3)),
-  define(kind: "sf.ai.cover", id: "seldom", value: (chance: 0.3, hidden_s: (2.0, 4.0), out_s: 5.0, leave_m: 6.0, moves: 1)),
+  define(kind: "sf.ai.cover", id: "seldom", value: (chance: 0.3, hidden_s: (2.0, 4.0), out_s: 5.0, leave_m: 6.0, moves: 3)),
   // glad
   define(kind: "sf.ai.cover_of", id: "class:guard", value: (cover: "glad")),
   define(kind: "sf.ai.cover_of", id: "class:ordinator", value: (cover: "glad")),

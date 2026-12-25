@@ -1340,3 +1340,31 @@ fn mover_shapes_come_from_bind_pose_bounds() {
     assert_eq!(MoverParams::from_bounds(Vec3::ZERO, Vec3::ZERO), MoverParams::default());
     assert_eq!(MoverParams::from_bounds(Vec3::splat(f32::NAN), Vec3::ONE), MoverParams::default());
 }
+
+/// The follower says how far the stop it leads to is, round a corner, and how much of it the body coasts.
+#[test]
+fn path_follower_knows_the_stop_ahead() {
+    let (world, params) = (World::new(), MoverParams::default());
+    for (speed, gait) in [(1.0, Gait::Walk), (1.6, Gait::Walk), (3.6, Gait::Run)] {
+        let nodes = vec![PathNode::at(p(0.0, 0.0, 6.0)), PathNode::at(p(6.0, 0.0, 6.0))];
+        let mut path = PathFollower::new(nodes, PathMode::Once, speed).for_mover(&params);
+        path.gait = gait;
+        let (mut loco, mut mover) = (Locomotion::new(p(0.0, 0.0, 0.0), 0.0), KinematicMover::new());
+        let first = path.update(loco.position, DT).intent.stop.unwrap();
+        assert!((first.way - 12.0).abs() < 1e-3, "{first:?}");
+        let coast = (0..1200).find_map(|_| {
+            let intent = path.update(loco.position, DT).intent;
+            if intent.desired_velocity == Vec3::ZERO {
+                return Some(stop_offset(&loco.motion, &params.springs).length());
+            }
+            mover.step(MoveInput { loco: &mut loco, intent, params: &params, root: RootMotion::default() }, &world, DT);
+            None
+        });
+        let coast = coast.expect("it stops");
+        println!("{speed} m/s: coasts {coast:.3} m, said {:.3} m", first.coast);
+        assert!((first.coast - coast).abs() < 0.05, "{speed} m/s: {} m said, {coast} m", first.coast);
+    }
+    // A way that goes round and round leads to none.
+    let round = [(0.0, 4.0), (4.0, 4.0), (4.0, 0.0)].map(|(x, z)| PathNode::at(p(x, 0.0, z)));
+    assert_eq!(PathFollower::new(round.to_vec(), PathMode::Loop, 1.4).update(p(0.0, 0.0, 0.0), DT).intent.stop, None);
+}

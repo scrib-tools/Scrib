@@ -8,7 +8,7 @@ use sf_damage::Broken;
 use sf_records::RecordId;
 
 use crate::archive::unpack_up_to;
-use crate::tests_archive::{LAMP, lamp_7z, zip};
+use crate::tests_archive::{LAMP, lamp_7z, lamp_rars, zip};
 use crate::{ContentAdapter, IssueKind, MANIFEST_FILE, ModId, ModManifest, ModRepository, NativeRecords, Profile, load_profile, unpack};
 
 const MANIFEST: &str = "id = \"x.lamps\"\nname = \"Lamps\"\nversion = \"1.2.0\"\napi = \"^0.1\"\nload_after = [\"x.base\"]\n\n[dependencies]\n\"x.base\" = \">=1, <3\"\n\n[content]\nassets = [\"assets\"]\nrecords = [\"records/\"]\n\n[texture]\nnormal_y = \"up\"\nsuffixes = { _normal = \"_n\" }\n";
@@ -63,6 +63,23 @@ fn zips(cases: u64, seed: u64) {
 
 fn sevens(cases: u64, seed: u64) {
     Broken::new("sf_mods: 7z").seed(seed).cases(cases).bytes(&lamp_7z(), |b| unpacked(b, "lamp.7z"));
+}
+
+fn rars(cases: u64, seed: u64) {
+    for packed in lamp_rars() {
+        Broken::new("sf_mods: rar").seed(seed).cases(cases).bytes(&packed, |b| unpacked(b, "lamp.rar"));
+    }
+}
+
+#[test]
+fn a_broken_rar_is_an_error() {
+    rars(600, 1);
+}
+
+#[test]
+#[ignore = "measurement: the long run over broken rar files"]
+fn long_run_rar() {
+    rars(50_000, 2);
 }
 
 #[test]

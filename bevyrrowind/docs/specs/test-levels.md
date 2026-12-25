@@ -765,6 +765,9 @@ camera, amount, limits, what runs (`fx-load`). Proof: `level/effects_tests.rs`; 
 Scene `level-wade` (`levels/wade.ron` + `.kit.ron`): one pool over terraces from ankle to chest depth; one person walks, one runs to and fro, the
 player starts on the dry deck. Panel: legs splash, who jumps in, ripples, how many drops. Proof that feet in water ask: `mw_environment_bevy` `wading_fx_tests.rs`.
 
+Scene `level-wade-river` (`levels/wade-river.ron` + `.kit.ron`; WA-51): a solved river, wide and slow, then narrow and fast, a person standing in each; the
+player starts on the bank. Panel: foam round who stands, from which current, legs splash, ripples. Proof: `level/wade_tests.rs`.
+
 ## Fire level (2026-12-24; awaiting owner, FX-2)
 
 Scene `level-fire` (`levels/fire-lab.ron` + `.kit.ron` + `.emitters.ron`): 60 m floor at dusk. `level/burning.rs`, for any level with the word

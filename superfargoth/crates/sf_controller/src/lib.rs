@@ -65,7 +65,7 @@ pub use correction::{CorrectionParams, RenderCorrection};
 pub use frame::{CharacterFrame, TickPose};
 /// The motion type of [`Locomotion::moved`] (re-exported for hosts that feed it on).
 pub use sf_anim::RootDelta;
-pub use intent::{Gait, GaitSpeeds, LocomotionIntent};
+pub use intent::{Gait, GaitSpeeds, LocomotionIntent, StopAhead};
 pub use motion::{MotionState, SpringParams, TurnRates, forward, spring_character, spring_yaw, turn_toward, wrap_angle};
 pub use mover::{CRUSH_DEPTH_M, EDGE_SLIDE, MOVER_TUNABLES, SWIM_RISE_MPS, SWIM_SPEED_SCALE, Crush, KinematicMover, Locomotion, MoveInput, MoverMode, MoverParams, RootMotion, Squeeze, WaterFloor, block_by, separate, separate_moved};
 pub use path::{ArrivalParams, PathFollower, PathMode, PathNode, PathOutput};

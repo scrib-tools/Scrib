@@ -274,10 +274,11 @@ pub fn bind_foam(app: &mut App) {
 }
 
 /// The sea's whitecaps, the sharpness of its crests (`water.whitecaps*`, `water.choppiness`), its waves far out
-/// (`water.sea_far_waves`), its long swell (`water.sea_long_swell`) and how it meets a simulated shore
+/// (`water.sea_far_waves`), the light through its crests (`water.crest_light*`), its long swell (`water.sea_long_swell`) and how it meets a simulated shore
 /// (`water.sea_even_join`, `water.sea_outer_surf`), live into their settings.
 pub fn bind_whitecaps(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
+    use sf_water_bevy::crest_light::{self as c, CrestLightSettings as C};
     use sf_water_bevy::whitecaps::{self as w, WhitecapSettings as S};
     let _on = app.add_tunable(&w::WATER_WHITECAPS).bind_resource(|s: &mut S, v| s.on = v);
     let _threshold = app.add_tunable(&w::WATER_WHITECAPS_THRESHOLD).bind_resource(|s: &mut S, v| s.threshold = v);
@@ -285,6 +286,9 @@ pub fn bind_whitecaps(app: &mut App) {
     let _decay = app.add_tunable(&w::WATER_WHITECAPS_DECAY_S).bind_resource(|s: &mut S, v| s.decay_s = v);
     let _chop = app.add_tunable(&w::WATER_CHOPPINESS).bind_resource(|s: &mut S, v| s.choppiness = v);
     let _far = app.add_tunable(&sf_water_bevy::far_waves::WATER_SEA_FAR_WAVES).bind_resource(|s: &mut sf_water_bevy::far_waves::FarWaveSettings, v| s.on = v);
+    let _crests = app.add_tunable(&c::WATER_CREST_LIGHT).bind_resource(|s: &mut C, v| s.on = v);
+    let _crest_strength = app.add_tunable(&c::WATER_CREST_LIGHT_STRENGTH).bind_resource(|s: &mut C, v| s.strength = v);
+    let _crest_falloff = app.add_tunable(&c::WATER_CREST_LIGHT_FALLOFF).bind_resource(|s: &mut C, v| s.falloff = v);
     let _long = app.add_tunable(&sf_water_bevy::long_swell::WATER_SEA_LONG_SWELL).bind_resource(|s: &mut sf_water_bevy::long_swell::LongSwellSettings, v| s.on = v);
     let _even = app.add_tunable(&sf_water_bevy::sea_join::WATER_SEA_EVEN_JOIN).bind_resource(|s: &mut sf_water_bevy::sea_join::SeaJoinSettings, v| s.even = v);
     let _surf = app.add_tunable(&sf_water_bevy::sea_join::WATER_SEA_OUTER_SURF).bind_resource(|s: &mut sf_water_bevy::sea_join::SeaJoinSettings, v| s.outer_surf = v);
@@ -311,6 +315,7 @@ pub fn bind_reactive(app: &mut App) {
     let _foam = app.add_tunable(&r::WATER_REACTIVE_FOAM).bind_resource(|s: &mut S, v| s.foam = v);
     let _foam_start_mps = app.add_tunable(&r::WATER_REACTIVE_FOAM_START_MPS).bind_resource(|s: &mut S, v| s.foam_start_mps = v);
     let _foam_full_mps = app.add_tunable(&r::WATER_REACTIVE_FOAM_FULL_MPS).bind_resource(|s: &mut S, v| s.foam_full_mps = v);
+    let _foam_current = app.add_tunable(&r::WATER_REACTIVE_FOAM_CURRENT).bind_resource(|s: &mut S, v| s.foam_current = v);
     let _clear_m = app.add_tunable(&r::WATER_REACTIVE_CLEAR_M).bind_resource(|s: &mut S, v| s.clear_m = v);
     let _held_lift = app.add_tunable(&r::WATER_REACTIVE_HELD_LIFT).bind_resource(|s: &mut S, v| s.held_lift = v);
 }
