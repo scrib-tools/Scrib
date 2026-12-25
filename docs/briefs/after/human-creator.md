@@ -26,3 +26,5 @@ character back, nothing is left when the screen closes, the stage keeps the last
 2. The body in the world: whoever was shaped still walks around in Morrowind's body.
 
 CHANGELOG line, once the owner has seen it: "Character creation shows the person you shape (switch `character.human.enabled`, off)."
+
+MERGED: claude/after-human-creator into claude/after (25 December). On the merged state: `mw_rpg_bevy` 852, `sf_human_bevy` 13 green, clippy of the touched crates clean; CI never ran, `cargo hakari` is not installed in the cloud (new edges: `mw_rpg_bevy` on `sf_human_bevy`, two dev-dependencies).
