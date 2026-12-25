@@ -277,6 +277,8 @@ sample's, look at the name and the folder of your `start.ron`.
 
 ## Where to go on
 
+Seven small changes to the sample itself, and what you see after each: [change-guide.md](change-guide.md).
+
 The sample is made of the same kind of files, with notes in them. Look there, and copy what you like into files of your own, with an
 `id` of your own. They are in `superfargoth/crates/sf_sample/base/assets/`:
 
