@@ -325,7 +325,7 @@ fn a_fighter_whose_routine_walks_it_is_steered_by_its_intent_until_it_fights() {
     let npc = fighter(&mut app, 1);
     app.world_mut().entity_mut(npc).insert(crate::AiWatchful);
     let ask = |app: &mut App, speed: f32, gait: Gait, facing: Option<f32>| {
-        let intent = LocomotionIntent { desired_velocity: Vec3::X * speed, desired_facing: facing, gait };
+        let intent = LocomotionIntent { desired_velocity: Vec3::X * speed, desired_facing: facing, gait, stop: None };
         app.world_mut().entity_mut(npc).insert((AiWalks, MoveIntent(intent)));
         app.world_mut().write_message(crate::NoiseEvent {
             kind: sf_ai::NoiseKindId(0),
@@ -384,7 +384,7 @@ fn a_fighter_in_flight_is_not_walked_by_its_routine() {
     let mut app = app();
     app.world_mut().resource_mut::<AiFlightConfig>().enabled = true;
     let npc = fighter(&mut app, 1);
-    let walk = LocomotionIntent { desired_velocity: Vec3::X * 4.0, desired_facing: None, gait: Gait::Run };
+    let walk = LocomotionIntent { desired_velocity: Vec3::X * 4.0, desired_facing: None, gait: Gait::Run, stop: None };
     app.world_mut().entity_mut(npc).insert((AiWalks, MoveIntent(walk)));
     steps(&mut app, 2);
     let walks_on = Some(NpcSteer { to: wpos(Vec3::X), gait: 1.0 });

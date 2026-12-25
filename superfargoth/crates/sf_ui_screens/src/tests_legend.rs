@@ -6,9 +6,9 @@ use sf_ui::Device;
 use sf_ui_bevy::{GamepadFamily, InputMode, MessageBoxConfig, MessageBoxView, MessageBoxes, RichReader, UiAction};
 
 use super::*;
-use super::{tests_chargen, tests_compose, tests_craft, tests_map};
+use super::{tests_chargen, tests_chargen_windows, tests_compose, tests_craft, tests_list, tests_map};
 use crate::tests_services::{list_screen, trade_screen};
-use crate::{Legend, LegendKey, LegendShown, RestScreen, RestScreenModel, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView};
+use crate::{ChargenWindowsScreen, Legend, LegendKey, LegendShown, ListScreen, RestScreen, RestScreenModel, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView};
 
 pub(super) fn legend_ui(device: Device) -> Ui {
     let mut ui = Ui::with(|app| {
@@ -387,6 +387,11 @@ pub(super) const STOCK: &[Stock] = &[
     ("level up", true, |ui| _ = ui.open("lockpick", LevelUpScreen::new(LevelUpScreenModel::default()))),
     ("sheet", true, |ui| _ = ui.open("lockpick", sheet("ember"))),
     ("creation", true, |ui| _ = ui.open("lockpick", ChargenScreen::new(tests_chargen::model()))),
+    ("creation form", true, |ui| _ = ui.open("lockpick", ChargenWindowsScreen::new(tests_chargen_windows::papers("Reeds")))),
+    ("creation lists", true, |ui| _ = ui.open("lockpick", ChargenWindowsScreen::new(tests_chargen_windows::kin(3, 3)))),
+    ("creation question", true, |ui| _ = ui.open("lockpick", ChargenWindowsScreen::new(tests_chargen_windows::question()))),
+    ("creation review", true, |ui| _ = ui.open("lockpick", ChargenWindowsScreen::new(tests_chargen_windows::summary()))),
+    ("list", true, |ui| _ = ui.open("lockpick", ListScreen::new(tests_list::model(&[5, 45])))),
     ("saves", true, |ui| _ = ui.open("saveload", saveload_model())),
     ("start", false, |ui| _ = ui.open("lockpick", StartPage::new(StartPageModel { play: true, ..StartPageModel::default() }))),
     ("options", true, |ui| _ = ui.open("options", OptionsScreen::new(OptionsModel::from_settings(&demo::registry(), None, None)))),
@@ -416,4 +421,18 @@ fn every_stock_screen_names_its_buttons() {
         assert_eq!(list.iter().any(|h| h.starts_with('B')), *back, "{name}: {list:?}");
         assert!(list.iter().all(|h| h.chars().count() > 1), "{name}: a button without a word: {list:?}");
     }
+}
+
+/// A list whose rows are readied has one that opens something instead.
+#[test]
+fn a_row_can_say_for_itself_what_choosing_it_does() {
+    use crate::{ListGroup, ListRow, ListScreen, ListScreenModel};
+    let row = |key: &str, act: &str| ListRow { key: key.into(), name: key.into(), act: act.into(), ..ListRow::default() };
+    let groups = vec![ListGroup { rows: vec![row("new", "Begin one"), row("ember", "")], ..ListGroup::default() }];
+    let (mut ui, _) = on_pad(ListScreen::new(ListScreenModel { groups, act: "Make ready".into(), ..ListScreenModel::default() }));
+    let own = line(&mut ui);
+    assert!(says(&own, "Begin one") && !says(&own, "Make ready"), "{own:?}");
+    ui.tap(GamepadButton::DPadDown);
+    let shared = line(&mut ui);
+    assert!(says(&shared, "Make ready") && !says(&shared, "Begin one"), "{shared:?}");
 }

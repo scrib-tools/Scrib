@@ -20,10 +20,10 @@ use sf_ids::ActorKey;
 use sf_stats_bevy::{StatTableRes, Stats};
 use sf_world::Location;
 
-use crate::head_track::{HeadCandidate, HeadTrackSettings, Tracker, host_hidden_magnitudes, seen_player, sight_window, tracks};
+use crate::head_track::{HeadCandidate, HeadTrackSettings, Tracker, fallen, host_hidden_magnitudes, seen_player, sight_window, tracks};
 use sf_people_bevy::directive_drive::Spot;
 use crate::light_inputs::LightRecords;
-use crate::physics::Dead;
+use sf_combat_bevy::Combatant;
 use crate::walkers::{ActorSpace, Walker};
 
 /// Where the content places who keeps a post.
@@ -46,15 +46,15 @@ pub(crate) fn attend(
     (clock, perception): (Option<Res<AiPerceptClock>>, Option<Res<AiPerceptionSettings>>),
     lights: Option<Res<LightRecords>>,
     table: Option<Res<StatTableRes>>,
-    players: Query<(&ActionBody, Has<Dead>), With<PlayerBody>>,
+    players: Query<(&ActionBody, Option<&Combatant>), With<PlayerBody>>,
     sheets: Query<(&PlayerCharacter, &Stats)>,
     mut walkers: Query<(&Mover, &ActorSpace, &mut Walker, Option<&AiAwareness>, Option<&AiPin>), Without<Dormant>>,
 ) {
     let rules = heads.map(|h| h.rules).unwrap_or_default();
     let window = sight_window(clock.as_deref(), perception.as_deref());
-    let player = players.iter().next().map(|(body, dead)| {
+    let player = players.iter().next().map(|(body, fighter)| {
         let (invisibility, chameleon) = host_hidden_magnitudes(table.as_deref(), sheets.iter());
-        HeadCandidate { feet: body.loco.position, dead, invisibility, chameleon, seen: false }
+        HeadCandidate { feet: body.loco.position, dead: fallen(fighter), invisibility, chameleon, seen: false }
     });
     for (mover, space, mut walker, awareness, pin) in &mut walkers {
         let planner = &walker.driver.planner;

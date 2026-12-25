@@ -47,3 +47,9 @@ Lines to add. CHANGELOG: "The ready-made human: a body and face by named weights
 25th, 17:35 Bangkok: every test of `sf_human`, `sf_human_bevy` and `mw_fx_bevy` and the scene's (`mw_exterior_bevy` `level::human`, with the real clips) passed; clippy of the four crates too. CI never ran.
 
 MERGED: claude/after-human-core into claude/after.
+
+25th, 19:16 Bangkok, on 900416189 (Linux): clippy of `sf_human` with `convert`, all 18 tests of `sf_human_bevy`. All of `mw_boot_bevy` (the setup screen with BG-590 and BG-593 in it): 92 passed, 6 failed,
+all six `sizes_tests::*_small*`, one fault: the page "creation shape" cuts a choice's value. `claude/after-pad-all` holds the repair (`chargen_rows.rs`, 919095708), not in `claude/after` at that time.
+
+25th, 19:47 Bangkok, face sliders on the real body. Wrong: the 24 face points were vertex numbers of Google's separate head model, but the body's group `head` holds the same vertices in another order (and eight points had weights adding to 0.999 or 1.001: up to 1.6 mm at head height).
+Proven on `gnm_body.npz` against `gnm_head.npz`: all 66 vertices lie within 0.0001 mm of their twins, with the same neighbours, the same 46 groups, the same moves in all 383 expressions, left mirrors right; `human_sliders`: 28 sliders, nothing left out (before: 18, 35 lines left out). Not proven: the look; a head fitted elsewhere (`.fitted.obj`) and marks like `head#1234` still count in the head model's order; `neck_girth` reaches 0.11 of its step.

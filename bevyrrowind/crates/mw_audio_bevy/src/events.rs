@@ -91,7 +91,7 @@ pub(crate) fn things(
     for (event, thing) in locked.chain(tried).chain(shown).collect::<Vec<_>>() {
         let Some(placements) = &placements else { continue };
         let Some(record) = placements.get(sf_script::Handle(thing.0)).map(|p| RecordId::new(&p.record)) else { continue };
-        let words = [Some(record.as_str()), mw_audio::thing_word(&audio.db, &record)];
+        let words = [Some(record.as_str()), mw_audio::door_opens_with(&audio.db, &record), mw_audio::thing_word(&audio.db, &record)];
         let words: Vec<&str> = words.into_iter().flatten().collect();
         let Some(cue) = audio.sounds.cue(event, &words) else { continue };
         let Some(at) = cams.single().ok().and_then(|cam| crate::point_of(placements, cam, thing)) else { continue };

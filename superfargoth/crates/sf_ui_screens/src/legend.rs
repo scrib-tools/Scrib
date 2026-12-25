@@ -26,7 +26,7 @@ use crate::keybinds::{KeybindCell, KeybindsParts};
 use crate::labels::ScreenLabels;
 use crate::widgets::{ScreenColors, classes, part, role, show, text_px};
 use crate::{
-    ChargenPart, ChargenRowKind, ChargenScreen, ComposeScreen, ContainerScreen, CraftScreen, DeathScreen, DialogueScreen, InventoryScreen, JournalUi,
+    ChargenPart, ChargenRowKind, ChargenScreen, ChargenWindowsScreen, ComposeScreen, ContainerScreen, CraftScreen, DeathScreen, DialogueScreen, InventoryScreen, JournalUi,
     KeybindsScreen, LevelUpPart, LevelUpScreen, ListScreen, MainMenuScreen, MapScreen, OptionsScreen, PauseMenuScreen, RestScreen,
     SaveLoadScreen, ServiceLabels, ServiceListScreen, SheetScreen, StartPage, StartView, SweetSpotScreen, TradeScreen, TypeScreen, screen_of,
 };
@@ -114,6 +114,7 @@ pub(crate) struct Screens<'w, 's> {
     list: Query<'w, 's, &'static ListScreen>,
     map: Query<'w, 's, &'static MapScreen>,
     chargen: Query<'w, 's, &'static ChargenScreen>,
+    chargen_windows: Query<'w, 's, &'static ChargenWindowsScreen>,
     saves: Query<'w, 's, &'static SaveLoadScreen>,
     start: Query<'w, 's, &'static StartPage>,
     options: Query<'w, 's, &'static OptionsScreen>,
@@ -228,7 +229,8 @@ fn legend_of(root: Entity, on_pad: bool, screens: &Screens, labels: &ScreenLabel
         }
         say(true, UiAction::Back, &labels.back);
     } else if let Ok(s) = screens.list.get(root) {
-        say(s.focused().is_some_and(|r| !r.key.is_empty()), UiAction::Confirm, if s.model.act.is_empty() { &l.select } else { &s.model.act });
+        let does = s.focused().map(|r| &r.act).into_iter().chain([&s.model.act]).find(|t| !t.is_empty()).unwrap_or(&l.select);
+        say(s.focused().is_some_and(|r| !r.key.is_empty()), UiAction::Confirm, does);
         say(true, UiAction::Back, &labels.back);
     } else if let Ok(s) = screens.map.get(root) {
         return s.legend(labels, l, on_pad);
@@ -245,6 +247,9 @@ fn legend_of(root: Entity, on_pad: bool, screens: &Screens, labels: &ScreenLabel
         say(s.tab() > 0, UiAction::TabPrev, &l.previous);
         say(s.tab() + 1 < s.model.tabs.len(), UiAction::TabNext, &l.next);
         say(true, UiAction::Back, &labels.back);
+    } else if let Ok(s) = screens.chargen_windows.get(root) {
+        say(s.confirms(), UiAction::Confirm, &l.select);
+        say(s.model.back.is_some(), UiAction::Back, s.model.back.as_deref().unwrap_or_default());
     } else if let Ok(s) = screens.saves.get(root) {
         say(true, UiAction::Confirm, &l.select);
         if s.pending().is_some() {

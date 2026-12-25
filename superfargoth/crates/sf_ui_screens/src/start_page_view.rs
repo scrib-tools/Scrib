@@ -6,7 +6,7 @@
 //! `-mod-buttons`, `-mod-problems`, `-mod-details`; `-folder` with `-folder-head`, `-folder-name`, `-folder-mark` (empty),
 //! `-folder-buttons`, `-folder-path`, `-folder-lacks`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use bevy_color::{Alpha, Color};
 use bevy_ecs::prelude::*;
@@ -79,6 +79,8 @@ struct Seen {
     model: StartPageModel,
     view: StartView,
     about: Option<String>,
+    open: BTreeSet<String>,
+    asking: Option<String>,
     lines: Vec<Vec<StartAct>>,
 }
 
@@ -186,7 +188,8 @@ pub(crate) fn spawn_start_page(mut commands: Commands, colors: Res<ScreenColors>
 }
 
 /// Brings one line of buttons in line with `acts`.
-fn write_acts(commands: &mut Commands, line: &mut KeyedChildren<StartAct>, acts: &[StartAct], model: &StartPageModel, labels: &StartLabels, colors: &ScreenColors, menu: bool) {
+fn write_acts(commands: &mut Commands, line: &mut KeyedChildren<StartAct>, acts: &[StartAct], screen: &StartPage, labels: &StartLabels, colors: &ScreenColors, menu: bool) {
+    let model = &screen.model;
     line.sync(commands, acts.iter().cloned(), |commands, act| {
         let large = menu && matches!(act, StartAct::Play | StartAct::Prepare | StartAct::Cancel);
         let name = match act {
@@ -217,7 +220,7 @@ fn write_acts(commands: &mut Commands, line: &mut KeyedChildren<StartAct>, acts:
         let Some(entity) = line.get(act) else { continue };
         let off = model.off(act);
         let quiet = off || matches!(act, StartAct::Switch(id) if model.mods.get(id).is_none_or(|m| !m.on));
-        relabel(commands, entity, model.act_text(act, labels).to_owned(), if quiet { colors.muted } else { colors.text });
+        relabel(commands, entity, screen.act_text(act, labels).to_owned(), if quiet { colors.muted } else { colors.text });
         set_disabled(commands, entity, off);
     }
 }
@@ -257,7 +260,7 @@ fn write_part(commands: &mut Commands, row: &mut PartRow, now: &PartNow, screen:
     }
     commands.entity(row.state).insert(classes("sf-start-part-state", &[("better", now.state == PartState::Ready), ("worse", now.state == PartState::Failed)]));
     let acts = if screen.view() == StartView::Details { screen.model.part_acts(now) } else { Vec::new() };
-    write_acts(commands, &mut row.acts, &acts, &screen.model, labels, colors, false);
+    write_acts(commands, &mut row.acts, &acts, screen, labels, colors, false);
 }
 
 /// The names of a [`PlainRow`]'s nodes: the row, its head, name, mark, buttons, and the two lines under them.
@@ -283,22 +286,29 @@ fn write_folder(commands: &mut Commands, row: &mut PlainRow, now: &SetupFolder, 
     for (entity, words, color) in [(row.name, now.label.clone(), colors.text), (path, now.path.display().to_string(), colors.muted), (lacks, labels.lacks(&now.lacks), colors.worse)] {
         say(commands, entity, words, color);
     }
-    write_acts(commands, &mut row.acts, &screen.model.folder_acts(now), &screen.model, labels, colors, false);
+    write_acts(commands, &mut row.acts, &screen.model.folder_acts(now), screen, labels, colors, false);
 }
 
-fn write_mod(commands: &mut Commands, row: &mut PlainRow, now: &StartMod, screen: &StartPage, labels: &StartLabels, colors: &ScreenColors) {
+fn write_mod(commands: &mut Commands, row: &mut PlainRow, (now, root, inside): (&StartMod, Option<Entity>, bool), screen: &StartPage, labels: &StartLabels, colors: &ScreenColors) {
     let [problems, about] = row.under;
-    let details = if screen.about() == Some(now.id.as_str()) { labels.mod_details(now) } else { String::new() };
+    let (asking, open) = (screen.asking() == Some(now.id.as_str()), screen.open().contains(&now.id));
+    let details = if !now.parts.is_empty() {
+        labels.mod_parts(now)
+    } else if screen.about() == Some(now.id.as_str()) { labels.mod_details(now) } else { String::new() };
     for (entity, words, color) in [
         (row.name, now.name.clone(), if now.on { colors.text } else { colors.muted }),
         (row.mark, labels.mark(now), if now.missing { colors.worse } else { colors.new }),
-        (problems, labels.mod_problems(now), colors.worse),
+        (problems, labels.mod_problems(now, asking, open), colors.worse),
         (about, details, colors.muted),
     ] {
         say(commands, entity, words, color);
     }
+    // A part stands in from its download.
+    if let Some(root) = root {
+        commands.entity(root).entry::<Node>().and_modify(move |mut node| node.margin.left = if inside { text_px(GAP[2] * 2.0) } else { Val::ZERO });
+    }
     commands.entity(row.mark).insert(classes("sf-start-mod-mark", &[(role::SMALL, true), ("worse", now.missing)]));
-    write_acts(commands, &mut row.acts, &StartMods::acts(now), &screen.model, labels, colors, false);
+    write_acts(commands, &mut row.acts, &StartMods::acts(now), screen, labels, colors, false);
 }
 
 /// Model → texts, rows, buttons and focus. Writes only what changed.
@@ -316,7 +326,7 @@ pub(crate) fn sync_start_page(
 ) {
     for (root, mut screen, mut parts) in &mut screens {
         let parts = &mut *parts;
-        let same = parts.seen.as_ref().is_some_and(|seen| seen.view == screen.view() && seen.about.as_deref() == screen.about() && seen.model == screen.model);
+        let same = parts.seen.as_ref().is_some_and(|seen| seen.view == screen.view() && seen.about.as_deref() == screen.about() && seen.open == *screen.open() && seen.asking.as_deref() == screen.asking() && seen.model == screen.model);
         if labels.is_changed() || setup.is_changed() || !same {
             let before = parts.seen.take();
             screen.settle(before.as_ref().map_or(&[], |seen| &seen.lines));
@@ -326,7 +336,7 @@ pub(crate) fn sync_start_page(
                 *scroll = ScrollPosition::default();
             }
             parts.follow |= write_page(&mut commands, &screen, parts, &labels, &setup, &colors, &mut nodes);
-            parts.seen = Some(Seen { model: screen.model.clone(), view: screen.view(), about: screen.about().map(str::to_owned), lines: screen.lines() });
+            parts.seen = Some(Seen { model: screen.model.clone(), view: screen.view(), about: screen.about().map(str::to_owned), open: screen.open().clone(), asking: screen.asking().map(str::to_owned), lines: screen.lines() });
         } else if std::mem::take(&mut parts.follow)
             && let Some(entity) = screen.focus().and_then(|act| parts.entry(act))
         {
@@ -389,12 +399,12 @@ fn write_page(commands: &mut Commands, screen: &StartPage, parts: &mut StartPage
             body.flex_grow = grow;
         }
     }
-    write_acts(commands, &mut parts.top, &screen.top(), model, labels, colors, false);
-    write_acts(commands, &mut parts.menu, &screen.menu(), model, labels, colors, true);
-    write_acts(commands, &mut parts.foot, &screen.foot(), model, labels, colors, false);
+    write_acts(commands, &mut parts.top, &screen.top(), screen, labels, colors, false);
+    write_acts(commands, &mut parts.menu, &screen.menu(), screen, labels, colors, true);
+    write_acts(commands, &mut parts.foot, &screen.foot(), screen, labels, colors, false);
     let rows = &mut parts.nodes;
     let folders = screen.folders().iter().map(|f| StartRow::Folder(f.step.clone()));
-    let ids = folders.chain(screen.parts().map(|p| StartRow::Part(PartId::of(p)))).chain(screen.mods().iter().map(|m| StartRow::Mod(m.id.clone())));
+    let ids = folders.chain(screen.parts().map(|p| StartRow::Part(PartId::of(p)))).chain(screen.mods().map(|(m, _)| StartRow::Mod(m.id.clone())));
     let synced = parts.rows.sync(commands, ids, |commands, id| {
         let (entity, row) = match id {
             StartRow::Part(_) => {
@@ -421,9 +431,10 @@ fn write_page(commands: &mut Commands, screen: &StartPage, parts: &mut StartPage
             write_part(commands, row, now, screen, labels, colors);
         }
     }
-    for now in screen.mods() {
-        if let Some(RowNodes::Plain(row)) = rows.get_mut(&StartRow::Mod(now.id.clone())) {
-            write_mod(commands, row, now, screen, labels, colors);
+    for (now, inside) in screen.mods() {
+        let id = StartRow::Mod(now.id.clone());
+        if let Some(RowNodes::Plain(row)) = rows.get_mut(&id) {
+            write_mod(commands, row, (now, parts.rows.get(&id), inside), screen, labels, colors);
         }
     }
     synced.reordered

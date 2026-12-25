@@ -553,6 +553,7 @@ copyright and licence texts are in the two projects' sections of this file.
 ## Crest Ocean System (foam cut and bubble layer, through bevy-aqua)
 
 - Source: https://github.com/wave-harmonic/crest, as reimplemented by bevy-aqua `98d755f` `crates/bevy-aqua-foam/src/{shade,foam}.wgsl`; here `sf_water_bevy` `water_foam.wesl`, `water_foam_field.wesl`, `sf_water` `foam_pattern.rs`.
+- Read directly at `03cad68`: `OceanEmission.hlsl` "Approximate subsurface scattering", ported in `sf_water_bevy` `water_crest_light.wesl`.
 
 ```text
 MIT License

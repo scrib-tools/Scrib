@@ -54,6 +54,8 @@ const TUNABLES: &[TunableList] = &[
     ("sf_interaction_bevy", sf_interaction_bevy::TUNABLES),
     #[cfg(feature = "net")]
     ("sf_net", sf_net::TUNABLES),
+    #[cfg(feature = "net")]
+    ("sf_ui_screens::name_tags", sf_ui_screens::name_tags::TUNABLES),
     ("sf_physics_bevy::body_block", sf_physics_bevy::body_block::TUNABLES),
     ("sf_physics_bevy::knockdown", sf_physics_bevy::KNOCKDOWN_TUNABLES),
     ("sf_physics_bevy::stream", sf_physics_bevy::stream::TUNABLES),
@@ -72,6 +74,7 @@ const TUNABLES: &[TunableList] = &[
     ("sf_sky_bevy::quality", sf_sky_bevy::quality::TUNABLES),
     ("sf_sky_bevy::shadow_budget", sf_sky_bevy::SHADOW_BUDGET_TUNABLES),
     ("sf_shore", sf_shore::TUNABLES),
+    ("sf_ship_bevy", sf_ship_bevy::TUNABLES),
     ("sf_swim_bevy::speed", sf_swim_bevy::swim::SPEED_TUNABLES),
     ("sf_swim_bevy::stroke", sf_swim_bevy::swim::STROKE_TUNABLES),
     ("sf_ui::hud_layout", sf_ui::HUD_TUNABLES),

@@ -19,6 +19,11 @@ Nobody has seen it run: this session had no game files and no graphics card.
 | Bounty and its causes on a screen | rows built, no screen shows them (LW17) | `sf_rpg_ui/src/crime_record.rs` |
 | The sample game has any of it | **no**: `sf_sample` does not use `sf_crime` | `sf_sample/src/foreign.rs` lists it as unread |
 
+## Last check (25th 19:45): repairs only, no new slice
+On `claude/after` of 18:58: `sf_crime_bevy` 71, `mw_crime_bevy` 76, the two tests of `break-in` pass. None of the red tests that `ci/after15`, `after17` and `b20c` named by
+then is the law's. Repaired on the way: the open games' tests (`sf_net_bevy`) took ports the system also hands out, red once in `ci/b20c` (likely cause, not seen on
+Windows). `law-witness` was not begun: the orders allow repairs only.
+
 ## Built: `noticed` (25th 16:30)
 Scenes `level-sneak-eye` (SNK-1) and `level-break-in`: a fourth state, further open with a pupil that looks from side to side while somebody comes to
 look for you. Slider "Searched for: a look to both sides takes"; reduced motion: it rests at one side. No page: the owner's words of 2026-11-25 fix the design.
@@ -51,7 +56,8 @@ sample and the game. CI never ran on it. A fresh cloud session first needs `apt-
 
 ## For the laptop
 - `bevyrrowind scene level-break-in`: does the log say `crime: offence`, `assessed`, `report ... Walking`, `arrest`, `jail`? Does "Go to Jail" move the
-  player into the pen (travel inside one worldspace was never tried)? The only question still open.
+  player into the pen? The only question still open. Read in the code 25th 19:05: it should. `jail.rs` `travel_to` asks for the door fade, and neither its cut
+  (`sf_world_bevy/src/fade.rs` `Cut::travel`) nor the body's `arrive` (`mw_player_bevy/src/lib.rs`) asks whether the worldspace is another one.
 - Answered 25th (`docs/research/realdata/4-crime.md` section 5): the scene's records exist, the claymore is worth 80 (an arrest); fence for slice 4
   `sottilde` or `hinald`; trap for a second chest `trap_shock00`.
 

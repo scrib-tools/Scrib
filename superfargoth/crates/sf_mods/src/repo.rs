@@ -19,6 +19,8 @@ pub struct ModRepository {
     /// Pre-scanned asset roots per manifest (same index), lowest first.
     roots: Vec<Vec<Arc<dyn VfsSource>>>,
     by_id: HashMap<ModId, usize>,
+    /// The folder of a download that gave more than one mod, by each of them.
+    downloads: HashMap<ModId, PathBuf>,
     /// Mods with errors; enabling one reports it and skips it.
     invalid: BTreeSet<ModId>,
     /// Discovery and validation issues.
@@ -78,7 +80,7 @@ impl ModRepository {
             self.issues.extend(folder_issues(folder, adapters));
             return;
         };
-        let mut out: Vec<ModId> = Vec::new();
+        let (mut out, mut added): (Vec<ModId>, Vec<ModId>) = Default::default();
         for manifest in mods {
             let id = manifest.id.clone();
             let taken = self.by_id.contains_key(&id);
@@ -88,9 +90,15 @@ impl ModRepository {
             }
             if taken || lost {
                 out.push(id);
-            } else if issues.iter().any(|i| i.mod_id.as_ref() == Some(&id) && i.severity() == crate::Severity::Error) {
-                self.invalid.insert(id);
+                continue;
             }
+            if issues.iter().any(|i| i.mod_id.as_ref() == Some(&id) && i.severity() == crate::Severity::Error) {
+                self.invalid.insert(id.clone());
+            }
+            added.push(id);
+        }
+        if added.len() > 1 {
+            self.downloads.extend(added.into_iter().map(|id| (id, folder.to_path_buf())));
         }
         // What is wrong with one left out must not stand on the mod that has the id.
         self.issues.extend(issues.into_iter().filter(|i| i.mod_id.as_ref().is_none_or(|id| !out.contains(id))));
@@ -215,6 +223,12 @@ impl ModRepository {
 
     pub fn get(&self, id: &ModId) -> Option<&ModManifest> {
         self.by_id.get(id).map(|&i| &self.manifests[i])
+    }
+
+    /// The folder of the download that `id` came in with other mods.
+    #[must_use]
+    pub fn download(&self, id: &ModId) -> Option<&Path> {
+        self.downloads.get(id).map(PathBuf::as_path)
     }
 
     /// Whether the mod has errors that keep it from loading.

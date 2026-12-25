@@ -671,6 +671,7 @@ impl ContentAdapter for MwAdapter {
             weather.content.records.push(mw_weather::CLOUD_RECORDS.into());
             weather.content.records.push(mw_weather::MOVING_RECORDS.into());
             weather.content.records.push(mw_weather::LEVEL_CLIMATES.into());
+            weather.content.records.push(mw_weather::SURFACE_LOOKS.into());
             weather.content.records.push(mw_weather::WORLD_CLIMATES.into());
         }
         let mut mods: Vec<ModManifest> = std::iter::once(builtin).chain(plugins).chain([data, weather]).collect();
@@ -685,7 +686,7 @@ impl ContentAdapter for MwAdapter {
     fn folder_mods(&self, folder: &Path, issues: &mut Vec<ModIssue>) -> Vec<ModManifest> {
         let parts = folder::parts(folder);
         let unused = |of: Option<&ModId>, dir: &Path, skip: &[&Path]| -> Vec<ModIssue> {
-            let kind = |(what, files): (&str, usize)| IssueKind::NotUsed { what: what.into(), files };
+            let kind = |(what, files, asks): (&str, usize, bool)| IssueKind::NotUsed { what: what.into(), files, asks };
             folder::unused(dir, skip).into_iter().map(|u| ModIssue::new(of, kind(u))).collect()
         };
         if parts.is_empty() {

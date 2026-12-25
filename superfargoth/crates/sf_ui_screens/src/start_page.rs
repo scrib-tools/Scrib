@@ -3,13 +3,16 @@
 //!
 //! - **Home:** title, version, one status line, Play. While work runs: its percentage, the parts under way, Cancel.
 //! - **Details:** the game's folders, each with the button for another one; every part with its state, size and clock, why it failed, and its buttons.
-//! - **Mods:** every mod with its switch, its place and its details. The page only asks: the host changes the list and the rows follow.
+//! - **Mods:** every mod with its switch, its place and its details; a download with several is one row that opens. One that may do little here
+//!   is switched on by a second press, under the reason. The page only asks: the host changes the list and the rows follow.
 //! - **The large button** is Play while the game can start as it is, else Prepare. It has the focus until the player moves it.
 //! - **Up and down** go from line to line of buttons, **left and right** along one; past the first and the last line, and where there is no button, they scroll.
 //! - **Back** goes home, by its key or a click on the line of keys. On the home page it does nothing and is not named.
 //!
 //! A button is known by what it does and to which part or mod, so the focus stays on it when rows come, go or move.
 //! `start_page_view.rs` has the systems and the names of the nodes.
+
+use std::collections::BTreeSet;
 
 use bevy_ecs::prelude::*;
 use bevy_math::CompassOctant;
@@ -98,11 +101,13 @@ pub enum StartAct {
     Undo,
     Save,
     SaveAndPlay,
-    /// These four are of the mod with this id.
+    /// These are of the mod with this id.
     Switch(String),
     Up(String),
     Down(String),
     About(String),
+    /// Shows or hides the parts of the download with this id.
+    Parts(String),
 }
 
 /// What the player wants.
@@ -149,6 +154,10 @@ pub struct StartPage {
     moved: bool,
     /// The mod whose details are open.
     about: Option<String>,
+    /// The downloads whose parts are shown.
+    open: BTreeSet<String>,
+    /// The mod that is switched on only by a second press ([`StartMod::asks`]).
+    asking: Option<String>,
 }
 
 /// What a row stands for.
@@ -166,7 +175,7 @@ impl StartAct {
         match self {
             Self::Again(part) | Self::Leave(part) | Self::TakeBack(part) => Some(StartRow::Part(part.clone())),
             Self::Folder(step) => Some(StartRow::Folder(step.clone())),
-            Self::Switch(id) | Self::Up(id) | Self::Down(id) | Self::About(id) => Some(StartRow::Mod(id.clone())),
+            Self::Switch(id) | Self::Up(id) | Self::Down(id) | Self::About(id) | Self::Parts(id) => Some(StartRow::Mod(id.clone())),
             _ => None,
         }
     }
@@ -219,7 +228,7 @@ impl StartPageModel {
 
     pub(crate) fn off(&self, act: &StartAct) -> bool {
         match act {
-            StartAct::Quit | StartAct::Details | StartAct::Mods | StartAct::OpenFolder | StartAct::About(_) => false,
+            StartAct::Quit | StartAct::Details | StartAct::Mods | StartAct::OpenFolder | StartAct::About(_) | StartAct::Parts(_) => false,
             StartAct::Cancel => self.run.is_some_and(|r| r.stopping),
             StartAct::Leave(_) | StartAct::TakeBack(_) => self.busy || self.run.is_some_and(|r| r.stopping),
             // The mods stay as the work under way found them.
@@ -254,6 +263,7 @@ impl StartPageModel {
             StartAct::Switch(id) => if self.mods.get(id).is_some_and(|m| m.on) { &labels.on } else { &labels.off },
             StartAct::Up(_) => &labels.up,
             StartAct::Down(_) => &labels.down,
+            StartAct::Parts(_) => &labels.show_parts,
         }
     }
 
@@ -327,9 +337,34 @@ impl StartPage {
         if self.view == StartView::Details { &self.model.folders } else { &[] }
     }
 
-    /// The mods listed.
-    pub(crate) fn mods(&self) -> &[StartMod] {
-        if self.view == StartView::Mods { &self.model.mods.rows } else { &[] }
+    /// The mods listed, each with whether it is a part of the download over it.
+    pub(crate) fn mods(&self) -> impl Iterator<Item = (&StartMod, bool)> {
+        let rows: &[StartMod] = if self.view == StartView::Mods { &self.model.mods.rows } else { &[] };
+        rows.iter().flat_map(|r| {
+            let parts: &[StartMod] = if self.open.contains(&r.id) { &r.parts } else { &[] };
+            std::iter::once((r, false)).chain(parts.iter().map(|p| (p, true)))
+        })
+    }
+
+    /// The downloads whose parts are shown.
+    #[must_use]
+    pub fn open(&self) -> &BTreeSet<String> {
+        &self.open
+    }
+
+    /// The mod that waits for a second press to be switched on.
+    #[must_use]
+    pub fn asking(&self) -> Option<&str> {
+        self.asking.as_deref()
+    }
+
+    /// What stands on the button of `act`.
+    pub(crate) fn act_text<'a>(&self, act: &StartAct, labels: &'a StartLabels) -> &'a str {
+        match act {
+            StartAct::Switch(id) if self.asking() == Some(id) => &labels.mod_anyway,
+            StartAct::Parts(id) if self.open.contains(id) => &labels.hide_parts,
+            _ => self.model.act_text(act, labels),
+        }
     }
 
     /// The mod whose details are open.
@@ -365,7 +400,7 @@ impl StartPage {
     pub fn lines(&self) -> Vec<Vec<StartAct>> {
         let folders = self.folders().iter().map(|f| self.model.folder_acts(f));
         let rows: Vec<_> = if self.view == StartView::Details { self.parts().map(|p| self.model.part_acts(p)).collect() } else { Vec::new() };
-        let mods = self.mods().iter().map(StartMods::acts);
+        let mods = self.mods().map(|(m, _)| StartMods::acts(m));
         let menu = self.menu().into_iter().map(|act| vec![act]);
         [self.top()].into_iter().chain(folders).chain(rows).chain(mods).chain(menu).chain([self.foot()]).filter(|line| !line.is_empty()).collect()
     }
@@ -451,6 +486,14 @@ impl StartPage {
         if self.focus.as_ref() != Some(act) || self.model.off(act) {
             return None;
         }
+        let asked = self.asking.take();
+        if let StartAct::Switch(id) = act
+            && asked.as_ref() != Some(id)
+            && self.model.mods.get(id).is_some_and(|m| m.asks && !m.on)
+        {
+            self.asking = Some(id.clone());
+            return None;
+        }
         Some(match act.clone() {
             StartAct::Details => {
                 self.go(StartView::Details);
@@ -462,6 +505,12 @@ impl StartPage {
             }
             StartAct::About(id) => {
                 self.about = Some(id).filter(|id| self.about.as_ref() != Some(id));
+                return None;
+            }
+            StartAct::Parts(id) => {
+                if !self.open.remove(&id) {
+                    self.open.insert(id);
+                }
                 return None;
             }
             StartAct::Play => StartIntent::Play,

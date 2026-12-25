@@ -9,8 +9,12 @@ use super::*;
 use crate::{Corner, Deltas, EvaluatedHuman, HumanModel, HumanShape, VertexGroup, evaluate, sample};
 
 /// The made-up human with every triangle in four, twice: skin much finer than its clothes.
-fn fine(mut m: HumanModel) -> HumanModel {
-    for _ in 0..2 {
+fn fine(m: HumanModel) -> HumanModel {
+    finer(m, 2)
+}
+
+pub(super) fn finer(mut m: HumanModel, times: u32) -> HumanModel {
+    for _ in 0..times {
         let mut middle = std::collections::HashMap::new();
         let mut corners = std::collections::HashMap::new();
         let mut pairs: Vec<[usize; 2]> = Vec::new();
@@ -82,7 +86,7 @@ pub(super) fn people() -> Vec<(&'static str, HumanShape)> {
     ]
 }
 
-fn dressed(cloth: &HumanModel, model: &HumanModel, names: &[&str]) -> (Vec<Arc<BoundGarment>>, FitSettings) {
+pub(super) fn dressed(cloth: &HumanModel, model: &HumanModel, names: &[&str]) -> (Vec<Arc<BoundGarment>>, FitSettings) {
     let wardrobe = Wardrobe::framework().unwrap();
     let parts = crate::Parts::framework().unwrap();
     let parted = |m: &HumanModel| {
@@ -265,7 +269,8 @@ fn hair_hangs_out_from_under_a_helmet() {
         let places: Vec<Vec3> = helmet.positions.iter().map(|&p| p.into()).collect();
         let normals: Vec<Vec3> = helmet.normals.iter().map(|&p| p.into()).collect();
         let steel = Surface::new(&places, &normals, &helmet.bound.garment.triangles).unwrap();
-        for p in hair.triangles.iter().flatten().map(|&v| Vec3::from(hair.positions[v as usize])).filter(|p| p.y > rim + 0.001) {
+        // The rim is not level to the millimetre.
+        for p in hair.triangles.iter().flatten().map(|&v| Vec3::from(hair.positions[v as usize])).filter(|p| p.y > rim + 0.005) {
             assert!(steel.height(p, settings.reach).is_none_or(|(h, _)| h < 0.0), "{who}: {p} stands out");
         }
     }

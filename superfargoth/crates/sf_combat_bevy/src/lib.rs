@@ -50,6 +50,7 @@ pub mod bar_nodes;
 pub mod bars;
 pub mod feel;
 pub mod flinch;
+pub mod harm;
 pub mod lock;
 pub mod lodge;
 pub mod marker;
