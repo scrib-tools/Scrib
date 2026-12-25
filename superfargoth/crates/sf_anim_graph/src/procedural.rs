@@ -263,6 +263,8 @@ pub(crate) struct ProceduralCx<'a> {
     /// Per graph leg the effector in the state just switched to, before the
     /// blend (empty: no switch this update).
     pub landing: &'a [(Vec3, Quat)],
+    /// Per leg: how much more than the clip its foot is lifted in the first step of a gait (empty: none).
+    pub lifts: &'a [f32],
     /// An inertialization blend is still active (state/slot switch or physics
     /// hand-back): `FootPlacement` plants no new lock until the blend settles.
     pub inertializing: bool,
@@ -856,6 +858,9 @@ fn foot_placement(
             st.height = Spring { value: lift, velocity: 0.0 };
         }
         let mut target = if st.step.is_some() { f } else { f + Vec3::Y * st.height.update(lift, guards.foot_halflife, dt) };
+        if let Some(&more) = cx.lifts.get(usize::from(li)).filter(|_| st.step.is_none()) {
+            target.y += more;
+        }
         // Plant detection on the final pose (UE5 Foot Placement plant
         // settings, ALS foot locking; the cook's contact rule): a joint of
         // the blended, warped pose is still while its world speed (last

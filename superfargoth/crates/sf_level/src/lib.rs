@@ -24,6 +24,7 @@ use std::collections::HashSet;
 use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+mod body_part;
 mod cloth;
 mod cover;
 mod descent;
@@ -51,6 +52,7 @@ mod scatter_tests;
 #[cfg(test)]
 mod tests;
 
+pub use body_part::{BodyForm, BodyPartPlace};
 pub use cloth::{LevelCloth, LevelShelter, LevelWind};
 pub use cover::LevelCover;
 pub use descent::{Descent, Stones};
@@ -146,6 +148,9 @@ pub struct Level {
     /// Adjustable people (see [`HumanPlace`]). Empty: none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub humans: Vec<HumanPlace>,
+    /// Made-up pieces of a body with a look of the host's (see [`BodyPartPlace`]). Empty: none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub body_parts: Vec<BodyPartPlace>,
     /// Enclosed: no sky, this ambient (see [`Interior`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interior: Option<Interior>,
@@ -851,6 +856,7 @@ impl Level {
         out.extend(self.effects.as_ref().and_then(EffectStands::problem).into_iter().chain(self.standing.iter().filter_map(StandingEffect::problem)));
         out.extend(self.heat.iter().filter_map(HeatPlace::problem));
         out.extend(self.humans.iter().filter_map(HumanPlace::problem));
+        out.extend(self.body_parts.iter().filter_map(BodyPartPlace::problem));
         self.volume_problems(out);
         self.cloth_problems(out);
         self.cover_problems(out);
