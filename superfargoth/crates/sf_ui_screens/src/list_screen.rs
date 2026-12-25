@@ -399,7 +399,7 @@ pub(crate) fn write_detail(
     }
     if !detail.aside.is_empty() {
         let node = Node { flex_shrink: 0.0, margin: UiRect::top(gap(2)), ..kit::reading_width() };
-        c.spawn((kit::small_text("sf-list-aside", detail.aside.clone(), colors), breaks_words(), ChildOf(parent))).insert(node);
+        c.spawn((kit::small_text("sf-list-aside", detail.aside.clone(), colors), ChildOf(parent))).insert(node);
     }
 }
 

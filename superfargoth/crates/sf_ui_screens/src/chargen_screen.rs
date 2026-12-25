@@ -6,8 +6,10 @@
 //! - **Steps**: previous and next tab (`UiAction::TabPrev`, `TabNext`), left and right, or a click on one.
 //! - **Options**: up and down move over the options, then "go on" and Confirm (clamped). Coming onto an option picks it. Confirm on
 //!   it, or a second click, goes on to the next step ([`ChargenScreen::activate`]).
-//! - **Ways**: a step may offer other ways to its pick ([`ChargenTab::ways`]), a button each under its list. What one leads to is
-//!   the app's: it takes this screen away, shows its own, and puts it back as it was ([`ChargenScreen::come_back`]).
+//! - **Ways**: a step may offer other ways to its pick ([`ChargenTab::ways`]), a button each under its list. Down through the
+//!   list leads to them; walking there is no choice, so the pick is again the one the walk set off from
+//!   ([`ChargenScreen::navigate`]). What one leads to is the app's: it takes this screen away, shows its own, and puts it back as
+//!   it was ([`ChargenScreen::come_back`]).
 //! - **Text**: Bevy's own `TextInput`, focused while its step shows; each change goes out. The framework's router leaves
 //!   the typing keys to it (`sf_ui_bevy` "Typing"). Activating it (Enter, pad confirm) goes on, on the last step to Confirm.
 //!   The app may offer a suggestion button, so a pad alone gets through.
@@ -18,6 +20,7 @@
 //!   ([`ChargenTab::must_see`]) was never open, it leads there first. Back closes the screen like any stack screen.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use bevy_asset::{AssetId, AssetServer, Assets, Handle, LoadState};
 use bevy_ecs::prelude::*;
@@ -26,9 +29,11 @@ use bevy_input_focus::{FocusCause, InputFocus, InputFocusVisible};
 use bevy_math::{CompassOctant, UVec2, Vec2};
 use bevy_picking::events::PointerPress;
 use bevy_text::{EditableText, Justify, TextColor, TextLayout};
+use bevy_time::{Real, Time};
 use bevy_ui::prelude::*;
 use bevy_ui::widget::NodeImageMode;
 use bevy_ui_widgets::{Activate, ScrollArea, TextInput};
+use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_ui::turn::LAST;
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiFocusable, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 use sf_ui_css::UiClass;
@@ -50,6 +55,29 @@ const FOOT_MOST: f32 = 50.0; // tunables: const (layout proportion)
 const PICTURE_MOST: f32 = 2.0; // tunables: const (layout proportion)
 /// The longest text a step takes (characters).
 const TEXT_MAX: usize = 32; // tunables: const (field capacity)
+
+/// `ui.chargen.stay_s`: how long the focus stands on an option until that is what the player chose, not one passed on the way.
+pub const STAY_S: Def<f32> = def!(float "ui.chargen.stay_s" = 1.0)
+    .range(0.2, 10.0)
+    .unit(Unit::Seconds)
+    .help("Walking through a list to another way to choose keeps the option one stood on for this long, not the last one passed")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// Every tunable of this screen.
+pub const CHARGEN_TUNABLES: &[&dyn AnyDef] = &[&STAY_S];
+
+/// The live [`STAY_S`]. Without the resource its default.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct ChargenStay(pub f32);
+
+impl Default for ChargenStay {
+    fn default() -> Self {
+        Self(STAY_S.default_value())
+    }
+}
 
 /// Short lines under a small heading.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -165,6 +193,10 @@ pub struct ChargenScreen {
     focus: Option<ChargenPart>,
     /// What the last click was on, while nothing else moved: a second one goes on.
     clicked: Option<ChargenPart>,
+    /// The walk through the list that goes on: its direction, and the pick it set off from.
+    walk: Option<(CompassOctant, Option<usize>)>,
+    /// When the last direction came (real time).
+    moved_at: Option<Duration>,
     /// The tabs that were open.
     opened: BTreeSet<usize>,
     /// How far the figure is turned (`sf_ui::turn`).
@@ -174,7 +206,7 @@ pub struct ChargenScreen {
 impl Default for ChargenScreen {
     fn default() -> Self {
         // The middle of the places is the front.
-        Self { model: ChargenScreenModel::default(), tab: 0, focus: None, clicked: None, opened: BTreeSet::new(), turned: LAST / 2.0 }
+        Self { model: ChargenScreenModel::default(), tab: 0, focus: None, clicked: None, walk: None, moved_at: None, opened: BTreeSet::new(), turned: LAST / 2.0 }
     }
 }
 
@@ -192,6 +224,7 @@ impl ChargenScreen {
     pub fn come_back(&mut self, model: ChargenScreenModel, taken: bool) {
         self.model = model;
         self.clicked = None;
+        self.walk = None;
         let order = self.order();
         if taken && let Some(on) = order.iter().find(|p| matches!(p, ChargenPart::Next | ChargenPart::Confirm)) {
             self.focus = Some(*on);
@@ -237,7 +270,7 @@ impl ChargenScreen {
         }
     }
 
-    /// The open step's entries, "go on" while a step follows, then Confirm.
+    /// The open step's entries, its other ways, "go on" while a step follows, then Confirm.
     fn order(&self) -> Vec<ChargenPart> {
         let mut order = match self.body() {
             Some(ChargenBody::Text { suggest, .. }) => {
@@ -255,19 +288,26 @@ impl ChargenScreen {
         order
     }
 
-    /// Opens step `tab` (clamped), focus on its pick or its first entry; in a review on what leads on.
+    /// Opens step `tab` (clamped), focus on its pick or its first entry, never on another way; in a review on what leads on.
     pub fn open_tab(&mut self, tab: usize) {
         self.tab = tab.min(self.model.tabs.len().saturating_sub(1));
         self.opened.insert(self.tab);
         self.clicked = None;
-        let order = self.order();
-        self.focus = match self.body() {
-            Some(ChargenBody::Review { rows, .. }) => order.get(rows.len()).copied(),
-            _ => self.picked().map(ChargenPart::Option).or(order.first().copied()),
-        };
+        self.walk = None;
+        let first = self.order().into_iter().find(|p| !matches!(p, ChargenPart::Way(_) | ChargenPart::Answer(_)));
+        self.focus = self.picked().map(ChargenPart::Option).or(first);
+    }
+
+    /// A direction comes at `now`: after `stay` without one the player had chosen what they stood on.
+    fn clock(&mut self, now: Duration, stay: f32) {
+        if self.moved_at.replace(now).is_some_and(|before| now.saturating_sub(before).as_secs_f32() >= stay) {
+            self.walk = None;
+        }
     }
 
     /// One navigation step: up and down over the entries, left and right over the steps (both clamped). Coming onto an option picks it.
+    /// From the list onto another way the pick is again the one this walk set off from: a walk begins on the pick the step opened with,
+    /// where the player turned round, came into the list, or had stood for [`STAY_S`].
     pub fn navigate(&mut self, direction: CompassOctant) -> Option<ChargenIntent> {
         let order = self.order();
         let at = self.focus.and_then(|c| order.iter().position(|o| *o == c));
@@ -283,6 +323,9 @@ impl ChargenScreen {
         };
         // Into the list from below: to the pick, or the way up would change it.
         let from_list = matches!(self.focus, Some(ChargenPart::Option(_)));
+        if !from_list || self.walk.is_none_or(|(way, _)| way != direction) {
+            self.walk = from_list.then(|| (direction, self.picked()));
+        }
         let to = match order[to] {
             ChargenPart::Option(_) if !from_list => self.picked().map_or(order[to], ChargenPart::Option),
             to => to,
@@ -291,6 +334,7 @@ impl ChargenScreen {
         self.focus = Some(to);
         match to {
             ChargenPart::Option(option) if moved => self.pick(option),
+            ChargenPart::Way(_) => self.walk.take().and_then(|(_, chosen)| self.pick(chosen?)),
             _ => None,
         }
     }
@@ -322,6 +366,7 @@ impl ChargenScreen {
     /// Activating an entry (module docs), by a key or a pad, or by a `click`.
     pub fn activate(&mut self, part: ChargenPart, click: bool) -> Option<ChargenIntent> {
         let tab = self.tab;
+        self.walk = None;
         let again = std::mem::replace(&mut self.clicked, click.then_some(part)) == Some(part);
         match part {
             ChargenPart::Tab(i) => {
@@ -805,8 +850,10 @@ pub(crate) fn chargen_screen_input(
     mut actions: MessageReader<UiActionEvent>,
     mut screens: Query<(Entity, &UiScreenRoot, &mut ChargenScreen, &ChargenScreenParts)>,
     fields: Query<&EditableText, Changed<EditableText>>,
+    (time, stay): (Res<Time<Real>>, Option<Res<ChargenStay>>),
     mut out: MessageWriter<ChargenScreenEvent>,
 ) {
+    let stay = stay.map(|s| *s).unwrap_or_default().0;
     let navs: Vec<UiNavEvent> = navs.read().cloned().collect();
     let actions: Vec<UiActionEvent> = actions.read().cloned().collect();
     for (entity, root, mut screen, parts) in &mut screens {
@@ -820,6 +867,7 @@ pub(crate) fn chargen_screen_input(
             }
         }
         for nav in navs.iter().filter(|n| n.screen == root.0) {
+            screen.clock(time.elapsed(), stay);
             if let Some(intent) = screen.navigate(nav.direction) {
                 out.write(ChargenScreenEvent { screen: entity, intent });
             }
@@ -937,16 +985,53 @@ mod tests {
         let mut s = screen(true);
         s.model.tabs[1].ways = vec!["ask".into(), "make".into()];
         s.open_tab(1);
+        assert_eq!(s.focus(), Some(ChargenPart::Option(1)), "the step opens on its pick");
         assert_eq!(s.order()[3..], [ChargenPart::Way(0), ChargenPart::Way(1), ChargenPart::Next, ChargenPart::Confirm]);
         assert_eq!(s.activate(ChargenPart::Way(1), false), Some(ChargenIntent::Way { tab: 1, way: 1 }));
         s.turn(7.0);
         let model = s.model.clone();
         s.come_back(model.clone(), false);
         assert_eq!((at(&s), s.turned), ((1, Some(ChargenPart::Way(1))), 7.0), "left without one: where the player was");
+        assert_eq!((s.navigate(CompassOctant::North), s.focus()), (None, Some(ChargenPart::Way(0))), "over the other");
+        s.navigate(CompassOctant::North);
+        assert_eq!(s.focus(), Some(ChargenPart::Option(1)), "into the list: to the pick");
         s.come_back(model, true);
         assert_eq!(at(&s), (1, Some(ChargenPart::Next)));
+        s.model.tabs[2].ways = vec!["ask".into()];
         s.open_tab(2);
+        assert_eq!(s.focus(), Some(ChargenPart::Option(0)), "no pick yet: still the list");
+        s.open_tab(0);
         assert!(!s.order().iter().any(|p| matches!(p, ChargenPart::Way(_))), "only that step");
+    }
+
+    /// Ten options, the first picked, and one other way under them; `steps` of the focus, `true` up, and the seconds before each.
+    fn walked(steps: &[(bool, f32)]) -> (Option<usize>, Option<ChargenPart>) {
+        let mut s = screen(true);
+        s.model.tabs[1].body = options(10, Some(0));
+        s.model.tabs[1].ways = vec!["ask".into()];
+        s.open_tab(1);
+        let mut now = Duration::from_secs(100);
+        for (up, wait) in steps {
+            now += Duration::from_secs_f32(*wait);
+            s.clock(now, 1.0);
+            s.navigate(if *up { CompassOctant::North } else { CompassOctant::South });
+        }
+        (s.picked(), s.focus())
+    }
+
+    #[test]
+    fn a_walk_to_another_way_keeps_what_was_chosen_before_it() {
+        let way = Some(ChargenPart::Way(0));
+        let (down, up) = ((false, 0.1), (true, 0.1));
+        assert_eq!(walked(&[down; 10]), (Some(0), way), "the pick the step opened with");
+        assert_eq!(walked(&[down; 9]), (Some(9), Some(ChargenPart::Option(9))), "in the list moving picks");
+        let turned = [down, down, down, down, down, down, up];
+        assert_eq!(walked(&[&turned[..], &[down; 5]].concat()), (Some(5), way), "where they turned round");
+        let stood = [&[down; 4][..], &[(false, 1.5)], &[down; 5]].concat();
+        assert_eq!(walked(&stood), (Some(4), way), "where they stood");
+        let slow = [&[down; 4][..], &[(false, 1.5)], &[(false, 0.9); 5]].concat();
+        assert_eq!(walked(&slow), (Some(4), way), "one press after another is a walk, too");
+        assert_eq!(walked(&[&[down; 10][..], &[up]].concat()), (Some(0), Some(ChargenPart::Option(0))), "and back to it");
     }
 
     #[test]

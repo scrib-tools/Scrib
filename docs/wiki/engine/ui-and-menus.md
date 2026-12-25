@@ -217,7 +217,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Line of keys (mouse, keys, pad)**: `sf_ui_screens/src/legend.rs`: one bar of its own at the bottom (`sf-legend`), over the input target (a message box too),
   never for the HUD layer; a click on a hint is its key (`UiActionPress`, `sf_ui_bevy/src/router.rs`), "Select" only on a pad; the buttons come from `UiKeymap`. `ui.legend.enabled`,
   on by default. Every stock screen, books and message boxes give a list from their live state: in `legend_of`, or `legend()` beside the screen's
-  input function (change both together). A button that does nothing now is left out. Carry and Wear name theirs in their own footer.
+  input function (change both together). A button that does nothing now is left out. The worn view's line begins beside the body (`LineStart`).
   A new screen: `legend()`, an arm in `legend_of`, a line in the table `STOCK` (`tests_legend.rs`), which
   `tests_pad.rs` also opens, moves in, confirms and closes with a pad alone.
 - **Right stick in menus**: `UiAction::ScrollStick` → `UiScrollEvent { screen, pages }` each frame, real time, `ui.scroll.stick_speed`
@@ -264,9 +264,9 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   the focused item's panel, your grid. Text sizes: `themes/quiet/loot.css`.
   Both panes use the bag's quiet cells (`GridPane::spawn_quiet`, size `ui.inventory.cell_px`), each scrolls alone. The panel is the
   bag's (`carry.rs` `Detail::sync` over a borrowed `Shown`); the comparison is asked with `ContainerIntent::Focused` and answered by
-  `mw_rpg_bevy/src/inventory_ui.rs` `compare_loot` (`InventoryView::compare_with`: a stack id belongs to one holder). The footer's
-  hints keep fixed places, hidden by `Visibility`; the legend only speaks for the amount box. `ContainerScreen::owned` puts "(owned)" in the heading, "Steal all" on the button and
-  the class `owned` on both (`mw_crime_bevy` `say_owned` sets it); its pane shows contents / limit. A move in is asked of
+  `mw_rpg_bevy/src/inventory_ui.rs` `compare_loot` (`InventoryView::compare_with`: a stack id belongs to one holder). The keys stand in
+  the line of keys. `ContainerScreen::owned` puts "(owned)" in the heading, "Steal all" in the line of keys and
+  the class `owned` on the heading (`mw_crime_bevy` `say_owned` sets it); its pane shows contents / limit. A move in is asked of
   `mw_rpg_bevy/src/inventory.rs` `can_store`; a refusal is a toast with the game's message.
 - **Item size** is a player option: `bevyrrowind/base/ui/options.ron`, rows whose id is a tunable's name
   (`mw_rpg_bevy/src/player_options.rs`); one more such option is one more row and its words. Benchmark and screenshot runs insert `IgnoreKeptOptions`

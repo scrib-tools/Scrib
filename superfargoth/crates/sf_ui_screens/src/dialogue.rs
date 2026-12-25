@@ -309,10 +309,13 @@ pub(crate) fn spawn_dialogue(
         // All but Goodbye scrolls together, so large words leave the topics their room.
         let list = Node { row_gap: text_px(GAP[2]), ..scrolled() };
         let said = commands.spawn((part("sf-dialogue-list"), list, ScrollArea, ScrollPosition::default(), ChildOf(side))).id();
-        crate::scroll_mark::spawn(&mut commands, said, &colors);
         // The buttons: a line of words over what one can say, as the pages of a screen.
         let actions = tabs(&mut commands, said, "sf-dialogue-actions");
-        commands.entity(actions).entry::<Node>().and_modify(|mut node| node.flex_shrink = 0.0);
+        commands.entity(actions).entry::<Node>().and_modify(|mut node| {
+            node.flex_shrink = 0.0;
+            // Its words begin where the rows' do: a tab has one gap before them, a row two.
+            node.margin = UiRect::left(text_px(GAP[1]));
+        });
         let group = |commands: &mut Commands, name: &'static str| {
             commands.spawn((part(name), Node { flex_shrink: 0.0, ..stacked(0.0) }, ChildOf(said))).id()
         };
