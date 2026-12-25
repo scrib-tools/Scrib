@@ -82,6 +82,8 @@ mod upscale_lab_tests;
 #[cfg(test)]
 mod impact_sounds_tests;
 #[cfg(test)]
+mod break_in_tests;
+#[cfg(test)]
 mod sneak_eye_tests;
 #[cfg(test)]
 mod aim_tests;
@@ -125,6 +127,7 @@ pub mod water_lab;
 pub mod weather_pick;
 pub mod wind;
 pub mod known;
+mod law;
 pub mod land;
 pub mod scatter;
 #[cfg(test)]
@@ -386,6 +389,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     sf_level_bevy::view::add(app, &setup.level);
     link_names::add(app, &setup.level);
     known::add(app, &setup.level);
+    law::add(app, &setup.level, &setup.actors, &setup.worldspace);
     sparring_drinks::add(app, &setup.level);
     effects::add(app, &setup.level, &setup.worldspace);
     heat::add(app, &setup.level, &setup.worldspace);
