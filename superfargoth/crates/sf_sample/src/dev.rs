@@ -52,9 +52,11 @@ const TUNABLES: &[TunableList] = &[
     ("sf_devpanel_bevy::perf_panel", sf_devpanel_bevy::perf_panel::TUNABLES),
     ("sf_devpanel_bevy::switch_probe", sf_devpanel_bevy::switch_probe::TUNABLES),
     ("sf_interaction_bevy", sf_interaction_bevy::TUNABLES),
+    #[cfg(feature = "net")]
+    ("sf_net", sf_net::TUNABLES),
     ("sf_physics_bevy::body_block", sf_physics_bevy::body_block::TUNABLES),
+    ("sf_physics_bevy::knockdown", sf_physics_bevy::KNOCKDOWN_TUNABLES),
     ("sf_physics_bevy::stream", sf_physics_bevy::stream::TUNABLES),
-    ("sf_physics_bevy::knockdown", sf_physics_bevy::knockdown::TUNABLES),
     ("sf_rpg", sf_rpg::TUNABLES),
     ("sf_rpg_ui", sf_rpg_ui::TUNABLES),
     ("sf_save_bevy", sf_save_bevy::TUNABLES),

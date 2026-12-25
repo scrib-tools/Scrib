@@ -1177,6 +1177,16 @@
             checks: ["CB-WORDS"],
         ),
         (
+            name: "level-spell-shapes",
+            level: "spell-shapes",
+            spec: "superfargoth/docs/specs/magic.md",
+            hour: 14.0,
+            description: "Greybox for spells that strike a whole shape at once: the player in the middle knows four of them, three people ahead, one to the right, one behind, one behind a wall on the left (cameras: middle, side; X cast, hold it for Ember Breath, Tab view, Insert kit panel)",
+            look_for: "Ember Ring burns everybody near but the one behind the wall; Ember Breath the two in front while X is held; Ember Ray both in line; Ember Fall whoever stands where it is aimed",
+            flags: ["--weather", "clear", "--set", "magic.bolt.enabled=true", "--set", "magic.words.enabled=true", "--set", "fx.enabled=true", "--set", "fx.spells.enabled=true"],
+            checks: ["CB-SHAPES"],
+        ),
+        (
             name: "level-world-reacts",
             level: "world-reacts",
             spec: "superfargoth/docs/specs/reacting-world.md",
@@ -2006,8 +2016,8 @@
             hour: 22.0,
             description: "Break-in: a trader's house at night, his locked chest in a back room with a way in from behind, a guard under a street lamp, a passer-by, and a blue pen that is the jail. The scene opens on the free camera at the start: press F11 to drop the player under it. Insert opens the panel: the eye, whether witnesses report and walk, picking by hand, the bounty a guard warns and arrests at",
             look_for: "sneaking round behind the house nobody sees the lock picked or the cuirass taken; the sword taken from the counter under the trader's eyes is reported: a witness walks to the guard, the guard comes and opens the talk; paying takes gold and the stolen things, jail moves you to the pen and a day passes, resisting makes him fight",
-            flags: ["--weather", "clear", "--set", "ui.stealth.enabled=true", "--set", "crime.report.walk=true", "--set", "ai.flight.enabled=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5"],
-            checks: ["LW-10"],
+            flags: ["--weather", "clear", "--set", "audio.event.enabled=true", "--set", "ui.stealth.enabled=true", "--set", "crime.report.walk=true", "--set", "ai.flight.enabled=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5"],
+            checks: ["LW-10", "AU-11"],
         ),
         (
             name: "level-sneak-eye",

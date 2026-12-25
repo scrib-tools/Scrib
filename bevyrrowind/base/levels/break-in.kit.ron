@@ -11,6 +11,7 @@ Kit(
     ]),
     ( name: "Locks", rows: [
       Toggle( id: "by-hand", label: "Pick locks by hand", tunable: "lock.by_hand" ),
+      Toggle( id: "sounds", label: "Locks and chests are heard", tunable: "audio.event.enabled" ),
     ]),
     ( name: "Law", rows: [
       Slider( id: "warn", label: "A guard warns from a bounty of", tunable: "crime.law.warn_from", min: 1, max: 500, step: 1, unit: "" ),
