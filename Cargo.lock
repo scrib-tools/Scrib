@@ -10640,6 +10640,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "bevy_enhanced_input",
+ "blake3",
  "ron",
  "semver",
  "serde",
@@ -10677,6 +10678,8 @@ dependencies = [
  "sf_model",
  "sf_model_bevy",
  "sf_mods",
+ "sf_net",
+ "sf_net_bevy",
  "sf_physics",
  "sf_physics_bevy",
  "sf_player_bevy",

@@ -12,9 +12,15 @@ doctest = false
 name = "sf_sample"
 path = "src/main.rs"
 
+[features]
+# Playing together (`--host`, `--join`): `src/net.rs`.
+net = ["dep:blake3", "dep:sf_net", "dep:sf_net_bevy"]
+
 [dependencies]
 bevy = { workspace = true, features = ["3d", "ui"] }
 bevy_enhanced_input.workspace = true
+# Whether two have the same files (feature `net`).
+blake3 = { workspace = true, optional = true }
 ron.workspace = true
 semver.workspace = true
 serde.workspace = true
@@ -52,6 +58,8 @@ sf_level_bevy.workspace = true
 # The console's `level.` commands.
 sf_level_edit_bevy.workspace = true
 sf_mods.workspace = true
+sf_net = { workspace = true, optional = true }
+sf_net_bevy = { workspace = true, optional = true }
 sf_physics.workspace = true
 # `CharacterCapsule`: doors stop for the character.
 sf_physics_bevy = { workspace = true, features = ["controller"] }

@@ -19,6 +19,8 @@ mod loading;
 mod making;
 mod menu;
 mod meters;
+#[cfg(feature = "net")]
+mod net;
 mod options;
 mod pause;
 mod playtest;
