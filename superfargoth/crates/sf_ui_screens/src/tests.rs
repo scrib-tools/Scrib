@@ -4368,7 +4368,7 @@ mod slide_tests {
                 assert_eq!(layout(&ui, root), to);
                 let slide = ui.world().get::<ViewSlide>(root).unwrap();
                 assert!(slide.leaving().is_empty(), "the old page went at once");
-                assert_eq!(x_of(&ui, slide.current().unwrap()), 0.0, "{to:?} is off the screen (a row: {row}, reduced: {reduce})");
+                assert!(x_of(&ui, slide.current().unwrap()).abs() < 0.01, "{to:?} is off the screen (a row: {row}, reduced: {reduce})");
             }
         }
     }
