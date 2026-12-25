@@ -168,7 +168,7 @@ fn a_picture_goes_out_and_only_what_was_painted_comes_back() {
     assert_eq!(picture_in(&w.out(), &path).unwrap(), 1);
     let after = w.heights();
     assert!((after[5000] - r.high_m).abs() < 0.02);
-    assert!((0..before.len()).all(|i| i == 5000 || before[i] == after[i]));
+    assert!((0..before.len()).all(|i| i == 5000 || before[i].to_bits() == after[i].to_bits()));
     assert_eq!(w.bake(RECIPE).unwrap().stats.sculpt.unwrap().samples, 1);
     // Eight bits, or another size: refused.
     save(&path, png::ColorType::Grayscale, png::BitDepth::Eight, vec![0; 101 * 101], 101);

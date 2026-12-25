@@ -14,7 +14,7 @@
 //! scrib-worldgen reach --guide GUIDE --sites SITES.json --roads ROADS.json [--out FILE] [--set reach.NAME=V]...
 //! ```
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};

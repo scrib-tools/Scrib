@@ -17,3 +17,8 @@ then `bake-world.sh skerry_sound` again and `scene world-walk`. A world baked be
 **Next, if wanted:** a tile that sets a height instead of adding (a level yard stays level); shaping in the running game (`sf_level_edit_bevy` moves objects already).
 
 Lines to add. CHANGELOG: "A generated world keeps what was shaped by hand when it is baked again (`world-heights`, `sculpt/`)." Ledger worldgen: none measured.
+
+**Checked here:** the 23 tests of `world::` (6 new), clippy of `sf_worldgen` with all targets. The real command, on Skerry Sound at 32 m a sample and without plants: 144 painted samples, up to 33.5 m, were the same after
+two more bakes and stood on the new ground after `--set world.young=0.6`; the bake named the spot where that ground had moved by 38 m. The full 8 m world with water, places and plants was not baked. CI never ran.
+
+MERGED: `claude/after-keep-sculpting`. Next for lane climb: `human-faces.md` (waits for the converter, asked for in `human-core.md`), then `weather.md` "Next" 0 and 2.
