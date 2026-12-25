@@ -4,7 +4,8 @@
 
 **Researched (2026-12-25, after the building).** Page for the owner, waits: `docs/reviews/sheet-world-reacts-2026-12-25.html` (A as built, B wild, C spells only).
 What the comparison changed: every lake, river and sea puts out who burns (`place.water`, `Bathed`), before only a level's puddle did.
-Until the answer: nothing that only B or C needs. Zelda, Divinity, Baldur's Gate 3 and Far Cry 2 could not be opened from here.
+All tests of `mw_exterior_bevy`, `mw_environment_bevy`, `sf_reactions_bevy`, `sf_burning_things_bevy` and their clippy were green at 16:00.
+MERGED: `claude/after-world-reacts`. Until the answer: nothing that only B or C needs. Zelda, Divinity, Baldur's Gate 3 and Far Cry 2 could not be opened from here.
 
 **State (2026-12-25):** all steps done, awaiting the owner's look (check CB-REACTS, `bevyrrowind/docs/visual-checks/combat.md`).
 **Nobody has seen it:** no window was opened. How fire, steam, drips, ice and burnt crates look, and every number (times, reach, grip, damage), are guesses. **CI never ran.**
