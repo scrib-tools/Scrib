@@ -57,16 +57,7 @@ pub fn current_weather(
     now: f64,
 ) -> Option<WeatherType> {
     let climate = book.climate(&climate_id(region))?;
-    let preset = book.preset_id(state.current(book, climate, now)?);
-    WeatherType::ALL
-        .into_iter()
-        .find(|ty| ty.preset_id() == *preset)
-        .or_else(|| {
-            crate::EXTRA_PRESETS
-                .iter()
-                .find(|(name, _)| crate::preset_id_of(name) == *preset)
-                .map(|(_, base)| *base)
-        })
+    crate::type_of_preset(book.preset_id(state.current(book, climate, now)?))
 }
 
 /// `GetWindSpeed`: the ini's `Wind Speed` scale (0..1 for vanilla weathers)

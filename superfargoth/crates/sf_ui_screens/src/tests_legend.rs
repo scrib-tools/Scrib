@@ -364,6 +364,17 @@ fn the_start_page_names_back_on_the_pages_behind_the_first() {
     }
 }
 
+/// Of the rows of a creation step a slider has nothing to confirm.
+#[test]
+fn a_chargen_slider_row_has_no_select() {
+    let mut ui = legend_ui(Device::Gamepad);
+    tests_chargen::open_rows(&mut ui);
+    for select in [true, false, true] {
+        assert_eq!(says(&line(&mut ui), "Select"), select);
+        ui.tap(GamepadButton::DPadDown);
+    }
+}
+
 /// A stock screen: its name, whether its Back does something (else the app gives it), how to open it from a made-up model.
 pub(super) type Stock = (&'static str, bool, fn(&mut Ui));
 

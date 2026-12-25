@@ -1,7 +1,7 @@
 //! The files reach the library and the library the pool: no window, no renderer, no Morrowind install.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bevy_app::TaskPoolPlugin;
 use bevy_asset::{AssetApp, AssetPlugin};
@@ -25,11 +25,16 @@ use super::*;
 
 const EYE: WorldPos = WorldPos::ORIGIN;
 
-/// The game's plugin over `db`, with an eye in a world, and the framework's pictures: an effect whose picture can not be read does not play.
+/// The folder the pictures of effects are named in (`framework/fx/...`).
+fn pictures() -> PathBuf {
+    mw_base::GAME.dir().unwrap().join("../../superfargoth/base")
+}
+
+/// The game's plugin over `db`, with an eye in a world. The pictures are read: an effect whose picture failed does not start again.
 fn game(db: Option<Arc<RecordDb>>) -> App {
     let mut app = App::new();
-    let pictures = mw_base::GAME.dir().unwrap().join("../../superfargoth/base").to_string_lossy().into_owned();
-    app.add_plugins((TaskPoolPlugin::default(), TimePlugin, AssetPlugin { file_path: pictures, ..Default::default() }, sf_world_bevy::big_space::plugin::BigSpaceMinimalPlugins, TunablesPlugin))
+    let files = AssetPlugin { file_path: pictures().to_string_lossy().into_owned(), ..Default::default() };
+    app.add_plugins((TaskPoolPlugin::default(), TimePlugin, files, sf_world_bevy::big_space::plugin::BigSpaceMinimalPlugins, TunablesPlugin))
         .init_asset::<Image>()
         .register_asset_loader(ImageLoader::new(CompressedImageFormats::NONE))
         .init_asset::<Mesh>()
@@ -91,6 +96,9 @@ fn every_shipped_file_is_a_playable_effect() {
         assert!(applied.errors.is_empty(), "{file}: {:?}", applied.errors);
         let effects: Vec<(RecordId, usize)> = db.iter::<EffectDef>().map(|(id, def)| {
             assert_eq!(def.check(), Ok(()), "{file}: {}", id.as_str());
+            for picture in def.emitters.iter().filter_map(|e| e.texture.as_ref()) {
+                assert!(pictures().join(picture).is_file(), "{file}: there is no picture {picture}");
+            }
             (id.clone(), def.emitters.len())
         }).collect();
         assert!(!effects.is_empty(), "{file} holds no effect");

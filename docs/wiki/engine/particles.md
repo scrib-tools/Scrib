@@ -35,7 +35,8 @@ used objects ask too, each **off** by a switch of its own.
   `cargo test -p mw_assets --test emitters_install every_emitter_of_the_models -- --ignored --nocapture` with an install.
 - **A sheet of frames** (`flipbook`; `Flipbook` in `superfargoth/crates/sf_fx/src/def.rs`, `superfargoth/crates/sf_fx_bevy/src/shaders/fragment_book.wgsl`): light, cover and the way to the next frame as
   numbers, so 30 frames a second look like more; with `lit` a second page says how much light gets through from each side, and `Lights::key` (`pool.rs`) from where it comes.
-  Torch, campfire and smoke have one, made by `superfargoth/tools/fluid_sheet/fluid_sheet.py`. One more needs: a JSON file there, its picture, a line in an effect file.
+  Its smaller copies for far flames are made as it arrives (`superfargoth/crates/sf_fx_bevy/src/levels.rs`).
+  Torch, campfire, candle and smoke have one, made by `superfargoth/tools/fluid_sheet/fluid_sheet.py`. One more needs: a JSON file there, its picture, a line in an effect file.
 - **Where rain lands** (`shape: Landing(..)`): births read the rain's shelter map, its picture and matrix in `Landing`
   (`superfargoth/crates/sf_render_order_bevy/src/landing.rs`, written by `superfargoth/crates/sf_precip_bevy/src/occlusion.rs`): the ground, water, edges, below edges
   (`superfargoth/crates/sf_fx_bevy/src/shaders/landing_init.wgsl`). None until the map held still for two frames. What moves is not in the map: skinned meshes, a

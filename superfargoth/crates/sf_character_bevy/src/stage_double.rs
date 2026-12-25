@@ -38,7 +38,7 @@ impl StageDouble {
 
 /// A twin that repeats the place of an entity on the world's body.
 #[derive(Component, Clone, Copy, Debug, Default)]
-pub(crate) struct Twin;
+pub struct Twin;
 
 pub(crate) struct Double {
     body: Entity,
