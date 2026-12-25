@@ -15,3 +15,5 @@ You build made-up worlds that the engine can walk in, from text files. You have 
 5. A third world from new files only (a volcano island or a delta): what a recipe cannot say yet goes into the spec.
 
 Handoff `docs/briefs/after/world.md` on the Scrib branch, under 4 KB, first line in plain words for the owner: which command opens which world, what to look for. The laptop bakes and opens it this afternoon: the command must be complete, with the time the bake took. When 1 is done, merge your branch into `claude/after` (`AFTER-V1.md`, top). New slices until 19:00, everything pushed by 21:30, end at 22:00.
+
+**Found on the laptop in Morrowind's real data, 25th 14:20** (read at 13f285ca2, nothing run; check the code before you build). For `human-races`: `docs/research/realdata/1-bodies.md`. Women of all eight human, elf and orc races share one trunk and arm; a race shows in height, weight, head and skin. A woman's waist is 55 cm at 1.88 m height, which the solver will probably not reach: it prints the error, it does not fail. The loincloth is part of the shared body picture, not skin.
