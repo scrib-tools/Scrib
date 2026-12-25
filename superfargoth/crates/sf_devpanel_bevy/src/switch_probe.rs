@@ -14,7 +14,7 @@
 //! window: its result has no delta and nothing waits. A frame without a feed sample (F3 warm-up, or
 //! the counters owned by a benchmark) is the bare `Time<Real>` frame time.
 //!
-//! The camera is the streaming camera's `GlobalTransform` ([`ExteriorCamera`]); none, no `moved`.
+//! The camera is the `GlobalTransform` of the [`MeasuredCamera`]; none, no `moved`.
 
 use std::collections::BTreeMap;
 
@@ -22,7 +22,6 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_time::{Real, Time};
 use bevy_transform::components::GlobalTransform;
-use mw_game_core::exterior::ExteriorCamera;
 use bevy_log::info;
 use sf_tunables_bevy::sf_tunables::{Availability, Def, Lifetime, Source, Unit, def};
 use sf_tunables_bevy::{
@@ -30,6 +29,7 @@ use sf_tunables_bevy::{
     TunablesAppExt,
 };
 
+use crate::MeasuredCamera;
 use crate::features_panel::FeaturesPanel;
 use crate::perf_panel::{PanelMode, PerfFrameFeed, PerfGaugeDemand, PerfPanel};
 pub use crate::switch_probe_model::{AbAbort, AbCost, AbOutcome, Counts, SwitchDelta};
@@ -146,7 +146,7 @@ pub(crate) struct ProbeState {
     recording: bool,
 }
 
-/// Adds the probe ([`SwitchProbe`]); next to the Features panel ([`crate::live_ab::add`]).
+/// Adds the probe ([`SwitchProbe`]); next to the Features panel.
 pub struct SwitchProbePlugin;
 
 impl Plugin for SwitchProbePlugin {
@@ -180,9 +180,9 @@ pub(crate) fn probe(
     perf: Option<Res<PerfPanel>>,
     feed: Option<ResMut<PerfFrameFeed>>,
     demand: Option<ResMut<PerfGaugeDemand>>,
-    console_ab: Option<Res<crate::perf::console_ab::ConsoleAb>>,
+    console_ab: Option<Res<crate::console_ab::ConsoleAb>>,
     real: Res<Time<Real>>,
-    camera: Query<&GlobalTransform, With<ExteriorCamera>>,
+    camera: Query<&GlobalTransform, With<MeasuredCamera>>,
     tunables: Res<Tunables>,
     mut state: ResMut<ProbeState>,
     mut results: ResMut<SwitchProbe>,
@@ -324,7 +324,7 @@ pub fn start_quick_ab(world: &mut World, name: &'static str) -> Result<String, S
     if let Some((busy, _)) = ab.running() {
         return Err(format!("{name}: the A/B of {busy} still runs"));
     }
-    if let Some((busy, _)) = world.get_resource::<crate::perf::console_ab::ConsoleAb>().and_then(|c| c.running()) {
+    if let Some((busy, _)) = world.get_resource::<crate::console_ab::ConsoleAb>().and_then(|c| c.running()) {
         return Err(format!("{name}: the console run of {busy} goes on (`ab stop` cancels it)"));
     }
     let (rounds, noise) = (ab.rounds, ab.noise);

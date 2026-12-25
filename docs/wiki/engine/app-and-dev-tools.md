@@ -37,7 +37,8 @@ a console and BRP for agents.
   from the repo root. A scenario's `budgets` name one gate file per graphics preset (`sf_diag` `Scenario::load`, `gates_at`;
   `benchmarks/budget.<level>.json`). Frame sections: see frame-and-views. Counters come from `sf_diag_bevy`.
 - **Sample benchmark** (no game data): `sf_sample --bench <name>` flies `benchmarks/<name>.ron`'s way through its level, writes `sf_diag`'s
-  report and exits (`superfargoth/crates/sf_sample/src/bench.rs`); `--mod <folder>` measures a mod's. Spec: sample.md "Benchmark".
+  report and exits (`superfargoth/crates/sf_sample/src/bench.rs`); `--mod <folder>` measures a mod's; `--ab <name>=<A>,<B>` compares two values in one run, not on a
+  benchmark with a way. Spec: sample.md "Benchmark".
 - **Nightly check:** `bevyrrowind/tools/nightly_bench.mjs` benches the built profiling exe against the last good night and logs a confirmed
   loss over 0.5 ms (`frame-budget.md` section 6). Nothing starts it by itself yet.
 - **Work without a cause:** `sf_diag_bevy::still::Still` watches the systems of the main and fixed schedules (not `RunFixedMainLoop`, state transitions or the render world) in a headless app and counts those
@@ -96,8 +97,9 @@ a console and BRP for agents.
   (bevy_dev_tools) only shows the camera's prepass buffers full-screen.
 
 ## Perf panel (F3, OpenMW's F3 / UE `stat unitgraph` + `stat unit`)
-`mw_devtools_bevy/src/perf_panel.rs` (pure halves `perf_panel_model.rs` numbers + text, `perf_panel_graph.rs` history,
-columns, pixels; `bevy_ui` tree `perf_panel_ui.rs`), in every interactive run incl. release (added by `live_ab::add`).
+`sf_devpanel_bevy/src/perf_panel.rs` (pure halves `perf_panel_model.rs` numbers + text, `perf_panel_graph.rs` history,
+columns, pixels; `bevy_ui` tree `perf_panel_ui.rs`), in every interactive run incl. release (the game adds it in `live_ab::add`;
+what it hands the engine's panels, camera, scene name, controls pause, is `live_ab::host_panels`).
 F3 cycles off / compact / full (top right); console/BRP `flip perfpanel`. Numbers are means over `diag.panel.window_s`
 (1 s), rewritten every `diag.panel.refresh_s` (0.25 s); the graph is per frame, redrawn every `diag.panel.graph_refresh_s`.
 - **Compact**: frame line (mean ms/fps, median, p99, max: `Time<Real>` delta), "bound by" in its colour, the frame-time
@@ -149,7 +151,7 @@ Live A/B and console variables as above.
 
 **Tunables** (spec `superfargoth/docs/specs/tunables.md`; index: not in git, `bevyrrowind tunables --md`
 writes a current one, `--json` for tools): `view`/`scene` (so benches) take `--set name=value` (repeatable) and
-`--tunables <file.toml>` at the command-line layer (`PerfFlags`, `mw_devtools_bevy/src/perf/tunables.rs`), applied in
+`--tunables <file.toml>` at the command-line layer (`PerfFlags`, `mw_devtools_bevy/src/perf/tunables.rs`; the engine's `sf_devpanel_bevy/src/run_tunables.rs` over a game's `sf_tunables_bevy/src/catalog.rs`), applied in
 `Plugin::finish` once every plugin registered; a refused name or value logs and exits 2 before the first frame.
 Interactive runs (no `--bench`/`--screenshot`, `main.rs` `is_interactive`) also read `<user data>/tunables.toml`
 (logged); benches only the files they are passed. To find and keep values, edit the generated folder

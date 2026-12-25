@@ -50,6 +50,7 @@ use sf_sky::local_shadows::{
     LocalShadows, FACES,
 };
 use sf_sky::shadow_atlas::{guard_band_fov_y, pick_tile_size, sphere_faces, AtlasRect};
+use sf_tunables::{Cost, Effect, FeatureSwitch};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world_bevy::big_space::prelude::Grid;
 use sf_world_bevy::{
@@ -64,6 +65,7 @@ use crate::lamp_cache::{
     cube_frusta_fov, shadowed_reach, tier_input, CarriedLight, LampCaptureWarmup, LampAdmission, LampFixture,
     LampShadowMobility, OriginShifts, Viewer,
 };
+use crate::lamp_shadow_switch::{LampShadowTurn, awake, fell_asleep};
 use crate::shadow_atlas::{LampShadowAtlas, LampShadowAtlasReports};
 use crate::shadow_budget::{budget_shadows, BudgetedShadow, ShadowMapCached, ShadowReach, ShadowSlot};
 
@@ -79,12 +81,21 @@ const MARK_DEPTH: usize = 16; // tunables: const (capacity: hierarchy depth sear
 /// Frames between `debug` lines of the frame's counters.
 pub const LOG_EVERY_FRAMES: u64 = 120; // tunables: const (fixture: diagnostic log rate)
 
+/// The feature switch on `shadow.lamp.mover_redraw.enabled` (feature-switches.md, FS-L4).
+pub const MOVER_REDRAW_SWITCH: FeatureSwitch = FeatureSwitch::new(&policy::MOVER_REDRAW)
+    .label("Lamp shadows redraw what moves")
+    .effect(Effect::Skips)
+    .cost(&[Cost::Gpu("point_shadow_atlas")])
+    .requires(&["shadow.lamp.enabled"])
+    .at(file!(), line!());
+
 /// `shadow.lamp.v2`, the two per-frame limits and the fit tunables, bound live.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct LocalShadowsSettings {
     pub v2: bool,
     pub draws_per_frame: u32,
     pub static_faces_per_frame: u32,
+    pub mover_redraw: bool,
     pub fit: Fit,
 }
 
@@ -112,6 +123,8 @@ pub(crate) fn add(app: &mut App) {
     let _faces = app
         .add_tunable(&policy::STATIC_FACES_PER_FRAME)
         .bind_resource(|s: &mut LocalShadowsSettings, v| s.static_faces_per_frame = v);
+    let _movers = app.add_tunable(&policy::MOVER_REDRAW).bind_resource(|s: &mut LocalShadowsSettings, v| s.mover_redraw = v);
+    app.add_feature_switch(&MOVER_REDRAW_SWITCH);
     let _fill = app.add_tunable(&policy::FIT_FILL).bind_resource(|s: &mut LocalShadowsSettings, v| s.fit.fill = v);
     let _hyst = app.add_tunable(&policy::FIT_HYSTERESIS).bind_resource(|s: &mut LocalShadowsSettings, v| s.fit.hysteresis = v);
     let _floor = app.add_tunable(&policy::QUEUE_FLOOR).bind_resource(|s: &mut LocalShadowsSettings, v| s.fit.queue_floor = v);
@@ -121,9 +134,10 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(
             PostUpdate,
             (
-                stand_down.before(LampAdmission).run_if(not(v2_active)),
+                stand_down.after(LampShadowTurn).before(LampAdmission).run_if(fell_asleep.or_else(awake.and_then(not(v2_active)))),
                 local_shadows
-                    .run_if(v2_active)
+                    .run_if(awake.and_then(v2_active))
+                    .after(LampShadowTurn)
                     .after(budget_shadows)
                     .after(LampAdmission)
                     .after(SimulationLightSystems::CheckLightVisibility)
@@ -450,6 +464,7 @@ fn local_shadows(
     });
     core.configure(sizes);
     core.set_fit(inputs.settings.fit);
+    core.set_hold_movers(!inputs.settings.mover_redraw);
     state.frames += 1;
     state.origin.update(inputs.grids.iter());
 
@@ -521,11 +536,8 @@ fn local_shadows(
             faces: h.casters.faces(frame, seen, &h.batch_gen),
         });
     }
-    let budget = if inputs.warmup.is_some_and(|w| w.0) {
-        None
-    } else {
-        Some(policy::DrawBudget { casters: inputs.settings.draws_per_frame, faces: inputs.settings.static_faces_per_frame })
-    };
+    let warmup = inputs.warmup.is_some_and(|w| w.0);
+    let budget = (!warmup).then(|| policy::DrawBudget { casters: inputs.settings.draws_per_frame, faces: inputs.settings.static_faces_per_frame });
     let core = state.core.as_mut().expect("created above");
     let plans = core.plan(&cfg_inputs, budget);
     log_ready(&mut state.lights, &plans, frame);
@@ -723,7 +735,7 @@ fn atlas_map(plan: &LightPlan, plan_no: u64) -> AtlasPointShadowMap {
     }
 }
 
-/// v2 went off (or the atlas did): every holder back to the v1 path, the gauges zeroed once.
+/// v2 went off (or the atlas did, or lamp shadows as a whole): every holder back to the v1 path, the gauges zeroed once.
 fn stand_down(
     mut commands: Commands,
     mut state: ResMut<HostState>,
