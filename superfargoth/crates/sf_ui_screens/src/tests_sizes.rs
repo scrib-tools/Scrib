@@ -142,6 +142,58 @@ fn the_small_windows_and_the_hud_show_their_words_whole_on_the_smallest_screen()
     check_on(SMALLEST, (KNOWN_SMALLEST, RESIZED_SMALLEST), SMALL);
 }
 
+/// Every list of the kit on every screen stands still at whole lines, wherever it was moved to, and stays there. A line of more than half the list may be cut.
+#[test]
+fn a_list_at_rest_shows_whole_lines_only() {
+    let mut moved = 0;
+    for (screen, percent) in [(SCREEN, 100), (SMALLEST, 100), (SMALLEST, 150)] {
+        for case in [WINDOWS, VIEWS, MENUS, SMALL, sizes::amounts::AMOUNTS].into_iter().flatten() {
+            let mut app = app(screen);
+            case.show(&mut app, false);
+            let size = sizes::SIZES.iter().find(|s| s.text == percent).unwrap();
+            size.choose(&mut app);
+            (0..8).for_each(|_| app.update());
+            let world = app.world_mut();
+            let lists: Vec<(Entity, &str)> = world.query_filtered::<(Entity, &UiPart), With<scroll_mark::WholeLines>>().iter(world).map(|(e, p)| (e, p.0)).collect();
+            for (list, name) in lists {
+                // A screen may make its lists anew when it is resized or scrolled.
+                if app.world().get_entity(list).is_err() {
+                    continue;
+                }
+                for to in [None, Some(130.0), Some(1.0e6), Some(90.0), Some(0.0)] {
+                    if let Some(to) = to {
+                        app.world_mut().get_mut::<ScrollPosition>(list).unwrap().y = to;
+                    }
+                    (0..6).for_each(|_| app.update());
+                    let edges = |app: &App, e: Entity| {
+                        let (at, size) = (app.world().get::<UiGlobalTransform>(e).unwrap().translation.y, app.world().get::<ComputedNode>(e).unwrap().size().y);
+                        [at - size / 2.0, at + size / 2.0]
+                    };
+                    let place = |app: &App| (edges(app, list), app.world().get::<ScrollPosition>(list).unwrap().y);
+                    let at = place(&app);
+                    let room = at.0[1] - at.0[0];
+                    // A section's rows are the lines, not the section.
+                    let mut open = vec![list];
+                    while let Some(e) = open.pop() {
+                        let node = app.world().get::<Node>(e).unwrap();
+                        let [top, bottom] = edges(&app, e);
+                        let tall = bottom - top > room / 2.0 - 1.0;
+                        if tall && node.flex_direction == FlexDirection::Column && (e == list || app.world().get::<bevy::ui_widgets::ScrollArea>(e).is_none()) {
+                            open.extend(app.world().get::<Children>(e).into_iter().flatten().filter(|e| app.world().get::<scroll_mark::ScrollMark>(**e).is_none()));
+                        }
+                        let cut = at.0.iter().any(|edge| top < edge - 1.5 && bottom > edge + 1.5);
+                        assert!(!cut || tall, "{} {name} on {screen} at {percent} %, moved to {to:?}: {top} to {bottom} in {:?}", case.name, at.0);
+                    }
+                    moved += usize::from(at.1 > 0.0);
+                    (0..3).for_each(|_| app.update());
+                    assert_eq!(place(&app), at, "{} {name} does not stand still", case.name);
+                }
+            }
+        }
+    }
+    assert!(moved > 20, "{moved} lists were moved");
+}
+
 /// The controls of a row go below its label before the label has no room left: no name of an option stands letter under letter.
 #[test]
 fn an_option_keeps_its_name_whole_on_the_smallest_screen() {
