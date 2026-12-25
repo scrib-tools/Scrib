@@ -1,6 +1,7 @@
 // How the build and skin of a people are read off a game's old bodies (`superfargoth/docs/specs/human-races.md`, code `sf_human::races`).
 //
 // A people itself is a `sf.human.race` in the game's own files, by `<people>.<build>`. What the names mean: `human.ron`.
+// Below it: features no human has (`human-peoples.md`), each a shape a people sets by its name in `shape`. One more needs a `define`.
 [
   define(kind: "sf.human.race_fit", id: "races", value: (
     // What is compared, and how many metres off is no matter. Guess: a centimetre where the eye sees it, more where an old body is coarse.
@@ -29,4 +30,13 @@
     // As the skin of a face (`human_faces.ron`): painted shade is at the dark end, painted shine at the light one. Guess.
     share: (0.4, 0.8),
   )),
+
+  // `within`: which groups may move, the first the model has. A handle takes the vertex farthest along `pick` (left, up, forward), of the groups `on` if the
+  // model has any, moves it by `by` metres at weight 1, and the skin around it less and less up to `reach` metres along the skin. Written for the left side. All lengths: Guess.
+  define(kind: "sf.human.pull", id: "ears_pointed", value: (within: ["ears", "head"], handles: [
+    (pick: (0.4, 1.0, -0.4), by: (0.012, 0.030, -0.015), reach: 0.035),
+  ])),
+  define(kind: "sf.human.pull", id: "brow_heavy", value: (within: ["skin_exterior", "head"], handles: [
+    (on: ["left_brow_region", "right_brow_region"], pick: (0.2, 0.55, 1.0), by: (0.0, -0.003, 0.012), reach: 0.045),
+  ])),
 ]

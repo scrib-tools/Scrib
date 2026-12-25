@@ -25,6 +25,9 @@ fn a_garment_comes_back_from_its_file_and_knows_its_body() {
     let back = GarmentFile::from_bytes(&bytes).unwrap();
     assert_eq!(back, file);
     assert!(back.fits(&model));
+    let mut fewer = model.clone();
+    fewer.shapes.pop();
+    assert!(back.fits(&fewer), "the same body with other shapes");
     let mut other = model.clone();
     other.positions[0][0] += 0.01;
     assert!(!back.fits(&other), "another body under the same name");

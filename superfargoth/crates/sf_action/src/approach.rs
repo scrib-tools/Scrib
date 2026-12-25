@@ -184,7 +184,7 @@ fn walk(p: &CharacterParams, mode: Mode, gait: Gait, t: RootPose, speed: f32, he
     let dir = to.normalize_or_zero();
     let v = planned.map_or(0.0, |v| v.min(dist * per_tick));
     let facing = if held.stopping { t.yaw } else { dir.x.atan2(dir.y) };
-    LocomotionIntent { desired_velocity: Vec3::new(dir.x, 0.0, dir.y) * v, desired_facing: Some(facing), gait }
+    LocomotionIntent { desired_velocity: Vec3::new(dir.x, 0.0, dir.y) * v, desired_facing: Some(facing), gait, stop: None }
 }
 
 /// After the chooser: an approach that was running and is over answers its offer once, unless it

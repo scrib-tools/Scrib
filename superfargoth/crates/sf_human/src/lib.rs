@@ -18,6 +18,7 @@ pub mod measures;
 mod model;
 mod numbers;
 mod parts;
+mod pulls;
 pub mod races;
 mod rig;
 pub mod sample;
@@ -25,6 +26,8 @@ mod settings;
 
 #[cfg(test)]
 mod figure_tests;
+#[cfg(test)]
+mod pulls_tests;
 #[cfg(test)]
 mod rig_tests;
 #[cfg(test)]
@@ -41,6 +44,7 @@ pub use file::{FileError, MAGIC, VERSION};
 pub use look::{HumanLook, LookError, SurfaceLook};
 pub use model::{Corner, HumanModel, Joint, Mix, ModelError, Shape, ShapeKind, Surface, Twist, TwistRig, VertexGroup};
 pub use parts::{Part, Parts, PartsError};
+pub use pulls::{Handle, Pull, PullError};
 pub use rig::{HumanRig, JointMap, RigError, TWIST_JOINT, TwistedRig, rig};
 pub use settings::*;
 

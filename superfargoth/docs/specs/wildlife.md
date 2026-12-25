@@ -6,7 +6,9 @@ Written after the first slice was built; "Compared with what is built" says what
 
 ## Owner
 
-Page: `docs/reviews/sheet-wild-animals-2026-12-25.html`, three questions, not answered yet. Recommended: B, each kind with its temper.
+Page: `docs/reviews/sheet-wild-animals-2026-12-25.html`. Answered 2026-12-25, after 18:00: "B; big animals warn: yes; herds grow back
+after three days: yes; a herd every few minutes: yes." B: every kind has its temper, hunters really kill, big animals warn before they
+attack, the player can hunt, a thinned herd stays small for some days. "Every few minutes" is `herds_per_km2` of a world's own file.
 The row itself (`NEXT.md`, `world-life`): kinds by climate, water and woods, in herds or alone, awake when, in a text file beside
 the world's species file; they wander, drink, flee or attack; the same each time from the seed; far ones cost nothing.
 
@@ -39,6 +41,15 @@ developer article and Guerrilla's talk on Horizon's herds first.
 - **Placing** (`place.rs`): herds of one 512 m square from the file, the seed and the ground alone. The same on return, nothing baked or saved. One more kind moves
   no other's herds.
 - **Living** (`herd.rs`): the herd decides, its members walk. Wandering, each member sets out in its own time; fleeing, hunting and drinking, all at once.
+- **Temper** (words of the kind): `fears` it runs from, `hunts` it kills, `guards` it stands up to. Whoever it guards against within `guard_m` is
+  warned: the herd stands, turns to them, rears. After `wildlife.warn_s` of it one member charges, strikes once, and the warning begins anew.
+  Going away runs the time down again. No charge without the whole warning, unless they struck first.
+- **Struck**, a kind with a `bite` fights back while more than `flees_below` of the struck one's health is left; below it, or without a bite, the herd runs. It forgets after `wildlife.grudge_s`.
+- **Blood** (`sf_wildlife_bevy::fight`): a bite takes health off an animal or a `Combatant` (`sf_combat_bevy::harm`; a dodge avoids it). Every `Blow`
+  (`sf_interaction_bevy`: swings and shots with their damage) strikes an animal once, a shot only the first on its way.
+- **A kill** lies for `wildlife.carcass_s`; its hunter eats for `wildlife.eat_s` and hunts again after `hunger_h`.
+- **Growing back** (`losses.rs`): each death is kept by world and herd number with its moment, and forgotten after `wildlife.regrow_days`; a herd
+  wakes that much smaller. The one thing saved (`sf/wildlife`).
 - **Near only** (`sf_wildlife_bevy`): awake within `wildlife.wake_m`, gone past `wildlife.sleep_m`, at most `wildlife.max_animals`.
 - **In a generated world:** `wildlife = "<file>"` in the world's recipe, beside `species`.
 
@@ -47,5 +58,5 @@ developer article and Guerrilla's talk on Horizon's herds first.
 - Corrected: a herd walked off as one block; each member now has its own delay (`wildlife.straggle_s`). The longest stand was 20 s; now 60 s, as in 0 A.D.
 - Holds: herds from the seed. Veloren draws anew at each load; ours are the same on return, which the row asks for.
 - Holds: the whole herd takes fright together. Cataclysm lets it pass from one to the next; to look at when they have voices.
-- Missing for B: temper, warning and charge, flight by lost health, a catch, a hunted herd that stays small (a saved count per herd number). None of it is built
-  before the page is answered.
+- Taken for B: 0 A.D.'s tempers and Cataclysm's causes as data, as lists of tags in the kind; Veloren's flight by lost health, per kind.
+- Missing: the player's armour is not asked by a bite; no sound with the warning; no body to bump into; no loot from a kill.

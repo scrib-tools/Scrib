@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 
 use super::{FitError, Garment, bind::check};
 use crate::HumanModel;
-use crate::measures::body;
 
 pub const GARMENT_MAGIC: [u8; 8] = *b"SFGARMT\0";
 /// One more on every change of [`GarmentFile`]'s layout; an older file is made again.
@@ -38,17 +37,24 @@ pub enum GarmentFileError {
     Number(&'static str),
 }
 
+/// Names what a garment sits on and hangs on: the body at rest. Shapes, sliders and groups may come and go.
+fn template(model: &HumanModel) -> String {
+    let joints: Vec<_> = model.joints.iter().map(|j| (&j.name, j.position)).collect();
+    let bytes = postcard::to_stdvec(&(&model.positions, joints)).unwrap_or_default();
+    blake3::hash(&bytes).to_hex().to_string()
+}
+
 impl GarmentFile {
     /// `garment` sits on `model`'s template.
     #[must_use]
     pub fn new(model: &HumanModel, garment: Garment) -> Self {
-        Self { model: model.name.clone(), body: body(model), garment }
+        Self { model: model.name.clone(), body: template(model), garment }
     }
 
     /// Whether it was made for this very body. On another it would sit beside the skin.
     #[must_use]
     pub fn fits(&self, model: &HumanModel) -> bool {
-        self.body == body(model)
+        self.body == template(model)
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>, GarmentFileError> {

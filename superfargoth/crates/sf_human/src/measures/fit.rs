@@ -388,7 +388,7 @@ fn source(model: &HumanModel, book: &Book) -> String {
 }
 
 /// Names what the weights of a slider's shapes act on: points, joints and shapes. Mixes and groups may be added to a model afterwards.
-pub(crate) fn body(model: &HumanModel) -> String {
+fn body(model: &HumanModel) -> String {
     let mut hasher = blake3::Hasher::new();
     let mut add = |bytes: Result<Vec<u8>, postcard::Error>| {
         hasher.update(&bytes.unwrap_or_default());

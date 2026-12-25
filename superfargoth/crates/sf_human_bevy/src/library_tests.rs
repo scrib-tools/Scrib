@@ -5,7 +5,7 @@ use std::path::Path;
 
 use sf_human::fit::{GarmentFile, Paint};
 use sf_human::measures::{Axis, Book, Measure, Population, Reading, Slider, Sliders, Unit, fit};
-use sf_human::{HumanModel, HumanShape, evaluate, sample};
+use sf_human::{Handle, HumanModel, HumanShape, Pull, evaluate, sample};
 
 use crate::library::ReadyModel;
 use crate::make::{Made, Wish, make};
@@ -98,6 +98,24 @@ fn a_model_without_the_file_is_whole_and_a_missing_one_is_the_made_up_one() {
     let missing = library.model("zorp");
     assert_eq!(missing.model.shapes, library.model(MADE_UP).model.shapes);
     assert!(missing.told.is_some_and(|t| t.contains("zorp")));
+}
+
+/// Models that were read before the game's records came get them too; one a model has no place for is told, and the model is whole.
+#[test]
+fn a_game_pulls_a_feature_out_of_every_model() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut library = folder(tmp.path(), &model(), None);
+    assert!(library.model("quux").model.shape("zz_horn").is_none());
+    let pull = |group: &str| Pull { within: vec![group.to_owned()], handles: vec![Handle { on: Vec::new(), pick: [0.0, 1.0, 0.0], by: [0.0, 0.1, 0.0], reach: 0.05 }], both_sides: true };
+    let mut races = sf_human::races::Races::clone(library.races());
+    races.pulls.insert("zz_horn".to_owned(), pull("head"));
+    races.pulls.insert("zz_fin".to_owned(), pull("back fin"));
+    library.set_races(races);
+    let ready = library.model("quux");
+    assert_eq!(ready.model.name, "quux");
+    assert!(ready.told.is_some_and(|t| t.contains("zz_fin") && !t.contains("zz_horn")));
+    let high = |n: f32| evaluate(&ready.model, &HumanShape(vec![("zz_horn".to_owned(), n)])).positions.iter().fold(0.0_f32, |h, p| h.max(p[1]));
+    assert!((high(1.0) - high(0.0) - 0.1).abs() < 1e-3);
 }
 
 /// A file from before it knew its body: taken, there is nothing to tell it by.

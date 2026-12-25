@@ -17,7 +17,6 @@ pub use book::{
     Axis, Book, HUMAN_RECORDS, Measure, Pick, Point, Population, Preset, Reading, Slider, Unit,
     apply_default_records, register_kinds,
 };
-pub(crate) use fit::body;
 pub use fit::{FittedMeasure, FittedSlider, Proof, Sliders, fit};
 pub use ruler::Ruler;
 pub use shaping::{Shaping, Start};

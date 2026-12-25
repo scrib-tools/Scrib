@@ -228,6 +228,8 @@ pub struct AnimDrive {
     pub release_feet: bool,
     /// [`UpdateInputs::settles`]: kept until the host changes it.
     pub settles: bool,
+    /// [`UpdateInputs::stop`]: kept until the host changes it.
+    pub stop: Option<(f32, f32)>,
     /// The hips' raise over the clip's, feet kept ([`UpdateInputs::body_lift`]).
     pub body_lift: f32,
     /// The trunk's bend ([`UpdateInputs::aim_pitch`]) and how far the hips sink into the knees with it, m.
@@ -254,6 +256,7 @@ impl Default for AnimDrive {
             hold_feet: false,
             release_feet: false,
             settles: false, // tunables: const (an input at rest, not a setting)
+            stop: None,
             body_lift: 0.0,
             aim_pitch: 0.0,
             aim_sink: 0.0,
@@ -389,6 +392,7 @@ impl Animator {
             look_target: drive.look_target,
             ik_targets: &drive.ik_targets,
             warp_targets: &drive.warp_targets,
+            stop: drive.stop,
             turn_rate: drive.turn_rate,
             acceleration: drive.acceleration,
             poses: &[],
