@@ -180,6 +180,8 @@ fn base_kinds() -> RecordDb {
     register_map_kinds(&mut db).expect("map kinds register once");
     sf_ui::records::register_option_page_kind(&mut db).expect("option page kind registers once");
     sf_rpg::chargen::register_kinds(&mut db).expect("chargen kind registers once");
+    sf_rpg::loot::register_kinds(&mut db).expect("loot list kind registers once");
+    sf_rpg::visitors::register_kinds(&mut db).expect("visitor kind registers once");
     sf_rpg::tracked::register_kinds(&mut db).expect("quest steps kind registers once");
     sf_stats::page::register_kinds(&mut db).expect("sheet section kind registers once");
     sf_effects::page::register_kinds(&mut db).expect("book section kind registers once");

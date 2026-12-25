@@ -1,0 +1,35 @@
+[package]
+name = "sf_world_host_bevy"
+description = "Bevy host of a generated world (worldgen-world.md): opens a folder `scrib-worldgen world` baked, streams bare ground over its extent, follows the floating origin with terrain, sky and temporal history, and keeps the erosion filter live"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_log.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+# `OriginRebase`: last frame's positions in this frame's render space.
+bevy_render.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+sf_coords.workspace = true
+sf_diag_bevy.workspace = true
+# The sky's sea level, and the temporal history a shift may drop.
+sf_sky_bevy.workspace = true
+sf_terrain_bevy.workspace = true
+sf_tunables_bevy.workspace = true
+sf_world.workspace = true
+sf_world_bevy.workspace = true
+sf_worldgen.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -22,7 +22,7 @@ use sf_ui_bevy::UiLocalizer;
 use sf_ui_screens::HudBar;
 use sf_water::{Cascades, DefaultWaterSource, SeaWind, SeaWindSettings, ShoreSettings, WaterBody, WaterKind, WaterShape, WaterWorld, WaveTerms, WorldspaceWater};
 use sf_water_host_bevy::level::sea_of;
-use sf_water_host_bevy::{Pool, Pools, Sea, Water, WaterHostSystems, WaterLook, sea_parts, standing, tunables};
+use sf_water_host_bevy::{Pool, Pools, Sea, Water, WaterHostSystems, WaterLook, sea_parts, standing, tunables, volumes};
 use sf_world::WorldspaceId;
 
 use crate::fight::{Creature, PLAYER, Placed};
@@ -113,7 +113,7 @@ pub(crate) fn add(app: &mut App, level: &Level, records: &RecordDb) {
         app.register_tunables(list);
     }
     app.register_tunables(sf_water::TUNABLES).register_tunables(sf_shore::TUNABLES);
-    if level.water.is_none() && level.sea.is_none() {
+    if level.water.is_none() && level.sea.is_none() && !volumes::any(level) {
         // Known all the same: a value in the records for one is no mistake.
         app.register_tunables(swim::TUNABLES).register_tunables(swim::SPEED_TUNABLES).register_tunables(swim::STROKE_TUNABLES);
         app.register_tunables(breath::TUNABLES);
@@ -122,9 +122,12 @@ pub(crate) fn add(app: &mut App, level: &Level, records: &RecordDb) {
     let id = WorldspaceId::new(&level.name);
     if let Some(water) = level.water {
         still(app, level, id, water.level);
-    } else {
+    } else if level.sea.is_some() {
         sea(app, level, &id);
+    } else {
+        sf_water_host_bevy::add(app, WaterWorld::new(), Pools::default());
     }
+    volumes::add(app, level, &WorldspaceId::new(&level.name), WaterLook::default());
     standing::add(app, &Arc::new(level.clone()), &WorldspaceId::new(&level.name));
     app.insert_resource(Swimmers(records.iter::<Swimmer>().map(|(id, s)| (id.clone(), *s)).collect()))
         .configure_sets(FixedUpdate, ControllerSystems::Drive.after(ActionSystems::Move))

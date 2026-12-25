@@ -32,6 +32,7 @@ mod lod_live;
 pub mod matclass;
 pub mod mesh_slabs;
 mod origin;
+pub mod origin_rebase;
 mod park;
 pub mod place;
 mod precache;

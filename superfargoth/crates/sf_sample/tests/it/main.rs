@@ -28,6 +28,7 @@ mod shots;
 mod start;
 mod talk;
 mod use_objects;
+mod world;
 
 use bevy::MinimalPlugins;
 use bevy::image::TextureAtlasPlugin;

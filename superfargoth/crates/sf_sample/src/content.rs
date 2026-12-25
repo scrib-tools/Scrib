@@ -18,6 +18,7 @@ use sf_tunables::presets::{Owner, TunableRecord};
 use sf_ui::{Localizer, UiRegistry};
 use sf_ui_css::{CONTENT_SOURCE, UiCssSourcePlugin};
 use sf_vfs::{Vfs, VfsPath};
+use sf_world_host_bevy::WorldFolder;
 
 use crate::bench::Benchmark;
 use crate::foreign::leave_out;
@@ -27,6 +28,7 @@ use crate::making::{TABLE_KIND, Table};
 use crate::people::{PERSON_KIND, Person};
 use crate::pool::{SWIMMER_KIND, Swimmer};
 use crate::search::{CONTAINER_KIND, Container};
+use crate::world;
 
 /// The sample's own folder: `base/sample` beside the exe, else this crate's `base/`.
 pub static BASE: BaseFolder = BaseFolder::new("sample", concat!(env!("CARGO_MANIFEST_DIR"), "/base"));
@@ -50,6 +52,8 @@ pub struct Content {
     /// What the level asks for and the sample does not have, a line each; the game says it in its log at the start.
     pub left_out: Vec<String>,
     pub level: Level,
+    /// The generated world that is played instead of a level of files; `level` then holds its start.
+    pub world: Option<WorldFolder>,
     /// The game measures itself in this level and ends ([`Self::load_benchmark`]).
     pub benchmark: Option<Benchmark>,
     /// `sf.tunable` records: name, record, the mod that wrote it.
@@ -125,6 +129,8 @@ impl Content {
     /// A `level` that ends in `.ron` is a file anywhere, such as another game's: absolute, or from the folder the program runs
     /// in. What it asks for and the sample lacks is left out ([`Self::left_out`]).
     ///
+    /// A `level` that is the folder of a generated world (`scrib-worldgen world`), found the same way, opens that ([`Self::world`]).
+    ///
     /// # Errors
     /// A file is missing or wrong; the message names it.
     pub fn load(level: &str) -> Result<Self, Box<dyn Error>> {
@@ -176,22 +182,27 @@ impl Content {
             (_, Some(benchmark)) => &benchmark.level,
             (Asked::Level(name) | Asked::Benchmark(name), None) => name,
         };
-        let named = !level.ends_with(FILE);
-        let (path, words) = if named {
-            let path = format!("levels/{level}.ron");
-            let words = text(&loaded.vfs, &path)?;
-            (path, words)
-        } else {
-            let from = match (folder, asked) {
-                (Some(folder), _) => folder,
-                (None, Asked::Benchmark(_)) => BASE.dir()?,
-                (None, Asked::Level(_)) => Path::new(""),
-            };
-            let path = from.join(level);
-            let words = std::fs::read_to_string(&path).map_err(|e| if e.kind() == ErrorKind::NotFound { format!("{}: no such file", path.display()) } else { format!("{}: {e}", path.display()) })?;
-            (path.display().to_string(), words)
+        let from = match (folder, asked) {
+            (Some(folder), _) => folder,
+            (None, Asked::Benchmark(_)) => BASE.dir()?,
+            (None, Asked::Level(_)) => Path::new(""),
         };
-        let mut level = Level::parse(&words).map_err(|e| format!("{path}: {e}"))?;
+        let place = from.join(level);
+        let named = !level.ends_with(FILE);
+        let (mut level, world) = if named && world::is(&place) {
+            let (level, world) = world::open(&place)?;
+            (level, Some(world))
+        } else {
+            let (path, words) = if named {
+                let path = format!("levels/{level}.ron");
+                let words = text(&loaded.vfs, &path)?;
+                (path, words)
+            } else {
+                let words = std::fs::read_to_string(&place).map_err(|e| if e.kind() == ErrorKind::NotFound { format!("{}: no such file", place.display()) } else { format!("{}: {e}", place.display()) })?;
+                (place.display().to_string(), words)
+            };
+            (Level::parse(&words).map_err(|e| format!("{path}: {e}"))?, None)
+        };
         let left_out = leave_out(&mut level, &loaded.records, named);
         let folder = |folder: &str| -> Result<BTreeMap<String, String>, Box<dyn Error>> {
             loaded.vfs.paths().map(VfsPath::as_str).filter(|p| p.starts_with(folder)).map(|p| Ok((p.to_owned(), text(&loaded.vfs, p)?))).collect()
@@ -218,6 +229,7 @@ impl Content {
             warnings: issues(&loaded, Severity::Warning),
             left_out,
             level,
+            world,
             benchmark,
             strings,
             screens,
