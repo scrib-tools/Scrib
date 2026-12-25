@@ -37,3 +37,7 @@ cloth tests of `sf_cloth_world_bevy` and `sf_cloth_push_bevy` (3): green. `all_w
 
 Looked again at 18:55 (25 December), no code changed: nothing of this lane is outside `claude/after`. The red tests of `ci/after15` and `ci/b20c` and the clippy error of `ci/after17` (`first_start_tests.rs`:290) have their
 repairs in `claude/after`; `ci/after19` holds them and was still running. At dbd74e72a the design, tunables, content and wiki checks are green; nothing was compiled in this run. `change_look` is not begun: no new slice tonight (`direction.md` 17:50).
+
+**Repaired at 20:05 (25 December): the names in "Whose build is yours?" on a small screen.** At 1280x720 the name between the two arrows had 58 px at normal text size ("Nobody" stood as "Nobo" over "dy") and
+20 px at the largest (one letter a line). It was not the arrows' words, as `pad-all.md` had it: the name only ever got half of its row. With too little room the arrows and the name now go on a line below the words, as in
+Options (`chargen_rows.rs` `CHOICE_HALF`); at 1920x1080 and normal size nothing should move. Test: `mw_boot_bevy` `a_choice_of_the_creation_keeps_its_words_whole`; its two lines in the list of known faults are gone. Nobody has seen it on a screen.

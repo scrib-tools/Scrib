@@ -16,7 +16,7 @@ use sf_ui_bevy::{SfUiPlugin, UiScreenRoot, UiSettings, UiTextPlugin};
 use sf_ui_css::UiCssReport;
 use sf_ui_screens::demo::DemoWorld;
 use sf_ui_screens::demo::clip::{drawn_lines, places, shown_texts};
-use sf_ui_screens::demo::sizes::{self, Known, KnownResized, MENUS, SMALL, SizeCase, VIEWS, WINDOWS, Words::{Everyday, Long}};
+use sf_ui_screens::demo::sizes::{self, Known, KnownResized, MENUS, SMALL, SizeCase, VIEWS, WINDOWS, Words::Long};
 use sf_ui_screens::{JournalUiPlugin, QuestLinePlugin, SfScreensPlugin};
 
 use super::mod_tests::set;
@@ -57,8 +57,6 @@ const RESIZED: &[KnownResized] = &[
 
 /// As above, on the smallest screen. A larger interface is 107 % at most there.
 const RESIZED_SMALLEST: &[KnownResized] = &[
-    ("creation shape", "sf-row-value", 150, 150, Everyday), // to mend: the words of its two arrows leave a choice's value no room (chargen_rows.rs `spawn_row`)
-    ("creation shape", "sf-row-value", 150, 150, Long), // as the line above
     ("main menu classic", "sf-main-menu-entry", 150, 150, Long), // long entries on 1200x675 px; whole at 100 %
 ];
 
@@ -249,28 +247,27 @@ fn the_places_at_full_size() {
     }
 }
 
+/// A choice's value between its arrows is not broken inside a word on the smallest screen, at any size: the table above does not see
+/// that, a word in two pieces is whole to it.
 #[test]
-fn zz_probe() {
-    for (theme, screen) in [("morrowind", UVec2::new(1280, 720)), ("quiet", UVec2::new(1280, 720)), ("morrowind", FULL_HD)] {
-        let case = SMALL.iter().find(|c| c.name == "creation shape").unwrap();
-        for long in [false, true] {
-            let mut app = app(theme, screen);
-            case.show(&mut app, long);
-            for size in sizes::SIZES {
-                size.choose(&mut app);
-                let world = app.world_mut();
-                let rows: Vec<Entity> = world.query::<(Entity, &sf_ui_bevy::UiClass)>().iter(world).filter(|(_, c)| format!("{c:?}").contains("sf-chargen-row")).map(|(e, _)| e).collect();
-                for row in rows.into_iter().take(3) {
-                    fn dump(w: &World, e: Entity, d: usize) {
-                        let n = w.get::<ComputedNode>(e).unwrap();
-                        let lines: Vec<f32> = drawn_lines(w, e).iter().map(|l| l.width).collect();
-                        eprintln!("{:d$}{:?} size {} content {:?} text {:?} lines {lines:?}", "", w.get::<sf_ui_bevy::UiClass>(e), n.size(), n.content_box().size(), w.get::<Text>(e).map(|t| t.0.clone()));
-                        for c in w.get::<Children>(e).into_iter().flatten() { dump(w, *c, d + 2) }
-                    }
-                    eprintln!("== {theme} {screen} long={long} {size:?}");
-                    dump(world, row, 0);
+fn a_choice_of_the_creation_keeps_its_words_whole() {
+    for theme in ["morrowind", "quiet", "golden"] {
+        let mut app = app(theme, UVec2::new(1280, 720));
+        SMALL.iter().find(|c| c.name == "creation shape").expect("the case").show(&mut app, false);
+        for size in sizes::SIZES {
+            size.choose(&mut app);
+            let world = app.world_mut();
+            let texts: Vec<(Entity, String)> = world.query::<(Entity, &Text)>().iter(world).map(|(e, t)| (e, t.0.clone())).collect();
+            let mut seen = 0;
+            for (entity, text) in texts.iter().filter(|(_, t)| t == "Nobody" || t == "A tall one") {
+                let lines = drawn_lines(world, *entity);
+                // The open row's words stand in the detail column too.
+                seen += usize::from(!lines.is_empty());
+                for line in lines {
+                    assert!(line.range.end == text.len() || text[..line.range.end].ends_with(' '), "{theme} {size:?}: {text:?} breaks at {}", line.range.end);
                 }
             }
+            assert!(seen >= 2, "{theme} {size:?}: both values are drawn");
         }
     }
 }
