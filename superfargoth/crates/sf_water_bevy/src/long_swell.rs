@@ -11,6 +11,7 @@ use sf_water::Cascades;
 use crate::OceanSpectrum;
 
 /// `water.sea_long_swell`.
+// spec: superfargoth/docs/specs/storm-sea.md
 pub const WATER_SEA_LONG_SWELL: Def<bool> = def!(bool "water.sea_long_swell" = true)
     .help("Room for a storm's long waves, and no sea higher than its wind can hold; off: long waves are cut short and a breeze's sea grows too high")
     .source(Source::Reference("docs/reviews/storm-sea-diagnosis-2026-12-21.md, section 5, slice 4"))

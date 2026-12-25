@@ -40,6 +40,10 @@ import package::{
 };
 import bevy_render::maths::{PI, orthonormalize, quat_rotate};
 
+// superfargoth patch (own, BL): skin, eyes and hair (the module is sf_skin_bevy's; only its material sets the def).
+@if(BODY_LIGHT)
+import sf_skin_bevy::shaders::body_light::body_direct;
+
 const LAYER_BASE: u32 = 0;
 const LAYER_CLEARCOAT: u32 = 1;
 
@@ -771,6 +775,10 @@ fn point_light(
 @else   // STANDARD_MATERIAL_CLEARCOAT
     color_times_NdotL = diffuse * derived_input.NdotL + specular_light * specular_derived_input.NdotL;
 
+    // superfargoth patch (own, BL)
+@if(BODY_LIGHT)
+    color_times_NdotL = body_direct(N, V, L, L_spec, diffuse_color, (*input).F0_dielectric.x, brdf_roughness, specular_intensity);
+
     var texture_sample = 1f;
 
 @if(LIGHT_TEXTURES)
@@ -896,6 +904,10 @@ fn directional_light(
         Frc * derived_clearcoat_input.NdotL;
 @else   // STANDARD_MATERIAL_CLEARCOAT
     color = (diffuse + specular_light) * derived_input.NdotL;
+
+    // superfargoth patch (own, BL)
+@if(BODY_LIGHT)
+    color = body_direct(N, V, L, L, diffuse_color, (*input).F0_dielectric.x, roughness, 1.0);
 
     var texture_sample = 1f;
 

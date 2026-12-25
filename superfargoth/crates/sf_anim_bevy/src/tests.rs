@@ -458,3 +458,36 @@ fn a_person_of_other_proportions_has_longer_bones_on_the_same_clip_once_a_frame(
         }
     }
 }
+
+#[test]
+fn a_twist_joint_turns_by_its_share_of_the_drawn_bone_and_not_before() {
+    let asset = walk_asset();
+    let mut app = app();
+    let who = spawn(&mut app, &asset, AnimTier::A0);
+    app.update();
+    // The last joint turned about an axis of its own, against its parent.
+    let joint = asset.skeleton.len() - 1;
+    let parent = asset.skeleton.parent(joint).expect("a parent");
+    let rest = asset.skeleton.rest_model();
+    let bind = |j: usize| sf_anim::Bound { joint: j, bind: rest[j].to_scale_rotation_translation().1.inverse() };
+    let own_axis = Vec3::Y;
+    let axis = bind(parent).bind.inverse() * own_axis;
+    let share = sf_anim::TwistShare { parent, driver: bind(joint), against: Some(bind(parent)), axis, own_axis, share: 0.5 };
+    let rig = app.world().get::<crate::SkeletonBinding>(who).unwrap().clone();
+    let mut commands = app.world_mut().commands();
+    let added = crate::spawn_twists(&mut commands, who, &rig, &[("half".to_owned(), share)]);
+    app.world_mut().flush();
+    let body = sf_anim::Proportions::new(&asset.skeleton, &asset.skeleton.rest().iter().map(|t| t.translation).collect::<Vec<_>>(), 0, Vec::new(), None);
+    app.world_mut().entity_mut(who).insert(crate::BodyProportions(Arc::new(body)));
+    let turned = |app: &App| app.world().get::<Transform>(added[0]).unwrap().rotation;
+    for (angle, want) in [(0.0_f32, 0.0_f32), (1.0, 0.5), (-0.8, -0.4)] {
+        let rotation = Quat::from_axis_angle(own_axis, angle) * asset.skeleton.rest()[joint].rotation;
+        app.world_mut().entity_mut(who).insert(crate::PoseOverride {
+            joints: vec![crate::JointOverride { joint: u16::try_from(joint).unwrap(), rotation, weight: 1.0 }],
+        });
+        app.update();
+        let got = turned(&app);
+        assert!(got.angle_between(Quat::from_axis_angle(own_axis, want)) < 1e-3, "{angle}: {got:?}");
+    }
+    assert_eq!(app.world().get::<ChildOf>(added[0]).unwrap().parent(), rig.joints[parent]);
+}
