@@ -49,8 +49,8 @@ pub const CLOCK: &str = "clock";
 /// v2: the integer game clock (`sf_ids::GameClock`, clock.md); v1 is frozen in [`clock_legacy::v1`].
 pub const CLOCK_VERSION: u32 = 2;
 pub const WEATHER: &str = "weather";
-/// v2: `surface` (surface weather W1); v1 is frozen in [`weather_legacy::v1`].
-pub const WEATHER_VERSION: u32 = 2;
+/// v2: `surface` (surface weather W1); v3: patches parked over a place. Older ones are frozen in [`weather_legacy`].
+pub const WEATHER_VERSION: u32 = 3;
 pub const RECORDS: &str = "records";
 pub const RECORDS_VERSION: u32 = 1;
 pub const OVERLAY: &str = "overlay";
@@ -200,8 +200,9 @@ pub mod weather_legacy {
     /// `sf.weather.v1` (WE1 until surface weather W1): no `surface`.
     pub mod v1 {
         use serde::{Deserialize, Serialize};
-        use sf_weather::WeatherState;
         use sf_wind::WindState;
+
+        use super::v2::WeatherState;
 
         #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
         pub struct WeatherSave {
@@ -211,8 +212,49 @@ pub mod weather_legacy {
 
         impl WeatherSave {
             /// v1 → v2: no surface state (it warms up from the weather on the first step).
+            pub fn migrate(self) -> super::v2::WeatherSave {
+                super::v2::WeatherSave { weather: self.weather, wind: self.wind, surface: None }
+            }
+        }
+    }
+
+    /// `sf.weather.v2` (surface weather W1 until parked patches): no `Override::Park`.
+    pub mod v2 {
+        use serde::{Deserialize, Serialize};
+        use sf_records::RecordId;
+        use sf_surface::SurfaceSave;
+        use sf_wind::WindState;
+
+        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+        pub enum Override {
+            Force { climate: RecordId, preset: RecordId, start: f64, transition_hours: Option<f32>, until: Option<f64> },
+            Weights { climate: RecordId, from: f64, weights: Vec<(RecordId, f32)> },
+        }
+
+        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+        pub struct WeatherState {
+            pub seed: u64,
+            pub overrides: Vec<Override>,
+        }
+
+        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+        pub struct WeatherSave {
+            pub weather: WeatherState,
+            pub wind: Option<WindState>,
+            pub surface: Option<SurfaceSave>,
+        }
+
+        impl WeatherSave {
+            /// v2 → v3: the same weather, nothing parked.
             pub fn migrate(self) -> super::super::WeatherSave {
-                super::super::WeatherSave { weather: self.weather, wind: self.wind, surface: None }
+                let overrides = self.weather.overrides.into_iter().map(|o| match o {
+                    Override::Force { climate, preset, start, transition_hours, until } => {
+                        sf_weather::Override::Force { climate, preset, start, transition_hours, until }
+                    }
+                    Override::Weights { climate, from, weights } => sf_weather::Override::Weights { climate, from, weights },
+                });
+                let weather = sf_weather::WeatherState { seed: self.weather.seed, overrides: overrides.collect() };
+                super::super::WeatherSave { weather, wind: self.wind, surface: self.surface }
             }
         }
     }
@@ -247,6 +289,7 @@ pub fn weather(
 ) -> SaveSection {
     SaveSection::value(key(WEATHER), WEATHER_VERSION, get, set)
         .typed_step(1, weather_legacy::v1::WeatherSave::migrate)
+        .typed_step(2, weather_legacy::v2::WeatherSave::migrate)
         .order(order::WEATHER)
 }
 
