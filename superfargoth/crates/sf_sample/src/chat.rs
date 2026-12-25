@@ -107,7 +107,7 @@ impl ExchangeHost for Room<'_> {
 
     fn line_of_sight(&self, from: [f32; 3], to: [f32; 3]) -> bool {
         // Their own body is solid to the ray.
-        let (ears, radius) = self.people.iter().find(|p| p.at == from).map_or((0.0, 0.0), |p| (p.ears, p.radius));
+        let (ears, radius) = self.people.iter().find(|p| Vec3::from(p.at).distance_squared(from.into()) < 1e-6).map_or((0.0, 0.0), |p| (p.ears, p.radius));
         let (a, b) = (Vec3::from(from) + Vec3::Y * ears, Vec3::from(to) + Vec3::Y * self.player.map_or(0.0, |(_, ears)| ears));
         let Ok((dir, far)) = Dir3::new_and_length(b - a) else { return true };
         let way = far - radius;
@@ -151,6 +151,8 @@ impl Around<'_, '_> {
     }
 }
 
+type Unturned = (With<Standing>, Without<Turned>);
+
 /// Who learned something is told it aloud, and every talk under way goes on.
 #[allow(clippy::too_many_arguments)] // system parameters
 fn go_on(
@@ -163,7 +165,7 @@ fn go_on(
     around: Around,
     mut host: Host,
     mut subtitles: Option<ResMut<Subtitles>>,
-    standing: Query<(Entity, &AiActor, &Transform), (With<Standing>, Without<Turned>)>,
+    standing: Query<(Entity, &AiActor, &Transform), Unturned>,
 ) {
     if news.is_empty() && runner.is_idle() {
         return;
@@ -177,9 +179,9 @@ fn go_on(
     }
     let said = host.chat(&mut runner, &mut barks, around.room(), params.budget(Instant::now()), now);
     if let Some(subtitles) = &mut subtitles {
-        said.into_iter().for_each(|line| {
+        for line in said {
             subtitles.push(line);
-        });
+        }
     }
     for (entity, key, at) in &standing {
         if runner.partner_of(key.0).is_some() {

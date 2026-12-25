@@ -102,6 +102,8 @@ fn news_is_said_aloud_face_to_face() {
     run.app.world_mut().resource_mut::<AiMemorySettings>().swap_period_s = 8.0; // longer than one exchange of words
     let (before, dora) = (run.stands("sample/cora").rotation, run.stands("sample/dora").translation);
     run.kill_the_goat();
+    // Behind the wall one hears half as far.
+    assert!(run.until(&[KeyCode::KeyD, WALK], 200, |r| r.feet().x > 1.5), "stopped at {}", run.feet());
     let (mut heard, mut faced, mut gestured) = (Vec::<String>::new(), false, false);
     for _ in 0..2400 {
         run.frames(1);
