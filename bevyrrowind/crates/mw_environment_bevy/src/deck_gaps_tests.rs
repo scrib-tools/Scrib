@@ -292,3 +292,32 @@ fn the_storm_light_scene_shows_sun_and_shade() {
     }
     assert!(both >= 6, "sun and shade together in {both} of 20 skies");
 }
+
+/// How much of the sea in view from `eye` toward `heading` lies in the sun and under the deck: 60 degrees wide, 100 m to 3 km out.
+fn sea_in_view(noise: &Noise, storm: &Land, eye: Vec2, heading: Vec2) -> (f32, f32) {
+    let shape = Shape2 { genus: *shipped_book().genus_table(), ..sf_atmos_bevy::CloudShape2::default().0 }.snapped();
+    let fan: Vec<f32> = (-6_i8..=6)
+        .flat_map(|a| (0..12_u8).map(move |d| (f32::from(a) * 5.0, 100.0 * 1.36_f32.powi(i32::from(d)))))
+        .map(|(deg, m)| lit(noise, &shape, (&storm.f.clouds, 0.99), eye + Vec2::from_angle(deg.to_radians()).rotate(heading) * m, storm.sun))
+        .collect();
+    let part = |hit: fn(f32) -> bool| f32::from(u16::try_from(fan.iter().filter(|v| hit(**v)).count()).expect("a few")) / 156.0;
+    (part(|v| v > 0.5), part(|v| v < 0.1))
+}
+
+/// WA-52 asks for sun on the water through a gap: `scene level-open-sea-storm` (camera `storm`, 15:00) opens on sunlit and dark sea, and
+/// again for part of the next five minutes.
+#[test]
+fn the_storm_sea_scene_shows_sun_and_shade() {
+    let noise = Noise::new();
+    let storm = Land::at(&noise, WeatherType::Thunderstorm, 15.0);
+    let heading = Vec2::new(-60.0, 35.0).normalize();
+    let sun = Vec2::new(storm.sun.x, storm.sun.z).normalize();
+    println!("sun {:.0} deg up, {:.0} deg off the view", storm.sun.y.asin().to_degrees(), heading.angle_to(sun).to_degrees());
+    let mut both = 0_u8;
+    for drift in 0..20_u8 {
+        let (bright, shaded) = sea_in_view(&noise, &storm, -storm.f.clouds.wind * 15.0 * f32::from(drift), heading);
+        println!("after {} s: {:.0} % sunlit, {:.0} % shaded", u16::from(drift) * 15, bright * 100.0, shaded * 100.0);
+        both += u8::from(bright > 0.03 && shaded > 0.3);
+    }
+    assert!(both >= 6, "sun and shade together in {both} of 20 skies");
+}

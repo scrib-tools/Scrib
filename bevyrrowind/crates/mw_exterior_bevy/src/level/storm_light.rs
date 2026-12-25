@@ -7,11 +7,12 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use mw_weather::WeatherType;
 use sf_scenekit_bevy::KitAppExt;
-use sf_scenekit_bevy::sf_scenekit::KitValue;
+use sf_scenekit_bevy::sf_scenekit::{Kit, KitValue, Row as KitRow};
 use sf_weather_bevy::WeatherRecords;
 use sf_weather_bevy::sf_weather::WeatherPreset;
 
 /// The kit's name.
+#[cfg(test)]
 pub const KIT: &str = "storm-light";
 
 /// One slider: its action, the record's key (what to write into the weather file to keep a value) and the value itself.
@@ -30,6 +31,18 @@ const ROWS: [Row; 7] = [
     Row { action: "storm-base", key: "clouds.base", value: |p| &mut p.clouds.base },
     Row { action: "storm-thickness", key: "clouds.thickness", value: |p| &mut p.clouds.thickness },
 ];
+
+/// Registers the sliders for any kit that has one of them.
+pub(crate) fn rows(app: &mut App, kit: &Kit) {
+    if kit.rows().any(|r| matches!(r, KitRow::Slider { action: Some(a), .. } if offers(a))) {
+        add(app);
+    }
+}
+
+/// `action` is one of the sliders here.
+pub(crate) fn offers(action: &str) -> bool {
+    ROWS.iter().any(|row| row.action == action)
+}
 
 /// Registers the panel's sliders.
 pub fn add(app: &mut App) {

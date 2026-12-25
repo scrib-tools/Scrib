@@ -1,6 +1,7 @@
 # Storm sea
 
-Status: slices 1 to 5 and 7 (the light through the crests) built, all off in the game, none seen by the owner since. 2026-12-25.
+Status: slices 1 to 5 and 7 built, all off in the game. The owner passed the white caps and the waves to the horizon on 2026-12-25; the storm itself did not
+pass, so slices D0 to D5 follow. Why it stayed meek: `docs/reviews/storm-sea-look-2026-12-25.md`.
 Crates: `sf_water` (spectrum, whitecap law, CPU twin), `sf_water_bevy` (`whitecaps.rs`, `far_waves.rs`, `crest_light.rs`, `long_swell.rs`, `sea_join.rs`).
 Levels `open-sea` (WA-47) and `swash-lab` (WA-43). Why the sea was meek: `docs/reviews/storm-sea-diagnosis-2026-12-21.md`; numbers of
 each slice: `docs/ledger/water.md`. The rest of the water is `water.md`.
@@ -51,6 +52,11 @@ What follows for ours:
   reaches a big stormy sea level, ever". Go for the six slices on 2026-12-21. The owner's reference is Sea of Thieves.
 - 2026-12-25, 15:19, on the page `docs/reviews/sheet-storm-sea-2026-12-25.html`: "yes to all recommended" = look B (lit crests, soft foam that spreads), a
   thunderstorm's waves about 5 m out at sea (at the beach they break and stay small), spray off the crests after the foam.
+- 2026-12-25, evening, after looking at `level-open-sea` (WA-47, Medium): white caps and waves to the horizon passed. The storm at wind 25 did not: "even more extreme
+  with more choppy when windy, more micro details, and some spray in the storms. You can look at godotwind's implementation, which was okay. Dramatic look during
+  storm isn't yet there."
+- 2026-12-25, 23:25, on a page with options, all as recommended: **1B** the short waves are rougher than real in a storm and calm in a breeze, the big waves keep
+  their height; **2B** mist off the crests and long low streaks along the wind; **3A** our own thunderstorm sky with one gap of sun.
 - Off in the game until the look and its cost are passed (the rule of 2026-12-21).
 
 ## Slices
@@ -64,8 +70,12 @@ What follows for ours:
 | 5 | The sea keeps its height round the simulated beach and breaks white before it | `water.sea_even_join`, `water.sea_outer_surf` | built, not seen |
 | 6 | The test of BG-351 | none | done |
 | 7 | Light through the crests: added to the body's colour where the eye looks toward the sun, by how pinched the crest is and by its height against the sea's own height (not metres), in the sun's colour and shadow, tinted by the water's own scattering. Replaces the 40 % by height; its strength is a tunable. As built: the fold is the pixel's own (its summed slopes, without the cross term), so it needs no whitecap pass; a crest is full at half the significant height and at the pinch where it would turn white | `water.crest_light`, `.strength`, `.falloff` | built, not seen |
-| 8 | Whitecap foam spreads and softens while it fades: a small blur in the step that ages the map | `water.whitecaps.spread` | next (answered: yes) |
-| 9 | Spray off breaking crests, as `sf_fx` particles where the whitecap map is thick | to be named | after 8 (answered: yes) |
+| D0 | The storm's scene `level-open-sea-storm`: the open sea under the thunderstorm's own sky, sea wind 16 m/s, every switch of this page on; the panel has the wind, the wave tiles, and the storm's cover, cloud speed and darkness to set the gap of sun | none | built |
+| D1 | Medium draws the 2 m to 0.25 m waves too | `water.cascades` 4 | next |
+| D2 | The short waves hear the wind: a factor on the tail of the spectrum from a set wavelength down; the height of the sea is held | `water.sea_wind_chop`, `.strength` | after D1 |
+| D3 | What no wave draws goes into roughness, by footprint, tier and wind | `water.wind_roughness` | with D2 |
+| D4 | (was 8) Whitecap foam spreads and softens while it fades, and is drawn out along the wind | `water.whitecaps.spread`, `.streak` | after D3 |
+| D5 | (was 9) Spray: mist off breaking crests and long low streaks along the wind, as `sf_fx` particles born where the whitecap map is thick | `water.spray` | after D4 |
 
 Slice 7's proof without a screen: the same crest is brighter against the sun than with it, equal at night and in shadow, flat water unchanged, and with
 the switch off every pixel is today's.
@@ -73,4 +83,4 @@ the switch off every pixel is today's.
 ## Tests
 
 `sf_water` `whitecaps`, `spectrum`; `sf_water_bevy` `far_waves_gpu_tests`, `whitecaps_gpu_tests`, `local_swell_gpu_tests`, `crest_light_gpu_tests`, `long_swell`;
-`sf_shore_bevy` `sea_drive_tests`; `mw_exterior_bevy` `open_sea_tests`.
+`sf_shore_bevy` `sea_drive_tests`; `mw_exterior_bevy` `open_sea_tests`, `open_sea_storm_tests`.

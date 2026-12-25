@@ -425,6 +425,15 @@ Panel (Insert): "Legs splash", "Who jumps in splashes", "Ripples around people",
 Questions: on the panel's check WA-48.
 Reachable: `mw_exterior_bevy` `level::wade_tests::` (the level, its panel, its switches), `mw_environment_bevy` `wading::tests::` (feet ask). Not proven: look, cost.
 
+### WA-52: The storm at sea (`scene level-open-sea-storm`; storm-sea.md D0 to D5, BG-325)
+
+Status: awaiting owner (2026-12-25; built without a screen, never seen, cost not measured).
+Built: the open sea under the thunderstorm's own sky, 15:00, sea wind 16 m/s, waves of about 5 m; the storm sea's switches on here, off in the game.
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-open-sea-storm` (camera `storm`, 9 m over the water, into the wind and toward the sun).
+Panel (Insert): the sea's wind (8, 16, 25), each part on / off, the storm's cover ("Cloud cover", lower = more gaps) and cloud speed (0 holds the gap still).
+Questions: the kit's.
+Reachable: `mw_exterior_bevy` `open_sea_storm_tests::`, `mw_environment_bevy` `the_storm_sea_scene_shows_sun_and_shade`.
+
 ### WA-47: Whitecaps on the open sea (`scene level-open-sea`; storm sea slice 1, BG-325, `water.whitecaps`)
 
 Status: awaiting owner (built 2026-12-21; the GPU pass has run only headless, no look yet).

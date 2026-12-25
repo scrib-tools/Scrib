@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Storm sea D0 (BG-325): scene `level-open-sea-storm` (WA-52), the open sea under the thunderstorm's sky with a gap of sun, its own panel; the storm's sky sliders work in any kit. Never seen.
 - 2026-12-25 Bugs: a taunt made just before a save keeps its effect after the load (BG-457); a guard who fought for the law when the game was saved calms at a pardon after the load (BG-484, `sf/crime` v2). Not seen in the game.
 - 2026-12-25 The sounds the owner approved are in the game and on: steps by ground and boots, landings, locks, chests, skills, blows, arrows and things that hit something, menus, the bag at one loudness. What repeats varies between two or more sounds. Never run in the game.
 - 2026-12-25 Moss has its look (`weather/surface-looks.ron`, drawn from noise) and a scene, `level-moss`; off in the game (`surface.moss.enabled`); a climate drawing can say how wide its borders are (`border_m`)

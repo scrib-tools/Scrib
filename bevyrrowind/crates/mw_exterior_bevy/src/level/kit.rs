@@ -70,9 +70,6 @@ pub fn find(name: &str) -> Result<Option<Kit>, String> {
 pub fn add(app: &mut App, level: Option<&str>) {
     let scene = mw_game_core::scenes::active();
     let Some(name) = scene.and_then(|s| s.kit.as_deref()).or(level) else { return };
-    if name == super::storm_light::KIT {
-        super::storm_light::add(app);
-    }
     if name == super::lightning::KIT {
         super::lightning::add(app);
     }
@@ -86,6 +83,7 @@ pub fn add(app: &mut App, level: Option<&str>) {
             {
                 camera_row(app, &lvl);
             }
+            super::storm_light::rows(app, &kit);
             console_rows(app, &kit);
             upscaler_row(app, &kit);
             super::wind::rows(app, &kit);
