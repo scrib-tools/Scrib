@@ -235,7 +235,7 @@ fn ensure_weather_adds_it_after_the_loose_data() {
 
 /// Texture sources (textures-adapter.md §8): `textures.toml` gives the synthesized mods their
 /// `[texture]` (they have no `mod.toml`), a pack folder carries its own, the rest stay empty; a
-/// pack folder without a `mod.toml` doesn't load (reported).
+/// folder without a `mod.toml` that holds nothing Morrowind reads doesn't load (reported).
 #[test]
 fn texture_sections_come_from_the_manifest_or_textures_toml() {
     let dir = tempfile::tempdir().unwrap();
@@ -740,7 +740,7 @@ fn the_games_texture_surfaces_are_known_words() {
         let arrows = db.iter::<sf_combat::projectile::ProjectileSpec>().flat_map(|(_, p)| p.impact.surfaces.keys().cloned());
         let looks = db.iter::<sf_fx::SurfaceFx>().map(|(id, _)| id.as_str().to_owned());
         let sounds = db.iter::<sf_audio::ImpactSounds>().map(|(id, _)| id.as_str().to_owned());
-        let known: std::collections::BTreeSet<String> = arrows.chain(looks).chain(sounds).collect();
+        let known: BTreeSet<String> = arrows.chain(looks).chain(sounds).collect();
         for (word, texture) in db.iter::<SurfaceTexture>() {
             assert!(known.contains(&texture.surface), "{label}: {word}: nothing knows {:?}", texture.surface);
             assert!(word.as_str().len() >= 6, "{label}: {word} is short");
