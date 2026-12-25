@@ -36,6 +36,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_cloth::push", sf_cloth::PUSH_TUNABLES),
     ("sf_cloth::parts", sf_cloth::PARTS_TUNABLES),
     ("sf_heat", sf_heat::TUNABLES),
+    ("sf_mount", sf_mount::settings::TUNABLES),
     ("sf_human", sf_human::TUNABLES),
     ("sf_skin_bevy", sf_skin_bevy::TUNABLES),
     ("sf_wildlife", sf_wildlife::settings::TUNABLES),

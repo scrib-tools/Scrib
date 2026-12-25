@@ -58,6 +58,7 @@ pub mod effects;
 pub mod heat;
 pub mod human;
 pub mod wildlife;
+pub mod ride;
 pub mod movers;
 pub mod nav;
 mod pack;
@@ -464,6 +465,7 @@ fn placed(app: &mut App, setup: &LevelSetup) {
     body_parts::add(app, level, worldspace);
     human::add(app, level, worldspace);
     wildlife::add(app, level, worldspace);
+    ride::add(app, level, worldspace);
     burning::add(app, level, worldspace);
     cloth::add(app, level, worldspace);
     movers::add(app, level, worldspace);
