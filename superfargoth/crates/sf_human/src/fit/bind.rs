@@ -18,6 +18,8 @@ pub struct BoundGarment {
     pub garment: Arc<Garment>,
     /// For each vertex of the garment, naming the model's joints.
     pub skin: Vec<SkinVertex>,
+    /// The same, naming the joints of the model's [`TwistRig`](crate::TwistRig); empty for a model without one.
+    pub finer_skin: Vec<SkinVertex>,
     /// For each vertex of the model: skin a triangle of which is hidden when it has only such vertices.
     pub cut: Vec<bool>,
     /// For each vertex of the model: it lay under the garment.
@@ -65,9 +67,10 @@ pub fn bind(model: &HumanModel, garment: &Arc<Garment>, settings: &FitSettings) 
     let heights = offsets.iter().map(|(o, _)| o.length()).collect();
     let under = under(&rest, &triangles, &body, settings.cover).ok_or_else(empty)?;
     let cut = cut(model, &under, &rest, &triangles, &positions, settings);
-    let skin = skin(model, &template, body_triangles.clone(), &rest, &triangles, &plates, &point);
+    let skin_of = |of: &[SkinVertex]| skin(of, &template, body_triangles.clone(), &rest, &triangles, &plates, &point);
+    let (skin, finer_skin) = (skin_of(&model.skin), model.twists.as_ref().map(|t| skin_of(&t.skin)).unwrap_or_default());
     let neighbours = neighbours(rest.len(), &triangles);
-    Ok(BoundGarment { garment: Arc::clone(garment), skin, cut, under, point, triangles, rest, anchors, offsets, heights, neighbours, plates, body: body_triangles })
+    Ok(BoundGarment { garment: Arc::clone(garment), skin, finer_skin, cut, under, point, triangles, rest, anchors, offsets, heights, neighbours, plates, body: body_triangles })
 }
 
 pub(super) fn vectors(person: &EvaluatedHuman) -> (Vec<Vec3>, Vec<Vec3>) {
@@ -176,9 +179,9 @@ fn cut(model: &HumanModel, under: &[bool], rest: &[Vec3], triangles: &[[u32; 3]]
     out
 }
 
-fn skin(model: &HumanModel, template: &EvaluatedHuman, body: Vec<[u32; 3]>, rest: &[Vec3], triangles: &[[u32; 3]], plates: &[Vec<u32>], point: &[u32]) -> Vec<SkinVertex> {
+fn skin(of: &[SkinVertex], template: &EvaluatedHuman, body: Vec<[u32; 3]>, rest: &[Vec3], triangles: &[[u32; 3]], plates: &[Vec<u32>], point: &[u32]) -> Vec<SkinVertex> {
     let (positions, normals) = vectors(template);
-    let body = SkinSurface { positions, normals, triangles: body, skin: model.skin.clone() };
+    let body = SkinSurface { positions, normals, triangles: body, skin: of.to_vec() };
     let mut cloth = [SkinSurface {
         positions: rest.to_vec(),
         normals: smooth_normals(rest, triangles),

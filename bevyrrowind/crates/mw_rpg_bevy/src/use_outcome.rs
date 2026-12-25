@@ -47,7 +47,7 @@ use crate::inventory::{ItemRecords, TakeKind, give};
 use crate::stats::MwStats;
 
 /// The refusals the game words itself: reason and text key (`move_*`, `climb_*`: `mw_interaction_bevy`).
-const REASONS: [(&str, &str); 11] = [
+const REASONS: [(&str, &str); 15] = [
     ("locked", "use-refused-locked"),
     ("trap_sprung", "use-refused-trap"),
     (UNPAID, UNPAID),
@@ -59,6 +59,10 @@ const REASONS: [(&str, &str); 11] = [
     ("climb_seated", "use-refused-move-seated"),
     ("climb_in_use", "use-refused-climb-in-use"),
     ("climb_climbing", "use-refused-climb-climbing"),
+    ("ride_carrying", "use-refused-ride-carrying"),
+    ("ride_seated", "use-refused-move-seated"),
+    ("ride_climbing", "use-refused-climb-climbing"),
+    ("ride_riding", "use-refused-ride-riding"),
 ];
 const UNPAID: &str = "use-refused-unpaid";
 

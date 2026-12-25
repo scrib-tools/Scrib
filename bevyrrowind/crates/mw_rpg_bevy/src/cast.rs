@@ -36,6 +36,7 @@
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::on_message;
 use bevy_log::prelude::*;
 use mw_game_core::player::HOST_KEY;
 use sf_combat_bevy::CombatSystems;
@@ -50,6 +51,7 @@ use sf_effects_bevy::sf_effects::{CastInput, CastQuery, EffectKey, SourceClass};
 use sf_effects_bevy::EffectTableRes;
 use sf_stats_bevy::sf_stats::{CauseKind, Role, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatTableRes, StatTick, Stats};
+use sf_tunables_bevy::rest::when;
 
 use crate::effects::{MwEffectGmstRes, MwEffectsRes};
 
@@ -99,12 +101,17 @@ impl EffectsOff {
     }
 }
 
+/// Fixed tick: what only listens to the effects of the tick; it starts when there was one.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct HearsEffects;
+
 /// The request, delivery and reports (on the effects layer: [`crate::effects::add`] calls it).
 pub fn add(app: &mut App) {
     app.add_message::<CastRequest>()
-        .add_systems(Update, (apply_cast_requests, report_casts))
-        .add_systems(FixedUpdate, deliver_casts.in_set(EffectSystems::Requests).before(CombatSystems::Launch))
-        .add_systems(FixedUpdate, spell_skill_uses.after(EffectSystems::Out));
+        .add_systems(Update, (apply_cast_requests.run_if(when(on_message::<CastRequest>)), report_casts))
+        .add_systems(FixedUpdate, deliver_casts.in_set(EffectSystems::Requests).before(CombatSystems::Launch).run_if(when(on_message::<EffectRequestMessage>)))
+        .configure_sets(FixedUpdate, HearsEffects.after(EffectSystems::Out).run_if(when(on_message::<EffectMessage>)))
+        .add_systems(FixedUpdate, spell_skill_uses.in_set(HearsEffects));
     bolts::add(app);
     bolt_look::add(app);
     fx::add(app);
