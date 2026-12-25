@@ -9,6 +9,7 @@
 //! - **Trail**: follows the bolt's look ([`super::bolt_look`]), model or ball, and ends with it.
 //! - **Burst**: only where a body or the world is struck. Of the size the area reaches, m; without an area (or under 1 m) as its
 //!   file says.
+//!   What strikes a whole shape at once ([`fields`]) bursts all through it.
 //! - **Hit**: at the middle of the body, once per effect and tick, for what was cast ([`is_cast`]): no potion, no ability.
 //!
 //! Presentation only: it asks (`sf_fx::FxRequest`) and nothing reads it back. It asks while `fx.spells.enabled` is on
@@ -29,9 +30,10 @@ use mw_player_bevy::grip::{HAND_R, hand_joint};
 use mw_walkers_bevy::walkers::ActorSpace;
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_anim_bevy::{Animator, SkeletonBinding};
+use sf_combat::field::balls;
 use sf_combat::projectile::End;
 use sf_combat_bevy::CombatSystems;
-use sf_combat_bevy::projectile::ProjectileEnded;
+use sf_combat_bevy::projectile::{FieldStruck, ProjectileEnded};
 use sf_controller::forward;
 use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
@@ -46,7 +48,7 @@ use sf_tunables_bevy::rest::when;
 use sf_world_bevy::{ActiveWorldspace, WorldPosOf};
 
 use super::bolt_look::{BoltLook, NO_COLOUR, colour};
-use super::bolts::{BoltSettings, BoltsInFlight, land};
+use super::bolts::{BoltSettings, BoltsInFlight, land, land_fields};
 use crate::effects::MwEffectsRes;
 use crate::stats::MwStats;
 use crate::worn::Enchantments;
@@ -67,7 +69,8 @@ pub(super) fn add(app: &mut App) {
         .configure_sets(FixedUpdate, Shows.run_if(|on: Res<SpellsShow>| on.0))
         .add_systems(FixedUpdate, cast_and_hit.in_set(Shows).in_set(super::HearsEffects))
         .add_systems(FixedUpdate, trail.in_set(Shows).after(NewLooks))
-        .add_systems(FixedUpdate, burst.in_set(Shows).after(CombatSystems::Delivery).before(land).run_if(when(on_message::<ProjectileEnded>)));
+        .add_systems(FixedUpdate, burst.in_set(Shows).after(CombatSystems::Delivery).before(land).run_if(when(on_message::<ProjectileEnded>)))
+        .add_systems(FixedUpdate, fields.in_set(Shows).after(CombatSystems::Delivery).before(land_fields).run_if(when(on_message::<FieldStruck>)));
 }
 
 /// What was cast at someone, by hand or from an item, and not drunk, worn or born with.
@@ -200,6 +203,19 @@ fn burst(mut ended: MessageReader<ProjectileEnded>, flights: Res<BoltsInFlight>,
         let Some(first) = flights.get(ended.token).and_then(|d| d.entries.first()) else { continue };
         if let Some(play) = asks.of(&first.effect, SpellPart::Burst, FxPlace::World(ended.at)) {
             asks.out.write(PlayFx { dir: ended.normal, size: ended.burst_m.max(1.0), ..play }.into());
+        }
+    }
+}
+
+/// A burst in every ball of what struck at once, before [`land_fields`] forgets what it carried.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn fields(settings: Res<BoltSettings>, mut struck: MessageReader<FieldStruck>, flights: Res<BoltsInFlight>, mut asks: Asks) {
+    for f in struck.read() {
+        let Some((went, first)) = f.went.as_ref().zip(flights.get(f.token).and_then(|d| d.entries.first())) else { continue };
+        for (at, radius) in balls(&f.strike, went, settings.field_ball_m) {
+            if let Some(play) = asks.of(&first.effect, SpellPart::Burst, FxPlace::World(at)) {
+                asks.out.write(PlayFx { dir: f.strike.dir, size: radius, ..play }.into());
+            }
         }
     }
 }
