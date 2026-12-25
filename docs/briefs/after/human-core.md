@@ -39,6 +39,6 @@ laptop, or the host allowed in the environment's network settings. Until then th
    `lower_face_region`, 32 of the tongue, `pupils_000`: no blink or smile by name, so the live list is picked on the real file.
    Pin the SHA-256 of the model card. Licence into `THIRD_PARTY_NOTICES.md`.
 
-**Merged here:** `claude/lane-life` (walkers' fifth optimization slice), five conflicts cleared; compile and tests still running, not in `claude/after` yet. Still open in this lane: the tests only `claude/together` has.
+**Merged here:** `claude/lane-life` (walkers' fifth optimization slice), five conflicts cleared; tests of the six touched crates green (1040), CI never ran, no milliseconds measured. MERGED: `claude/lane-life`. Still open in this lane: the tests only `claude/together` has.
 
 Lines to add. CHANGELOG: "The ready-made human: model, named shapes, evaluation and file (`sf_human`); no figure yet."
