@@ -139,10 +139,10 @@ fn work(
     mut states: ResMut<InteractionObjectStates>,
     physics: Res<Physics>,
 ) {
-    let held: BTreeMap<PlacementId, _> = holds.iter().map(|h| (h.target, h)).collect();
+    let by_station: BTreeMap<PlacementId, _> = holds.iter().map(|h| (h.target, h)).collect();
     for (ship, mut helm, body, stations) in &mut ships {
         for (station, placement) in ship.def.stations.iter().zip(&stations.placements) {
-            let Some(hold) = held.get(placement) else { continue };
+            let Some(hold) = by_station.get(placement) else { continue };
             let Some((_, mut character, at)) = users.iter_mut().find(|(u, ..)| u.actor == hold.actor) else { continue };
             let Some(world) = physics.world(&body.worldspace) else { continue };
             let Some(pose) = world.pose(body.id) else { continue };
