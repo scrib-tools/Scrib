@@ -285,6 +285,12 @@ owner's kept clips (superfargoth `locomotion.md` "Turns, starts, stops and pivot
 - Reachability: `level::turns_tests::every_turn_clip_plays_in_the_scene_and_none_with_the_toggle_off` through the game's plugins
   (`level/live.rs`, the headless run shared with the street) over the last bake: run `bevyrrowind bake` first.
 
+## Gait lab (BG-38, 2026-12-25; awaiting owner, ANIM-20)
+
+Scene `level-gait-lab` (`levels/gait-lab.ron` + `.kit.ron`): 560 m of flat ground, the player in third person. Panel, no keys: the moves
+(`anim.gait.new_loops`: Morrowind's or the new loops) and the pace, walk, jog or sprint (`level/gait_lab.rs` edits the tick's command). For
+any later set of gait clips too. Proof: `level/gait_lab_tests.rs`.
+
 ## Settle steps (2026-12-25; awaiting owner, ANIM-24)
 
 `levels/steps.ron` + `.kit.ron`, scene `level-steps` (cameras `row`, `feet`): four NPCs go a short way and stop, over and over, at 1.0, 1.7 and 1.4 m/s
@@ -772,6 +778,12 @@ speed, gustiness, direction, back to the level's own. Proof: `level/cloth_tests.
 Scene `level-heat-haze` (`levels/heat-haze.ron` + `.kit.ron`): four plumes before a barred wall, a post before the largest, a 30 m hot slab
 seen at a flat angle; `heat.enabled` on. `level/heat.rs`, for any level with the word `heat`: a `HeatSource` at each place. The kinds of hot
 air are `records/heat.ron`, live in a dev build. Panel: on / off, camera, strength, speed. Proof: `level/heat_tests.rs`.
+
+## Human level (2026-12-25; awaiting owner, HUM-1)
+
+Scene `level-human` (`levels/human.ron` + `.kit.ron`): three people of the model `made-up` side by side, `character.human.enabled` on.
+`level/human.rs`, for any level with the word `humans`: a `Human` at each place. The kit's rows act on the first: `human.shape.<name>`,
+`human.face.<name>`; one more slider is one more row. Panel: shown or not, camera, leg length, weight, jaw, open mouth. Proof: `level/human_tests.rs`.
 
 ## Sun glare level (2026-12-25; awaiting owner, GLARE-1)
 

@@ -242,6 +242,9 @@ leaves out ([sample](sample.md), "Another game's level").
   first moment, 0 to 1 (as deep as the host's snow gets). Held: it neither melts nor grows. Needs `climates` (the host's cells it lies on).
 - `prints` (`[LevelPrints]`, 2026-12-25, foot shapes level): `prints: [(shape: "boot", from: (0, 3), to: (0, -3))]`, a line of steps already in
   the snow or ash, left and right in turn, toes towards `to`; `shape` is the host's record. Left out: `step` 0.7 m, `apart` 0.2 m, `size` 1.
+- `humans` (`[HumanPlace]`, 2026-12-25, human level): `humans: [(model: "made-up", at: (0.0, 0.0, 0.0), yaw: 30.0, shape: [("legs", 1.0)],
+  face: [("mouth_open", 0.5)], worn: ["shirt"])]`, adjustable people of the host's models (parametric-human.md), feet at `at`, facing +z. Left out: no turn, no
+  weights. Validation: a model, a finite place, weights with a name and a finite number.
 
 ## Water (WL-S, 2026-11-29, water lab; built WL-1)
 

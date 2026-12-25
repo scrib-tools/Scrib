@@ -31,6 +31,9 @@
 //! virtual delta, so nothing catches up or pops.
 
 pub mod lod;
+pub mod param_switch;
+#[cfg(test)]
+mod param_switch_tests;
 pub mod pose_override;
 pub mod proportions;
 #[cfg(test)]
@@ -56,8 +59,10 @@ use sf_anim_graph::{
     MontageId, ParamId, UpdateInputs, Variety, WarpTarget,
 };
 use sf_diag_bevy::DiagCounters;
+use sf_tunables_bevy::{Tunables, TunablesAppExt};
 
 pub use lod::{AnimBudget, AnimLod, AnimLodSettings, AnimTier};
+pub use param_switch::SWITCH_TUNABLES;
 pub use pose_override::{JointOverride, PoseOverride};
 pub use proportions::{BodyProportions, BodyTwists, spawn_twists};
 pub use sf_anim_graph::asset::{FOOT_TUNABLES, FootTuning};
@@ -113,6 +118,9 @@ impl Plugin for SfAnimPlugin {
                     .chain()
                     .in_set(AnimSystems::Lod),
             )
+            .register_tunables(SWITCH_TUNABLES)
+            .add_observer(param_switch::follow_on_insert)
+            .add_systems(PostUpdate, param_switch::follow_switches.run_if(resource_changed::<Tunables>).before(AnimSystems::Lod))
             .add_systems(PostUpdate, evaluate.in_set(AnimSystems::Evaluate))
             .add_systems(
                 PostUpdate,
@@ -296,7 +304,7 @@ impl Animator {
 
     /// Plays `asset` from now on (a re-baked graph swapped in during play): a fresh instance, so
     /// states, slots and montages restart; the parameters both graphs name and the playback rate
-    /// carry over.
+    /// carry over (the switched ones too, `param_switch.rs`).
     pub fn rebind(&mut self, asset: Arc<AnimAsset>) {
         let mut next = Self::new(asset);
         next.time_scale = self.time_scale;
