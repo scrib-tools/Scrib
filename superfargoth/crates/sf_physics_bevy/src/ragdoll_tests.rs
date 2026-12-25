@@ -198,7 +198,8 @@ fn bones_follow_bodies_knockdown() {
     run("knockdown", |base| RagdollMode::Knockdown {
         point: base.offset(Vec3::new(0.0, 1.6, 0.0)),
         impulse: Vec3::new(-60.0, 0.0, 0.0),
-        get_up: None,
+        ways: Vec::new(),
+        get_up_choice: String::new(),
         get_up_flag: "down".into(),
     });
 }
@@ -211,7 +212,8 @@ fn knockdown_gets_up_through_the_controller() {
     let mut s = scene(|base| RagdollMode::Knockdown {
         point: base.offset(Vec3::new(0.0, 1.6, 0.0)),
         impulse: Vec3::new(-60.0, 0.0, 0.0),
-        get_up: None,
+        ways: Vec::new(),
+        get_up_choice: String::new(),
         get_up_flag: "down".into(),
     });
     let mut got_up_at = None;
@@ -229,6 +231,36 @@ fn knockdown_gets_up_through_the_controller() {
     assert!(s.app.world().get::<PoseAtRest>(s.body).is_none(), "standing again: not a body lying still");
 }
 
+/// knockdown.md: switched on, the blow says how long it stays down after it has come to rest.
+#[test]
+fn a_harder_blow_keeps_it_down_longer() {
+    use sf_tunables::{SetBy, Value};
+    let up_at = |on: bool, per_100: f64| {
+        let mut s = scene(|base| RagdollMode::Knockdown {
+            point: base.offset(Vec3::new(0.0, 1.6, 0.0)),
+            impulse: Vec3::new(-100.0, 0.0, 0.0),
+            ways: Vec::new(),
+            get_up_choice: String::new(),
+            get_up_flag: "down".into(),
+        });
+        let mut t = s.app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+        let enabled = t.id_of(&crate::knockdown::ENABLED).unwrap().untyped();
+        t.0.set_by(enabled, Value::Bool(on), SetBy::Console).unwrap();
+        for (def, v) in [(&crate::knockdown::LEAST_S, 0.0), (&crate::knockdown::PER_100NS_S, per_100), (&crate::knockdown::VARIATION, 0.0)] {
+            let id = t.id_of(def).unwrap().untyped();
+            t.0.set_by(id, Value::Float(v), SetBy::Console).unwrap();
+        }
+        (0..1200u32).find(|_| {
+            s.app.update();
+            s.app.world().resource::<RagdollStats>().got_up > 0
+        })
+    };
+    let off = up_at(false, 2.0).expect("gets up");
+    let (none, two) = (up_at(true, 0.0).expect("gets up"), up_at(true, 2.0).expect("gets up"));
+    assert!(off.abs_diff(none) <= 2, "off {off}, no time down {none}");
+    assert!(two.abs_diff(none + 120) <= 3, "two seconds more: {two} after {none}");
+}
+
 /// AN-14: killed while knocked down, the character stays dead: the host's
 /// death request replaces the live knockdown, and no get-up follows.
 #[test]
@@ -236,7 +268,8 @@ fn a_death_during_a_knockdown_never_gets_up() {
     let mut s = scene(|base| RagdollMode::Knockdown {
         point: base.offset(Vec3::new(0.0, 1.6, 0.0)),
         impulse: Vec3::new(-60.0, 0.0, 0.0),
-        get_up: None,
+        ways: Vec::new(),
+        get_up_choice: String::new(),
         get_up_flag: "down".into(),
     });
     for _ in 0..30 {
@@ -294,7 +327,7 @@ fn a_failed_handoff_ends_the_request_once() {
 #[test]
 fn get_up_lands_on_the_ground_without_a_pelvis_jump() {
     let base = WorldPos::new(IVec3::new(3, 0, -2), Vec3::new(10.0, 5.0, 20.0));
-    let mut s = scene(|base| RagdollMode::Knockdown { point: base.offset(Vec3::new(0.0, 1.6, 0.0)), impulse: Vec3::new(-60.0, 0.0, 0.0), get_up: None, get_up_flag: "down".into() });
+    let mut s = scene(|base| RagdollMode::Knockdown { point: base.offset(Vec3::new(0.0, 1.6, 0.0)), impulse: Vec3::new(-60.0, 0.0, 0.0), ways: Vec::new(), get_up_choice: String::new(), get_up_flag: "down".into() });
     let mut before = None;
     // The fixture walk drives its frame by root motion: off, so only the hand-back moves the pelvis.
     s.app.world_mut().get_mut::<AnimRootMotion>(s.body).unwrap().apply = false;

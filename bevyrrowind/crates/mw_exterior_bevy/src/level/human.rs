@@ -2,7 +2,8 @@
 //! worldspace. Drawn while `character.human.enabled` is on.
 //!
 //! The rows of the level's kit name the actions, so one more slider is one more row: `human.shape.<name>` sets the weight of that shape,
-//! `human.face.<name>` that of that expression, both on the first person of the file.
+//! `human.face.<name>` that of that expression, the switch `human.wear.<name>` puts that garment on or takes it off; all on the first
+//! person of the file.
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
@@ -18,6 +19,9 @@ use sf_world_bevy::{WorldspaceRegistry, to_grid};
 
 /// What a row's action starts with, and which weights of a [`Human`] it sets.
 const WEIGHTS: [(&str, Of); 2] = [("human.shape.", |h| &mut h.shape), ("human.face.", |h| &mut h.expressions)];
+
+/// What the action of a row starts with that puts a garment on.
+const WEAR: &str = "human.wear.";
 
 type Of = fn(&mut Human) -> &mut HumanShape;
 
@@ -43,6 +47,15 @@ fn rows(app: &mut App) {
     let action = |r: &Row| if let Ok(Bind::Action(a)) = r.bind() { Some(a.to_owned()) } else { None };
     let actions: Vec<String> = kit.kit.rows().filter_map(action).collect();
     for id in actions {
+        if let Some(name) = id.strip_prefix(WEAR) {
+            let (put, read) = (name.to_owned(), name.to_owned());
+            app.kit_action(&id, move |world, value| wear(world, &put, value.as_ref()));
+            app.kit_value(&id, move |world| {
+                let human = world.try_query_filtered::<&Human, With<Adjusted>>()?.single(world).ok()?;
+                Some(KitValue::Bool(human.worn.contains(&read)))
+            });
+            continue;
+        }
         let Some((name, of)) = WEIGHTS.iter().find_map(|(start, of)| Some((id.strip_prefix(start)?.to_owned(), *of))) else { continue };
         let read = name.clone();
         app.kit_action(&id, move |world, value| set(world, &name, of, value.as_ref()));
@@ -67,6 +80,17 @@ fn set(world: &mut World, name: &str, of: Of, value: Option<&KitValue>) -> Strin
     String::new()
 }
 
+/// Puts the garment on or takes it off.
+fn wear(world: &mut World, name: &str, value: Option<&KitValue>) -> String {
+    let Some(KitValue::Bool(on)) = value else { return "on or off is needed".to_owned() };
+    let Ok(mut human) = world.query_filtered::<&mut Human, With<Adjusted>>().single_mut(world) else { return "nobody is here".to_owned() };
+    human.worn.retain(|w| w != name);
+    if *on {
+        human.worn.push(name.to_owned());
+    }
+    String::new()
+}
+
 fn spawn(mut commands: Commands, mut registry: ResMut<WorldspaceRegistry>, people: Res<People>) {
     let People(people, worldspace) = &*people;
     let entry = registry.ensure(&mut commands, worldspace);
@@ -74,7 +98,7 @@ fn spawn(mut commands: Commands, mut registry: ResMut<WorldspaceRegistry>, peopl
         let (cell, at) = to_grid(WorldPos::from_f64(place.at.as_dvec3()));
         let mut person = commands.spawn((
             Name::new(format!("human {}", place.model)),
-            Human { model: place.model.clone(), shape: HumanShape(place.shape.clone()), expressions: HumanShape(place.face.clone()), ..Human::default() },
+            Human { model: place.model.clone(), shape: HumanShape(place.shape.clone()), expressions: HumanShape(place.face.clone()), worn: place.worn.clone() },
             cell,
             at.with_rotation(Quat::from_rotation_y(place.yaw.to_radians())),
             RenderLayers::layer(entry.layer),

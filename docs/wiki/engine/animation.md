@@ -110,6 +110,8 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
 - **Settle steps** (`superfargoth/crates/sf_anim_graph/src/foot_steps.rs`, off: `anim.steps.on`): in a switch into a stance (both contact curves up, no gait, no montage of its own
   footwork), and when a stance lock lets go, each leg of `FootPlacement` has a `Step` instead of a lock: it stands on its spot, swings to its place in the new pose (led by the braking) one at a
   time, then becomes a steady lock. Anything else ends it into the common release at the foot's own speed. Bound by `walkers::add_step_tunables`; `FootStats::stepped` counts them.
+- **Start on the right foot** (`superfargoth/crates/sf_anim_graph/src/instance/starts.rs`, off: `anim.steps.start_phase`): a looping gait's player entered with no gait and no sync group leader before it, while a foot
+  stood, starts at the point of its cycle nearest to the drawn feet (32 samples, once), and the foot that swings is lifted until it lands. A sync join keeps its phase; a player under a `Mirror` starts as before.
 - **Foot IK** (`FootPlacement`, `procedural.rs`): needs ground samples; without them its weight is 0, so no lock, no
   pelvis drop and no grade. NPCs: `sf_controller_bevy::FootProbes` via `feed_animators` (which resolves its five parameter names once per graph and writes a dormant mover's constant feed once per animator, not every frame: perf pass 2026-12-06); player:
   `bevyrrowind/crates/mw_player_bevy/src/avatar.rs:213-289` (drawn root frame, dropped under Warp/Clip moves and with
