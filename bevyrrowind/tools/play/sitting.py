@@ -9,8 +9,8 @@ log = lambda: re.sub(r'\x1b\[[0-9;]*m', '', LOG.read_text('utf8', 'replace'))
 said = lambda n: [l[28:200] for l in log().splitlines()[n:] if ' INFO ' in l or ' WARN ' in l]
 
 
-def opens(level, *flags):
-    step(f'{level} opens', start(OUT / time.strftime(f'{level}-%m%d-%H%M%S'), 'scene', level, *flags) and until(lambda: status()['ready'] and not find('Preparing shaders'), 60))  # not `in_world`: some levels have no HUD
+def opens(level, *flags, wait=60):
+    step(f'{level} opens', start(OUT / time.strftime(f'{level}-%m%d-%H%M%S'), 'scene', level, *flags) and until(lambda: status()['ready'] and not find('Preparing shaders'), wait))  # not `in_world`: some levels have no HUD
     body = until(lambda: named('player'), 10)
     print('   a body' if body else '   no body, only a view', '| the game says', [w for w in words() if 'Insert' in w], flush=True)
     time.sleep(1)
@@ -181,7 +181,9 @@ def porch():
 
 
 def world():
-    opens('world-walk')
+    began = time.time()
+    opens('world-walk', wait=150)  # 200,000 plants and rocks, one by one
+    print('   ready after', round(time.time() - began), 's', flush=True)
     shot('sitting-world-start')
     print('   at', feet(), flush=True)
     step('the player walks', moves(2000) > 2, stop_on_fail=False)
@@ -195,7 +197,8 @@ def world():
 
 
 if __name__ == '__main__':
-    late = threading.Timer(85, lambda: (print('LATE: stopped after 85 s', flush=True), stop(), os._exit(2)))
+    limit = 190 if sys.argv[1] == 'world' else 85
+    late = threading.Timer(limit, lambda: (print(f'LATE: stopped after {limit} s', flush=True), stop(), os._exit(2)))
     late.daemon = True
     late.start()
     try:

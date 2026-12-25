@@ -466,6 +466,8 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-63 | open | Interior water levels are not in the WaterWorld (render-only pools, `mw_environment_bevy/src/water.rs:150-157`, `:278`), so the swimmer scaffold (`mw_walkers_bevy/src/walkers.rs:444`) can't go; not queued until the owner picks it. | - | -
 - BG-64 | open | Eroded scarps: near faces get a jagged sawtooth (owner 2026-11-22). | visual-checks/worldgen.md LF-2b | LF-2b
 - BG-65 | open | Sharp terrain stack: LOD-change bug (owner 2026-11-22). | visual-checks/worldgen.md WG-SHARP | WG-SHARP
+- BG-578 | open, measured 2026-12-25 (`af1dev`, a build running beside it) | A generated world draws and fills in plant by plant and part by part: `scene world-walk` is ready after 83 s (200,000 placements, all shown), and a model of many parts multiplies that (Solstheim's pines have 30 to 45: 343,581 shown entities, not ready in 60 s). Engine: one mesh per model and material for scattered plants, and the far ones not as entities (`sf_bigworld` draws forests that way). Until then `scatter_models.toml` names only models of one or two parts. | `mw_exterior_bevy::worldgen` "statics spawn per placement" | -
+- BG-579 | open, seen 2026-12-25 | Engine sample: the notice "You found: ..." lies over the title of the inventory opened right after it, and the prompt "E Talk to Ben" stays on the screen during the talk. | `sf_sample` | -
 - BG-469 | open, read in code 2026-12-23 (batch 4), not tried | 6 of 7,602 and 23 of 13,499 rocks of the two generated worlds do not touch the shown ground once sunk (measured). | `mw_worldgen` `facts_of_a_baked` | -
 
 ## Diagnostics, perf, gates
