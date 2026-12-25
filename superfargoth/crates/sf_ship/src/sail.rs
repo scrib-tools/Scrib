@@ -62,7 +62,7 @@ pub struct Glide {
 
 impl Default for Glide {
     fn default() -> Self {
-        Self { ahead: 1.0, across: 1.0 }
+        Self { ahead: 1.0, across: 1.0 } // tunables: const (no change: a drifting box; a ship says its own)
     }
 }
 

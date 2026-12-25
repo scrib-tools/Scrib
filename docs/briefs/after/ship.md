@@ -17,7 +17,12 @@ Researched: spec `superfargoth/docs/specs/ships.md`, page `docs/reviews/sheet-sh
   `it ship::` (keel 1.90 to 1.17 m deep, at most 5.7 degrees, on the deck in 60 of 60 looks, standing still). Censuses, wiki refs, design check. Not run: walking on the deck,
   the sample's other tests, all `mw_*` tests but `mw_environment_bevy` float 9 (green; three game crates compile; `Layer::WORLD` and `GROUND_LAYERS` now hold `VESSEL`), `cargo deny`, `cargo hakari`, CI.
 
+- Row `ship-sail`, tests by name, Linux, 25 December, on the merge: `sf_ship` 7, `sf_ship_bevy` 6, `sf_water` buoyancy 13, `sf_buoyancy_bevy` 5 of 11, the sample's `it ship::` (18 m in 10 s
+  under sail, at most 8.5 degrees of lean, 48 degrees of turning in 10 s at full wheel, one stands within 3 cm of one's place on the deck). Clippy of the six crates, `mw_environment_bevy` compiles.
+  Not run: the whole suites of `sf_water`, `sf_buoyancy_bevy`, `sf_level` and the sample, `cargo deny`, `cargo hakari` (`sf_ship_bevy` got the dependency `sf_controller`), CI.
+
 ## Known, not done
+- The numbers of the ship in `ship.ron` (sail area, glide, rudder) are guesses that sail well in a test; nobody has felt them.
 - The sea is still DRAWN inside the hull: only the query knows the room is dry. That is V3 of `water-volumes.md` (cut the drawn sea by the dry rooms); `set_moving_dry` has them.
 - `ships` holds the whole ship in the level file; a record kind, so that levels share one ship, is a small step.
 - The other game reads the level word but launches nothing: call `sf_ship_bevy::launch` in its level host (`mw_exterior_bevy`, `BuoyancyPlugin<Water>` is there already).
@@ -30,6 +35,7 @@ Researched: spec `superfargoth/docs/specs/ships.md`, page `docs/reviews/sheet-sh
 
 ## Lines for the shared files
 - CHANGELOG: Ships float: a hull from a level file rides the waves, its hold stays dry, one stands on its deck (`cargo run -p sf_sample ship`).
+- CHANGELOG: Ships sail: sail, keel, rudder and anchor are values in the level file, the sea's wind pushes them.
 - SYSTEMS: a row "Ships": ships.md, `sf_ship`, `sf_ship_bevy`.
 
-STATE: `ship-sail` is written, not compiled or tested yet, not in `claude/after`. `ship-float` is in it.
+MERGED: `claude/after-ship-float`, `claude/after-ship-sail`. The next run takes `claude/after-ship-crew`.

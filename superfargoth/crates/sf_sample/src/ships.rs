@@ -39,7 +39,7 @@ pub(crate) fn add(app: &mut App, level: &Level) {
 
 /// The ships have the wind that makes the waves.
 fn blow(sea: Option<Res<WaterWind>>, mut wind: ResMut<ShipWind>) {
-    let blows = sea.and_then(|s| s.sea.as_ref().map(|s| s.wind()));
+    let blows = sea.and_then(|s| s.sea.as_ref().map(sf_water::SeaWind::wind));
     let blows = blows.map_or(Vec3::ZERO, |w| Vec3::new(w.toward.x, 0.0, w.toward.y).normalize_or_zero() * w.speed);
     wind.set_if_neq(ShipWind(blows));
 }
