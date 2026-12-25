@@ -144,6 +144,11 @@ impl HumanModel {
         self.groups.iter().find(|g| g.name == name).map_or(&[], |g| &g.vertices)
     }
 
+    /// The vertices of a surface's triangle of corners.
+    pub(crate) fn vertices_of(&self, triangle: [u32; 3]) -> [usize; 3] {
+        triangle.map(|corner| self.corners[corner as usize].vertex as usize)
+    }
+
     /// Adds a shape from beside the model. One with a name that is there takes its place.
     pub fn add_shape(&mut self, shape: Shape) -> Result<(), ModelError> {
         if self.mixes.iter().any(|m| m.name == shape.name) {
