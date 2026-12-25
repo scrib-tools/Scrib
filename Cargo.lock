@@ -10932,6 +10932,8 @@ dependencies = [
  "bevy_mesh",
  "bevy_pbr",
  "bevy_time",
+ "bevy_transform",
+ "sf_bigworld_bevy",
  "sf_coords",
  "sf_model",
  "sf_tunables",

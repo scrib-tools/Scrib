@@ -367,3 +367,29 @@ fn a_flipbook_needs_its_sheet_and_no_noise() {
         assert!(of(wrong).unwrap_err().contains(says), "{says}");
     }
 }
+
+/// What lies on the ground is counted for as long as it lies; the words are refused where they cannot be meant.
+#[test]
+fn what_lies_down_still_counts() {
+    let leaf = EmitterDef { life_s: (4.0, 6.0), lies_s: (2.0, 4.0), capacity: 100, ..emitter(Spawn::Rate(2.0)) };
+    assert_eq!((leaf.most(), leaf.steady().round(), leaf.longest_s().round()), (20, 16.0, 10.0));
+    let mut emission = Emission::default();
+    emission.tick(&leaf, 1.0, 1.0, 0.0);
+    emission.age(9.9);
+    assert_eq!(emission.alive(), 2);
+    emission.age(0.2);
+    assert_eq!(emission.alive(), 0);
+
+    let of = |e: EmitterDef| EffectDef { max_distance_m: 10.0, emitters: vec![e] }.check();
+    let sway = Sway { aside_m: 0.3, every_s: 2.0, tilt_deg: 40.0 };
+    assert_eq!(of(EmitterDef { sway: Some(sway), facing: Facing::Tumble, ..leaf.clone() }), Ok(()));
+    for (wrong, says) in [
+        (EmitterDef { sway: Some(Sway { every_s: 0.0, ..sway }), ..leaf.clone() }, "every_s"),
+        (EmitterDef { sway: Some(Sway { aside_m: -1.0, ..sway }), ..leaf.clone() }, "aside_m"),
+        (EmitterDef { sway: Some(Sway { tilt_deg: f32::NAN, ..sway }), ..leaf.clone() }, "tilt_deg"),
+        (EmitterDef { lies_s: (3.0, 1.0), ..leaf.clone() }, "lies_s goes"),
+        (EmitterDef { clings: true, ..leaf }, "clings"),
+    ] {
+        assert!(of(wrong).unwrap_err().contains(says), "{says}");
+    }
+}

@@ -172,6 +172,18 @@ type CameraQuery<'w, 's> =
 type LightQuery<'w, 's, L> =
     Extract<'w, 's, Query<'static, 'static, (Entity, &'static L, &'static GlobalTransform, &'static InheritedVisibility, Option<&'static RenderLayers>)>>;
 
+/// The spot lights of the place: a light on a face belongs to the picture, and the probes would bounce it off the walls.
+type SpotQuery<'w, 's> = Extract<
+    'w,
+    's,
+    Query<
+        'static,
+        'static,
+        (Entity, &'static SpotLight, &'static GlobalTransform, &'static InheritedVisibility, Option<&'static RenderLayers>),
+        Without<sf_sky_bevy::face_light::FaceKey>,
+    >,
+>;
+
 /// The volume, plus the lights of the worldspace the render-path cameras see: point and spot
 /// lights and the brightest directional light whose `RenderLayers` (none: layer 0) intersect the
 /// cameras' (as `sf_sky_bevy` `mirror_meshes` filters meshes) and that are visible in the
@@ -188,7 +200,7 @@ fn extract(
     // The near plane a lamp spawned with: shadow fix F8 lowers the shadow map's (the lamp's own
     // model is left out of its shadow views there) but the probe rays still see the fixture.
     spawn_near: Extract<Query<&'static sf_sky_bevy::SpawnShadowBias>>,
-    spots: LightQuery<SpotLight>,
+    spots: SpotQuery,
     suns: LightQuery<DirectionalLight>,
     // What a storm's deck leaves of the sun (`sf_sky::SkyLight::deck_share`): the probes' sun ray does not read the cloud
     // shadow map, so its gaps are not the probes'.
