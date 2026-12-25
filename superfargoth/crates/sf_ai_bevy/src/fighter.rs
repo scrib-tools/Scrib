@@ -30,7 +30,9 @@
 //!   to the next, full stick up to the last; with no point left (the end, cornered) it stands and looks at the threat. It
 //!   notices nothing else meanwhile. A walker in flight is the walkers' own.
 //! - **The target**: a [`Perceivable`] body (the player) or an [`AiActor`] that is an action character, by its
-//!   `CharacterId`; a target that is not a fighter (a walker) leaves the NPC engaged with nobody.
+//!   `CharacterId`; a target that is not a fighter (a walker) leaves the NPC engaged with nobody, and [`challenge`] marks it
+//!   [`AiChallenged`] once whoever means to fight it stands within its ring: the host makes it a fighter, so the two can come
+//!   to blows (BG-476).
 //! - **Order**: [`AiFighterSystems`], `FixedUpdate`, after [`crate::AiCombatSystems`]; combat's command step reads it on
 //!   the next tick (its `ActionSystems::Command` runs before the hits the drive answers).
 
@@ -47,6 +49,7 @@ use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcLook, NpcSteer};
 use sf_controller::{Gait, LocomotionIntent};
 use sf_controller_bevy::{ControllerSystems, MoveIntent};
 use sf_coords::WorldPos;
+use sf_ids::ActorKey;
 use sf_nav_bevy::NavCorridor;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
@@ -100,6 +103,11 @@ pub struct AiFoe;
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct AiWary(pub ReactState);
 
+/// Another actor stands within reach and means to fight this one ([`challenge`]): the host makes it a fighter if it walks, and
+/// keeps it one. It says nothing about whether this one fights back.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AiChallenged;
+
 /// The host's routine walks this fighter through its [`MoveIntent`] (module docs, "Walking on"): it puts this on a fighter
 /// without a fight and takes it off when the walk is over.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -119,6 +127,7 @@ pub(crate) fn add(app: &mut App) {
         .configure_sets(FixedUpdate, AiFighterSystems.in_set(crate::AiThinkSystems).after(AiCombatSystems))
         .add_systems(FixedUpdate, (
                 (wary_fighters, engage_fighters, stand_down).chain().run_if(crate::rest::fighters_awake),
+                challenge.run_if(any_with_component::<AiCombat>.or_else(any_with_component::<AiChallenged>)),
                 walk_fighters.after(ControllerSystems::Drive).run_if(crate::rest::walks_awake),
             )
                 .chain()
@@ -350,6 +359,31 @@ pub fn engage_fighters(
     }
 }
 
+/// Marks whom an actor within its ring means to fight, unmarks the others ([`AiChallenged`]).
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+pub fn challenge(
+    fights: Query<(&AiCombat, AiBody, Option<&Combatant>)>,
+    actors: Query<(Entity, &AiActor, Has<AiChallenged>)>,
+    mut commands: Commands,
+    mut wanted: Local<Vec<ActorKey>>,
+) {
+    wanted.clear();
+    wanted.extend(fights.iter().filter_map(|(fight, body, combatant)| {
+        let PerceptTarget::Actor(whom) = fight.target.target else { return None };
+        let near = loco(body).position.delta_f32(fight.goal).with_y(0.0).length() <= fight.ring_m;
+        // A fighter stands where combat wants it, out of its ring at times.
+        let on = fight.method == CombatMethod::Engage && (near || combatant.is_some());
+        (on && !combatant.is_some_and(|c| c.fighter.dead())).then_some(whom)
+    }));
+    for (entity, actor, marked) in &actors {
+        match (wanted.contains(&actor.0), marked) {
+            (true, false) => drop(commands.entity(entity).insert(AiChallenged)),
+            (false, true) => drop(commands.entity(entity).remove::<AiChallenged>()),
+            _ => {}
+        }
+    }
+}
+
 type Foes = (Entity, &'static AiActor, Option<&'static mut Combatant>, Option<&'static NpcEngage>);
 
 /// Whose fight is over counts as a foe no longer (module docs, "The fight is over").
@@ -372,7 +406,7 @@ pub fn stand_down(book: Res<AiHostilities>, mut foes: Query<Foes, (With<AiFoe>, 
 /// [`AiCombat`] stays: hosts read whom somebody fought off it. So does an [`AiFlight`], which the host ends together with the
 /// corridor it walks. A pin that is not the fight's is another owner's.
 pub fn end_fight(e: &mut EntityCommands, pin: Option<&AiPin>) {
-    e.try_remove::<(AiEngaged, AiFoe, AiWary, AiWalking, AiChase, NpcEngage, NpcSteer, NpcLook)>();
+    e.try_remove::<(AiChallenged, AiEngaged, AiFoe, AiWary, AiWalking, AiChase, NpcEngage, NpcSteer, NpcLook)>();
     if pin.is_some_and(|p| p.0 == Pin::Combat) {
         e.try_remove::<AiPin>();
     }

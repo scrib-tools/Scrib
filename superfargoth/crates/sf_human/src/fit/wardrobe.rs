@@ -59,6 +59,6 @@ impl Wardrobe {
     #[must_use]
     pub fn garment(&self, model: &HumanModel, name: &str) -> Option<Result<Garment, FitError>> {
         let row = self.garments.iter().find(|g| g.name == name && g.model.as_ref().is_none_or(|m| *m == model.name))?;
-        Some(shell(model, &row.name, row.layer, row.look, &row.shell))
+        Some(shell(model, &row.name, row.layer, row.look.clone(), &row.shell))
     }
 }
