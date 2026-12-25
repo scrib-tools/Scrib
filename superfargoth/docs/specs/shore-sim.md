@@ -471,4 +471,5 @@ components heading along or off the beach give 0), all scaled by min(1, `shore.s
 (`SwellParams.world.w`, `LocalSwellUniform.step.y`); reach 0 = Swash's G. The render runtime rebuilds on any change of
 `OceanSpectrum` (the wind blended through a weather transition) and keeps each component's phase (`LongWaves::follow`).
 No `shore.swell.angle` offset in this mode. Tests: `sf_shore` `swell_tests`, `sf_water` `the_breaking_envelope_*`,
-`sf_water_bevy` `the_gpu_sea_at_agrees_with_the_cpu_twin` (reach 5), `sf_shore_bevy` `sea_drive_tests`.
+`sf_water_bevy` `the_gpu_sea_at_agrees_with_the_cpu_twin` (reach 5), `sf_shore_bevy` `sea_drive_tests` (heights
+over five sets of phases and five minutes: twelve fixed phases beat for minutes, 12 s of them read 0.9 to 2.3 m of one sea, BG-351).

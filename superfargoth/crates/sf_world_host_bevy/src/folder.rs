@@ -125,7 +125,7 @@ mod tests {
             std::fs::copy(worlds.join(from), tmp.path().join(to)).unwrap();
         }
         let dir = tmp.path().join("out");
-        run_world(&WorldRequest { recipe: tmp.path().join("small.toml"), seed: None, out: dir.clone(), sets: Vec::new() }).unwrap();
+        run_world(&WorldRequest { recipe: tmp.path().join("small.toml"), seed: None, out: dir.clone(), sets: Vec::new(), bare: false }).unwrap();
 
         let world = WorldFolder::open(&dir, WorldspaceId::new("small")).unwrap();
         assert!(world.start.y > 0.0, "dry: {}", world.start);

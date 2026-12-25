@@ -520,6 +520,17 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
   ground about as bright as such a sky should make it?
 - Log: no shader error. Cost: `ab sky.clouds.env.enabled false,true`, camera still (GPU spans `clouds_env`, `clouds_env_apply`). Status: awaiting owner.
 
+## Sun glare (superfargoth `sky-lighting.md` "Glare over silhouettes")
+
+### GLARE-1: A low sun bleeds over what stands before it (2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-sun-glare` (19:00, clear, camera `tree`; the scene turns `sky.sun_glare.enabled` on, it stays off
+  in the game).
+- Do: Insert: Go to camera `roof`, `pillars` (walk sideways), `wall`; Glare on / off; Strength; Reach; Time to follow the sun.
+- Questions: (1) Does the tree look seen through a lens, not cut out of paper? (2) Does the glare come and go softly at the pillars, no flicker?
+  (3) Is the wall free of it? (4) Right strength and reach?
+- Log: no shader error. Cost: console, camera still: `ab sky.sun_glare.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/sun_glare_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.
+
 ## Wild animals (superfargoth `sf_wildlife`)
 
 ### WILD-1: Animals that live by themselves (world-life, 2026-12-25)

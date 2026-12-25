@@ -6,7 +6,7 @@
 // `ocean_displace` over its wind-wave FFT; ours runs our FFT cascades through the same `ocean_attenuation`).
 // No entry point: the clipmap vertex and the map compose import from here.
 
-import super::water_common::{WaterParams, cascade_scale, cascade_uv, displacement_weight};
+import super::water_common::{WaterParams, cascade_scale, cascade_uv, displacement_level, displacement_weight};
 
 // Swash `common.wgsl:5` (`DOMAIN_SIZE` is the square's side, ours from `water.shore_frame.z`).
 fn shore_domain_uv(xz: vec2<f32>, domain: f32) -> vec2<f32> { return xz / domain + 0.5; }
@@ -87,10 +87,11 @@ fn shore_chop(p: WaterParams, map: texture_2d_array<f32>, smp: sampler, xz: vec2
     let d = distance(xz, camera);
     var disp = vec3<f32>(0.0);
     let n = u32(p.misc.x);
+    let px = f32(textureDimensions(map).x);
     for (var c = 0u; c < n; c += 1u) {
-        let w = displacement_weight(p, c, d) * cascade_scale(c, p.waves.xy) * att[c];
+        let w = displacement_weight(p, c, d, px) * cascade_scale(c, p.waves.xy) * att[c];
         if (w > 0.0) {
-            disp += w * textureSampleLevel(map, smp, cascade_uv(p, c, xz), i32(c), 0.0).xyz;
+            disp += w * textureSampleLevel(map, smp, cascade_uv(p, c, xz), i32(c), displacement_level(p, c, d, px)).xyz;
         }
     }
     let fade = 1.0 - smoothstep(p.misc.z * 0.75, p.misc.z, d);
