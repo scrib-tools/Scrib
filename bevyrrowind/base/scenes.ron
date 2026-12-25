@@ -1307,6 +1307,15 @@
             spec: "superfargoth/docs/specs/parametric-human.md",
         ),
         (
+            name: "level-looks",
+            level: "looks",
+            description: "Skin, eyes and hair under one lamp that goes round, in a dark room: balls of skin as round as a head, a fist and a finger, an ear, eyes ten times and once life size, a head of hair, two locks (cameras: all, skin, ear, large eyes, true eyes, hair; Insert kit panel: on / off, fine detail, lamp)",
+            look_for: "skin is red where light turns to shadow, the ear glows with the lamp behind it, the iris lies under a wet surface, two bands of light run across the hair; nothing flickers",
+            flags: ["--set", "character.looks.enabled=true", "--set", "character.looks.full=true"],
+            checks: ["LOOKS-1"],
+            spec: "superfargoth/docs/specs/skin-eyes-hair.md",
+        ),
+        (
             name: "level-env-clouds",
             level: "env-clouds",
             hour: 13.0,

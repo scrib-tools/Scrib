@@ -39,4 +39,7 @@ if they stand and the log says why, `git lfs pull`), the converter (`sf_human`, 
 
 Lines to add. CHANGELOG: "The ready-made human: a body and face by named weights, shown, walking and changed live in the scene `level-human`; a converter for Google's GNM Body (`sf_human`, `sf_human_bevy`)."
 
+**Red in `claude/after`, not from here (lane `touch`, particles):** `mw_fx_bevy` `every_shipped_file_is_a_playable_effect`: `records/fx/smoke_column.ron` starts 0 emitters
+of 1. Seen in both full runs since 15:55; every other test of `mw_devtools_bevy`, `mw_mods`, `mw_fx_bevy` and `mw_exterior_bevy` `level::` passed at 16:20.
+
 MERGED: claude/after-human-core into claude/after.
