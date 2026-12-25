@@ -155,3 +155,68 @@ fn facts_of_a_baked_worlds_bridges() {
         println!("{} {} {:.0} m, grade {:.2}, low {:.2}, at ({:.0}, {:.0}, {:.1})", b.id, kinds.kind[b.kind].name, b.length_m, b.grade, b.low_m, mid[0], mid[1], mid[2]);
     }
 }
+
+/// `KINDS` and before them one of stone, for big roads.
+fn with_stone() -> BridgesFile {
+    let stone = "[[kind]]\nname = \"zorp_stone\"\nclasses = [\"main\"]\nmin_water_m = 6\nclear_m = 1.2\nthickness_m = 0.3\nmargin_m = 0.5\nboard_m = 1.5\n\
+        post_every_m = 3\npost_m = 0.3\npost_foot_m = 0.8\nrail_from_m = 3\nrail_height_m = 0.9\ngrade_max = 0.25\ndeck_color = [0.5, 0.5, 0.5]\n\
+        wood_color = [0.4, 0.4, 0.4]\narch = { span_m = 8, ring_m = 0.4, pier_m = 1.4 }\n";
+    BridgesFile::parse_toml(&KINDS.replacen("[[kind]]", &format!("{stone}[[kind]]"), 1)).unwrap()
+}
+
+/// Whether the box holds the point `(x, 0, z)`, for a road along x.
+fn holds(p: &Piece, x: f64, z: f64) -> bool {
+    let along = [p.up[2], -p.up[0]];
+    let d = [x - p.at[0], z - p.at[2]];
+    let (s, h) = (d[0] * along[0] + d[1] * along[1], d[0] * p.up[0] + d[1] * p.up[2]);
+    s.abs() <= 0.5 * p.size_m[0] + 1e-6 && (-1e-6..=p.size_m[2] + 1e-6).contains(&h) && p.at[1].abs() <= 0.5 * p.size_m[1]
+}
+
+#[test]
+fn stone_carries_a_big_road_over_wide_water_on_open_arches() {
+    let kinds = with_stone();
+    for (width, arches) in [(7.5, 1), (12.0, 2), (30.0, 4)] {
+        let ground = valley(width, 0.0);
+        let b = &kinds.build(&mut road("main"), &river(width, -0.4), &ground)[0];
+        assert!(b.kind == 0 && b.low_m == 0.0 && b.grade <= 0.25 + 1e-9, "{width}: {} {} {}", b.kind, b.low_m, b.grade);
+        let full = |x: f64, z: f64| b.pieces.iter().any(|p| holds(p, x, z));
+        let deck = tops(b).iter().flatten().fold(f64::NEG_INFINITY, |m, p| m.max(p[1]));
+        let (mut open, mut was, mut free) = (0, false, 0.0);
+        for i in -500..=500 {
+            let x = f64::from(i) * 0.01 * width / 10.0;
+            // Just over the water: air under an arch, stone in a pier.
+            let air = !full(x, -0.35);
+            open += usize::from(air && !was);
+            was = air;
+            free += if air { 0.01 * width / 10.0 } else { 0.0 };
+            // From the first stone up to the deck there is no hole.
+            let mut z = ground(x, 0.0);
+            while !full(x, z) {
+                z += 0.02;
+                assert!(z < deck, "{width}: nothing over {x}");
+            }
+            let first = z;
+            while full(x, z) {
+                z += 0.02;
+            }
+            let top = tops(b).iter().find(|t| (t[0][0]..=t[1][0]).contains(&x)).map(|t| t[0][1] + (t[1][1] - t[0][1]) * (x - t[0][0]) / (t[1][0] - t[0][0])).unwrap();
+            assert!(z >= top - 1e-6, "{width}: a hole over {x} at {z}, stone from {first}, deck {top}");
+        }
+        assert_eq!(open, arches, "{width}");
+        assert!(free > 0.7 * width, "{width}: the river has {free} m");
+    }
+    // The valley is shallower than a fall that hurts; a deep one has walls.
+    let walls = |deep: f64| {
+        let ground = |x: f64, _: f64| -(0.5 * 10.0 + 1.0 - x.abs()).clamp(0.0, 1.0) * deep;
+        kinds.build(&mut road("main"), &river(10.0, -0.4), &ground)[0].pieces.iter().any(|p| same(p.size_m[2], 0.9))
+    };
+    assert!(!walls(1.0) && walls(4.0));
+}
+
+#[test]
+fn a_track_and_a_brook_never_get_stone() {
+    let kinds = with_stone();
+    for (class, width, name) in [("trail", 3.0, "zorp_planks"), ("track", 20.0, "zorp_timber"), ("main", 5.0, "zorp_timber"), ("main", 9.0, "zorp_stone")] {
+        assert_eq!(kinds.kind[kinds.build(&mut road(class), &river(width, -0.4), &valley(width, 0.0))[0].kind].name, name, "{class} {width}");
+    }
+}
