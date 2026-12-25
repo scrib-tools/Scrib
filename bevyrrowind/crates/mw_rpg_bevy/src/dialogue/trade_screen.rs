@@ -552,6 +552,23 @@ mod tests {
         );
     }
 
+    /// A stack partly in the deal says what is left of it and what that costs; back out of the deal, all of it again.
+    #[test]
+    fn a_stack_partly_in_the_deal_is_priced_by_what_is_left() {
+        let (mut app, dialogue) = app();
+        let (screen, OpenTrade { session, .. }) = open_trade(&mut app, dialogue);
+        let candle = stack(&app, SELLER, "misc_candle");
+        let row = |app: &mut App| rows(view(app, screen), TradePane::Provider).into_iter().find(|r| r.0 == "misc_candle").unwrap();
+        assert_eq!(row(&mut app), ("misc_candle".into(), 5, Some(15)));
+        request(&mut app, screen, ServiceRequest::Stage { session, side: Side::Buy, source: SELLER, stack: candle, count: 2 });
+        app.update();
+        assert_eq!(row(&mut app), ("misc_candle".into(), 3, Some(9)));
+        assert_eq!(view(&mut app, screen).deal().buy_total, 6, "the rest and the deal make the whole");
+        request(&mut app, screen, ServiceRequest::Unstage { session, line: 0, count: 2 });
+        app.update();
+        assert_eq!(row(&mut app), ("misc_candle".into(), 5, Some(15)));
+    }
+
     /// How often a trade screen was written.
     #[derive(Resource, Default)]
     struct Written(u32);
