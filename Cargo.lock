@@ -5617,6 +5617,7 @@ dependencies = [
  "sf_lamp_place_bevy",
  "sf_lod_bevy",
  "sf_map",
+ "sf_mount",
  "sf_people_bevy",
  "sf_physics_bevy",
  "sf_picture_bevy",
@@ -5868,6 +5869,7 @@ dependencies = [
  "sf_model",
  "sf_model_bevy",
  "sf_mods",
+ "sf_mount_bevy",
  "sf_nav",
  "sf_nav_bake",
  "sf_nav_bevy",
@@ -6071,6 +6073,7 @@ dependencies = [
  "sf_ids",
  "sf_interaction",
  "sf_interaction_bevy",
+ "sf_mount_bevy",
  "sf_physics_bevy",
  "sf_player_bevy",
  "sf_records",
@@ -6221,6 +6224,7 @@ dependencies = [
  "sf_interaction_bevy",
  "sf_level",
  "sf_mods",
+ "sf_mount_bevy",
  "sf_nav",
  "sf_nav_bevy",
  "sf_nav_recast",
@@ -9097,6 +9101,7 @@ name = "sf_burning_things_bevy"
 version = "0.1.0"
 dependencies = [
  "bevy_app",
+ "bevy_camera",
  "bevy_ecs",
  "bevy_math",
  "bevy_time",
@@ -10282,6 +10287,7 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "serde",
+ "sf_base",
  "sf_tunables",
  "toml",
 ]
