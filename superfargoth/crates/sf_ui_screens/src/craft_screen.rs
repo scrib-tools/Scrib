@@ -27,6 +27,7 @@ use crate::kit::{self, FullScreen, GAP, Row};
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
 use crate::list_screen::{ListDetail, ListPicture, Painter, picture_row, write_detail};
+use crate::scroll_mark::Section;
 use crate::widgets::{ScreenColors, button, classes, framed_button, label, part, relabel, role, set_disabled, set_label, text_field, text_px};
 use crate::{is_target, on_target, screen_of};
 
@@ -327,7 +328,7 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
         let detail = kit::list(c, screen.body, "sf-craft-detail", SHARES[1]);
         let (right, end) = column_with_end(c, screen.body, ["sf-craft-right", "sf-craft-made"], SHARES[2]);
         let holder = |c: &mut Commands, name| {
-            c.spawn((part(name), Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..Node::default() }, ChildOf(right))).id()
+            c.spawn((part(name), Section, Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..Node::default() }, ChildOf(right))).id()
         };
         let slots_title = kit::group(c, right, "sf-craft-title", "", &colors);
         let slots = holder(c, "sf-craft-slots");

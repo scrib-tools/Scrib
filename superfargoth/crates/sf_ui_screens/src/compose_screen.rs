@@ -30,6 +30,7 @@ use crate::legend::{LegendLabels, Words, words};
 use crate::craft_screen::{column_with_end, make_line};
 use crate::kit::{self, FullScreen, GAP};
 use crate::list_screen::{DetailBlock, DetailLine, ListDetail, Painter, write_detail};
+use crate::scroll_mark::Section;
 use crate::widgets::{
     ScreenColors, StatBar, classes, column, framed_button, label, line, part, relabel, role, set_disabled, set_label, spawn_slider, text_field, text_px, thumb_left,
 };
@@ -470,7 +471,7 @@ pub(crate) fn spawn_compose_screen(mut commands: Commands, colors: Res<ScreenCol
         let columns = ["sf-compose-options", "sf-compose-entries"];
         let [left, middle] = std::array::from_fn(|i| kit::list(c, screen.body, columns[i], SHARES[i]));
         let (right, end) = column_with_end(c, screen.body, ["sf-compose-right", "sf-compose-made"], SHARES[2]);
-        let holder = |c: &mut Commands, name, parent| c.spawn((part(name), Node { flex_shrink: 0.0, ..column(0.0) }, ChildOf(parent))).id();
+        let holder = |c: &mut Commands, name, parent| c.spawn((part(name), Section, Node { flex_shrink: 0.0, ..column(0.0) }, ChildOf(parent))).id();
         // In an empty list's place.
         let nothing = |c: &mut Commands, parent| {
             let place = Node { flex_shrink: 0.0, margin: UiRect::left(text_px(GAP[1])), ..kit::reading_width() };
