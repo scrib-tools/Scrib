@@ -23,6 +23,10 @@ modding-openmw.com/lists/expanded-vanilla/. Code read on `trial/ui2` (contains `
 | 5 | sheathed weapons on the body | a put-away weapon is hidden | `mw_actors/src/held.rs` |
 | 4 | models with states | `NiSwitchNode` shows its active child only, nothing switches it: picked plants, lit windows; container lids never play | `mw_nif/src/lib.rs` `visit` |
 
+Confirmed 17:30 in the real archives (`C:\scrib-mods\11-49231`, `12-49042`, listed, not unpacked): Beautiful Cities 3.3.0 has 51 folders inside `02 Options`,
+`04 Project Atlas and GiTD Patches` and the like. It and OAAB_Data ship a `fomod` folder, the installer's own list of the choices; folder.rs skips it (`BESIDE`).
+OAAB_Data: `00 Core\OAAB_Data.esm`, 10 more numbered folders, flat: `parts` offers those with data.
+
 ## Smaller, from the files
 - A missing master must be named: Ashfall needs `OAAB_Data.esm` (109 mods of the list are tagged with it). Not checked what we say today.
 - A part is chosen whole: BTB's `00 Core` holds four plugins, one a patch for Patch for Purists, one optional; Graphic Herbalism's

@@ -21,3 +21,5 @@ Tests with made-up folders of these shapes. Real files come after the owner's ye
 - Graphic Herbalism: its plants would never look picked, a model with several states is shown in one fixed state. A finding for `docs/bugs.md`, not tonight's work.
 
 **17:00, all ten mods and a list of 458 read on the laptop: `mods-real-list.md` beside this file.** Rows in this order: (1) choices in folders inside folders (dropped without a word today); (2) `.omwaddon`, 25 mods, read a real one before accepting it; (3) a missing master is named in plain words (no such message found in `mw_mods`, `sf_mods` or the texts). Lua stays parked.
+
+**17:35, the real Beautiful Cities archive read:** 51 choice folders inside other folders, all dropped without a word (row 1 above). It and OAAB_Data also ship a `fomod` folder, the installer's own list of choices, which `folder.rs` skips: check whether reading it serves the player better than folder names. Details in `mods-real-list.md`.
