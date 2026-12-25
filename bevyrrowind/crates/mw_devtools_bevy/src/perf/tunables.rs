@@ -81,6 +81,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_sky_bevy::lamp_shadow_switch", sf_sky_bevy::lamp_shadow_switch::TUNABLES),
     ("sf_sky_bevy::local_lights", sf_sky_bevy::local_lights::TUNABLES),
     ("sf_sky_bevy::shadow_budget", sf_sky_bevy::SHADOW_BUDGET_TUNABLES),
+    ("sf_lamp_place_bevy", sf_lamp_place_bevy::TUNABLES),
     ("sf_sky_bevy::quality", sf_sky_bevy::quality::TUNABLES),
     ("sf_diag_bevy::crash", sf_diag_bevy::crash::TUNABLES),
     ("sf_devpanel_bevy::perf_panel", crate::perf_panel::TUNABLES),
