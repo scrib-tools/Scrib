@@ -12,6 +12,7 @@ use mw_script::ast::{Axis, Call, Ident, Target as AstTarget, VarRef, VarType};
 use mw_script::functions::Function;
 use mw_script::interp::{CrimeFn, Host, Interpreter, Locals, MessageArg};
 use mw_script::{
+    AskCall,
     AiCall, Env, FunctionTable, MemberLookup, MoveCall, PlaceRead, Parsed, SourceKind, StatCall, WorldRead, parse_and_resolve,
 };
 use mw_ui::message::MessageArg as UiArg;
@@ -347,6 +348,10 @@ impl Host for RunHost<'_> {
 
     fn ai(&mut self, target: &AstTarget, call: &AiCall) -> Option<f64> {
         Some(self.run.ai(&api::target(target), call))
+    }
+
+    fn ask(&mut self, target: &AstTarget, call: &AskCall) -> Option<f64> {
+        self.run.ask(&api::target(target), call)
     }
 
     fn crime(&mut self, f: CrimeFn) -> Option<f64> {
