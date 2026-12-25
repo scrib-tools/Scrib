@@ -102,3 +102,15 @@ fn a_wrong_file_is_refused_by_name() {
     assert!(error("speed = 4.0", "speed = 1.0").contains("slow to fast"));
     assert!(error("brake = 6.0", "brake = 0.0").contains("brake"));
 }
+
+/// A steep bank whose every sample is a small step is a drop all the same.
+#[test]
+fn it_does_not_go_down_a_steep_bank_step_by_step() {
+    let m = MountFile::parse(SHIPPED).expect("the shipped mounts").mounts.remove(0);
+    let bank = |per_step: f32, floor: f32| -> Vec<Ahead> {
+        (1..16u8).map(|i| Ahead { at: 0.5 * f32::from(i), height: Some((-per_step * (f32::from(i) - 6.0).max(0.0)).max(floor)) }).collect()
+    };
+    assert!(dares(&m, &bank(0.9, -4.0)).is_finite(), "deeper than it goes down, in small steps");
+    assert!(dares(&m, &bank(0.9, -1.0)).is_infinite(), "a ledge it goes down");
+    assert!(dares(&m, &bank(0.3, -4.0)).is_infinite(), "a slope it walks");
+}

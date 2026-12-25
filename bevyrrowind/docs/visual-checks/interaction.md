@@ -252,3 +252,10 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Ask (yes/no): (1) Do you see what woke you, and have time to draw your weapon? (2) Is it clear that your sleep was broken off, and what time it is? (3) With the switch off, do you sleep until morning?
 - Log: `visitors: ... after N h`.
 - Reachable (headless): `mw_rpg_bevy` `visitors_tests` (made-up creatures). Not tried: a real body from this placement, over an install.
+
+### RIDE-1: Get on an animal and ride it (`owner_launch.sh scene level-ride`; superfargoth mounts.md)
+- Kind: test scene `level-ride` (10:00, clear); it turns `mounts.enabled` on, which stays off in the game. Two block animals, a ditch, a grey block with a ramp, hills, a wall.
+- Do: walk to one, `E` at "Ride"; stick to go, tap sprint for a faster gait, sneak for a slower one, jump over the ditch; up the yellow ramp to the edge; `E` to get off.
+- Questions: (1) Does it feel like an animal with weight? (2) Over the ditch on a jump, stopped before it without? (3) Does it always stop at the edge? (4) On and off without a jerk?
+- Log: `level: 2 mounts`, no `level:` error. Known: the rider stands in the saddle, there is no sitting pose yet; every number is a guess.
+- Reachable (headless): `mw_exterior_bevy` `level/ride_tests.rs`. Not proven: the look, a real card, the keys on a real device. Status: awaiting owner.
