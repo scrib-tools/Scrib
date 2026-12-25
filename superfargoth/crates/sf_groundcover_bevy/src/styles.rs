@@ -7,7 +7,7 @@ use sf_groundcover::styles::{BladeOverrides, BladeStyleDef, SubSpeciesDef};
 
 /// Most sub-species a style lists: `bevy_grass` mixes at most 16 species, the style's own blades included.
 // tunables: const (a capacity: bevy_grass mixes at most 16 species per field)
-const MAX_SUB_SPECIES: usize = 15;
+pub const MAX_SUB_SPECIES: usize = 15;
 
 /// One [`BladeStyleDef`] as a `GrassStyle`. A non-empty `species` list replaces the preset's own ([`sub_species`]).
 pub fn blade_style(def: &BladeStyleDef) -> Result<GrassStyle, String> {

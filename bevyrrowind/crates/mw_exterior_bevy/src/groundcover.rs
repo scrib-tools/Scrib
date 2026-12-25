@@ -557,7 +557,8 @@ fn viewer_off(remove: On<Remove<TerrainCamera>>, mut commands: Commands) {
 mod tests {
     use super::*;
     use mw_world::groundcover::{BladeOverrides, SubSpeciesDef};
-    use sf_groundcover_bevy::blades::{GrassBlade, GrassStyle};
+    use sf_groundcover_bevy::blades::{GrassBlade, GrassSpecies, GrassStyle};
+    use sf_groundcover_bevy::styles::MAX_SUB_SPECIES;
     use bevy::ecs::system::RunSystemOnce;
     use mw_world::groundcover::{GroundTintOverrides, VariationOverrides};
     use sf_terrain_bevy::sf_terrain::{LayerInfo, layer_id};
