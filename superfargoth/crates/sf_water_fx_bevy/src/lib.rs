@@ -30,7 +30,7 @@ use bevy_light::{AmbientLight, GlobalAmbientLight};
 use bevy_math::{DVec2, DVec3, Quat, Vec3, Vec4};
 use bevy_transform::components::{GlobalTransform, Transform};
 use sf_fx_bevy::ParticlesPlugin;
-use sf_render_order_bevy::{DrawBand, LightItem, RenderOrderPlugin, TranslucentFog, light_of, light_pairs, view_ambient};
+use sf_render_order_bevy::{DrawBand, LightItem, RenderOrderPlugin, SkyIrradiance, TranslucentFog, light_of, light_pairs, view_ambient};
 use sf_water::network::spray::{Spray, nearest, share_of_cap};
 use sf_water::waterline::Drive;
 use sf_water_bevy::{WaterCamera, WaterMedium, WaterMediumSettings, WaterQuality, WaterWind};
@@ -204,6 +204,7 @@ struct Around<'w> {
     quality: Option<Res<'w, WaterQuality>>,
     medium: Option<Res<'w, WaterMediumSettings>>,
     ambient: Option<Res<'w, GlobalAmbientLight>>,
+    sky: Option<Res<'w, SkyIrradiance>>,
     wind: Option<Res<'w, WaterWind>>,
     fog: Res<'w, TranslucentFog>,
 }
@@ -248,6 +249,7 @@ fn spray(
     let pairs = light_pairs(lights.iter());
     let ambient = view_ambient(own_ambient, around.ambient.as_deref());
     let sky_fill = around.medium.as_ref().map_or_else(|| WaterMediumSettings::default().sky_fill, |m| m.sky_fill);
+    let (ambient, sky_fill) = SkyIrradiance::or_share(around.sky.as_deref(), ambient, sky_fill);
     let wind = around.wind.as_ref().and_then(|w| w.weather).unwrap_or_default();
     let wind = Vec3::new(wind.x, 0.0, wind.y);
     let march = ShadeMarch { reach_m: around.set.shade_reach_m, steps: u32::try_from(around.set.shade_steps).unwrap_or(0) };

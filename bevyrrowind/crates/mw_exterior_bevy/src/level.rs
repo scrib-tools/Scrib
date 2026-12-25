@@ -61,6 +61,8 @@ pub mod rock_lab;
 pub mod kit;
 mod link_names;
 pub mod screen_edges_lab;
+#[cfg(test)]
+mod sun_glare_tests;
 pub mod shadow_lab;
 pub mod talk_lab;
 pub mod grip_lab;
@@ -154,6 +156,8 @@ mod archery_tests;
 mod sparring_heights_tests;
 #[cfg(test)]
 mod spell_words_tests;
+#[cfg(test)]
+mod world_reacts_tests;
 #[cfg(test)]
 mod open_sea_tests;
 
@@ -455,8 +459,11 @@ fn forget_aims(mut aims: ResMut<FocusBodies>) {
     aims.clear();
 }
 
-/// What only this game reads of an object, on its entity: the lamp shadows', the surface weather's and the held boxes'.
+/// What only this game reads of an object, on its entity: what it is to the reactions, the lamp shadows', the surface weather's and the held boxes'.
 fn mark(spawned: &mut EntityCommands, object: &sf_level::Object, kind: PlacedAs) {
+    if let Some(reacts) = crate::reacts::of(object, kind) {
+        spawned.insert(reacts);
+    }
     if kind == PlacedAs::Prop {
         return;
     }

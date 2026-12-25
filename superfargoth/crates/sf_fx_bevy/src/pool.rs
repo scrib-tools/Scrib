@@ -18,7 +18,7 @@ use bevy_time::Time;
 use bevy_transform::components::{GlobalTransform, Transform};
 use sf_coords::WorldPos;
 use sf_fx::{Budget, EffectDef, Emission, EmitterDef, Facing, Light, Load, Spawn};
-use sf_render_order_bevy::{DrawBand, Lamp, Landing, LightItem, SceneDepth, TranslucentFog, lamp_light, light_of, light_pairs, view_ambient};
+use sf_render_order_bevy::{DrawBand, Lamp, Landing, LightItem, SceneDepth, SkyIrradiance, TranslucentFog, lamp_light, light_of, light_pairs, view_ambient};
 use sf_view_bevy::{GameView, Offscreen};
 use sf_wind_bevy::{WindField, WindOrigin};
 use sf_world_bevy::big_space::grid::cell::CellCoord;
@@ -562,6 +562,7 @@ pub(crate) fn take(
 pub(crate) struct Weather<'w, 's> {
     lights: Query<'w, 's, LightItem, Without<Offscreen>>,
     global: Option<Res<'w, GlobalAmbientLight>>,
+    sky: Option<Res<'w, SkyIrradiance>>,
     wind: Option<Res<'w, WindField>>,
     origin: Option<Res<'w, WindOrigin>>,
     fog: Res<'w, TranslucentFog>,
@@ -601,7 +602,8 @@ impl Weather<'_, '_> {
         let from = eye.and_then(|(e, _)| self.placed.get(e).ok()).map(GlobalTransform::translation);
         let shown = self.lamps.iter().filter(|(.., shown)| shown.is_none_or(|v| v.get()));
         let lamps = from.map(|from| shown.filter_map(|(light, at, _)| Lamp::of(light, at.translation() - from)).collect()).unwrap_or_default();
-        Lights { pairs: light_pairs(self.lights.iter()), ambient: view_ambient(eye.and_then(|e| e.1), self.global.as_deref()), sky_fill, lamps }
+        let (ambient, sky_fill) = SkyIrradiance::or_share(self.sky.as_deref(), view_ambient(eye.and_then(|e| e.1), self.global.as_deref()), sky_fill);
+        Lights { pairs: light_pairs(self.lights.iter()), ambient, sky_fill, lamps }
     }
 
     /// How the air moves there; not at all for what does not feel it.

@@ -4,6 +4,7 @@
 //! before transparents).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bevy_app::App;
 use bevy_asset::{load_embedded_asset, AssetId, Handle};
@@ -24,7 +25,7 @@ use bevy_render::extract_component::{ComponentUniforms, DynamicUniformIndex};
 use bevy_render::render_asset::RenderAssets;
 use bevy_render::render_resource::binding_types::{sampler, texture_2d, texture_2d_array, texture_2d_multisampled, texture_3d, texture_storage_3d, uniform_buffer};
 use bevy_render::render_resource::{
-    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent, BlendFactor, BlendOperation, BlendState,
+    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BindingResource, BlendComponent, BlendFactor, BlendOperation, BlendState,
     CachedComputePipelineId, CachedRenderPipelineId, ColorTargetState, ComputePassDescriptor, ComputePipelineDescriptor, StorageTextureAccess, ColorWrites, FilterMode, FragmentState, LoadOp, MultisampleState, Operations, PipelineCache,
     RenderPassColorAttachment, RenderPassDescriptor, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor, ShaderStages,
     ShaderType, StoreOp, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages, UniformBuffer,
@@ -37,6 +38,7 @@ use sf_render_order_bevy::PassStage;
 use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderStartup, RenderSystems};
 use bevy_shader::Shader;
 
+use crate::env_clouds::{EnvLayer, EnvLayers};
 use crate::{CloudCamera, CloudFrame};
 
 pub(crate) fn build(app: &mut App) {
@@ -250,6 +252,25 @@ pub(crate) struct CloudUniform {
     /// The forms the weather brings itself: `DrawnOwnForms::uniform`.
     form_own: Vec4,
     form_own_look: Vec4,
+    /// The cube face `cloud_env.wesl` marches.
+    env_face: u32,
+}
+
+impl CloudUniform {
+    /// The same clouds marched into a cube face of `size` pixels with `steps` samples a ray (`env_clouds`).
+    #[allow(clippy::cast_precision_loss)]
+    fn for_env(self, face: u32, size: u32, steps: u32, shape: &sf_atmos::Shape2) -> Self {
+        Self {
+            env_face: face,
+            half_size: Vec2::splat(size as f32),
+            // A face spans 90 degrees.
+            lod_base: sf_atmos::density2::lod_base(2.0 / size.max(1) as f32, shape),
+            min_steps: self.min_steps.min(steps),
+            max_steps: steps,
+            march_steps: steps,
+            ..self
+        }
+    }
 }
 
 /// Entries of the genus table.
@@ -391,6 +412,8 @@ enum Pass {
     Irradiance,
     /// Its sum into the 2×1 texture the trace reads (`cloud_irradiance_sum.wesl`).
     IrradianceSum,
+    /// The clouds of the environment map, a cube face (`cloud_env.wesl`).
+    Env,
 }
 
 #[derive(Resource)]
@@ -403,7 +426,7 @@ struct CloudPipelines {
     fog_light: BindGroupLayoutDescriptor,
     irradiance_sum: BindGroupLayoutDescriptor,
     fullscreen: FullscreenShader,
-    shaders: [Handle<Shader>; 7],
+    shaders: [Handle<Shader>; 8],
     froxel_inject: BindGroupLayoutDescriptor,
     froxel_integrate: BindGroupLayoutDescriptor,
     froxel_shaders: [Handle<Shader>; 2],
@@ -702,6 +725,7 @@ impl FromWorld for CloudPipelines {
                 load_embedded_asset!(world, "shaders/fog_light.wesl"),
                 load_embedded_asset!(world, "shaders/cloud_irradiance.wesl"),
                 load_embedded_asset!(world, "shaders/cloud_irradiance_sum.wesl"),
+                load_embedded_asset!(world, "shaders/cloud_env.wesl"),
             ],
             noise_sampler,
             no_depth: device
@@ -755,6 +779,7 @@ impl CloudPipelines {
             Pass::FogLight => (vec![atmosphere, self.fog_light.clone()], "fog_light", vec![target(FOG_LIGHT)], 1, &self.shaders[4]),
             Pass::Irradiance => (vec![atmosphere, self.fog_light.clone()], "irradiance", vec![target(FOG_LIGHT)], 1, &self.shaders[5]),
             Pass::IrradianceSum => (vec![atmosphere, self.irradiance_sum.clone()], "irradiance_sum", vec![target(FOG_LIGHT)], 1, &self.shaders[6]),
+            Pass::Env => (vec![atmosphere, self.density.clone()], "env_march", vec![target(HDR)], 1, &self.shaders[7]),
             Pass::Composite => (
                 vec![atmosphere, self.composite.clone()],
                 "composite",
@@ -837,7 +862,8 @@ fn queue_pipelines(
         ));
     }
     for samples in views.iter().map(Msaa::samples).chain(planned.iter().copied()) {
-        for pass in [Pass::Shadow, Pass::Trace, Pass::Resolve, Pass::Composite, Pass::FogLight, Pass::Irradiance, Pass::IrradianceSum] {
+        let env = frame.env.enabled.then_some(Pass::Env);
+        for pass in [Pass::Shadow, Pass::Trace, Pass::Resolve, Pass::Composite, Pass::FogLight, Pass::Irradiance, Pass::IrradianceSum].into_iter().chain(env) {
             let id = *ids.0.entry((pass, samples)).or_insert_with(|| cache.queue_render_pipeline(pipelines.descriptor(pass, samples)));
             if planned.contains(&samples)
                 && let Some(plan) = plan.as_deref_mut()
@@ -894,6 +920,8 @@ struct History {
 #[derive(Resource, Default)]
 struct CloudHistory(HashMap<Entity, History>);
 
+type EnvMarch = (Arc<EnvLayer>, Vec<(u32, BindGroup)>);
+
 #[derive(Component)]
 struct CloudView {
     /// Colour, distance, and the colour up to the nearest surface (`CloudNearEdges`).
@@ -906,6 +934,8 @@ struct CloudView {
     history: [CachedTexture; 3],
     atmosphere: BindGroup,
     density: BindGroup,
+    /// The environment map's clouds while they are on: the camera's layer, and this frame's faces with their `density` group.
+    env: Option<EnvMarch>,
     resolve: BindGroup,
     composite: BindGroup,
     samples: u32,
@@ -1056,7 +1086,7 @@ fn atmosphere_compute_group(
     device: &RenderDevice,
     cache: &PipelineCache,
     layout: &BindGroupLayoutDescriptor,
-    uniforms: [bevy_render::render_resource::BindingResource<'_>; 5],
+    uniforms: [BindingResource<'_>; 5],
     luts: &AtmosphereTextures,
     (medium_sampler, atmosphere_sampler): (&ScatteringMediumSampler, &AtmosphereSampler),
 ) -> BindGroup {
@@ -1086,7 +1116,7 @@ pub(crate) fn atmosphere_group(
     device: &RenderDevice,
     cache: &PipelineCache,
     (label, layout): (&'static str, &BindGroupLayoutDescriptor),
-    uniforms: [bevy_render::render_resource::BindingResource<'_>; 5],
+    uniforms: [BindingResource<'_>; 5],
     luts: &AtmosphereTextures,
     (medium_sampler, atmosphere_sampler): (&ScatteringMediumSampler, &AtmosphereSampler),
     depth_view: &bevy_render::render_resource::TextureView,
@@ -1141,6 +1171,7 @@ type ViewItem = (
     Option<&'static crate::shafts::ShaftsView>,
     Option<&'static crate::sun_visibility::SunVisView>,
     &'static crate::fog_map::ValleyFogView,
+    Has<bevy_pbr::AtmosphereEnvironmentMap>,
 );
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -1153,7 +1184,7 @@ fn prepare_views(
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     mut textures: ResMut<TextureCache>,
-    mut history: ResMut<CloudHistory>,
+    (mut history, mut env_layers): (ResMut<CloudHistory>, ResMut<EnvLayers>),
     images: Res<RenderAssets<GpuImage>>,
     shadow_samplers: Option<Res<ShadowSamplers>>,
     (map, fog_map): (Option<Res<crate::weather_map::WeatherMapGpu>>, Option<Res<crate::fog_map::FogMapGpu>>),
@@ -1199,7 +1230,8 @@ fn prepare_views(
             far_weather = 2;
         }
     }
-    for (entity, view, atmosphere, luts, depth, msaa, resolution, camera, shadow_maps, jitter, shafts, sun_vis, valley) in &views {
+    let mut env_live = Vec::new();
+    for (entity, view, atmosphere, luts, depth, msaa, resolution, camera, shadow_maps, jitter, shafts, sun_vis, valley, has_env) in &views {
         if media.get(atmosphere.medium).is_none() { continue }
         let Some(depth_view) = depth.attachment.depth_stencil_views().depth_only_view() else { continue };
         let full = resolution.map_or(UVec2::new(view.viewport.z, view.viewport.w), |r| r.0).max(UVec2::ONE);
@@ -1363,6 +1395,7 @@ fn prepare_views(
             form_sun: forms.map_or(1.0, |(f, _)| sf_atmos::forms::form_sun(s.deck.sun, f.sun)),
             form_own: own_forms[0],
             form_own_look: own_forms[1],
+            env_face: 0,
             genus_profile: v2.genus.entries.map(|e| Vec4::from(e.profile)),
             genus_mult: v2.genus.entries.map(|e| Vec4::new(e.sharpness, e.wispiness, e.erosion, e.top_narrow)),
             genus_extra: v2.genus.entries.map(|e| Vec4::new(e.variety, e.anvil, e.form_share, e.forms.packed())),
@@ -1412,11 +1445,11 @@ fn prepare_views(
         let irradiance_directions =
             cached(&mut textures, &device, "clouds_irradiance_directions", UVec2::new(sf_atmos::light2::IRRADIANCE_DIRECTIONS, 2), FOG_LIGHT);
         let irradiance_texture = cached(&mut textures, &device, "clouds_irradiance", UVec2::new(2, 1), FOG_LIGHT);
-        let density = device.create_bind_group(
+        let density_group = |uniform: BindingResource<'_>| device.create_bind_group(
             "clouds_density",
             &cache.get_bind_group_layout(&pipelines.density),
             &BindGroupEntries::sequential((
-                uniform_binding.clone(),
+                uniform,
                 &shape.texture_view,
                 &detail.texture_view,
                 &weather.texture_view,
@@ -1429,6 +1462,19 @@ fn prepare_views(
                 forms_view,
             )),
         );
+        let density = density_group(uniform_binding.clone());
+        let env = (has_env && frame.clouds && frame.env.enabled).then(|| {
+            env_live.push(entity);
+            let size = frame.env.size.max(1);
+            let (layer, due) = env_layers.next(&device, entity, size);
+            let marches = due.into_iter().filter_map(|face| {
+                let mut buffer = UniformBuffer::from(uniform.for_env(face, size, frame.env.steps.max(1), &v2));
+                buffer.write_buffer(&device, &queue);
+                Some((face, density_group(buffer.binding()?)))
+            });
+            let marches = marches.collect();
+            (layer, marches)
+        });
         let resolve = device.create_bind_group(
             "clouds_resolve",
             &cache.get_bind_group_layout(&pipelines.resolve),
@@ -1619,6 +1665,7 @@ fn prepare_views(
             history: [w_color, w_dist, w_near],
             atmosphere: atmosphere_group,
             density,
+            env,
             resolve,
             composite,
             samples,
@@ -1629,6 +1676,7 @@ fn prepare_views(
             far,
         });
     }
+    env_layers.keep(&env_live);
 }
 
 // -- passes --------------------------------------------------------------------
@@ -1729,6 +1777,14 @@ fn trace_pass(
         for ((texture, group), (label, pipeline)) in targets.iter().zip([("clouds_irradiance", directions), ("clouds_irradiance_sum", sum)]) {
             fullscreen(&mut ctx, label, &[attachment(&texture.default_view)], pipeline, [(&cloud.atmosphere, &offsets), (group, &[])], None);
         }
+    }
+    // The environment map's clouds (`env_clouds`), after the ambient they read too.
+    if let (Some((layer, marches)), Some(pipeline)) = (cloud.env.as_ref(), get(Pass::Env)) {
+        for (face, group) in marches {
+            fullscreen(&mut ctx, "clouds_env", &[attachment(layer.face(*face))], pipeline, [(&cloud.atmosphere, &offsets), (group, &[])], None);
+            layer.done(*face);
+        }
+        layer.frame_done();
     }
     // The fog's per-frame lighting (66 texels) for the composite.
     if let (Some((texture, group)), Some(pipeline)) = (cloud.fog_light.as_ref(), get(Pass::FogLight)) {
@@ -1857,4 +1913,10 @@ fn extract(
 #[cfg(test)]
 pub(crate) fn far_weather_runs(world: &mut World) -> bool {
     world.query::<&CloudView>().iter(world).any(|v| v.far.is_some() && v.media.is_some())
+}
+
+/// Whether some view has all its environment clouds marched.
+#[cfg(test)]
+pub(crate) fn env_marched(world: &mut World) -> bool {
+    world.query::<&CloudView>().iter(world).any(|v| v.env.as_ref().is_some_and(|(l, _)| l.whole()))
 }

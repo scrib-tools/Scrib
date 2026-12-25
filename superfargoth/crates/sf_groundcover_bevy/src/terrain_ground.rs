@@ -12,7 +12,8 @@
 //!   than the sea) are not read yet (a gap).
 //! - **Readiness**: a rect is ready once every level-0 tile it touches is listed in the layer map and, where that
 //!   tile has a map, its height tile is resident too. A tile known to have no map (no terrain there) is ready:
-//!   it scatters nothing.
+//!   it scatters nothing. With [`TerrainGround::with_fields`] the layer map has no say (a world filled on the GPU
+//!   without layers lists none, BG-580): a rect is ready once its height tiles are resident.
 //!
 //! **Freshness.** Scatter jobs run on tasks, so the source holds an `Arc` snapshot (the listed tiles' `Arc`
 //! height tiles, the edits, the layer maps), never a `Res` borrow. [`TerrainGround::refresh`] swaps in a new
@@ -160,9 +161,12 @@ impl TerrainGround {
     /// or edits). Returns whether it did.
     pub fn refresh(&self, heights: &TerrainHeightsMap, layers: &TerrainLayersMap) -> bool {
         let live_h = heights.0.get(&self.ws);
+        let old = self.current();
+        if self.fields.is_some() {
+            return self.refresh_heights(&old, live_h);
+        }
         let empty = HashMap::new();
         let live_l = layers.0.get(&self.ws).unwrap_or(&empty);
-        let old = self.current();
         if !stale(&old, live_h, live_l) {
             return false;
         }
@@ -173,6 +177,26 @@ impl TerrainGround {
                     snap.heights.insert(t.clone());
                 }
             }
+            *snap.heights.edits_mut() = h.edits().clone();
+        }
+        *self.snapshot.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(snap);
+        true
+    }
+
+    /// [`Self::refresh`] with fields: the level-0 height tiles alone.
+    fn refresh_heights(&self, old: &Snapshot, live: Option<&TerrainHeights>) -> bool {
+        let level0 = |h: &TerrainHeights| h.iter().filter(|(c, _)| c.level == 0).count();
+        let edits = live.map_or(0, |h| h.edits().revision());
+        let mut now = live.into_iter().flat_map(TerrainHeights::iter).filter(|(c, _)| c.level == 0);
+        if old.heights.edits().revision() == edits
+            && level0(&old.heights) == live.map_or(0, level0)
+            && now.all(|(c, t)| old.heights.get(c).is_some_and(|o| Arc::ptr_eq(o, t)))
+        {
+            return false;
+        }
+        let mut snap = Snapshot::default();
+        if let Some(h) = live {
+            h.iter().filter(|(c, _)| c.level == 0).for_each(|(_, t)| snap.heights.insert(t.clone()));
             *snap.heights.edits_mut() = h.edits().clone();
         }
         *self.snapshot.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(snap);
@@ -246,8 +270,9 @@ impl GroundSource for TerrainGround {
             (x0..=x1).all(|tx| {
                 let c = TileCoord::new(0, tx, tz);
                 match snap.layers.get(&c) {
+                    _ if self.fields.is_some() => snap.heights.get(c).is_some(),
                     None => false,
-                    Some(None) if self.fields.is_none() => true,
+                    Some(None) => true,
                     Some(_) => snap.heights.get(c).is_some(),
                 }
             })
@@ -446,7 +471,8 @@ mod tests {
         assert!(!src.ready(across));
     }
 
-    /// Without layer maps the fields say what grows, and a tile waits for its heights.
+    /// Without layer maps the fields say what grows, and a tile waits for its heights only: a world filled on the GPU lists no
+    /// layer tile at all (BG-580).
     #[test]
     fn fields_fill_the_channels_of_a_world_without_layers() {
         struct East;
@@ -458,17 +484,20 @@ mod tests {
         }
         let src = TerrainGround::with_fields(ws(), Some(20.0), Arc::new(East));
         let a = TileCoord::new(0, 0, 0);
-        let (h, l) = resident(&[(a, false, false)]);
-        src.refresh(&h, &l);
+        let none = TerrainLayersMap::default();
+        assert!(!src.refresh(&TerrainHeightsMap::default(), &none));
         assert!(!src.ready(rect(-1.0, 1.0)), "the heights are not there yet");
-        let (h, l) = resident(&[(a, true, false)]);
-        src.refresh(&h, &l);
+        let (h, _) = resident(&[(a, true, false)]);
+        assert!(src.refresh(&h, &none));
+        assert!(!src.refresh(&h, &none), "nothing new");
         assert!(src.ready(rect(-1.0, 1.0)));
         let mut out = GroundSample::blank();
         for (x, w) in [(50.0, 1.0), (-50.0, 0.0), (60.0, 1.0)] {
             src.sample(x, 0.0, &mut out);
             assert!(out.valid && out.channels == [w] && close(out.water_distance, 3.0), "{out:?}");
         }
+        assert!(src.refresh(&TerrainHeightsMap::default(), &none), "the tile left");
+        assert!(!src.ready(rect(-1.0, 1.0)));
     }
 
     /// The plugin's system refreshes the shared ground from the terrain resources.

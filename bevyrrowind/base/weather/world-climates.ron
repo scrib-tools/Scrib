@@ -1,0 +1,12 @@
+// The climates of generated worlds. Which class of land has which: weather/world-classes.ron. No region of the game has one of
+// them, so nothing here changes the game's weather. One more is one more `define`; the presets are the game's.
+// All chances are guesses, in the order of the classes' yearly rain. Rain, storms and fog drift (weather/moving.ron) with these chances.
+[
+  define(kind: "weather.climate", id: "world/dry", value: (weights: [("mw_weather/clear", 80.0), ("mw_weather/cloudy", 17.0), ("mw_weather/rain", 2.0), ("mw_weather/thunderstorm", 1.0)])),
+  define(kind: "weather.climate", id: "world/plains", value: (weights: [("mw_weather/clear", 50.0), ("mw_weather/cloudy", 30.0), ("mw_weather/overcast", 5.0), ("mw_weather/rain", 10.0), ("mw_weather/thunderstorm", 5.0)])),
+  define(kind: "weather.climate", id: "world/temperate", value: (weights: [("mw_weather/clear", 35.0), ("mw_weather/cloudy", 30.0), ("mw_weather/foggy", 8.0), ("mw_weather/overcast", 7.0), ("mw_weather/rain", 17.0), ("mw_weather/thunderstorm", 3.0)])),
+  define(kind: "weather.climate", id: "world/wet", value: (weights: [("mw_weather/clear", 18.0), ("mw_weather/cloudy", 25.0), ("mw_weather/foggy", 12.0), ("mw_weather/overcast", 12.0), ("mw_weather/rain", 29.0), ("mw_weather/thunderstorm", 4.0)])),
+  define(kind: "weather.climate", id: "world/tropical", value: (weights: [("mw_weather/clear", 30.0), ("mw_weather/cloudy", 27.0), ("mw_weather/foggy", 5.0), ("mw_weather/overcast", 5.0), ("mw_weather/rain", 20.0), ("mw_weather/thunderstorm", 13.0)])),
+  define(kind: "weather.climate", id: "world/cold", value: (weights: [("mw_weather/clear", 35.0), ("mw_weather/cloudy", 27.0), ("mw_weather/foggy", 8.0), ("mw_weather/overcast", 10.0), ("mw_weather/rain", 10.0), ("mw_weather/snow", 10.0)])),
+  define(kind: "weather.climate", id: "world/frozen", value: (weights: [("mw_weather/clear", 35.0), ("mw_weather/cloudy", 25.0), ("mw_weather/overcast", 10.0), ("mw_weather/snow", 24.0), ("mw_weather/blizzard", 6.0)])),
+]
