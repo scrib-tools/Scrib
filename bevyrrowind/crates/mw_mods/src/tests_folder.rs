@@ -168,3 +168,57 @@ fn what_is_copied_in_is_what_is_listed_and_a_game_is_no_mod() {
     assert_eq!(add("down"), ["Lamp"], "not the archives beside it");
     assert!(game.open().repo.get(&ModId::new("lamp").unwrap()).is_some());
 }
+
+#[test]
+fn numbered_parts_are_choices_and_the_first_is_on() {
+    let game = Game::new();
+    let land = "user/mods/Far Land 26.11/Far Land";
+    game.put(&format!("{land}/00 Core/Data Files/Land.esm"), &rock(&["Morrowind.esm"], "land.nif"));
+    game.put(&format!("{land}/00 Core/Data Files/MWSE/mods/a.lua"), b"");
+    game.put(&format!("{land}/00 Core/Data Files/MWSE/mods/b.lua"), b"");
+    game.put(&format!("{land}/01 Factions/Factions.esp"), &rock(&["Land.esm"], "factions.nif"));
+    game.put(&format!("{land}/02 Maps/Textures/wall.dds"), b"maps");
+    game.put(&format!("{land}/03 Distance/mge3/x.fx"), b"");
+    game.put(&format!("{land}/docs/readme.txt"), b"");
+    let mods = game.open();
+    let list = ModList::new(&mods.repo, &mods.profile, []);
+    let new: Vec<_> = list.rows().filter(|r| r.new).map(|r| (r.name.as_str(), r.on)).collect();
+    assert_eq!(new, [("Land.esm (00 Core)", true), ("Factions.esp (01 Factions)", false), ("Far Land 26.11: 02 Maps", false)]);
+    let core = list.rows().find(|r| r.id.as_str() == "land.esm").unwrap();
+    assert_eq!(core.unused, ["Not used: scripts for MWSE. What they add is missing (2 files)", "Not used: files for MGE XE (1 file)"]);
+    assert_eq!(core.errors, [""; 0]);
+    let (_, loaded) = game.load();
+    assert_eq!((errors(&loaded), mesh(&loaded), read(&loaded, "textures/wall.dds")), (vec![], "factions.nif".into(), "maps".into()));
+}
+
+#[test]
+fn the_same_content_file_in_two_parts_is_one_or_the_other() {
+    let game = Game::new();
+    game.put("user/mods/Stone/Full/Stone.esp", &rock(&["Morrowind.esm"], "full.nif"));
+    game.put("user/mods/Stone/Lite/Stone.esp", &rock(&["Morrowind.esm"], "lite.nif"));
+    let mut mods = game.open();
+    let mut list = ModList::new(&mods.repo, &mods.profile, []);
+    let [full, lite] = ["stone.esp", "stone.esp-lite"].map(|id| ModId::new(id).unwrap());
+    let on = |list: &ModList, id: &ModId| list.rows().find(|r| r.id == *id).unwrap().on;
+    assert!(on(&list, &full) && !on(&list, &lite));
+    list.set(&lite, true, &mods.repo);
+    assert_eq!(list.rows().find(|r| r.id == lite).unwrap().refuses, std::slice::from_ref(&full));
+    list.set(&full, false, &mods.repo);
+    list.apply(&mut mods.profile);
+    let loaded = mods.load(&Version::new(0, 1, 0));
+    assert_eq!((errors(&loaded), mesh(&loaded).as_str()), (vec![], "lite.nif"));
+}
+
+#[test]
+fn a_folder_of_downloads_is_several_mods_and_what_cannot_run_is_told() {
+    let game = Game::new();
+    game.put("down/Lamp/Textures/l.dds", b"");
+    game.put("down/Rope/Textures/r.dds", b"");
+    game.put("only/Tent/MWSE/mods/tent/main.lua", b"");
+    let mods = game.open();
+    let add = |folder: &str| add_mods(&game.at(folder), &game.at("user/mods"), &mods.adapters());
+    assert_eq!(add("down").unwrap().added, ["Lamp", "Rope"]);
+    game.put("user/mods/Tent/MWSE/mods/tent/main.lua", b"");
+    let told = game.open().repo.issues.iter().map(|i| i.kind.to_string()).collect::<Vec<_>>();
+    assert!(told.iter().any(|t| t.contains("MWSE")), "{told:?}");
+}
