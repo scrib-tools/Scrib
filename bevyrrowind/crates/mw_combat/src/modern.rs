@@ -497,8 +497,8 @@ impl CombatRules for ModernRules {
         self.standard.can_start(who, class)
     }
 
-    fn cost(&self, who: &Fighter, base: f32, strength: f32) -> PoolDelta {
-        self.standard.cost(who, base, strength)
+    fn cost(&self, who: &Fighter, paid: sf_combat::Paid, base: f32, strength: f32) -> PoolDelta {
+        self.standard.cost(who, paid, base, strength)
     }
 
     fn regen(&self, who: &Fighter, state: RegenState) -> PoolDelta {
@@ -541,6 +541,8 @@ mod tests {
             side: Side::Front,
             defender_state: DefenderState { guarded, ..DefenderState::default() },
             luck: 0.25,
+            drawn: None,
+            facing: Vec3::Z,
             shot: None,
         }
     }

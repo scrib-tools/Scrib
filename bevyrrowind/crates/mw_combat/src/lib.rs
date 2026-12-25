@@ -342,6 +342,8 @@ mod tests {
                 side: sf_combat::Side::Front,
                 defender_state: DefenderState { guarded: true, ..DefenderState::default() },
                 luck: 0.5,
+                drawn: None,
+                facing: Default::default(),
                 shot: None,
             };
             for n in 1..=20 {

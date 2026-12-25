@@ -2,7 +2,8 @@
 
 The rule set "Morrowind" behind the seam `sf_combat::CombatRules`, beside the modern one. The engine keeps timing, contact and
 feel (blades, reach, flinch, sound, poise); these rules decide what a contact is worth. For everybody the same: player, people,
-creatures. Status 2026-12-25: designed, not built. Code: `mw_combat/src/classic.rs`.
+creatures. Status 2026-12-25: the engine's seam is built (`sf_combat/src/rules.rs`: `Contact::drawn`, `bearing_deg`, `DefenderState`, `Paid`, `own_difficulty`);
+the formulas are not. Code: `mw_combat/src/classic.rs`.
 
 ## Owner
 - 2026-12-25, 11:55: "a blow that visibly touch should never miss, no." and "all the hit points should be computed based on attributes
@@ -28,7 +29,7 @@ GMSTs from the records, in brackets Morrowind.esm's values. "Fatigue" is the she
 2. **Weapon**: `(min + (max - min) s) x condition x (fDamageStrengthBase [0.5] + Strength x fDamageStrengthMult [0.1] x 0.1)`; then resist to
    normal weapons, silver on werewolves. `combat.cpp` 180-222, 452-476. Creature's own attack: `min + (max - min) s`, no Strength (`creature.cpp` 258-350).
    Shot: launcher's and ammunition's chop summed (`combat.cpp` 253-262).
-3. **Knocked down**: x `fCombatKODamageMult` [1.5].
+3. **Knocked down**: x `fCombatKODamageMult` [1.5], by a person's blow (`npc.cpp` 659) and by any shot (`combat.cpp` 299); a creature's blow has no such term (`creature.cpp` 258-350).
 4. **Armour**: `x max(d / (d + AR), fCombatArmorMinMult [0.25])`, at least 1 (`common.lua` `adjustDamageForArmor`, `local.lua` `applyArmor`).
    Creatures: the Shield effect only.
 5. **The hit chance as a share**: `clamp(round(A - D) / 100, 0, 1)`, `A = (skill + Agility / 5 + Luck / 10) x fatigue term`,
@@ -36,13 +37,13 @@ GMSTs from the records, in brackets Morrowind.esm's values. "Fatigue" is the she
    Fatigue term: `fFatigueBase [1.25] - fFatigueMult [0.5] x (1 - current / max)`, **as it is now**, both sides. Multiplied in after the armour:
    the mean over a fight is then the original's, hits and misses together. **(ours)** What lands takes at least 1. No roll;
    `mw.combat.classic.hit_roll.enabled` (off) brings the original's roll back.
-6. **Block**: a shield in the left hand; not down, not staggered, not in a swing; attacker between `fCombatBlockLeftAngle` [-90] and
+6. **Block**: a shield in the left hand; not down, not staggered, no two-handed weapon or launcher in hand (`character.cpp` 2953; a swing of one's own does not hinder it there); attacker between `fCombatBlockLeftAngle` [-90] and
    `fCombatBlockRightAngle` [30] degrees. Chance `clamp(int(B - A), iBlockMinChance [10], iBlockMaxChance [50])`,
-   `B = (Block + 0.2 Agility + 0.1 Luck) x (s x fSwingBlockMult [1] + fSwingBlockBase [1]) x (still: fBlockStillBonus [1.25]) x fatigue term`.
+   `B = (Block + 0.2 Agility + 0.1 Luck) x (s x fSwingBlockMult [1] + fSwingBlockBase [1]) x (not going forward: fBlockStillBonus [1.25]; sideways and back count as still) x fatigue term`.
    Blocked: no damage, `Outcome::guarded` (guard reaction and sound show it, so it is no miss), the blocker loses `fFatigueBlockBase [4] +
    encumbrance x fFatigueBlockMult [0] + weight x s x fWeaponFatigueBlockMult [1]`, the shield wears by the damage (`combat.cpp` 71-178). A raised guard stays the engine's.
 7. **Hand to hand** (people; creatures that walk on two legs): `skill x (fMinHandToHandMult [0.1] + (fMaxHandToHandMult [0.5] - min) s)` from **fatigue**;
-   from health x `fHandtoHandHealthPer` [0.1] when the struck one is down (`combat.cpp` 478-530; Strength does not count: OpenMW's default). At 0 fatigue it goes down.
+   from health x `fHandtoHandHealthPer` [0.1] when the struck one is down (`combat.cpp` 478-530; Strength does not count: OpenMW's default). Under 0 fatigue it goes down (`character.cpp` 387; one's own swings stop at 0).
 8. **Fatigue**: a swing takes `fFatigueAttackBase [2] + encumbrance x fFatigueAttackMult [0] + weight x s x fWeaponFatigueMult [0.25]`, landed or not,
    and never stops one from swinging. Regained: `fFatigueReturnBase [2.5] + fFatigueReturnMult [0.02] x Endurance` a second (`actors.cpp` 939-962).
    **(ours)** jump and dodge take the jump's `fFatigueJump*`, sprint the run's `fFatigueRun*` a second.
