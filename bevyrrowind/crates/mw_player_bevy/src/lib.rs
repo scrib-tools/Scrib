@@ -1441,10 +1441,12 @@ pub(crate) struct Aimable<'w, 's> {
     listed: Res<'w, FocusBodies>,
     actors: Query<'w, 's, Movers, Without<PlayerBody>>,
     corpses: Query<'w, 's, Corpses, (With<mw_walkers_bevy::physics::Dead>, Without<Mover>)>,
+    mounts: Query<'w, 's, &'static sf_mount_bevy::Mount>,
+    riding: Option<Res<'w, sf_mount_bevy::MountSettings>>,
 }
 
 impl Aimable<'_, '_> {
-    /// The actors within `near` metres of `here`, and which of them are dead.
+    /// The actors and mounts within `near` metres of `here`, and which of them are dead.
     fn actor_shapes(&self, here: &Location, near: f32) -> (Vec<AimBody<ScriptHandle>>, Vec<ScriptHandle>) {
         let mut dead = Vec::new();
         let mut shapes: Vec<AimBody<ScriptHandle>> = self
@@ -1463,6 +1465,10 @@ impl Aimable<'_, '_> {
                 dead.push(ScriptHandle(p.0.0));
                 shapes.push(AimBody { handle: ScriptHandle(p.0.0), feet: c.feet, radius: c.radius, height: c.height });
             }
+        }
+        for m in self.mounts.iter().filter(|m| self.riding.as_ref().is_some_and(|r| r.enabled) && m.worldspace == here.worldspace) {
+            let near = m.circles().filter(|(feet, _)| here.pos.delta_f32(*feet).length() < near);
+            shapes.extend(near.map(|(feet, radius)| AimBody { handle: ScriptHandle(m.placement.0), feet, radius, height: m.kind.height }));
         }
         (shapes, dead)
     }
