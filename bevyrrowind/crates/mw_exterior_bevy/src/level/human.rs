@@ -3,10 +3,11 @@
 //!
 //! The rows of the level's kit name the actions, so one more slider is one more row: `human.shape.<name>` sets the weight of that shape,
 //! `human.face.<name>` that of that expression, the switch `human.wear.<name>` puts that garment on or takes it off; all on the first
-//! person of the file.
+//! person of the file. What they do: `moves`.
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
+use mw_assets::SharedVfs;
 use sf_app_bevy::WorldAlive;
 use sf_coords::WorldPos;
 use sf_human_bevy::Human;
@@ -16,6 +17,9 @@ use sf_scenekit_bevy::sf_scenekit::{Bind, KitValue, Row};
 use sf_scenekit_bevy::{ActiveKit, KitAppExt};
 use sf_world::WorldspaceId;
 use sf_world_bevy::{WorldspaceRegistry, to_grid};
+
+#[path = "human_moves.rs"]
+mod moves;
 
 /// What a row's action starts with, and which weights of a [`Human`] it sets.
 const WEIGHTS: [(&str, Of); 2] = [("human.shape.", |h| &mut h.shape), ("human.face.", |h| &mut h.expressions)];
@@ -40,6 +44,11 @@ pub fn add(app: &mut App, level: &Level, worldspace: &WorldspaceId) {
     }
     app.insert_resource(People(level.humans.clone(), worldspace.clone())).add_systems(OnEnter(WorldAlive), spawn.after(crate::exterior::WorldSetup));
     rows(app);
+    if level.humans.iter().any(|h| h.does.is_some())
+        && let Some(vfs) = app.world().get_resource::<SharedVfs>().map(|v| v.0.clone())
+    {
+        moves::add(app, vfs);
+    }
 }
 
 fn rows(app: &mut App) {
@@ -104,6 +113,9 @@ fn spawn(mut commands: Commands, mut registry: ResMut<WorldspaceRegistry>, peopl
             RenderLayers::layer(entry.layer),
             ChildOf(entry.root),
         ));
+        if let Some(does) = &place.does {
+            person.insert(moves::Does(does.clone()));
+        }
         if i == 0 {
             person.insert(Adjusted);
         }

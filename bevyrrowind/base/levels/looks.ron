@@ -1,0 +1,38 @@
+// Synthetic test level (docs/specs/test-levels.md): skin, eyes and hair under one lamp that goes round (superfargoth skin-eyes-hair.md; visual
+// check LOOKS-1). Metres, y up, x east, z south; the pieces hang in the air and face the cameras. What each look is like is its row in
+// `superfargoth/base/framework/human/looks.ron`. Open with `bevyrrowind scene level-looks`.
+(
+    name: "looks",
+    description: "balls of skin as round as a head, a fist and a finger, an ear, eyes, a head of hair and two locks, in a dark room with a lamp that goes round them",
+    interior: Some((ambient: (0.06, 0.06, 0.07))),
+    cameras: [
+        (name: "all", eye: (0.0, 1.55, 1.3), target: (0.0, 1.5, 0.0)),
+        (name: "skin", eye: (-0.62, 1.55, 0.5), target: (-0.62, 1.5, 0.0)),
+        (name: "ear", eye: (-0.3, 1.5, 0.25), target: (-0.3, 1.5, 0.0)),
+        (name: "large eyes", eye: (0.0, 1.62, 0.5), target: (0.0, 1.6, 0.0)),
+        (name: "true eyes", eye: (0.0, 1.4, 0.2), target: (0.0, 1.4, 0.0)),
+        (name: "hair", eye: (0.65, 1.55, 0.65), target: (0.65, 1.5, 0.0)),
+    ],
+    spawns: [(name: "start", at: (0.0, 0.0, 1.8))],
+    objects: [
+        (name: "floor", shape: Ground(size: (12.0, 12.0)), at: (0.0, 0.0, 0.0)),
+        (name: "wall", shape: Box(size: (8.0, 3.0, 0.2)), at: (0.0, 0.0, -2.5), material: Dark),
+    ],
+    // Behind the pieces too: light through the ear and the hair.
+    lights: Some((count: 1, layout: Ring(radius: 1.2), at: (0.0, 1.9, 0.0), radius: 4.0, orbit: 25.0)),
+    body_parts: [
+        (form: Ball(radius: 0.1), look: "skin", at: (-0.8, 1.5, 0.0), color: (0.82, 0.62, 0.52)),
+        (form: Ball(radius: 0.035), look: "skin", at: (-0.62, 1.5, 0.0), color: (0.82, 0.62, 0.52)),
+        (form: Ball(radius: 0.009), look: "skin", at: (-0.55, 1.5, 0.0), color: (0.82, 0.62, 0.52)),
+        (form: Ball(radius: 0.035), look: "skin", at: (-0.62, 1.38, 0.0), color: (0.36, 0.22, 0.16)),
+        (form: Disc(radius: 0.032, thick: 0.004), look: "skin", at: (-0.3, 1.5, 0.0), color: (0.82, 0.62, 0.52)),
+        // Ten times life size, and as large as in life.
+        (form: Eye(radius: 0.12), look: "eye-brown", at: (-0.14, 1.62, 0.0)),
+        (form: Eye(radius: 0.12), look: "eye-blue", at: (0.14, 1.62, 0.0)),
+        (form: Eye(radius: 0.012), look: "eye-brown", at: (-0.032, 1.4, 0.0)),
+        (form: Eye(radius: 0.012), look: "eye-blue", at: (0.032, 1.4, 0.0)),
+        (form: Ball(radius: 0.1), look: "hair", at: (0.5, 1.5, 0.0), color: (0.36, 0.2, 0.11)),
+        (form: Lock(radius: 0.03, length: 0.36), look: "hair", at: (0.7, 1.5, 0.0), color: (0.36, 0.2, 0.11)),
+        (form: Lock(radius: 0.03, length: 0.36), look: "hair", at: (0.82, 1.5, 0.0), color: (0.82, 0.66, 0.4)),
+    ],
+)
