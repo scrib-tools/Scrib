@@ -3,6 +3,22 @@ Only the coordination writes here and keeps at least five rows free. From the to
 **Take a row:** its branch is `claude/after-<row>`. It exists already: the row is taken, next one. Free: from `origin/main`, an empty commit `Claim: <your lane> [skip ci]`, push. Refused: another lane was faster, next row.
 **Before you build:** search the code, the ledger and the open branches for it; what is built is not built again. The mechanism goes into `superfargoth/`, proven on made-up content; `bevyrrowind/` gets data and an adapter. Look features are off in the game.
 
+## From the Renzora engine (owner, 25 December, 11:55: "all the good ideas from renzora should be included yes"): first of all rows
+Survey with their files and ours: `docs/briefs/lanes/renzora.md` on this branch; the number of the candidate stands in the row. Their code: `github.com/renzora/engine` at `b16ad202f`, MIT or Apache-2.0: port with source and commit in the module docs and a line in `THIRD_PARTY_NOTICES.md`. Their Bevy is a development version, ours is released 0.20: check each call. Check first that ours really lacks it. From `origin/claude/after`; small scene of its own, switch on its panel, off in the game, cost not measured (say so). In `claude/after` by 19:00.
+
+### env-clouds
+Candidate 1. The clouds are in the light and the reflections from the sky: overcast shows in water, wet ground and metal. With our own cloud march; the refresh is spread over frames.
+### sun-glare
+Candidate 2. A low sun bleeds around trees, roofs and ridges. It must not add to the glare our sky already draws.
+### hair-colliders
+Candidate 3. Tails, hair and ears are pushed out of legs and shoulders by the capsules our cloth already uses; which chain meets which body part is a field of the rig's file.
+### screen-rain
+Candidate 9, the rain only. Drops and runnels on the camera in heavy rain, gone under a roof, less when looking down. Origin of their shader unconfirmed: if you find none, write it from public sources.
+### keep-sculpting
+Candidate 4. A generated ground that is built again keeps what was sculpted by hand: what was changed is stored as the difference per tile and added again. Engine side in `sf_worldgen` / the world's files; no code of the AGPL generator here.
+### head-rig
+Candidate 8. An offline tool that gives a head without face shapes a jaw, lids and brows from a few points in a text file, so that any modded head can talk and blink. Only after the rows above; the smallest piece: jaw and lids on one made-up head.
+
 ## Features for today (owner, 25 December, 09:40), before every other free row
 From `origin/claude/after` if it exists, else `origin/claude/after-hosts`, not from `main`. The direction is approved, so no sheet and no waiting: the smallest piece one can see, in a scene of its own, off in the game, with one line in plain words for the owner (scene, switch, what to look for). In `claude/after` by 14:30 = the owner can try it this afternoon. Look in the code first: some of it may exist.
 
