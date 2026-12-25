@@ -1300,7 +1300,7 @@
             name: "level-human",
             level: "human",
             hour: 12.0,
-            description: "The adjustable human: three figures side by side, the panel changes the left one (cameras: all, head; Insert kit panel: people shown, leg length, weight, jaw, open mouth, five pieces of clothing). The figures are square tubes, only there to test the sliders",
+            description: "The adjustable human: three figures walk on the spot side by side, the panel changes the left one (cameras: all, head; Insert kit panel: people shown, what they do, leg length, weight, jaw, open mouth, five pieces of clothing). The figures are square tubes, only there to test the sliders",
             look_for: "the left figure follows each slider while it is dragged, its feet stay on the ground, nothing blinks",
             flags: ["--weather", "clear", "--set", "character.human.enabled=true"],
             checks: ["HUM-1", "HUM-2"],
