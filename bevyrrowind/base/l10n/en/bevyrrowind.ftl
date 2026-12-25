@@ -665,6 +665,7 @@ reading-close = Close
 rest-title = Rest or wait
 rest-heading = It is { $time }
 rest-note-sleep = You can rest or wait here.
+rest-note-unsafe = It is not safe here. You may be attacked in your sleep.
 rest-note-wait-only = You cannot sleep here. You can only wait.
 rest-refused-ground = You cannot rest while swimming or in the air.
 rest-refused-enemies = You cannot rest with enemies nearby.

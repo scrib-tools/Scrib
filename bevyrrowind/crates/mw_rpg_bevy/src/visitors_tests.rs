@@ -30,8 +30,8 @@ use tes3::esp::{Creature, LeveledCreature, Region};
 
 use crate::inventory::ItemRecords;
 use crate::place::PlayerCell;
-use crate::rest::{RestEnded, RestPending, apply_pending_rest};
-use crate::visitors::{ComingToFight, ENABLED};
+use crate::rest::{RestEnded, RestOpen, RestPending, apply_pending_rest};
+use crate::visitors::{ComingToFight, ENABLED, WARN_FROM, WARN_HOURS};
 
 const WILD: &str = r#"[
   define(kind: "sf.rpg.visitor", id: "wild", value: (chance: 100.0, when: ["world.inside = 0"], away: (6.0, 10.0), hostile: true)),
@@ -168,4 +168,41 @@ fn the_shipped_visitors_are_read() {
     let (_, odd) = sf_rpg::visitors::VisitorTables::build(&db, |id| lists.contains(id), &sf_rpg::rules::NoResolver);
     assert!(wrong.is_empty() && odd.is_empty(), "{wrong:?} {odd:?}");
     assert!(mw_base::GAME.text("scenes.ron").contains("name: \"level-night-camp\""));
+}
+
+/// Opens the rest screen as the pause menu does; its note.
+fn note(app: &mut App) -> String {
+    app.world_mut().write_message(RestOpen { bed: false });
+    app.update();
+    let mut screens = app.world_mut().query::<&sf_ui_screens::RestScreen>();
+    let note = screens.iter(app.world()).next().expect("the screen is open").model.note.clone();
+    note
+}
+
+/// The rest screen says that a place is unsafe: where its area makes a visit likely, not where it does not, and only of a foe.
+#[test]
+fn the_rest_screen_says_where_a_night_is_unsafe() {
+    const SAFE_MOOR: &str = r#"[patch(kind: "sf.rpg.visitor", id: "wild", set: { "areas.Moor": 1.0 })]"#;
+    let on_ground = |files: &[&str], on, interior| {
+        let mut app = app(files, on, true, interior);
+        for mut body in app.world_mut().query::<&mut ActionBody>().iter_mut(app.world_mut()) {
+            body.loco.grounded = Some(sf_controller::GroundHit::new(WorldPos::ORIGIN, Vec3::Y, 0.0, sf_controller::SurfaceId(0)));
+        }
+        app
+    };
+    assert_eq!(note(&mut on_ground(&[WILD], true, false)), "rest-note-sleep\nrest-note-unsafe");
+    assert_eq!(note(&mut on_ground(&[WILD, SAFE_MOOR], true, false)), "rest-note-sleep", "8 of a hundred nights");
+    assert_eq!(note(&mut on_ground(&[WILD], false, false)), "rest-note-sleep", "switched off");
+    assert_eq!(note(&mut on_ground(&[WILD], true, true)), "rest-note-sleep", "under a roof");
+    assert_eq!(note(&mut on_ground(&[PEDLARS], true, false)), "rest-note-sleep", "pedlars mean no harm");
+
+    // Both settings: a stricter eye, and a longer night (1 - 0.99^24 = 21 of a hundred).
+    for (name, text) in [(WARN_FROM.name(), "0.05"), (WARN_HOURS.name(), "24")] {
+        let mut app = on_ground(&[WILD, SAFE_MOOR], true, false);
+        let mut tunables = app.world_mut().resource_mut::<Tunables>();
+        let id = tunables.id(name).expect("registered by the host");
+        tunables.set_text(id, text).unwrap();
+        app.update();
+        assert_eq!(note(&mut app), "rest-note-sleep\nrest-note-unsafe", "{name}");
+    }
 }
