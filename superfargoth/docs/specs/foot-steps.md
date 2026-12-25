@@ -44,5 +44,11 @@ stops and pivots wanted; 2026-12-08, the turn clips: "it's good but they have th
 - Tunables `anim.steps.*`: `on`, `min_m` (under it the foot just stays), `time_s`, `height` (share of the way), `height_max_m`.
 - Presentation only: nothing reaches the tick state.
 
+### As built (2026-12-25, `sf_anim_graph/src/foot_steps.rs`)
+- *Wait* and *rest* are one state, a foot on its spot; each update asks anew whether it has to go. At most a third of the legs is in the air (one of two).
+- A switch with every foot off the ground (a landing) starts no steps. A foot whose heel is up stands on its toe, not its ankle.
+- A foot twisted 70 degrees (twice `hold_angle`) under a fast turn goes at once, as a stretched leg does.
+- The end goes on at the drawn foot's own speed: let go from rest, the glide took it over at twice the change of speed.
+
 ## Tests
 Made-up biped: a stop out of a stride; no foot on the ground moves, one foot in the air at a time, both end in the stance; off: as before, bit for bit.
