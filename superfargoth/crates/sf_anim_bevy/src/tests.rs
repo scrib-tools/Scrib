@@ -436,3 +436,25 @@ fn pose_override_lays_joint_rotations_over_the_graph_pose() {
     assert!((half.angle_between(from) - 0.5).abs() < 1e-4 && (half.angle_between(target) - 0.5).abs() < 1e-4, "{half:?}");
     assert_eq!(pose.get(other).rotation, keep);
 }
+
+#[test]
+fn a_person_of_other_proportions_has_longer_bones_on_the_same_clip_once_a_frame() {
+    let asset = walk_asset();
+    let mut app = app();
+    let plain = spawn(&mut app, &asset, AnimTier::A0);
+    let tall = spawn(&mut app, &asset, AnimTier::A0);
+    let joint = asset.skeleton.len() - 1;
+    let longer = Vec3::Y * 0.1;
+    let mut offsets: Vec<Vec3> = asset.skeleton.rest().iter().map(|t| t.translation).collect();
+    offsets[joint] += longer;
+    let body = sf_anim::Proportions::new(&asset.skeleton, &offsets, 0, Vec::new(), None);
+    app.world_mut().entity_mut(tall).insert(crate::BodyProportions(Arc::new(body)));
+    for _ in 0..4 {
+        app.update();
+        let (a, b) = (bones(&mut app, plain), bones(&mut app, tall));
+        for ((j, a), (_, b)) in a.iter().zip(&b) {
+            let by = if usize::from(*j) == joint { longer } else { Vec3::ZERO };
+            assert!((b.translation - a.translation).distance(by) < 1e-5 && b.rotation.angle_between(a.rotation) < 1e-3, "joint {j}: {a:?} {b:?}");
+        }
+    }
+}

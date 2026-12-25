@@ -62,6 +62,7 @@ pub mod readied;
 pub mod souls;
 pub mod strikes;
 pub mod words;
+pub mod world;
 
 /// `Spellcast_Success`, the SKIL use kind of a school skill (`components/esm3/loadskil.hpp`).
 // tunables: const (record format fact)
@@ -113,6 +114,7 @@ pub fn add(app: &mut App) {
     souls::add(app);
     readied::add(app);
     words::add(app);
+    world::add(app);
 }
 
 /// The effect tables a cast's school is read from.

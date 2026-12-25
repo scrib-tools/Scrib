@@ -10,16 +10,19 @@ use sf_ui_screens::loading::{LoadingModel, LoadingScreen};
 
 use super::mod_tests::{app, pick, with_the_mod};
 use super::*;
-use crate::ui_frames::{FRAME_SETS, FRAMES_CSS, css_rule};
+use crate::ui_frames::{FRAME_SETS, FRAMES_CSS, GOLDEN_CSS, css_rule, golden_rule};
 
 const SHEET: &str = "ui/themes/quiet/theme.css";
+const GOLDEN: &str = "ui/themes/golden/theme.css";
 
 /// The game's loaded content with the packed frames' sheet on top, as an install has it.
 fn loaded(dir: &std::path::Path) -> sf_mods::LoadedProfile {
     let mut loaded = with_the_mod(dir);
     let insets = mw_bake::ui_frames::Insets { top: 4, right: 4, bottom: 4, left: 4 };
-    let css: String = FRAME_SETS.iter().map(|set| css_rule(set, &format!("ui/themes/morrowind/frames/{}.png", set.name), insets)).collect();
-    loaded.vfs = Arc::new(loaded.vfs.with_top_layer(Arc::new(MemSource::new("frames").with(FRAMES_CSS, css))));
+    let path = |name: &str| format!("ui/themes/morrowind/frames/{name}.png");
+    let css: String = FRAME_SETS.iter().map(|set| css_rule(set, &path(set.name), insets)).collect();
+    let golden: String = FRAME_SETS.iter().map(|set| golden_rule(set, &path(set.name), insets)).collect();
+    loaded.vfs = Arc::new(loaded.vfs.with_top_layer(Arc::new(MemSource::new("frames").with(FRAMES_CSS, css).with(GOLDEN_CSS, golden))));
     loaded
 }
 
@@ -228,11 +231,21 @@ fn only_quiet_draws_the_loading_screen() {
 /// 4.5:1 (WCAG AA) for every text on a window's plate over the brightest world, and for every ink on the page's darkest paper.
 #[test]
 fn quiet_text_reads_on_the_plate_and_on_the_page() {
-    let sheet = mw_base::GAME.text(SHEET);
-    let base = shipped_rules();
+    for theme in [&[SHEET][..], &[GOLDEN, SHEET]] {
+        text_reads(theme);
+    }
+}
+
+/// The same for the theme of these sheets, the first that names a token giving it.
+fn text_reads(theme: &[&str]) {
+    let mut sheets: Vec<String> = theme.iter().map(|path| mw_base::GAME.text(path)).collect();
+    sheets.push(shipped_rules());
     let token = |name: &str| -> Vec<f64> {
-        let of = |s: &str| s.lines().find(|l| l.trim_start().starts_with(&format!("{name}: rgb"))).map(str::to_owned);
-        let line = of(&sheet).or_else(|| of(&base)).unwrap_or_else(|| panic!("no {name}"));
+        let of = |name: &str| sheets.iter().find_map(|s| s.lines().find_map(|l| l.trim().strip_prefix(&format!("{name}: ")).map(str::to_owned)));
+        let mut line = of(name).unwrap_or_else(|| panic!("no {name}"));
+        while let Some(other) = line.strip_prefix("var(").and_then(|l| l.strip_suffix(");")) {
+            line = of(other).unwrap_or_else(|| panic!("no {other}"));
+        }
         line.split(['(', ')']).nth(1).unwrap().split(',').map(|n| n.trim().parse().unwrap()).collect()
     };
     let luminance = |c: &[f64]| {
@@ -256,22 +269,24 @@ fn quiet_text_reads_on_the_plate_and_on_the_page() {
     }
 }
 
-/// What a new player sees: this theme, with every sheet its record lists there, in the record's order, and none with a fault.
+/// What a new player sees: golden, over every sheet of quiet, each list in its record's order, and none with a fault.
 #[test]
-fn quiet_is_the_look_nobody_picked_with_all_its_sheets() {
+fn golden_is_the_look_nobody_picked_over_all_sheets_of_quiet() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(&loaded(dir.path()), None);
-    assert_eq!(app.world().resource::<sf_ui_bevy::UiSettings>().theme.as_str(), "quiet");
+    assert_eq!(app.world().resource::<sf_ui_bevy::UiSettings>().theme.as_str(), "golden");
     let (registry, _) = UiRegistry::build(&mw_mods::base_record_db());
     let quiet = &registry.theme("quiet").unwrap().def;
     assert!(quiet.sheets.len() > 1, "{:?}", quiet.sheets);
     let css = app.world().resource::<sf_ui_css::UiCssState>().composed().unwrap().css.clone();
-    let places: Vec<_> = std::iter::once(&quiet.stylesheet).chain(&quiet.sheets).map(|path| css.find(path.as_str()).unwrap_or_else(|| panic!("{path} is not in\n{css}"))).collect();
+    let golden = &registry.theme("golden").unwrap().def;
+    let sheets = [quiet, golden].into_iter().flat_map(|def| std::iter::once(&def.stylesheet).chain(&def.sheets));
+    let places: Vec<_> = sheets.map(|path| css.find(path.as_str()).unwrap_or_else(|| panic!("{path} is not in\n{css}"))).collect();
     assert!(places.is_sorted(), "{css}");
     // The shared parts' sheet is the second: once it draws, the first was read too.
     let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
     let tip = part(&mut app, root, "sf-x sf-tip", false);
-    until(&mut app, "the shared parts", |app| app.world().get::<Outline>(tip).is_some());
+    until(&mut app, "the frames", |app| picture(app, tip).is_some());
     for _ in 0..20 {
         app.update();
     }
@@ -288,5 +303,66 @@ fn quiet_is_offered_by_its_name() {
     assert!(conflicts.is_empty(), "{conflicts:?}");
     let quiet = registry.theme("quiet").expect("the record");
     assert!(words.lines().any(|l| l == format!("{} = Quiet", quiet.def.name)));
+    let golden = registry.theme("golden").expect("the record");
+    assert!(words.lines().any(|l| l == format!("{} = Golden", golden.def.name)));
+    assert!(registry.theme_shows_focus("golden") && registry.theme_styles_loading("golden"));
     assert!(registry.theme_shows_focus("quiet") && registry.theme_styles_loading("quiet") && !registry.theme_styles_loading("morrowind"));
+}
+
+/// Golden: the data's frames in place of the thin lines, and with none in the data the lines of quiet stay. The focus is a strip with dark ink, also for
+/// the words with a colour of their own, and it leaves nothing behind.
+#[test]
+fn golden_has_the_frames_and_a_strip_for_the_focus() {
+    let dir = tempfile::tempdir().unwrap();
+    for frames in [true, false] {
+        let mut app = app(&if frames { loaded(dir.path()) } else { with_the_mod(dir.path()) }, Some("golden"));
+        let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
+        let parts = ["sf-x sf-window", "sf-x sf-box", "sf-x sf-tip", "sf-carry-key", "sf-x sf-framed"].map(|c| part(&mut app, root, c, c.contains("framed")));
+        let lined = |app: &App, e: Entity| app.world().get::<Outline>(e).is_some_and(|o| o.width != Val::Px(0.0));
+        until(&mut app, "the frames or the lines", |app| parts.iter().all(|e| picture(app, *e).is_some() == frames && lined(app, *e) != frames));
+        let issues = &app.world().resource::<UiCssReport>().issues;
+        assert!(issues.is_empty(), "{issues:?}");
+    }
+
+    let mut app = app(&loaded(dir.path()), Some("golden"));
+    let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
+    app.world_mut().resource_mut::<InputFocusVisible>().0 = true;
+    let (gold, ink) = (Color::srgb_u8(202, 165, 96), Color::srgb_u8(10, 7, 4));
+    let kinds = [
+        "sf-list-row sf-row", "sf-list-row sf-row selected", "sf-sheet-row sf-row muted", "sf-options-tab sf-tab selected", "sf-pause-entry", "sf-dialogue-topic",
+        "sf-x sf-framed", "sf-chargen-tab missing selected", "sf-chargen-option picked", "sf-keybinds-slot unbound", "sf-reader-next", "sf-journal-row selected",
+    ];
+    for kind in kinds {
+        let button = part(&mut app, root, kind, true);
+        let value = app.world_mut().spawn((UiClass::new("sf-row-value"), Node::default(), Text::new("7"), TextColor::default(), ChildOf(button))).id();
+        until(&mut app, "the sheet", |app| app.world().get::<TextColor>(value).unwrap().0 != TextColor::default().0);
+        let look = |app: &App| (text_color(app, button), app.world().get::<TextColor>(value).unwrap().0, app.world().get::<BackgroundGradient>(button).cloned());
+        let same = |a: Color, b: Color| a.to_srgba().to_u8_array() == b.to_srgba().to_u8_array();
+        let plain = look(&app);
+        assert!(!same(plain.0, ink), "{kind}");
+        app.world_mut().resource_mut::<InputFocus>().set(button, FocusCause::Navigated);
+        (0..4).for_each(|_| app.update());
+        let lit = look(&app);
+        assert!(same(lit.0, ink) && same(lit.1, ink), "{kind}: {lit:?}");
+        let Some(Gradient::Linear(strip)) = lit.2.as_ref().and_then(|g| g.0.first()) else { panic!("{kind}: no strip") };
+        assert!(strip.stops.iter().all(|s| same(s.color, gold)), "{kind}: {strip:?}");
+        app.world_mut().resource_mut::<InputFocus>().clear();
+        (0..4).for_each(|_| app.update());
+        assert_eq!(look(&app), plain, "{kind}: left again");
+    }
+}
+
+/// A theme changes every screen by its tokens: no rule of a screen's sheet names a colour, only the token blocks do.
+#[test]
+fn no_screens_sheet_names_a_colour_of_its_own() {
+    let (registry, _) = UiRegistry::build(&mw_mods::base_record_db());
+    let quiet = &registry.theme("quiet").unwrap().def;
+    for path in std::iter::once(&quiet.stylesheet).chain(&quiet.sheets).map(String::as_str).chain([GOLDEN]) {
+        let sheet = mw_base::GAME.text(path);
+        let plain: String = sheet.split("/*").map(|s| s.split_once("*/").map_or(s, |(_, after)| after)).collect();
+        for rule in plain.split('}').filter_map(|r| r.split_once('{')).filter(|(on, _)| on.trim() != ":root") {
+            let named = rule.1.split([' ', ',', ';', '(', ')', ':']).find(|w| ["rgb", "rgba", "hsl", "black", "white"].contains(w) || w.starts_with('#'));
+            assert!(named.is_none(), "{path}: {} names {named:?}", rule.0.trim());
+        }
+    }
 }

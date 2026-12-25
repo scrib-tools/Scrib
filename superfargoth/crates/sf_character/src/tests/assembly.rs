@@ -223,3 +223,18 @@ fn merge_groups_split_one_material_into_one_mesh_per_group() {
     let parts = [AssemblyPart { group: 1, ..whole(&face) }];
     assert_eq!(assemble(&parts, 0, &ShapeWeights::default()).unwrap().morphed[0].group, 1);
 }
+
+/// From one person towards another by name; what only one has fades in or out, and no broken number gets through.
+#[test]
+fn a_shape_mixes_by_name() {
+    let a = ShapeWeights(vec![("jaw".into(), 1.0), ("brow".into(), -1.0)]);
+    let b = ShapeWeights(vec![("nose".into(), 2.0), ("jaw".into(), 0.0)]);
+    let half = a.mix(&b, 0.5);
+    assert_eq!((half.get("jaw"), half.get("brow"), half.get("nose")), (Some(0.5), Some(-0.5), Some(1.0)));
+    assert_eq!((a.mix(&b, 0.0).get("jaw"), a.mix(&b, 1.0).get("nose")), (Some(1.0), Some(2.0)));
+    let mut set = a.clone();
+    set.set("jaw", 0.25);
+    set.set("brow", f32::NAN);
+    assert_eq!(set, ShapeWeights(vec![("jaw".into(), 0.25)]));
+    assert_eq!(ShapeWeights(vec![("jaw".into(), f32::INFINITY), ("brow".into(), 0.5)]).finite(), ShapeWeights(vec![("brow".into(), 0.5)]));
+}

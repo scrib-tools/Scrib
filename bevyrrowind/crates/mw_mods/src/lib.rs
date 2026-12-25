@@ -192,6 +192,7 @@ fn base_kinds() -> RecordDb {
     register_hit_feel_kind(&mut db).expect("hit feel kind registers once");
     sf_fx::register_kinds(&mut db).expect("effect kind registers once");
     sf_cloth::register_kinds(&mut db).expect("cloth kind registers once");
+    sf_human::measures::register_kinds(&mut db).expect("human kinds register once");
     sf_heat::register_kinds(&mut db).expect("hot air kind registers once");
     mw_world::light_heat::register_kinds(&mut db).expect("light heat kind registers once");
     sf_audio::register_kinds(&mut db).expect("audio kinds register once");
@@ -614,6 +615,7 @@ impl ContentAdapter for MwAdapter {
             weather.content.records.push(mw_weather::CLOUD_RECORDS.into());
             weather.content.records.push(mw_weather::MOVING_RECORDS.into());
             weather.content.records.push(mw_weather::LEVEL_CLIMATES.into());
+            weather.content.records.push(mw_weather::WORLD_CLIMATES.into());
         }
         let mut mods: Vec<ModManifest> = std::iter::once(builtin).chain(plugins).chain([data, weather]).collect();
         for manifest in &mut mods {
@@ -746,6 +748,9 @@ impl ContentAdapter for MwAdapter {
         sf_ui::records::register_option_page_kind(db).expect("option page kind registers once");
         // Character creation's steps and quick start (`sf.chargen.flow`; character-creation.md).
         sf_rpg::chargen::register_kinds(db).expect("chargen kind registers once");
+        // Who may come at night (`records/visitors.ron`), and the lists they are drawn from.
+        sf_rpg::loot::register_kinds(db).expect("loot list kind registers once");
+        sf_rpg::visitors::register_kinds(db).expect("visitor kind registers once");
         // What a quest asks for, by stage (`sf.quest.steps`; any mod may add or patch them, quests.md "Steps").
         sf_rpg::tracked::register_kinds(db).expect("quest steps kind registers once");
         sf_stats::page::register_kinds(db).expect("sheet section kind registers once");
@@ -773,6 +778,8 @@ impl ContentAdapter for MwAdapter {
         sf_fx::register_kinds(db).expect("effect kind registers once");
         // Kinds of cloth (`sf.cloth.kind`, a file each in `records/cloth/`; any mod may add or patch them, cloth.md).
         sf_cloth::register_kinds(db).expect("cloth kind registers once");
+        // The human's sliders and ready people (`sf.human.*`; any mod may add or patch them, human-measures.md).
+        sf_human::measures::register_kinds(db).expect("human kinds register once");
         // Hot air that bends the picture (`sf.heat.source`; any mod may add or patch them, heat-haze.md).
         sf_heat::register_kinds(db).expect("hot air kind registers once");
         // Which placed fires have it (`mw.light.heat`; any mod may add or patch them, heat-haze.md).

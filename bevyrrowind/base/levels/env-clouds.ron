@@ -1,0 +1,27 @@
+// Synthetic test level (docs/specs/test-levels.md): what the sky lights and what mirrors it, under a closed cloud deck
+// (visual check ENV-CLOUDS-1).
+// spec: superfargoth/docs/specs/clouds-in-sky-light.md
+// Meters, y up, x east, z south.
+// Open with `bevyrrowind scene level-env-clouds`; the switch is on the panel (Insert).
+(
+    name: "env-clouds",
+    description: "still water, a metal block, a metal pillar and white blocks under an overcast sky: clouds in the sky's light and reflections",
+    weather: Some("cloudy"),
+    cameras: [
+        (name: "metal", eye: (0.0, 1.7, 7.0), target: (0.0, 1.8, -4.0)),
+        (name: "water", eye: (0.0, 2.5, -9.0), target: (0.0, -1.0, -30.0)),
+        (name: "white", eye: (9.0, 1.7, 5.0), target: (9.0, 1.2, -4.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 6.0)),
+    ],
+    objects: [
+        (name: "ground", shape: Ground(size: (40.0, 20.0)), material: Floor),
+        (name: "metal_block", shape: Box(size: (3.0, 3.0, 3.0)), at: (-2.5, 0.0, -4.0), yaw: 30.0, material: Metal),
+        (name: "metal_pillar", shape: Cylinder(radius: 1.0, height: 3.5), at: (2.5, 0.0, -4.0), material: Metal),
+        (name: "white_block", shape: Box(size: (2.0, 2.0, 2.0)), at: (8.0, 0.0, -4.0), material: White),
+        (name: "dark_block", shape: Box(size: (2.0, 2.0, 2.0)), at: (11.0, 0.0, -4.0), material: Dark),
+        (name: "post_in_water", shape: Cylinder(radius: 0.3, height: 6.0), at: (3.0, -3.0, -20.0), material: Orange),
+    ],
+    water: Some((level: -0.3)),
+)

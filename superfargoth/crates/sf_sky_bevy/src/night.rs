@@ -162,8 +162,7 @@ fn prepare_frame(
     let look = &settings.sun_disk;
     u.sun_direction = state.sun.direction;
     u.glare_size = look.glare_size;
-    let spread = 2.0 * std::f32::consts::PI * look.glare_size * look.glare_size;
-    u.glare_radiance = state.sun.transmittance * (look.glare * weather.0.sun_glare.clamp(0.0, 1.0) * state.sun.under_deck() / spread.max(1e-9));
+    u.glare_radiance = sun_glow(state, look, weather.0.sun_glare.clamp(0.0, 1.0));
     u.star_density = settings.stars.density.max(0.05);
     u.star_lux = settings.stars.brightest_lux * state.night.stars * weather.0.direct_light_factor();
     u.twinkle = settings.stars.twinkle;
@@ -177,6 +176,13 @@ fn prepare_frame(
         }
     }
     *frame = NightFrame { uniform: u, images: ids, active: !cameras.is_empty() };
+}
+
+/// Radiance in the middle of the glow round the sun, nits; `clear` is the weather's share of it (`sun_glare.rs` goes on with it over
+/// what stands before the sun).
+pub(crate) fn sun_glow(state: &sf_sky::SkyState, look: &sf_sky::SunDiskLook, clear: f32) -> Vec3 {
+    let spread = 2.0 * std::f32::consts::PI * look.glare_size * look.glare_size;
+    state.sun.transmittance * (look.glare * clear * state.sun.under_deck() / spread.max(1e-9))
 }
 
 /// One moon's uniform: its disk and its glow ([`Moon::glow`]; none without its settings).

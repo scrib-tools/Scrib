@@ -1,0 +1,42 @@
+// spec: superfargoth/docs/specs/sun-glare.md
+// Synthetic test level (docs/specs/test-levels.md): the low sun behind a bare tree, a roof, pillars and a wall (visual
+// check GLARE-1). Meters, y up, x east, z south. The sun stands west-north-west at
+// 19:00; each camera looks at it. Open with `bevyrrowind scene level-sun-glare`.
+(
+    name: "sun-glare",
+    description: "a low sun behind a bare tree, on the ridge of a roof, between pillars and behind a wall",
+    weather: Some("clear"),
+    cameras: [
+        (name: "tree", eye: (0.00, 1.7, -0.00), target: (-17.14, 3.8, -10.32)),
+        (name: "roof", eye: (20.64, 1.7, -34.28), target: (3.50, 3.8, -44.60)),
+        (name: "pillars", eye: (41.28, 1.7, -68.56), target: (24.14, 3.8, -78.88)),
+        (name: "wall", eye: (61.92, 1.7, -102.84), target: (44.78, 3.8, -113.16)),
+    ],
+    spawns: [(name: "start", at: (41.28, 0.00, -68.56), yaw: 59.0)],
+    objects: [
+        (name: "floor", shape: Ground(size: (400.0, 400.0)), at: (20.0, 0.0, -34.0)),
+        // A bare tree: a trunk beside the sun and twigs across it.
+        (name: "trunk", shape: Cylinder(radius: 0.18, height: 7.0), at: (-7.48, 0.00, -5.03), material: Dark),
+        (name: "twig 1", shape: Box(size: (1.6, 0.05, 0.05)), at: (-7.87, 2.20, -4.39), yaw: 59.0, material: Dark),
+        (name: "twig 2", shape: Box(size: (2.0, 0.05, 0.05)), at: (-7.97, 2.55, -4.22), yaw: 59.0, material: Dark),
+        (name: "twig 3", shape: Box(size: (1.4, 0.05, 0.05)), at: (-7.82, 3.00, -4.47), yaw: 59.0, material: Dark),
+        (name: "twig 4", shape: Box(size: (1.8, 0.05, 0.05)), at: (-7.25, 3.60, -5.42), yaw: 59.0, material: Dark),
+        (name: "upright 1", shape: Box(size: (0.04, 2.0, 0.04)), at: (-8.28, 1.80, -3.70), yaw: 59.0, material: Dark),
+        (name: "upright 2", shape: Box(size: (0.04, 2.0, 0.04)), at: (-8.10, 1.80, -4.00), yaw: 59.0, material: Dark),
+        (name: "upright 3", shape: Box(size: (0.04, 2.0, 0.04)), at: (-7.87, 1.80, -4.39), yaw: 59.0, material: Dark),
+        (name: "upright 4", shape: Box(size: (0.04, 2.0, 0.04)), at: (-7.66, 1.80, -4.73), yaw: 59.0, material: Dark),
+        // A roof ridge: the sun stands on its edge.
+        (name: "house", shape: Box(size: (12.0, 3.0, 5.0)), at: (5.05, 0.00, -47.17), yaw: 59.0, material: Grey),
+        (name: "ridge", shape: Box(size: (12.4, 0.7, 1.0)), at: (5.05, 3.00, -47.17), yaw: 59.0, material: Dark),
+        (name: "chimney", shape: Box(size: (0.8, 1.6, 0.8)), at: (4.33, 3.60, -45.97), yaw: 59.0, material: Red),
+        // Pillars to walk past: the sun comes and goes.
+        (name: "pillar 1", shape: Box(size: (0.7, 6.0, 0.7)), at: (31.84, 0.00, -68.40), yaw: 59.0, material: White),
+        (name: "pillar 2", shape: Box(size: (0.7, 6.0, 0.7)), at: (32.88, 0.00, -70.12), yaw: 59.0, material: White),
+        (name: "pillar 3", shape: Box(size: (0.7, 6.0, 0.7)), at: (33.91, 0.00, -71.83), yaw: 59.0, material: White),
+        (name: "pillar 4", shape: Box(size: (0.7, 6.0, 0.7)), at: (34.94, 0.00, -73.55), yaw: 59.0, material: White),
+        (name: "pillar 5", shape: Box(size: (0.7, 6.0, 0.7)), at: (35.97, 0.00, -75.26), yaw: 59.0, material: White),
+        (name: "pillar 6", shape: Box(size: (0.7, 6.0, 0.7)), at: (37.00, 0.00, -76.97), yaw: 59.0, material: White),
+        // A wall that hides the sun whole: no glare over it.
+        (name: "wall", shape: Box(size: (9.0, 7.0, 0.4)), at: (53.35, 0.00, -108.00), yaw: 59.0, material: Grey),
+    ],
+)

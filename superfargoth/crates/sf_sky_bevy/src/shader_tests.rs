@@ -148,6 +148,13 @@ fn taa_rescales_its_tonemapped_history_by_the_exposure_ratio() {
     }
 }
 
+/// The sun's glare over silhouettes (`sun_glare.rs`): both entry points link and validate.
+#[test]
+fn the_sun_glare_shader_compiles() {
+    let wgsl = compile("sf_sky_bevy::sun_glare", &[]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(wgsl.contains("fn measure") && wgsl.contains("fn sun_glare"));
+}
+
 const BASE: &[&str] = &["VERTEX_POSITIONS", "VERTEX_NORMALS", "VERTEX_UVS", "VERTEX_UVS_A", "VERTEX_TANGENTS", "VERTEX_OUTPUT_INSTANCE_INDEX"];
 const HIGH: &[&str] = &[
     "DEPTH_PREPASS",
