@@ -42,6 +42,7 @@ impl Plugin for ArrivalPacingPlugin {
         );
         let _paced = app.add_tunable(&sf_world::STREAM_ARRIVALS_PACED).bind_resource(|p: &mut ArrivalPacing, v| p.paced = v);
         let _budget = app.add_tunable(&sf_world::STREAM_ARRIVALS_MIB).bind_resource(|p: &mut ArrivalPacing, v| p.bytes_per_frame = mib(v));
+        let _far = app.add_tunable(&sf_world::STREAM_BURST_FAR).bind_resource(|s: &mut Streaming, v| s.set_burst_far(v));
         let _spread = app.add_tunable(&sf_world::STREAM_REVEAL_SPREAD).bind_resource(|s: &mut Streaming, v| s.set_reveal_spread(v));
         let _batches = app
             .add_tunable(&sf_world::STREAM_REVEAL_BATCHES)
