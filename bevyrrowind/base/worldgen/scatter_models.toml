@@ -10,7 +10,9 @@
 # Skerry Sound is of one family, the West Gash: the region whose trees, shrub and rocks this repository all has names of
 # (trees, chokeweed: `bevyrrowind/worldgen/town-gardens.toml`, a census; rocks: `superfargoth/docs/research/
 # rock-typology-2026-11-27.md`; their records are unchecked: `docs/visual-checks/rendering.md` misses two mesh paths of that name).
-# A species without a name of that family keeps its stand-in: conifers, dwarf and berry shrub, fern, heath, tussock, reed.
+# Every plant is drawn part by part, so only models of one or two parts are named (2026-12-25, counted in the game's files): the pines
+# of Solstheim have 30 to 45, the ferns 11 to 16, the heather 17, and with them the world was not ready in a minute. In their
+# place: two more West Gash trees, Solstheim's shrubs (without Bloodmoon: stand-ins) and grass.
 
 [world."Skerry Sound"]
 scale = [0.6, 1.6] # Guess
@@ -20,6 +22,13 @@ pale_broadleaf = [{ model = "flora_tree_wg_02", weight = 2 }, { model = "flora_t
 round_broadleaf = [{ model = "flora_tree_wg_07" }]
 shore_broadleaf = [{ model = "flora_tree_wg_02" }]
 tall_shrub = [{ model = "flora_chokeweed_02" }]
+tall_conifer = [{ model = "flora_tree_wg_08" }]
+narrow_conifer = [{ model = "flora_tree_wg_04" }]
+berry_shrub = [{ model = "flora_bm_shrub_01" }, { model = "flora_bm_shrub_03" }]
+dwarf_shrub = [{ model = "flora_bm_shrub_02" }]
+tall_fern = [{ model = "flora_grass_02" }, { model = "flora_grass_04" }]
+heath = [{ model = "flora_grass_03" }]
+shore_reed = [{ model = "flora_grass_01" }]
 
 [world."Skerry Sound".rocks]
 block = [{ model = "terrain_rock_wg_01" }, { model = "terrain_rock_wg_05" }]

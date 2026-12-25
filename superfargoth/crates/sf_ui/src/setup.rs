@@ -145,6 +145,15 @@ pub enum SetupCheck {
     Changed { usable: bool },
 }
 
+/// How the work stands, or why nobody can say ([`SetupVerbs::with`]).
+pub type SetupLook = Result<SetupCheck, SetupReason>;
+
+impl From<SetupCheck> for SetupLook {
+    fn from(check: SetupCheck) -> Self {
+        Ok(check)
+    }
+}
+
 /// Why a verb left its work.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SetupError {
@@ -160,7 +169,7 @@ impl From<String> for SetupError {
     }
 }
 
-type Check = Arc<dyn Fn(&Folders) -> SetupCheck + Send + Sync>;
+type Check = Arc<dyn Fn(&Folders) -> SetupLook + Send + Sync>;
 type Action = Arc<dyn Fn(&Folders, &Progress) -> Result<(), SetupError> + Send + Sync>;
 
 type Content = Arc<dyn Fn(&Folders) -> Option<String> + Send + Sync>;
@@ -180,15 +189,16 @@ struct Verb {
 pub struct SetupVerbs(BTreeMap<String, Verb>);
 
 impl SetupVerbs {
-    /// Verb `name`. The action keeps what it finished, so a second run goes on from there.
+    /// Verb `name`. The action keeps what it finished, so a second run goes on from there. A check that fails (what it compares with does
+    /// not read, and the action would trip over the same) is told as [`SetupState::Failed`] before any work; "try again" looks again.
     #[must_use]
-    pub fn with(
+    pub fn with<L: Into<SetupLook>>(
         mut self,
         name: &str,
-        check: impl Fn(&Folders) -> SetupCheck + Send + Sync + 'static,
+        check: impl Fn(&Folders) -> L + Send + Sync + 'static,
         action: impl Fn(&Folders, &Progress) -> Result<(), SetupError> + Send + Sync + 'static,
     ) -> Self {
-        self.0.insert(name.to_owned(), Verb { check: Arc::new(check), action: Arc::new(action), content: None, stock: None, looks_over: false });
+        self.0.insert(name.to_owned(), Verb { check: Arc::new(move |folders| check(folders).into()), action: Arc::new(action), content: None, stock: None, looks_over: false });
         self
     }
 
@@ -448,7 +458,7 @@ fn check(plan: &SetupPlan, step: &str, folders: &Folders) -> Option<Result<Setup
         return None;
     }
     let verb = plan.verbs.0.get(run)?;
-    Some(catch_unwind(AssertUnwindSafe(|| (verb.check)(folders))).map_err(|panic| SetupReason::Panicked(panic_words(&*panic))))
+    Some(catch_unwind(AssertUnwindSafe(|| (verb.check)(folders))).unwrap_or_else(|panic| Err(SetupReason::Panicked(panic_words(&*panic)))))
 }
 
 fn look_at(plan: &SetupPlan, folders: &Folders) -> Looked {
