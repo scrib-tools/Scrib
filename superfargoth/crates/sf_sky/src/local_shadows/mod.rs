@@ -28,7 +28,7 @@ use std::collections::HashMap;
 
 use crate::shadow_atlas::{AtlasRect, BuddyAtlas};
 
-pub use tunables::{DRAWS_PER_FRAME, FIT_FILL, FIT_HYSTERESIS, QUEUE_FLOOR, STATIC_FACES_PER_FRAME, TUNABLES, V2};
+pub use tunables::{DRAWS_PER_FRAME, FIT_FILL, FIT_HYSTERESIS, MOVER_REDRAW, QUEUE_FLOOR, STATIC_FACES_PER_FRAME, TUNABLES, V2};
 
 /// Faces of a point light.
 pub const FACES: usize = 6; // tunables: const (layout: the six cube faces)
