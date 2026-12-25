@@ -90,7 +90,7 @@ pub use cells::{CellWrite, CellWrites};
 pub use cover::{CoverLayers, CoverSource};
 pub use deform::{DEFORM_SUBVIEW, DeformGap, DeformGaps, DeformGround, DeformSettings, Deformer, NoDeform};
 pub use kickup::{KickupSettings, KickupStats};
-pub use prints::{FootShape, PrintMark, PrintSettings, PrintShapes};
+pub use prints::{FootShape, PrintFrame, PrintMark, PrintSettings, PrintShapes};
 pub use sky_visibility::{SkyTerrain, SkyVisibilitySettings, SkyVisibilityWanted};
 pub use shelter_slices::{SHELTER_CASTERS_PER_FRAME, ShelterSlicing};
 pub use shelter::{CANOPY_SUBVIEW, FAR_CANOPY_SUBVIEW, FAR_SHELTER_SUBVIEW, NoSurfaceShelter, SHELTER_SUBVIEW, ShelterFoliage, UNDERSIDE_SUBVIEW};

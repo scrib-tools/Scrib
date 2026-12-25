@@ -55,7 +55,7 @@ use tes3::esp::{FileType, TES3Object};
 
 mod folder;
 
-use folder::ModFolder;
+use folder::ModPart;
 
 /// The adapter's name (`ModManifest::adapter` of its synthesized mods).
 pub const ADAPTER: &str = "morrowind";
@@ -526,6 +526,56 @@ impl MwAdapter {
     }
 }
 
+impl MwAdapter {
+    /// The mods of one `part` of the folder `shown`: one per content file, and one of what they share. `before`: those of the parts before it.
+    fn part_mods(&self, part: &ModPart, shown: &str, before: &[ModManifest], issues: &mut Vec<ModIssue>) -> Vec<ModManifest> {
+        let after = self.after.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let made = |id: ModId, name: &str, description: String| {
+            let mut manifest = ModManifest::synthesized(id, name, Version::new(0, 0, 0));
+            manifest.description = description;
+            manifest.root = Some(part.root.clone());
+            manifest.load_after.clone_from(&after);
+            manifest.texture = self.textures.get(&manifest.id).cloned().unwrap_or_default();
+            manifest
+        };
+        let mut mods = Vec::new();
+        let whole = part.name.as_ref().map_or_else(|| shown.to_owned(), |name| format!("{shown}: {name}"));
+        let shared = if part.plugins.len() == 1 { None } else { mod_id_for(&whole).ok().map(|id| made(id, &whole, format!("files of {whole}"))) };
+        for name in &part.plugins {
+            let Ok(mut id) = mod_id_for(name) else { continue };
+            // The same file in two parts is a choice between them. The first keeps the id: it is the one other files name as their master.
+            let rival = part.name.as_ref().filter(|_| before.iter().any(|m| m.id == id));
+            let rivals: Vec<ModId> = rival.map(|_| before.iter().filter(|m| m.content.records.contains(name)).map(|m| m.id.clone()).collect()).unwrap_or_default();
+            if let Some(Ok(own)) = rival.map(|part| mod_id_for(&format!("{name}-{part}"))) {
+                id = own;
+            }
+            let mut manifest = made(id, name, format!("content file {name}"));
+            match read_masters(&part.root.join(&part.data).join(name)) {
+                Ok((_, masters)) => declare_order(&mut manifest, &masters, issues),
+                Err(e) => {
+                    let message = format!("{name}: unreadable header: {e}");
+                    issues.push(ModIssue::new(Some(&manifest.id), IssueKind::Adapter { adapter: ADAPTER.into(), message }));
+                }
+            }
+            if let Some(part) = &part.name {
+                manifest.name = format!("{name} ({part})");
+            }
+            manifest.conflicts.extend(rivals.into_iter().map(|id| (id, VersionReq::STAR)));
+            manifest.content.records.push(name.clone());
+            match &shared {
+                Some(shared) => _ = manifest.dependencies.insert(shared.id.clone(), VersionReq::STAR),
+                None => manifest.content.assets.push(part.data.clone()),
+            }
+            mods.push(manifest);
+        }
+        if let Some(mut shared) = shared {
+            shared.content.assets.push(part.data.clone());
+            mods.insert(0, shared);
+        }
+        mods
+    }
+}
+
 /// Puts the masters and [`mw_records::KNOWN_ORDER`] of the content file `manifest` is named after into it.
 fn declare_order(manifest: &mut ModManifest, masters: &[String], issues: &mut Vec<ModIssue>) {
     let name = manifest.name.clone();
@@ -632,39 +682,34 @@ impl ContentAdapter for MwAdapter {
     }
 
     fn folder_mods(&self, folder: &Path, issues: &mut Vec<ModIssue>) -> Vec<ModManifest> {
-        let Some(found) = ModFolder::find(folder) else { return Vec::new() };
-        let shown = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let after = self.after.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let made = |name: &str, description: String| {
-            let mut manifest = ModManifest::synthesized(mod_id_for(name).ok()?, name, Version::new(0, 0, 0));
-            manifest.description = description;
-            manifest.root = Some(folder.to_path_buf());
-            manifest.load_after.clone_from(&after);
-            manifest.texture = self.textures.get(&manifest.id).cloned().unwrap_or_default();
-            Some(manifest)
+        let parts = folder::parts(folder);
+        let unused = |of: Option<&ModId>, dir: &Path, skip: &[&Path]| -> Vec<ModIssue> {
+            let kind = |(what, files): (&str, usize)| IssueKind::NotUsed { what: what.into(), files };
+            folder::unused(dir, skip).into_iter().map(|u| ModIssue::new(of, kind(u))).collect()
         };
-        let mut mods = Vec::new();
-        let shared = if found.plugins.len() == 1 { None } else { made(&shown, format!("files of {shown}")) };
-        for name in &found.plugins {
-            let Some(mut manifest) = made(name, format!("content file {name}")) else { continue };
-            match read_masters(&folder.join(&found.data).join(name)) {
-                Ok((_, masters)) => declare_order(&mut manifest, &masters, issues),
-                Err(e) => {
-                    let message = format!("{name}: unreadable header: {e}");
-                    issues.push(ModIssue::new(Some(&manifest.id), IssueKind::Adapter { adapter: ADAPTER.into(), message }));
-                }
-            }
-            manifest.content.records.push(name.clone());
-            match &shared {
-                Some(shared) => _ = manifest.dependencies.insert(shared.id.clone(), VersionReq::STAR),
-                None => manifest.content.assets.push(found.data.clone()),
-            }
-            mods.push(manifest);
+        if parts.is_empty() {
+            issues.extend(unused(None, folder, &[]));
+            return Vec::new();
         }
-        if let Some(mut shared) = shared {
-            shared.content.assets.push(found.data);
-            mods.insert(0, shared);
+        let shown = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut mods: Vec<ModManifest> = Vec::new();
+        for (i, part) in parts.iter().enumerate() {
+            let mut own = self.part_mods(part, &shown, &mods, issues);
+            let before = |m: &ModManifest| own.iter().any(|o| m.dependencies.contains_key(&o.id));
+            // By number, unless a part before it needs this one.
+            let after: Vec<ModId> = if mods.iter().any(before) { Vec::new() } else { mods.iter().map(|m| m.id.clone()).collect() };
+            for m in &mut own {
+                m.choice = i > 0;
+                m.load_after.extend(after.iter().filter(|id| !m.conflicts.contains_key(id)).cloned());
+            }
+            if let Some(first) = own.first().filter(|_| part.name.is_some()) {
+                issues.extend(unused(Some(&first.id), &part.root, &[]));
+            }
+            mods.append(&mut own);
         }
+        // Beside the parts, or all of a mod without any: on the first.
+        let roots: Vec<&Path> = parts.iter().filter(|p| p.name.is_some()).map(|p| p.root.as_path()).collect();
+        issues.extend(unused(mods.first().map(|m| &m.id), folder, &roots));
         self.folders.lock().unwrap_or_else(PoisonError::into_inner).insert(folder.to_path_buf());
         mods
     }

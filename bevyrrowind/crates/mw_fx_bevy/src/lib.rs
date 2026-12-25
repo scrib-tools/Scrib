@@ -11,6 +11,8 @@
 //!   Off until `heat.enabled` is on.
 //! - [`GameHumanPlugin`]: the adjustable human (`docs/specs/parametric-human.md`), its look from the file `framework/human/human.ron` instead
 //!   of records. Off until `character.human.enabled` is on.
+//! - [`GameLooksPlugin`]: skin, eyes and hair (`docs/specs/skin-eyes-hair.md`), from the file `framework/human/looks.ron` instead of records.
+//!   Off until `character.looks.enabled` is on.
 //!
 //! The first two take the wind of the game's field.
 
@@ -30,6 +32,7 @@ use sf_sky_bevy::lamp_cache::LampShadowMobility;
 
 mod heat;
 mod human;
+mod looks;
 #[cfg(test)]
 mod cloth_tests;
 #[cfg(test)]
@@ -37,6 +40,7 @@ mod tests;
 
 pub use heat::{FireLight, GameHeatPlugin};
 pub use human::GameHumanPlugin;
+pub use looks::GameLooksPlugin;
 
 /// Plays the effects of these records (`None`: the builtin mod's). After the renderer's plugins.
 pub struct GameFxPlugin(pub Option<Arc<RecordDb>>);

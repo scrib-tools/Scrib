@@ -100,7 +100,11 @@ is warned of once and the made-up human stands there. A change of the library ma
 - `human.ron` is read from disk by `HumanLibrary::default`; a game hands over the text of its VFS (`HumanLook::parse`, `set_look`), so that a mod's file wins.
 
 In a level: its word `humans` (test-levels.md). The game's plugin (`GameHumanPlugin`) reads the look through its VFS and names the folder of models.
-`HumanRig` is not wired to the figure.
+
+**Moved by clips** (`HumanMover`, human-rig.md): beside the `Animator` and its bones on the person's entity. The fit (`sf_human::rig`) is part of the
+same build; meshes, binds, scale and `BodyProportions` change in one frame, between Evaluate and Apply, and only one in which the bones are written.
+The `Animator` is not touched, so the clip runs on. The entity's scale is then the person's own. Clothes follow the finer joints of a limb too
+(`BoundGarment::finer_skin`). Not fitting, or without a mover: it stands as before. (decided by the agents, owner to confirm)
 
 ## The file (`.sfhuman`)
 `SFHUMAN\0`, version (`u32`, little-endian), postcard. An older version is an error that says "convert the model again".

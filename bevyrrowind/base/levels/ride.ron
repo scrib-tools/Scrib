@@ -1,0 +1,35 @@
+// Riding (superfargoth `sf_mount`; visual check RIDE-1). Which mount stands where is `ride.mounts.toml` beside this file.
+// Meters, y up, x east, z south. Open with `bevyrrowind scene level-ride`.
+(
+    name: "ride",
+    description: "a meadow with two made-up mounts, a ditch, hills, a high block with a ramp and a wall",
+    hour: Some(10.0),
+    weather: Some("clear"),
+    player_view: Some(ThirdPerson),
+    cameras: [
+        // The player starts under this camera.
+        (name: "start", eye: (0.0, 3.8, 40.0), target: (0.0, 1.0, 0.0)),
+        (name: "ditch", eye: (14.0, 6.0, 10.0), target: (0.0, 1.0, 0.0)),
+        (name: "overview", eye: (0.0, 60.0, 95.0), target: (0.0, 0.0, -10.0)),
+    ],
+    spawns: [(name: "start", at: (0.0, 2.0, 40.0))],
+    objects: [
+        // The cliff: up the ramp from the south, 6 m straight down on the other three sides.
+        (name: "cliff", shape: Box(size: (20.0, 6.0, 24.0)), at: (45.0, 2.0, -20.0), material: Grey),
+        (name: "ramp", shape: Ramp(width: 8.0, rise: 6.0, angle: 18.0), at: (45.0, 2.0, 1.233), material: Yellow),
+        (name: "wall", shape: Box(size: (14.0, 3.0, 0.6)), at: (-45.0, 2.0, -5.0), material: Orange),
+    ],
+    land: Some((
+        size: (300.0, 300.0), height: 2.0, cell: 1.0, material: Green, rock_material: Grey,
+        shapes: [
+            // The ditch, 2 m wide and 2.5 m deep, across the way north; it runs out at both ends.
+            Course(bank: 4.0, points: [
+                (at: (-28.0, 0.0), bed: 2.0, half: 0.5), (at: (-18.0, 0.0), bed: -0.5, half: 0.5),
+                (at: (18.0, 0.0), bed: -0.5, half: 0.5), (at: (28.0, 0.0), bed: 2.0, half: 0.5),
+            ]),
+            Mound(at: (-30.0, -70.0), radius: 16.0, top: 10.0, bank: 0.35),
+            Mound(at: (20.0, -90.0), radius: 14.0, top: 8.0, bank: 0.4),
+            Mound(at: (-65.0, 40.0), radius: 14.0, top: 7.0, bank: 0.3),
+        ],
+    )),
+)

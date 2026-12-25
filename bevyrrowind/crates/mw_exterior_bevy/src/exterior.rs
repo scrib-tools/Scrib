@@ -906,6 +906,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     app.add_plugins(mw_fx_bevy::GameHeatPlugin(options.actors.clone()));
     // The adjustable human (parametric-human.md), `character.human.enabled` off until the owner passed it.
     app.add_plugins(mw_fx_bevy::GameHumanPlugin(vfs.clone()));
+    // Skin, eyes and hair (skin-eyes-hair.md), `character.looks.enabled` off until the owner passed them.
+    app.add_plugins(mw_fx_bevy::GameLooksPlugin(vfs.clone()));
     // Wild animals where a world or a level has some, `wildlife.enabled` off until the owner passed them.
     app.add_plugins(sf_wildlife_bevy::WildlifePlugin);
     // W-SEASTATE: `--off seastate` copies the weather's wind verbatim on the classic 20 km fetch.
@@ -1000,6 +1002,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // IN32c1: the interaction shell: baked furniture defs into the slot index, the player's focus
     // and Use press through the activation contract, its seat default.
     mw_interaction_bevy::add(&mut app, &options.store, &manifest);
+    // Animals one can ride where a level has some, `mounts.enabled` off until the owner passed them.
+    app.add_plugins(sf_mount_bevy::MountPlugin::<sf_physics_bevy::Physics>::default());
     // IN41a2: the defs' materials (from their base ids) and the eight material defs (no records needed).
     mw_interaction_bevy::material::add(&mut app);
     // IN19c: the fire lights' records (snuff / relight defs; none without loaded records).

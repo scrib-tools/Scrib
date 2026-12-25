@@ -42,6 +42,7 @@ main/render/GPU ms beside the frame. Below that size the verdict is "inconclusiv
 [Pipeline warm-up](engine/pipeline-warmup.md): reveal gate, compile pool, pipeline precache and baked catalog, how to measure load holds
 [Characters](engine/characters.md): NPC and player assembly, merged parts, skin joint blocks (P5), first-person roles and view copies
 [The adjustable human](engine/parametric-human.md): one human model shaped by named weights, live expressions, its word in a level, its sliders
+[Skin, eyes and hair](engine/skin-eyes-hair.md): how they answer to light, the file of looks, putting a look on any mesh
 [Animation](engine/animation.md): graph runtime, ops, humanoid graph, LOD tiers A0-A3, foot IK, clip sources and bake
 [Locomotion, action, camera](engine/locomotion-and-action.md): fixed tick, mover, action chooser, player feel, camera, first-person eye
 [Content pipeline](engine/content-pipeline.md): VFS, records, mods, Morrowind ESM/BSA/NIF adapters, the bake steps and store
