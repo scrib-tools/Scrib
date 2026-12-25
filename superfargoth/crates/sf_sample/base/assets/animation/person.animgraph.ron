@@ -1,10 +1,11 @@
 // Which clip of models/person.glb plays when (format: superfargoth/docs/specs/animation.md; read at the start).
-// The game sets `speed` (m/s over the ground), `air` (it falls or jumps) and `swim`. One more clip: a line in `clips`, a node, a state.
+// The game sets `speed` (m/s over the ground), `air` (it falls or jumps), `swim` and `talk` (it is saying something). One more clip: a line in `clips`, a node, a state.
 (
     params: [
         (name: "speed", kind: Float(0.0)),
         (name: "air", kind: Bool(false)),
         (name: "swim", kind: Bool(false)),
+        (name: "talk", kind: Bool(false)),
     ],
     clips: {
         "stand": "Idle_Loop",
@@ -14,6 +15,7 @@
         "fall": "Jump_Loop",
         "tread": "Swim_Idle_Loop",
         "swim": "Swim_Fwd_Loop",
+        "talk": "Idle_Talking_Loop",
     },
     nodes: {
         // `at`: how fast the clip itself goes. Between two of them both play, in step.
@@ -21,15 +23,19 @@
             (clip: "stand", at: 0.0), (clip: "walk", at: 0.97), (clip: "jog", at: 5.36), (clip: "sprint", at: 8.25),
         ]),
         "air": Clip(clip: "fall"),
+        "talk": Clip(clip: "talk"),
         "water": BlendSpace1D(x: "speed", smoothing: 0.15, samples: [(clip: "tread", at: 0.0), (clip: "swim", at: 2.18)]),
         "body": StateMachine(
-            states: [(name: "ground", node: "ground"), (name: "air", node: "air"), (name: "water", node: "water")],
+            states: [(name: "ground", node: "ground"), (name: "air", node: "air"), (name: "water", node: "water"), (name: "talk", node: "talk")],
             transitions: [
                 (from: "*", to: "water", when: [IsTrue("swim")], blend: Inertialize(0.3)),
                 (from: "water", to: "ground", when: [IsFalse("swim"), IsFalse("air")], blend: Inertialize(0.3)),
                 (from: "water", to: "air", when: [IsFalse("swim")], blend: Inertialize(0.2)),
                 // A step down is no fall.
                 (from: "ground", to: "air", when: [IsTrue("air"), StateTime(0.1)], blend: Inertialize(0.2)),
+                (from: "ground", to: "talk", when: [IsTrue("talk")], blend: Inertialize(0.3)),
+                (from: "talk", to: "ground", when: [IsFalse("talk")], blend: Inertialize(0.3)),
+                (from: "talk", to: "air", when: [IsTrue("air"), StateTime(0.1)], blend: Inertialize(0.2)),
                 (from: "air", to: "ground", when: [IsFalse("air")], blend: Inertialize(0.15)),
             ],
         ),

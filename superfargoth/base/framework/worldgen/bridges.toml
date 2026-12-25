@@ -4,6 +4,9 @@
 format = 1
 # Dry ground a deck reaches onto at each end.
 abutment_m = 1.5
+# Where two decks would lie in each other, one is built if the other's ends are this near to its ends on both banks: the
+# greater road's, then the wider, then the shorter. 0: always both.
+share_m = 12
 
 [[kind]]
 name = "planks"
