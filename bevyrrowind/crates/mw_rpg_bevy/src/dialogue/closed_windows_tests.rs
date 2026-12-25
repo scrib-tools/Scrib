@@ -126,7 +126,7 @@ fn members(app: &App) -> Vec<(WindowWork, Vec<SystemKey>)> {
         (WindowWork::SpellRequests, 3),
         (WindowWork::Spellmaking, 3),
         (WindowWork::LevelUp, 2),
-        (WindowWork::RestAsk, 2),
+        (WindowWork::RestAsk, 3),
         (WindowWork::Rest, 2),
         (WindowWork::ReadAsk, 2),
         (WindowWork::Reading, 1),
