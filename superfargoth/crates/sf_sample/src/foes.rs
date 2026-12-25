@@ -21,7 +21,7 @@ use crate::Creature;
 /// The player, to whoever notices them.
 const PLAYER: PerceptTarget = PerceptTarget::Player(PlayerKey(1));
 // tunables: const (where the eyes and the chest are in a body of any height)
-const EYES: f32 = 0.9;
+pub(crate) const EYES: f32 = 0.9;
 // tunables: const (as above)
 const CHEST: f32 = 0.65;
 
