@@ -9,7 +9,7 @@ use super::*;
 use crate::measures::{Book, Point};
 use crate::{Corner, Deltas, HumanModel, HumanShape, Joint, Shape, ShapeKind, Surface, VertexGroup, evaluate};
 
-const NUMBERS: usize = 6;
+pub(super) const NUMBERS: usize = 6;
 
 /// An egg with a nose, `rows` by `rows * 2`, open at the neck; the corners of a denser or thinner one lie on the same face.
 type Mesh = (Vec<[f32; 3]>, Vec<[f32; 2]>, Vec<[u32; 3]>);
@@ -37,12 +37,12 @@ fn egg(rows: u16) -> Mesh {
     (positions, uvs, triangles)
 }
 
-fn bump(p: Vec3, at: Vec3, wide: f32) -> f32 {
+pub(super) fn bump(p: Vec3, at: Vec3, wide: f32) -> f32 {
     (-(p - at).length_squared() / (2.0 * wide * wide)).exp()
 }
 
 /// What each number does to a place, about 3 to 6 mm at 1.
-fn offset(number: usize, p: [f32; 3]) -> Vec3 {
+pub(super) fn offset(number: usize, p: [f32; 3]) -> Vec3 {
     let p = Vec3::from_array(p) - Vec3::Y * 1.65;
     let ahead = |y, wide| bump(p, Vec3::new(0.0, y, 0.095), wide);
     match number {
@@ -55,7 +55,7 @@ fn offset(number: usize, p: [f32; 3]) -> Vec3 {
     }
 }
 
-fn model() -> HumanModel {
+pub(super) fn model() -> HumanModel {
     let (positions, uvs, triangles) = egg(36);
     let count = u32::try_from(positions.len()).unwrap();
     let mut m = HumanModel {
@@ -76,7 +76,7 @@ fn model() -> HumanModel {
     m
 }
 
-fn rule() -> FaceRule {
+pub(super) fn rule() -> FaceRule {
     let mut db = RecordDb::new();
     register_face_kinds(&mut db).unwrap();
     let source = db.add_source("framework", &[]);
@@ -87,7 +87,7 @@ fn rule() -> FaceRule {
 }
 
 /// The points the framework's colours ask for, on the egg.
-fn book(model: &HumanModel) -> Book {
+pub(super) fn book(model: &HumanModel) -> Book {
     let places = [
         ("nose.tip", [0.0, -0.01]), ("nose.root", [0.0, 0.03]), ("chin", [0.0, -0.09]),
         ("cheek.left", [0.045, -0.02]), ("cheek.right", [-0.045, -0.02]), ("nostril.left", [0.03, -0.02]), ("nostril.right", [-0.03, -0.02]),
@@ -102,10 +102,10 @@ fn book(model: &HumanModel) -> Book {
     Book { points: places.map(|(n, at)| (n.to_owned(), point(at))).into(), ..Book::default() }
 }
 
-const PERSON: [f32; NUMBERS] = [1.8, -1.2, 1.5, 0.8, -1.4, 0.9];
+pub(super) const PERSON: [f32; NUMBERS] = [1.8, -1.2, 1.5, 0.8, -1.4, 0.9];
 
 /// A person as an older game would have them: few triangles, another unit, somewhere else, a picture.
-fn old_head(rows: u16, numbers: &[f32], turn: Quat) -> OldHead {
+pub(super) fn old_head(rows: u16, numbers: &[f32], turn: Quat) -> OldHead {
     let (positions, uvs, triangles) = egg(rows);
     let to_old = |p: &[f32; 3]| {
         let moved = numbers.iter().enumerate().fold(Vec3::from_array(*p), |q, (n, w)| q + offset(n, *p) * *w);
@@ -123,7 +123,7 @@ fn old_head(rows: u16, numbers: &[f32], turn: Quat) -> OldHead {
 }
 
 /// How far the found face is from the right one: the middle of all skin, in metres, apart from where the head sits.
-fn off(model: &HumanModel, found: &HumanShape, right: &[f32]) -> f32 {
+pub(super) fn off(model: &HumanModel, found: &HumanShape, right: &[f32]) -> f32 {
     let right = HumanShape(right.iter().enumerate().map(|(n, w)| (format!("face_{n:03}"), *w)).collect());
     let (a, b) = (evaluate(model, found), evaluate(model, &right));
     let far: f32 = a.positions.iter().zip(&b.positions).map(|(a, b)| Vec3::from_array(*a).distance(Vec3::from_array(*b))).sum();

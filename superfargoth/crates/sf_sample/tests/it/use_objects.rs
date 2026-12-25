@@ -7,7 +7,7 @@ use super::*;
 
 impl Run {
     /// Whether each lamp is on, by its place west to east.
-    fn lamps(&self) -> Vec<bool> {
+    pub(super) fn lamps(&self) -> Vec<bool> {
         let mut all: Vec<_> = self.app.world().resource::<Lights>().iter().map(|(_, l)| (l.at.x, l.state.lit)).collect();
         all.sort_by(|a, b| a.0.total_cmp(&b.0));
         all.into_iter().map(|(_, lit)| lit).collect()

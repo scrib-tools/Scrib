@@ -27,6 +27,9 @@ pub struct SurfaceLook {
     /// Not drawn: it lies behind another surface.
     #[serde(default)]
     pub hidden: bool,
+    /// Skin: a person of a people has their own colour here instead of `color`.
+    #[serde(default)]
+    pub toned: bool,
 }
 
 impl SurfaceLook {
@@ -39,7 +42,7 @@ impl SurfaceLook {
 impl Default for SurfaceLook {
     /// A plain grey, for when there is no file.
     fn default() -> Self {
-        Self { color: [0.5; 3], roughness: 0.5, light: None, hidden: false } // tunables: const (stand-in for a missing file; the values are in the file)
+        Self { color: [0.5; 3], roughness: 0.5, light: None, hidden: false, toned: false } // tunables: const (stand-in for a missing file; the values are in the file)
     }
 }
 
