@@ -194,6 +194,22 @@ fn craft_a_long_list_stays_inside_the_window() {
     assert!(y(CraftPart::Make) < TARGET.as_vec2().y);
 }
 
+/// Large text in a small window: the amount and Make stay in sight, what is above them scrolls.
+#[test]
+fn craft_make_stays_in_sight_when_the_rest_does_not_fit() {
+    let mut full = model(&[1, 2, 3], 2);
+    full.result.notes = (0..40).map(|n| format!("Warm, {n} points")).collect();
+    let (mut ui, root) = craft_ui(full);
+    ui.frames(4);
+    let lower = |part| {
+        let entity = entity(&ui, root, part).unwrap();
+        ui.world().get::<UiGlobalTransform>(entity).unwrap().translation.y + ui.world().get::<ComputedNode>(entity).unwrap().size().y / 2.0
+    };
+    assert!(lower(CraftPart::Amount) < lower(CraftPart::Make), "the amount is above Make");
+    assert!(lower(CraftPart::Make) < TARGET.as_vec2().y, "{}", lower(CraftPart::Make));
+    assert!(lower(CraftPart::Slot(0)) > 0.0, "the places are at the list's beginning");
+}
+
 /// Those that go with the choice stand first; the mouse shows what it is over, but leaves the name's field only by a click.
 #[test]
 fn craft_the_matching_ones_stand_first_and_the_mouse_shows_the_one_under_it() {
