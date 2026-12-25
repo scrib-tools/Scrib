@@ -12,11 +12,11 @@ use sf_records::{RecordDb, RecordFormat, apply_record_file};
 use sf_tunables_bevy::{SetBy, Tunables, Value};
 use sf_ui::hud_layout::{Anchor9, HudPlace, HudShown, register_hud_kinds};
 use sf_ui::{HudLayoutDef, ToastConfig};
-use sf_ui_bevy::{HudBoxes, HudLayout, HudPart, HudShaped, SfUiPlugin, Toasts, UiPart, UiTextPlugin};
+use sf_ui_bevy::{HudBoxes, HudLayout, HudPart, HudShaped, SfUiPlugin, Subtitles, Toasts, UiPart, UiTextPlugin};
 
 use crate::*;
 
-pub(crate) const PARTS: [&str; 8] = ["hud.bars", "hud.compass", "hud.prompt", "hud.marks", "hud.quest", "hud.replies", "hud.toasts", "hud.crosshair"];
+pub(crate) const PARTS: [&str; 9] = ["hud.bars", "hud.compass", "hud.prompt", "hud.marks", "hud.quest", "hud.replies", "hud.toasts", "hud.subtitles", "hud.crosshair"];
 pub(crate) const SCREENS: [UVec2; 5] = [UVec2::new(1280, 720), UVec2::new(1920, 1080), UVec2::new(2560, 1440), UVec2::new(3440, 1440), UVec2::new(1280, 800)];
 
 pub(crate) fn app(size: UVec2, ui_scale: f32, parts: &[&str]) -> App {
@@ -60,6 +60,10 @@ pub(crate) fn app(size: UVec2, ui_scale: f32, parts: &[&str]) -> App {
     });
     app.world_mut().resource_mut::<Toasts>().set_config(ToastConfig { fade_in: 0.0, ..ToastConfig::default() });
     app.world_mut().resource_mut::<Toasts>().push("The bell rings");
+    let mut subtitles = app.world_mut().resource_mut::<Subtitles>();
+    let config = *subtitles.config();
+    subtitles.set_config(ToastConfig { fade_in: 0.0, ..config });
+    subtitles.push("Mind the step");
     app.world_mut().spawn(HudScreen);
     app.finish();
     frames(&mut app, 4);
@@ -191,7 +195,7 @@ fn a_moved_prompt_stays_centred_with_its_list_beside_it() {
 fn an_offset_without_an_anchor_counts_from_the_parts_own_place() {
     for (size, ui_scale) in [(SCREENS[1], 1.0), (SCREENS[2], 1.5), (SCREENS[3], 1.0)] {
         let mut app = app(size, ui_scale, &PARTS);
-        let ids = ["hud.prompt", "hud.compass", "hud.bars", "hud.marks", "hud.quest", "hud.toasts"];
+        let ids = ["hud.prompt", "hud.compass", "hud.bars", "hud.marks", "hud.quest", "hud.toasts", "hud.subtitles"];
         let own = ids.map(|id| drawn(&mut app, id));
         let list = node(&mut app, "sf-hud-prompt-list");
         let list_at = |app: &App| app.world().get::<UiGlobalTransform>(list).unwrap().translation;
@@ -199,7 +203,7 @@ fn an_offset_without_an_anchor_counts_from_the_parts_own_place() {
         for offset in [(0.0, 0.0), (0.0, 20.0), (30.0, 0.0)] {
             lay(&mut app, &ids.map(|id| (id, HudPlace { offset: Some(offset), ..default() })));
             // Inwards: up from the bottom, left from the right.
-            for ((id, own), inwards) in ids.into_iter().zip(own).zip([Vec2::ONE, -Vec2::ONE, vec2(1.0, -1.0), vec2(-1.0, 1.0), vec2(-1.0, 1.0), vec2(1.0, -1.0)]) {
+            for ((id, own), inwards) in ids.into_iter().zip(own).zip([Vec2::ONE, -Vec2::ONE, vec2(1.0, -1.0), vec2(-1.0, 1.0), vec2(-1.0, 1.0), Vec2::ONE, vec2(1.0, -1.0)]) {
                 let (moved, want) = (drawn(&mut app, id).center() - own.center(), Vec2::from(offset) * inwards * size.y as f32 / 1080.0);
                 assert!((moved - want).abs().max_element() <= 1.5, "{id} {offset:?} {size} {ui_scale}: {moved} for {want}");
             }
@@ -224,7 +228,7 @@ fn a_reset_puts_the_nodes_back() {
     lay(&mut app, &[]);
     let node = app.world_mut().get_mut::<Node>(quest).unwrap();
     assert_eq!(node.top, px(99));
-    node.into_inner().top = px(80);
+    node.into_inner().top = percent(sf_ui_bevy::HUD_EDGE_PERCENT);
     assert_eq!(looks(&mut app), before);
     // Only larger: it stays where it hangs.
     let bars = drawn(&mut app, "hud.bars");
@@ -298,28 +302,41 @@ fn a_part_that_never_shows_draws_nothing_and_its_own_code_goes_on() {
 }
 
 #[test]
-fn a_moved_toast_column_is_not_lifted() {
+fn a_moved_subtitle_column_is_not_lifted() {
     let mut app = app(SCREENS[1], 1.0, &PARTS);
     let under = app.world_mut().spawn((sf_ui_bevy::notify::UnderToasts, HudPart::new("hud.replies"), Node { position_type: PositionType::Absolute, bottom: px(0), width: px(200), height: px(400), ..default() })).id();
     frames(&mut app, 3);
-    let lifted = drawn(&mut app, "hud.toasts");
+    let lifted = drawn(&mut app, "hud.subtitles");
     assert!(lifted.max.y < 700.0, "{lifted:?}");
-    lay(&mut app, &[("hud.toasts", at(Anchor9::Bottom, (0.0, 0.0)))]);
-    let placed = drawn(&mut app, "hud.toasts");
+    lay(&mut app, &[("hud.subtitles", at(Anchor9::Bottom, (0.0, 0.0)))]);
+    let placed = drawn(&mut app, "hud.subtitles");
     assert!((placed.max.y - 1053.0).abs() <= 1.5, "{placed:?}");
     // The node under it moved away lifts nothing.
     lay(&mut app, &[("hud.replies", at(Anchor9::Top, (0.0, 0.0)))]);
     assert!(app.world().get::<HudShaped>(under).unwrap().moved());
-    app.world_mut().resource_mut::<Toasts>().set_config(ToastConfig::default());
-    app.world_mut().run_system_cached(|mut toasts: ResMut<Toasts>| {
-        let up: Vec<_> = toasts.queue().visible().iter().map(|t| t.id).collect();
-        for id in up {
-            toasts.dismiss(id);
-        }
-    }).unwrap();
-    frames(&mut app, 60);
-    let column = node(&mut app, "sf-toasts");
+    // No line up any more: the column comes down.
+    app.insert_resource(Subtitles::default());
+    frames(&mut app, 5);
+    let column = node(&mut app, "sf-subtitles");
     assert_eq!(app.world().get::<Node>(column).unwrap().bottom, percent(12));
+}
+
+/// A list in the middle of the screen: a subtitle with room under it stays, one that would reach into it goes above it.
+#[test]
+fn a_subtitle_never_lies_on_the_list_of_verbs() {
+    let mut app = app(SCREENS[1], 1.0, &PARTS);
+    let list = app.world_mut().spawn((sf_ui_bevy::ClearOfToasts, Node { position_type: PositionType::Absolute, top: px(700), width: px(200), height: px(100), ..default() })).id();
+    frames(&mut app, 3);
+    let rest = drawn(&mut app, "hud.subtitles");
+    assert!(rest.min.y > 800.0, "{rest:?}");
+    app.world_mut().get_mut::<Node>(list).unwrap().height = px(240);
+    frames(&mut app, 3);
+    let clear = drawn(&mut app, "hud.subtitles");
+    assert!(clear.max.y <= 700.0, "{clear:?}");
+    // The list closes: the line being read stays where it is.
+    app.world_mut().get_mut::<Node>(list).unwrap().display = Display::None;
+    frames(&mut app, 3);
+    assert_eq!(drawn(&mut app, "hud.subtitles"), clear);
 }
 
 /// The texts under `node`, in order.

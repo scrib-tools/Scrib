@@ -54,9 +54,20 @@ impl Run {
     }
 
     fn open_keys(&mut self) {
-        self.go_to(&OptionsFocus::Keybinds);
+        self.go_to_keys_row();
         self.tap(KeyCode::Enter);
         assert!(self.open("keybinds"));
+    }
+
+    /// The focus on the row that opens the keys, on whichever page it is.
+    fn go_to_keys_row(&mut self) {
+        let keys = OptionsFocus::Row(sf_ui::KEYBINDS_KEY.to_owned());
+        let options = self.options();
+        let page = options.model.pages.iter().position(|p| p.rows.iter().any(|r| r.key == sf_ui::KEYBINDS_KEY)).expect("a page has it");
+        for _ in options.page()..page {
+            self.tap(KeyCode::KeyE);
+        }
+        self.go_to(&keys);
     }
 
     /// The focus on column `col` of `action`'s row.
@@ -232,7 +243,7 @@ fn a_reset_brings_back_the_file_s_key_a_mod_s_too() {
     assert!(run.open("items"), "the mod's key");
     run.taps(&[KeyCode::KeyP, KeyCode::Escape, KeyCode::ArrowDown, KeyCode::ArrowDown, KeyCode::ArrowDown, KeyCode::KeyG]);
     assert!(run.open("options"), "the mod's key for a window");
-    run.go_to(&OptionsFocus::Keybinds);
+    run.go_to_keys_row();
     run.tap(KeyCode::KeyG);
     run.go_to_key("items", 0);
     run.taps(&[KeyCode::KeyG, KeyCode::KeyL]);

@@ -18,7 +18,7 @@ use super::Rpg;
 pub struct DialogueWords {
     /// The option rows (`dialogue-odds-*`, `dialogue-check-*`, `dialogue-req-*`).
     pub options: OptionLabels,
-    /// `dialogue-persuasion-odds`: an attempt with its odds shown, `[{percent}%] {label}`.
+    /// `dialogue-persuasion-odds`: the odds beside an attempt, `{percent} %`.
     pub persuasion_odds: String,
     /// `dialogue-subtitle`: an overheard exchange line, `{name}: {text}`.
     pub subtitle: String,
@@ -67,7 +67,7 @@ impl Default for DialogueWords {
     fn default() -> Self {
         Self {
             options: OptionLabels::default(),
-            persuasion_odds: "[{percent}%] {label}".to_owned(),
+            persuasion_odds: "{percent} %".to_owned(),
             subtitle: "{name}: {text}".to_owned(),
             journal_day: "{date} {month} (Day {day})".to_owned(),
             months: Vec::new(),
@@ -83,7 +83,7 @@ impl DialogueWords {
         Self {
             options: OptionLabels::localized(l10n),
             persuasion_odds: l10n
-                .template("dialogue-persuasion-odds", &["percent", "label"])
+                .template("dialogue-persuasion-odds", &["percent"])
                 .unwrap_or(fallback.persuasion_odds),
             subtitle: l10n.template("dialogue-subtitle", &["name", "text"]).unwrap_or(fallback.subtitle),
             journal_day: l10n.template("journal-day", &["date", "month", "day"]).unwrap_or(fallback.journal_day),

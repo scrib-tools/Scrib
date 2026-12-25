@@ -508,7 +508,7 @@ impl sf_controller::GroundProbe for ValleyFloor {
 fn a_door_into_a_place_that_is_gone_brings_the_player_back() {
     let roots = Roots::new();
     let root = roots.path("a door to nowhere");
-    for stood in [true, false] {
+    for (stood, leaves) in [(true, false), (true, true), (false, false)] {
         let mut life = Life::new(&root);
         life.0.init_resource::<ValleyFloor>().init_resource::<sf_physics_bevy::Physics>();
         life.0.add_systems(Update, mw_player_bevy::follow_worldspace);
@@ -542,6 +542,20 @@ fn a_door_into_a_place_that_is_gone_brings_the_player_back() {
             life.until("at the main menu", |w| *w.resource::<State<AppPhase>>().get() == AppPhase::Frontend);
             assert!(told_gone(life.world()), "the player is told why");
             assert!(save_files(&root) == before, "no save of the fall");
+            continue;
+        }
+        if leaves {
+            // Leaving in the black of the way back: the exit save waits until the player is back, and is of the valley.
+            life.world().write_message(LeaveRequest(LeaveTo::FrontEnd));
+            life.until("at the main menu", |w| *w.resource::<State<AppPhase>>().get() == AppPhase::Frontend);
+            let is_exit = |file: &std::path::Path| file.file_name().is_some_and(|name| name.to_string_lossy().contains("exit"));
+            let new = |(file, bytes): (std::path::PathBuf, Vec<u8>)| (before.get(&file) != Some(&bytes)).then_some(file);
+            let exit = save_files(&root).into_iter().filter_map(new).find(|file| is_exit(file)).expect("an exit save");
+            life.begin(NEW_GAME);
+            life.world().write_message(LoadRequest::path(exit));
+            life.until("loaded in the valley", |w| w.resource::<sf_world_bevy::ActiveWorldspace>().0 == Some(valley()) && quiet(w));
+            assert_eq!(life.phase(), AppPhase::InGame);
+            life.leave();
             continue;
         }
         life.until("back in the valley", |w| {

@@ -18,21 +18,22 @@
 
 use bevy_asset::AssetServer;
 use bevy_asset::Handle;
+use bevy_camera::visibility::Visibility;
 use bevy_color::{Alpha, Color};
 use bevy_image::Image;
 use bevy_ecs::prelude::*;
 use bevy_input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy_input_focus::{FocusCause, InputFocus};
-use bevy_math::{CompassOctant, Vec2};
+use bevy_math::{CompassOctant, Rect, Vec2};
 use bevy_picking::Pickable;
 use bevy_picking::events::{
     PointerDrag, PointerDragDrop, PointerDragEnd, PointerDragStart, PointerOut, PointerOver, PointerPress,
     PointerRelease,
 };
-use bevy_text::{TextColor, TextSpan};
+use bevy_text::TextColor;
 use bevy_time::{Real, Time};
 use bevy_ui::prelude::*;
-use bevy_ui::{ComputedNode, UiGlobalTransform, UiScale};
+use bevy_ui::{ComputedNode, ComputedUiRenderTargetInfo, UiGlobalTransform, UiScale};
 use bevy_enhanced_input::prelude::ActionValue;
 use bevy_ui::Pressed;
 use bevy_ui_widgets::{Activate, ActivateOnPress};
@@ -50,14 +51,19 @@ use sf_ui_bevy::motion::{FeelFrom, UiFeel, UiFeelEvent, UiMotion};
 use crate::carry::{self, CarryParts, CarryView};
 use crate::slide::{self, ViewSlide};
 use crate::keyed::KeyedChildren;
+use crate::kit;
 use crate::labels::ScreenLabels;
-use crate::legend::{LegendLabels, Words, words};
+use crate::legend::{LegendLabels, LineStart, Words, words};
 use crate::widgets::{
-    ScreenColors, StatBar, classes, label, panel_as, part, part_as, place, relabel, role, show,
-    spawn_bar, spawn_button, spawn_framed_button, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH,
+    ScreenColors, StatBar, breaks_words, classes, label, panel_as, part, part_as, place, relabel, role, show,
+    spawn_bar, spawn_button, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH,
 };
 use crate::wear::{self, WearParts, WearStage, WearState};
 use crate::{is_target, screen_of};
+
+mod amount;
+
+pub(crate) use amount::{SplitDialog, spawn_split};
 
 /// Grid cell geometry in logical pixels (virtualization needs it up front, as the reader's
 /// fonts: a theme sets it here, CSS styles the rest).
@@ -209,7 +215,7 @@ pub struct InventoryScreen {
     pub stat_labels: Vec<(RecordId, String)>,
     /// The layout ([`Self::with_layout`]); [`Self::switch_view`] goes between Carry and Wear.
     pub layout: InventoryLayout,
-    /// The money shown in the footer of the [`InventoryLayout::Carry`] layout (the game's currency stack).
+    /// The money shown in the head of the two full views (the game's currency stack).
     pub money: i64,
     /// Categories, sorts and stats of the Carry view ([`Self::with_data`]).
     pub data: InventoryData,
@@ -461,8 +467,8 @@ pub struct InventoryParts {
     pub(crate) tabs: KeyedChildren<usize>,
     tabs_seen: Option<(u64, usize)>,
     grid: GridPane,
-    pub(crate) weight_bar: Entity,
-    weight_text: Entity,
+    /// The window's bar and text of the load; the full views have theirs in the head (`slide.rs`).
+    load: Option<(Entity, Entity)>,
     /// The window's total value.
     value_text: Option<Entity>,
     totals_seen: Option<(u64, u64)>,
@@ -912,7 +918,8 @@ impl GridPane {
         }
         self.place_frame(nodes, frame);
         if let Ok(mut node) = nodes.get_mut(self.thumb) {
-            let (start, length) = frame.thumb.unwrap_or((0.0, 1.0));
+            // Nothing to scroll: no bar.
+            let (start, length) = frame.thumb.unwrap_or((0.0, 0.0));
             let (top, height) = (Val::Percent(start * 100.0), Val::Percent(length * 100.0));
             place(&mut node, None, Some(top), None, Some(height));
         }
@@ -932,63 +939,29 @@ fn cell_look(equipped: bool, focused: bool, held: bool, colors: &ScreenColors) -
     )
 }
 
-/// The item tooltip: name, weight and value, its text, stats (with deltas when compared), placed beside
-/// its cell inside the screen.
+/// The item tooltip ([`kit::tip`]): the name, then its facts line by line (with deltas when compared), beside its cell.
 #[derive(Debug)]
 pub(crate) struct Tooltip {
     pub(crate) root: Entity,
-    text: Entity,
     seen: Option<(Entity, StackId, u64, Option<Comparison>)>,
 }
 
 impl Tooltip {
     pub(crate) fn spawn(commands: &mut Commands, screen: Entity, colors: &ScreenColors) -> Self {
-        let root = commands
-            .spawn((
-                panel_as(
-                    "sf-tooltip",
-                    role::BOX,
-                    Node {
-                        position_type: PositionType::Absolute,
-                        display: Display::None,
-                        min_width: text_px(180.0),
-                        padding: UiRect::all(Val::Px(8.0)),
-                        ..Node::default()
-                    },
-                    colors,
-                ),
-                ZIndex(20),
-                Pickable::IGNORE,
-                ChildOf(screen),
-            ))
-            // Opaque: it lies over other cells.
-            .insert(BackgroundColor(colors.panel.with_alpha(1.0)))
-            .id();
-        let text = commands
-            .spawn((
-                part("sf-tooltip-text"),
-                Text::new(""),
-                colors.font(0.9),
-                TextColor(colors.text),
-                ChildOf(root),
-            ))
-            .id();
-        Self {
-            root,
-            text,
-            seen: None,
-        }
+        let root = kit::tip(commands, screen, "sf-tooltip", colors);
+        // Opaque: it lies over other cells.
+        commands.entity(root).insert(BackgroundColor(colors.panel.with_alpha(1.0)));
+        Self { root, seen: None }
     }
 
-    /// Shows the tip for `(cell, stack)` of `view` (hidden for `None`) beside the cell, right
-    /// of it or else left, inside `screen`.
+    /// Shows the tip for `(cell, stack)` of `view` (hidden for `None`) beside the cell ([`kit::tip_place`]).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn sync(
         &mut self,
         commands: &mut Commands,
         nodes: &mut Query<&mut Node>,
-        geometry: &Query<(&ComputedNode, &UiGlobalTransform)>,
-        screen: Entity,
+        _geometry: &Query<(&ComputedNode, &UiGlobalTransform)>,
+        _screen: Entity,
         tip: Option<(Entity, StackId)>,
         view: &InventoryView,
         compare: Option<&Comparison>,
@@ -996,228 +969,79 @@ impl Tooltip {
         labels: &ScreenLabels,
         colors: &ScreenColors,
     ) {
-        let tip =
-            tip.and_then(|(cell, stack)| Some((cell, stack, view.rows().row_version(&stack)?)));
+        let tip = tip.and_then(|(cell, stack)| Some((cell, stack, view.row(stack)?, view.rows().row_version(&stack)?)));
         if let Ok(mut node) = nodes.get_mut(self.root) {
             show(&mut node, tip.is_some());
-            if let Some((cell, ..)) = tip
-                && let (Ok((c, c_at)), Ok((r, r_at)), Ok((t, _))) = (
-                    geometry.get(cell),
-                    geometry.get(screen),
-                    geometry.get(self.root),
-                )
-            {
-                let scale = r.inverse_scale_factor();
-                let cell_min = (c_at.translation - c.size() / 2.0) * scale;
-                let root_min = (r_at.translation - r.size() / 2.0) * scale;
-                let at = cell_min - root_min;
-                let (cell_w, tip_w, root_w) =
-                    (c.size().x * scale, t.size().x * scale, r.size().x * scale);
-                let right = at.x + cell_w + 4.0;
-                let left = if right + tip_w > root_w {
-                    (at.x - tip_w - 4.0).max(0.0)
-                } else {
-                    right
-                };
-                place(
-                    &mut node,
-                    Some(Val::Px(left)),
-                    Some(Val::Px(at.y)),
-                    None,
-                    None,
-                );
-            }
         }
-        let Some((cell, stack, version)) = tip else {
+        let Some((cell, stack, row, version)) = tip else {
             self.seen = None;
             return;
         };
         let compare = compare.filter(|c| c.candidate == stack).cloned();
-        let key = (cell, stack, version, compare.clone());
+        let key = (cell, stack, version, compare);
+        let root = self.root;
         if self.seen.as_ref() == Some(&key) {
+            // Laid out with these words since the last call (the layout calls the screen's sync again).
+            commands.queue(move |world: &mut World| place_tip(world, root, cell));
             return;
         }
-        commands.entity(self.text).despawn_related::<Children>();
-        if let Some(row) = view.row(stack) {
-            let mut lines: Vec<(String, Option<Verdict>)> = vec![(row.info.name.clone(), None)];
-            lines.push((
-                format!(
-                    "{} {:.1}  {} {}",
-                    labels.weight, row.info.weight, labels.value, row.info.value
-                ),
-                None,
-            ));
-            lines.extend(row.info.line.clone().map(|line| (line, None)));
-            let stat_name = |id: &RecordId| {
-                stat_labels
-                    .iter()
-                    .find(|(s, _)| s == id)
-                    .map_or_else(|| id.as_str().to_owned(), |(_, l)| l.clone())
+        // Unseen until its size is known, so it is never drawn at a wrong place.
+        commands.entity(root).despawn_related::<Children>().insert(Visibility::Hidden);
+        commands.spawn((label("sf-tooltip-name", row.info.name.clone(), colors), breaks_words(), Pickable::IGNORE, ChildOf(root)));
+        for (text, verdict) in tip_facts(&row.info, key.3.as_ref(), stat_labels, labels) {
+            let (class, color) = match verdict {
+                Some(Verdict::Better) => ("better", colors.better),
+                Some(Verdict::Worse) => ("worse", colors.worse),
+                Some(Verdict::Changed) => ("changed", colors.text),
+                Some(Verdict::Same) | None => ("", colors.muted),
             };
-            match &compare {
-                Some(c) => {
-                    for d in &c.stats {
-                        let value = d.candidate.unwrap_or(0.0);
-                        let text = if d.verdict == Verdict::Same {
-                            format!("{} {value}", stat_name(&d.stat))
-                        } else {
-                            format!("{} {value} ({:+})", stat_name(&d.stat), d.delta)
-                        };
-                        lines.push((text, Some(d.verdict)));
-                    }
-                }
-                None => {
-                    for (id, value) in &row.info.stats {
-                        lines.push((format!("{} {value}", stat_name(id)), None));
-                    }
-                }
-            }
-            for (i, (text, verdict)) in lines.into_iter().enumerate() {
-                let text = if i == 0 { text } else { format!("\n{text}") };
-                let (class, color) = match verdict {
-                    Some(Verdict::Better) => ("better", colors.link),
-                    Some(Verdict::Worse) => ("worse", colors.bar_fill),
-                    Some(Verdict::Changed) => ("changed", colors.new),
-                    Some(Verdict::Same) | None => ("", colors.text),
-                };
-                commands.spawn((
-                    TextSpan::new(text),
-                    colors.font(0.9),
-                    TextColor(color),
-                    classes("sf-tooltip-line", &[(class, !class.is_empty())]),
-                    ChildOf(self.text),
-                ));
-            }
+            let class = classes("sf-tooltip-line", &[(role::SMALL, true), (class, !class.is_empty())]);
+            commands.spawn((kit::small_text("sf-tooltip-line", text, colors), Pickable::IGNORE, ChildOf(root))).insert((class, TextColor(color)));
         }
         self.seen = Some(key);
     }
 }
 
-/// The quantity dialog (split a stack, move part of one): a title, "value / total", a bar and
-/// less / more / OK / cancel buttons tagged with the screen's button components.
-#[derive(Debug)]
-pub(crate) struct SplitDialog {
-    pub(crate) root: Entity,
-    title: Entity,
-    text: Entity,
-    bar: Entity,
-    pub(crate) ok: Entity,
-    shown: Option<(u32, u32)>,
+/// The lines under a tooltip's name: weight and value, its text, its stats, each with what it changes when compared.
+fn tip_facts(info: &ItemInfo, compare: Option<&Comparison>, stat_labels: &[(RecordId, String)], labels: &ScreenLabels) -> Vec<(String, Option<Verdict>)> {
+    let name = |id: &RecordId| stat_labels.iter().find(|(s, _)| s == id).map_or_else(|| id.as_str().to_owned(), |(_, l)| l.clone());
+    let mut lines = vec![(format!("{} {:.1}  {} {}", labels.weight, info.weight, labels.value, info.value), None)];
+    lines.extend(info.line.clone().map(|line| (line, None)));
+    match compare {
+        Some(c) => lines.extend(c.stats.iter().map(|d| {
+            let value = d.candidate.unwrap_or(0.0);
+            let change = if d.verdict == Verdict::Same { String::new() } else { format!(" ({:+})", d.delta) };
+            (format!("{} {value}{change}", name(&d.stat)), Some(d.verdict))
+        })),
+        None => lines.extend(info.stats.iter().map(|(id, value)| (format!("{} {value}", name(id)), None))),
+    }
+    lines
 }
 
-impl SplitDialog {
-    /// `buttons`: less, more, OK, cancel.
-    pub(crate) fn spawn<B: Component + Copy>(
-        commands: &mut Commands,
-        screen: Entity,
-        title: String,
-        buttons: [B; 4],
-        labels: &ScreenLabels,
-        colors: &ScreenColors,
-    ) -> Self {
-        let root = commands
-            .spawn((
-                panel_as(
-                    "sf-inventory-split",
-                    role::WINDOW,
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Percent(25.0),
-                        top: Val::Percent(35.0),
-                        width: Val::Percent(50.0),
-                        padding: UiRect::all(Val::Px(12.0)),
-                        row_gap: Val::Px(8.0),
-                        flex_direction: FlexDirection::Column,
-                        display: Display::None,
-                        ..Node::default()
-                    },
-                    colors,
-                ),
-                ZIndex(15),
-                ChildOf(screen),
-            ))
-            .id();
-        let title = commands.spawn((label("sf-inventory-split-title", title, colors), ChildOf(root))).id();
-        let text = commands
-            .spawn((label("sf-inventory-split-count", "", colors), ChildOf(root)))
-            .id();
-        let bar = spawn_bar(
-            commands,
-            root,
-            "sf-inventory-split-bar",
-            StatBar {
-                current: 0.0,
-                max: 1.0,
-                kind: String::new(),
-            },
-            colors,
-        );
-        let row = commands
-            .spawn((
-                part("sf-inventory-split-buttons"),
-                Node {
-                    column_gap: Val::Px(6.0),
-                    ..Node::default()
-                },
-                ChildOf(root),
-            ))
-            .id();
-        let mut ok = Entity::PLACEHOLDER;
-        let names = [
-            ("sf-inventory-split-less", "-".to_owned()),
-            ("sf-inventory-split-more", "+".to_owned()),
-            ("sf-inventory-split-ok", labels.ok.clone()),
-            ("sf-inventory-split-cancel", labels.cancel.clone()),
-        ];
-        for (i, ((name, text), b)) in names.into_iter().zip(buttons).enumerate() {
-            // OK / Cancel are framed; the -/+ steppers are bare (they become slider arrows).
-            let (e, _) = if i >= 2 {
-                spawn_framed_button(commands, Some(row), name, text, colors)
-            } else {
-                spawn_button(commands, Some(row), name, text, colors)
-            };
-            commands.entity(e).insert(b);
-            if i == 2 {
-                ok = e;
-            }
-        }
-        Self {
-            root,
-            title,
-            text,
-            bar,
-            ok,
-            shown: None,
-        }
-    }
+/// Where the screen's upper left corner is for a node placed in `part`'s parent, in the interface's pixels.
+pub(crate) fn screen_corner(world: &World, part: Entity) -> Option<Vec2> {
+    let parent = world.get::<ChildOf>(part)?.parent();
+    let (node, at) = (world.get::<ComputedNode>(parent)?, world.get::<UiGlobalTransform>(parent)?);
+    Some((node.size() / 2.0 - at.translation) * node.inverse_scale_factor())
+}
 
-    /// Shows `(picker, total)` as "value / total" (hidden for `None`).
-    pub(crate) fn sync(
-        &mut self,
-        commands: &mut Commands,
-        nodes: &mut Query<&mut Node>,
-        bars: &mut Query<&mut StatBar>,
-        picker: Option<(&QuantityPicker, u32)>,
-    ) {
-        if let Ok(mut node) = nodes.get_mut(self.root) {
-            show(&mut node, picker.is_some());
-        }
-        let key = picker.map(|(p, total)| (p.value(), total));
-        if let Some((picker, total)) = picker
-            && self.shown != key
-        {
-            self.shown = key;
-            commands
-                .entity(self.text)
-                .insert(Text::new(format!("{} / {total}", picker.value())));
-            if let Ok(mut bar) = bars.get_mut(self.bar) {
-                bar.set_if_neq(StatBar {
-                    current: picker.fraction(),
-                    max: 1.0,
-                    kind: String::new(),
-                });
-            }
-        }
+/// Puts the laid-out tooltip `tip` beside `cell` and shows it.
+fn place_tip(world: &mut World, tip: Entity, cell: Entity) {
+    let at = || {
+        let (node, target) = (world.get::<ComputedNode>(tip)?, world.get::<ComputedUiRenderTargetInfo>(tip)?);
+        let (of, of_at) = (world.get::<ComputedNode>(cell)?, world.get::<UiGlobalTransform>(cell)?);
+        let scale = node.inverse_scale_factor();
+        let of = Rect::from_center_size(of_at.translation * scale, of.size() * scale);
+        let there = !node.size().cmple(Vec2::ZERO).any() && !of.is_empty();
+        let place = kit::tip_place(of, node.size() * scale, target.physical_size().as_vec2() * scale);
+        there.then_some(place + screen_corner(world, tip)?)
+    };
+    let Some(at) = at() else { return };
+    if let Some(mut node) = world.get_mut::<Node>(tip) {
+        place(&mut node, Some(Val::Px(at.x)), Some(Val::Px(at.y)), None, None);
+    }
+    if let Some(mut visibility) = world.get_mut::<Visibility>(tip) {
+        visibility.set_if_neq(Visibility::Inherited);
     }
 }
 
@@ -1269,47 +1093,6 @@ pub(crate) fn move_ghost(
     {
         commands.entity(text).insert(Text::new(name));
     }
-}
-
-impl SplitDialog {
-    /// Shows the inventory screen's count dialog: its title and its total follow what it asks for.
-    pub(crate) fn sync_count(
-        &mut self,
-        commands: &mut Commands,
-        nodes: &mut Query<&mut Node>,
-        bars: &mut Query<&mut StatBar>,
-        screen: &InventoryScreen,
-        labels: &ScreenLabels,
-    ) {
-        let asked = screen.count.as_ref().map(|(what, _, p)| match what {
-            // A split leaves one piece behind: its picker stops one short of the stack.
-            CountFor::Split => (&labels.split, p, p.max() + 1),
-            CountFor::Drop => (&labels.take_count, p, p.max()),
-        });
-        if let Some((title, ..)) = asked
-            && nodes.get(self.root).is_ok_and(|n| n.display == Display::None)
-        {
-            commands.entity(self.title).insert(Text::new(title.clone()));
-            self.shown = None;
-        }
-        self.sync(commands, nodes, bars, asked.map(|(_, p, total)| (p, total)));
-    }
-}
-
-/// The inventory screen's count dialog.
-pub(crate) fn spawn_split(
-    commands: &mut Commands,
-    root: Entity,
-    labels: &ScreenLabels,
-    colors: &ScreenColors,
-) -> SplitDialog {
-    let buttons = [
-        InventoryButton::SplitLess,
-        InventoryButton::SplitMore,
-        InventoryButton::SplitOk,
-        InventoryButton::SplitCancel,
-    ];
-    SplitDialog::spawn(commands, root, labels.split.clone(), buttons, labels, colors)
 }
 
 /// Run condition: the page of the open layout is not there: a new screen, or one that switched its view.
@@ -1392,6 +1175,7 @@ pub(crate) fn spawn_inventory(
         };
         if wear {
             let (parts, page) = wear::spawn(&mut commands, root, &labels, &colors);
+            commands.entity(root).insert(LineStart(wear::LINE_START));
             adopt(&mut commands, page);
             play(&mut commands, page);
             commands.entity(root).insert((WearStage { stage: parts.stage(), dim }, parts));
@@ -1401,14 +1185,14 @@ pub(crate) fn spawn_inventory(
             let view = carry::spawn(&mut commands, root, &colors);
             let split = spawn_split(&mut commands, view.wrapper, &labels, &colors);
             let ghost = spawn_ghost(&mut commands, &colors);
+            commands.entity(root).insert(LineStart(kit::EDGE[0]));
             adopt(&mut commands, view.wrapper);
             play(&mut commands, view.wrapper);
             commands.entity(root).insert(InventoryParts {
                 tabs: view.tabs,
                 tabs_seen: None,
                 grid: view.grid,
-                weight_bar: view.parts.footer.weight_bar,
-                weight_text: view.parts.footer.weight_text,
+                load: None,
                 value_text: None,
                 totals_seen: None,
                 carry: Some(view.parts),
@@ -1494,8 +1278,7 @@ pub(crate) fn spawn_inventory(
             tabs: KeyedChildren::new(tabs),
             tabs_seen: None,
             grid,
-            weight_bar,
-            weight_text,
+            load: Some((weight_bar, weight_text)),
             value_text: Some(value_text),
             totals_seen: None,
             carry: None,
@@ -1673,7 +1456,7 @@ fn fit_cells(
             .spawn((
                 part(if quiet { "sf-carry-count" } else { "sf-inventory-count" }),
                 Text::new(""),
-                if quiet { carry::font(carry::COUNT) } else { colors.font(0.7) },
+                colors.font(if quiet { kit::SMALL } else { 0.7 }),
                 TextColor(colors.text),
                 corner,
                 Pickable::IGNORE,
@@ -1795,17 +1578,19 @@ pub(crate) fn sync_inventory(
             enc.carried.to_bits(),
             enc.capacity.unwrap_or(-1.0).to_bits(),
         );
-        if parts.totals_seen != Some(totals_key) {
+        if let Some((weight_bar, weight_text_node)) = parts.load
+            && parts.totals_seen != Some(totals_key)
+        {
             parts.totals_seen = Some(totals_key);
             commands
-                .entity(parts.weight_text)
+                .entity(weight_text_node)
                 .insert(Text::new(weight_text(&labels, enc)));
             if let Some(value) = parts.value_text {
                 commands
                     .entity(value)
                     .insert(Text::new(format!("{} {}", labels.value, totals.value)));
             }
-            if let Ok(mut bar) = bars.get_mut(parts.weight_bar) {
+            if let Ok(mut bar) = bars.get_mut(weight_bar) {
                 // Bars are f32; carried weights are small.
                 #[allow(clippy::cast_possible_truncation)]
                 bar.set_if_neq(StatBar {
@@ -1926,14 +1711,13 @@ pub(crate) fn weight_text(labels: &ScreenLabels, enc: Encumbrance) -> String {
 }
 
 impl InventoryScreen {
-    /// What the buttons do now in the window (`legend.rs`; checked against [`inventory_input`] and [`on_inventory_button`]).
-    /// The Carry and Wear views name theirs in their own footer.
-    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels) -> Words {
-        if self.layout != InventoryLayout::Window {
-            return Words::new();
-        }
+    /// What the buttons do now (`legend.rs`; checked against [`inventory_input`] and [`on_inventory_button`]).
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels, localizer: Option<&UiLocalizer>) -> Words {
         if self.count.is_some() {
             return words([(true, UiAction::Confirm, &labels.ok), (true, UiAction::Back, &labels.cancel)]);
+        }
+        if self.layout != InventoryLayout::Window {
+            return carry::verbs(self, labels, localizer);
         }
         let focused = self.view.focus().and_then(|s| self.view.row(s));
         let (tabs, held) = (self.view.tabs().len() > 1, self.held.is_some());

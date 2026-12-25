@@ -1,0 +1,57 @@
+// What stands on which page of the options screen, from top to bottom (`ui.option_page`; what the fields mean: the framework's
+// file of the same name). To move a row, move its line. Headings: `set-group-<id>` in `l10n/`. A setting no page names stands
+// where its own record says, after these.
+[
+  define(kind: "ui.option_page", id: "graphics", value: (order: 10, groups: [
+    (id: "preset", rows: ["sf.graphics_preset"]),
+    (id: "screen", rows: ["sf.window_mode", "sf.monitor", "sf.resolution", "sf.vsync", "camera.fov_deg"]),
+    (id: "quality", rows: [
+      "sg.view_distance", "sg.textures", "sg.shadows", "sg.lighting", "sg.effects", "sg.water", "sg.sky", "sg.post",
+    ]),
+    (id: "details", rows: [
+      "groundcover.enabled", "terrain.blend.enabled", "terrain.detail.enabled", "sky.froxels.enabled", "water.caustics",
+      "water.shafts", "water.lens",
+    ]),
+  ])),
+  define(kind: "ui.option_page", id: "audio", value: (order: 20, groups: [
+    (id: "volume", rows: [
+      "sf.audio_master_volume", "sf.audio_music_volume", "sf.audio_voice_volume", "sf.audio_sfx_volume",
+      "sf.audio_ambience_volume", "sf.audio_ui_volume", "sf.audio_movie_volume",
+    ]),
+  ])),
+  define(kind: "ui.option_page", id: "controls", value: (order: 30, groups: [
+    (id: "keys", rows: ["sf.keybinds"]),
+    (id: "view", rows: ["camera.look.mouse_sensitivity", "camera.look.stick_sensitivity", "camera.look.invert_y"]),
+    (id: "pad", rows: ["combat.feel.rumble.enabled"]),
+  ])),
+  define(kind: "ui.option_page", id: "gameplay", value: (order: 40, groups: [
+    (id: "fight", rows: [
+      "sf.combat_difficulty", "sf.combat_assist_slow_windups", "sf.combat_assist_wide_parry", "sf.combat_assist_early_buffer",
+    ]),
+    (id: "saves", rows: ["save.autosave.interval_min", "save.autosave.on_travel", "save.autosave.on_rest", "save.on_exit"]),
+    (id: "help", rows: ["player.stuck", "setup.again"]),
+  ])),
+  define(kind: "ui.option_page", id: "interface", value: (order: 50, groups: [
+    (id: "reading", rows: ["ui.size.text", "ui.size.interface", "ui.motion.reduce"]),
+    (id: "hud", rows: ["ui.hud.layout", "ui.hud.arrange", "sf.combat_hud_enemy_bars", "sf.combat_hud_poise"]),
+    (id: "edges", rows: ["camera.edges.hurt", "camera.edges.hidden", "camera.edges.sprint"]),
+    (id: "menu", rows: ["ui.theme.active", "ui.inventory.cell_px", "ui.main_menu.look", "ui.backdrop.mode", "sf.intro_videos"]),
+  ])),
+  // Developers' switches: a new `Scope::Player` feature switch stands here until a page above names it. Kept values still count.
+  // To see them: hidden: false.
+  define(kind: "ui.option_page", id: "graphics_advanced", value: (order: 60, hidden: true, groups: [
+    (id: "all", rows: ["shadow.terrain_far.enabled", "water.translucent_fog.enabled"]),
+  ])),
+  // Not a page of its own: the groups of the key bindings screen, rows `<context>.<action>`. An action not named here follows after
+  // these, under its context.
+  define(kind: "ui.option_page", id: "keybinds", value: (order: 70, groups: [
+    (id: "bind-walk", rows: ["gameplay.move_forward", "gameplay.move_back", "gameplay.move_left", "gameplay.move_right", "gameplay.move", "gameplay.jump", "gameplay.sprint", "gameplay.walk", "gameplay.sneak"]),
+    (id: "bind-look", rows: ["gameplay.look", "gameplay.toggle_view", "gameplay.zoom", "gameplay.zoom_hold"]),
+    (id: "bind-hands", rows: ["gameplay.use", "gameplay.use_secondary"]),
+    (id: "bind-fight", rows: ["gameplay.ready_weapon", "gameplay.attack", "gameplay.heavy_attack", "gameplay.guard", "gameplay.lock_on", "gameplay.cast", "gameplay.next_spell"]),
+    (id: "bind-windows", rows: ["ui.open_menu", "gameplay.inventory", "gameplay.character", "gameplay.journal", "ui.open_map", "gameplay.quicksave", "gameplay.quickload"]),
+    (id: "bind-answers", rows: ["quick_replies.reply_1", "quick_replies.reply_2", "quick_replies.reply_3", "quick_replies.reply_4"]),
+    (id: "bind-choices", rows: ["interact_list.next", "interact_list.previous", "interact_list.scroll", "interact_list.point", "interact_list.back"]),
+    (id: "bind-menus", rows: ["ui.nav_up", "ui.nav_down", "ui.nav_left", "ui.nav_right", "ui.nav_stick", "ui.scroll_stick", "ui.confirm", "ui.back", "ui.tab_prev", "ui.tab_next", "ui.switch_view", "ui.context_1", "ui.context_2", "ui.context_3", "ui.context_4"]),
+  ])),
+]
