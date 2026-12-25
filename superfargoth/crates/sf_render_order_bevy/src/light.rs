@@ -48,6 +48,11 @@ pub fn view_ambient(camera: Option<&AmbientLight>, global: Option<&GlobalAmbient
     Vec3::new(c.red, c.green, c.blue) * brightness
 }
 
+/// How much of the flat ambient on a sky's cameras stands in for the light of a cloud deck, `[0, 1]`. Written by who owns
+/// the sky (`sf_sky_bevy`), for who has the deck's real light to give instead.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct DeckShare(pub f32);
+
 /// The light the sky sends onto level ground, linear RGB lux, without the flat ambient: what surfaces get from the sky's
 /// environment map, for what is lit on the CPU. Written by who owns the sky (`sf_sky_bevy`); `None`: no sky here, and each
 /// reader guesses a share of the lights instead ([`Self::or_share`]).

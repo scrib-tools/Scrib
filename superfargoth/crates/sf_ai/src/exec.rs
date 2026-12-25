@@ -466,8 +466,24 @@ impl OperatorExec {
         }
     }
 
+    /// [`Self::step`] of a `Wait` that goes on after this tick, which reads nothing but `dt`; `None`, and nothing done, for
+    /// one that ends now and for every other operator.
+    fn rest(&mut self, dt: f32) -> Option<ExecOutput> {
+        let ExecState::Wait { remaining_s, facing, idle_variant } = &mut self.state else { return None };
+        let left_s = *remaining_s - dt.max(0.0);
+        if left_s <= TIMER_EPS_S {
+            return None;
+        }
+        *remaining_s = left_s;
+        let running = stop_output(self.operator, OperatorStatus::Running, PathState::None);
+        Some(ExecOutput { facing: *facing, idle_variant: *idle_variant, ..running })
+    }
+
     /// Steps this operator by one fixed tick (`ctx.dt`).
     pub fn step(&mut self, ctx: &ExecContext, cfg: &ExecConfig) -> ExecOutput {
+        if let Some(waits) = self.rest(ctx.dt) {
+            return waits;
+        }
         let dt = ctx.dt.max(0.0);
         match &mut self.state {
             ExecState::MoveTo(m) => m.step(self.operator, ctx, cfg),
@@ -477,24 +493,10 @@ impl OperatorExec {
                 facing,
                 idle_variant,
             } => {
+                // It ends now: `rest` had the ticks before.
                 *remaining_s -= dt;
-                let status = if *remaining_s <= TIMER_EPS_S {
-                    OperatorStatus::Succeeded
-                } else {
-                    OperatorStatus::Running
-                };
-                ExecOutput {
-                    nav: NavCommand::Stop,
-                    facing: *facing,
-                    idle_variant: *idle_variant,
-                    operator: Some(OperatorState {
-                        operator: self.operator,
-                        status,
-                    }),
-                    path: PathState::None,
-                    plan_outcome: None,
-                    cross: None,
-                }
+                let done = stop_output(self.operator, OperatorStatus::Succeeded, PathState::None);
+                ExecOutput { facing: *facing, idle_variant: *idle_variant, ..done }
             }
             ExecState::Face {
                 target,
@@ -892,6 +894,31 @@ impl PlanRunner {
             self.event_replan = false;
         }
         Ok(planned_outcome)
+    }
+
+    /// [`Self::step_htn`] for the ticks where only the clock of a running `Wait` moves: the same output and the same state
+    /// after it, without an [`ExecContext`]. `None`, and nothing done, when anything else may happen, so the caller takes the
+    /// full step: no plan of `root` runs, a replan is asked for, a key the plan read is dirty, the step's precondition no
+    /// longer holds, another operator is active, or the wait ends this tick. Its trace: [`Self::trace_rest`].
+    pub fn step_rest(&mut self, root: TaskId, ws: &WorldState, lib: &Library, dt: f32) -> Option<ExecOutput> {
+        if self.replan_requested || self.completed || self.failed {
+            return None;
+        }
+        let plan = self.plan.as_ref().filter(|p| p.root == root && !p.reads.intersects(&self.dirty))?;
+        plan.steps.get(self.cursor).filter(|step| lib.holds(step.task, ws))?;
+        let out = self.active.as_mut()?.rest(dt)?;
+        self.last_status = Some(OperatorStatus::Running);
+        self.last_path = out.path;
+        Some(out)
+    }
+
+    /// Fills `entry`, fresh for this tick, with what [`Self::step_htn`] would have traced of the rest that gave `out`.
+    pub fn trace_rest(&self, out: &ExecOutput, entry: &mut TraceEntry) {
+        if let Some(plan) = &self.plan {
+            sync_trace_plan(entry, plan, self.cursor, None);
+        }
+        entry.operator = out.operator;
+        entry.path = out.path;
     }
 
     /// Steps the runner under HTN `root` against `ws` and `lib`. Planning follows

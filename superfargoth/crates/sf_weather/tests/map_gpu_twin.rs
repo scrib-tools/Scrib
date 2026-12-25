@@ -5,6 +5,7 @@
 //!
 //! Uses the default adapter, or the software fallback (WARP on Windows) if
 //! there is none; skips with a message when neither exists.
+//! `WGPU_BACKEND=dx12` runs it as CI does, through FXC.
 
 use std::borrow::Cow;
 
@@ -53,7 +54,7 @@ struct Gpu {
 
 impl Gpu {
     fn new() -> Option<Self> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let adapter = adapter(&instance)?;
         eprintln!("map twin on {:?}", adapter.get_info().name);
         let (device, queue) = futures_lite::future::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
