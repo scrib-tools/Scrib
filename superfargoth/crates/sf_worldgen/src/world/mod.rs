@@ -117,6 +117,8 @@ pub struct WorldRequest {
     pub seed: Option<u64>,
     pub out: PathBuf,
     pub sets: Vec<(String, f64)>,
+    /// No rocks and plants yet: water or roads come in first ([`scatter::rebake`] places them).
+    pub bare: bool,
 }
 
 /// What a bake did (printed; `world.json` keeps the parts that do not depend on the machine).
@@ -345,11 +347,13 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
     lap("write");
     if let Some(text) = &species {
         std::fs::write(out.join(scatter::SPECIES_FILE), text)?;
-        let baked = scatter::bake(out, seed, None)?;
         names.push(scatter::SPECIES_FILE.into());
-        names.extend(product_files(out, crate::scatter_product::DIR, crate::scatter_calib::FILE)?);
-        stats.scatter = Some(baked.stats);
-        lap(if baked.reused { "scatter (read)" } else { "scatter" });
+        if !req.bare {
+            let baked = scatter::bake(out, seed, None)?;
+            names.extend(product_files(out, crate::scatter_product::DIR, crate::scatter_calib::FILE)?);
+            stats.scatter = Some(baked.stats);
+            lap(if baked.reused { "scatter (read)" } else { "scatter" });
+        }
     }
     match &cover {
         Some(text) => {

@@ -522,3 +522,14 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
   (3) Is the wall free of it? (4) Right strength and reach?
 - Log: no shader error. Cost: console, camera still: `ab sky.sun_glare.enabled false,true`.
 - Reachable (headless): `mw_exterior_bevy` `level/sun_glare_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.
+
+## Wild animals (superfargoth `sf_wildlife`)
+
+### WILD-1: Animals that live by themselves (world-life, 2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-wildlife` (10:00, clear; the player stands south of a pond; the scene turns `wildlife.enabled`
+  on, it stays off in the game). Seven large brown animals, six small light ones, a dark hunter: plain blocks with swinging legs.
+- Do: wait two or three minutes, then walk up to a herd. Insert: what they do now, on / off, how long they stand and drink.
+- Questions: (1) Do they wander, stand and drink like animals? (2) Do they run at the right distance, and calm down? (3) Is the hunt to be
+  seen? (4) Does one slide, jump, or walk into the water or a rock?
+- Log: `level: 3 herds of wild animals`, no `level:` error. Known: they pass through each other; the hunter never bites.
+- Reachable (headless): `mw_exterior_bevy` `level/wildlife_tests.rs`. Not proven: the look, a real card, the cost. Status: awaiting owner.

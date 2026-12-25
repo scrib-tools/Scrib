@@ -158,3 +158,5 @@ Format: `date | tried | result | verdict | commit or doc`. Newest first. Owner c
   drifts 3 % a frame it stays 37 dB from the steady one. No look, no milliseconds, no real graphics card.
 - 2026-12-25, FSR on a Bevy camera (`sf_upscale_bevy`, upscaler.md U3) on llvmpipe, 213x120 to 320x180, a fine pattern against the scene drawn four times as large: still
   21.7 to 24.0 dB over 6 runs, full resolution without anti-aliasing 19.2; camera moving 21.3 to 21.5. Jitter sign turned: 19.2; motion sign turned: moving 14.1. No ms: needs a graphics card.
+- 2026-12-25, weather that follows the land (`sf_weather/src/ground.rs`), headless, made-up island with a 300 m ridge, 300 days: rain before the ridge 0.36, behind it 0.21
+  (flat land 0.29 on both sides); the island as a whole 0.223 against 0.226 flat. Table: 16 ms for 64 x 64 squares, 189 ms for 256 x 256 (test build). No look, no frame cost.

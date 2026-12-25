@@ -35,6 +35,7 @@ use sf_atmos::fog::{FogLayer, KOSCHMIEDER};
 use smallvec::SmallVec;
 
 use crate::book::{ClimateIx, WeatherBook};
+use crate::ground::GroundTable;
 use crate::frame::{MAX_VISIBILITY_M, WeatherFrame, WeatherInput, border_blend, evaluate_into};
 use crate::records::PrecipLook;
 use crate::patch::{LivePatch, Windows, add_patches, over, same_picture};
@@ -56,6 +57,8 @@ pub struct ClimateRaster {
     own: Arc<[ClimateIx]>,
     /// The squares that had a climate before filling.
     land: Vec<bool>,
+    /// Meters over the sea per square, 0 or less where water lies (`None`: nobody has said).
+    heights: Option<Arc<[f32]>>,
     /// Border band width, meters.
     band_m: f32,
     /// Squares searched around the own square for a neighbor climate (half the band, rounded up).
@@ -77,7 +80,7 @@ impl ClimateRaster {
         climates.dedup();
         let reach = ((f64::from(band_m) * 0.5 / cell_m).ceil() as i32).max(1);
         let land = cells.iter().map(Option::is_some).collect();
-        Some(Self { origin, cell_m, width: width as i32, height: height as i32, own: own.into(), land, band_m, reach, climates })
+        Some(Self { origin, cell_m, width: width as i32, height: height as i32, own: own.into(), land, heights: None, band_m, reach, climates })
     }
 
     /// Every climate in the raster, sorted, once each.
@@ -87,7 +90,29 @@ impl ClimateRaster {
 
     /// Whether `other` is this raster or a copy of it (cheap: nothing is compared square by square).
     pub fn same_as(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.own, &other.own)
+        let heights = match (&self.heights, &other.heights) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        heights && Arc::ptr_eq(&self.own, &other.own)
+    }
+
+    /// Gives every square the height of its ground: the mean of nine places of `height` (world X, Z to meters over the sea,
+    /// 0 or less for water). Weather that travels follows it ([`crate::GroundEffect`]).
+    #[allow(clippy::cast_precision_loss)]
+    pub fn set_heights(&mut self, height: impl Fn(DVec2) -> f32) {
+        let nine = |i: u32| {
+            let min = self.square_min(i);
+            let at = |k: u32| min + DVec2::new(f64::from(k % 3) + 0.5, f64::from(k / 3) + 0.5) / 3.0 * self.cell_m;
+            (0..9).map(|k| height(at(k)).max(0.0)).sum::<f32>() / 9.0
+        };
+        let (w, h) = self.squares();
+        self.heights = Some((0..w * h).map(nine).collect());
+    }
+
+    /// The squares' heights, row-major, if [`ClimateRaster::set_heights`] gave them.
+    pub fn heights(&self) -> Option<&[f32]> {
+        self.heights.as_deref()
     }
 
     /// World X, Z of the raster's minimum and maximum corners, meters.
@@ -485,7 +510,8 @@ pub struct WeatherMap {
 /// (uniform), 1 [`ClimateRaster::gpu_cells`] (`array<u32>`), 2
 /// [`WeatherMap::gpu_rows`] (`array<vec4<f32>>`), 3 the map
 /// (`texture_storage_2d_array<rgba16float, write>`, layers A, B, C, D, E), 4 the patches
-/// ([`WeatherMap::gpu_patches`], `array<vec4<u32>>`).
+/// ([`WeatherMap::gpu_patches`], `array<vec4<u32>>`), 5 the land's factors
+/// ([`GroundTable::gpu_words`] of [`WeatherMap::gpu_ground`], `array<u32>`; one word of anything without them).
 /// Entry point `resolve`, workgroup 8 × 8; dispatch `(size / 8, size / 8, rects)`.
 pub const MAP_WGSL: &str = include_str!("map.wgsl");
 
@@ -603,6 +629,16 @@ impl WeatherMap {
         &self.raster
     }
 
+    /// Gives the raster its ground ([`ClimateRaster::set_heights`]).
+    pub fn set_heights(&mut self, height: impl Fn(DVec2) -> f32) {
+        self.raster.set_heights(height);
+    }
+
+    /// What the land does to the patches of the last resolve, for binding 5 (`None`: nothing).
+    pub fn gpu_ground(&self) -> Option<&Arc<GroundTable>> {
+        self.resolved_patches.iter().find_map(|p| p.ground.as_ref()).map(|g| &g.table)
+    }
+
     /// The climate table (rows parallel to `raster().climates()`), for upload.
     pub fn rows(&self) -> &[ClimateRow] {
         &self.rows
@@ -689,7 +725,7 @@ impl WeatherMap {
     /// - how far a script holds each climate, four per entry;
     /// - per patch kind: (its first patch's entry, its patches), then where each blend channel's window starts and where it
     ///   ends, as (clouds, precipitation, fog, sky): a channel it does not bring starts past every weight;
-    /// - per patch: (centre in world texels, whole and fraction), (radius, edge, ragged, weight), (phase, seed).
+    /// - per patch: (centre in world texels, whole and fraction), (radius, edge, ragged, weight), (phase, seed, the land's first word + 1, wind).
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub fn gpu_patches(&self) -> Vec<[u32; 4]> {
         let mut out: Vec<[u32; 4]> =
@@ -703,7 +739,9 @@ impl WeatherMap {
                 let (whole, part) = (at.floor().as_ivec2(), (at - at.floor()).as_vec2());
                 out.push([whole.x as u32, whole.y as u32, part.x.to_bits(), part.y.to_bits()]);
                 out.push([p.radius, p.edge, p.ragged, p.weight].map(f32::to_bits));
-                out.push([p.phase.to_bits(), p.seed, 0, 0]);
+                // Its kind's first word in the land's table, plus one (0: the land does nothing), and its wind.
+                let (first, wind) = p.ground.as_ref().map_or((0, 0.0), |g| (g.table.gpu_first(g.kind) + 1, g.wind));
+                out.push([p.phase.to_bits(), p.seed, first, wind.to_bits()]);
             }
             out[kinds + 3 * k] = [first, (out.len() as u32 - first) / 3, 0, 0];
             let window = [CLOUDS, PRECIP, FOG, SKY].map(|ch| windows[ch].map_or((2.0, 3.0), |w| (w.start.clamp(0.0, 1.0), w.end.clamp(0.0, 1.0))));
