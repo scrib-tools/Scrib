@@ -198,10 +198,7 @@ fn a_sheet_that_leans_reaches_a_low_one() {
             assert!(sheet.contains("lean: ("));
         }
         if !on {
-            let mut record = content.tunables[0].clone();
-            record.0 = "combat.lean.enabled".to_owned();
-            record.1.value = sf_tunables::presets::RecordValue::Text("false".to_owned());
-            content.tunables.push(record);
+            attack::set(&mut content, "combat.lean.enabled", "false");
         }
         let mut run = Run::new(content);
         run.frames(120);

@@ -125,9 +125,9 @@ fn a_table_that_names_what_is_not_there_stops_the_start() {
 }
 
 /// As a line of `records/tunables.ron` does.
-fn set(content: &mut Content, tunable: &str, value: &str) {
+pub(super) fn set(content: &mut Content, tunable: &str, value: &str) {
     let mut record = content.tunables[0].clone();
-    record.0 = tunable.to_owned();
+    record.0 = tunable.into();
     record.1.value = sf_tunables::presets::RecordValue::Text(value.to_owned());
     content.tunables.push(record);
 }
