@@ -17,7 +17,7 @@
 //!   (Dark Souls, Elden Ring), right bumper attack, right trigger heavy attack (R1 / R2), left bumper
 //!   guard (L1, Elden Ring), left trigger cast, left-stick click sneak, d-pad up first/third
 //!   person (tap, on release) and zoom (held, with the right stick), d-pad right Use Secondary, d-pad left next spell, d-pad down ready weapon, right-stick
-//!   click lock-on (Elden Ring's R3). What has no button of its own is in the pause
+//!   click lock-on (Elden Ring's R3). Every button is taken: while mounts are on, next spell held whistles (`mw_player_bevy` `whistle`). What has no button of its own is in the pause
 //!   menu (`ui-adapter.md` "Gamepad in play").
 //! - **Hold or toggle.** Sprint, sneak and walk hold by default (owner rule: everything holds); each can
 //!   switch to toggle per action (`sf_ui::PressMode`, profile `press = "toggle"`, the keybinds
@@ -112,6 +112,8 @@ pub enum Control {
     Cast,
     /// Readies the next spell of the book.
     NextSpell,
+    /// Whistle for the mount ridden last (superfargoth `mounts.md`).
+    Whistle,
     /// Lock on to the best target, or release it (combat.md "Lock-on and camera").
     LockOn,
     /// Save / load the quick slot (`saves.rs`).
@@ -120,7 +122,7 @@ pub enum Control {
 }
 
 impl Control {
-    pub const ALL: [Control; 27] = [
+    pub const ALL: [Control; 28] = [
         Control::MoveForward,
         Control::MoveBack,
         Control::MoveLeft,
@@ -145,6 +147,7 @@ impl Control {
         Control::ReadyWeapon,
         Control::Cast,
         Control::NextSpell,
+        Control::Whistle,
         Control::LockOn,
         Control::QuickSave,
         Control::QuickLoad,
@@ -176,6 +179,7 @@ impl Control {
             Control::ReadyWeapon => "ready_weapon",
             Control::Cast => "cast",
             Control::NextSpell => "next_spell",
+            Control::Whistle => "whistle",
             Control::LockOn => "lock_on",
             Control::QuickSave => "quicksave",
             Control::QuickLoad => "quickload",
@@ -229,6 +233,8 @@ impl Control {
             // hand. On a pad the left trigger, Skyrim's left-hand cast.
             Control::Cast => button(&["key:KeyX", "pad:LeftTrigger2"]),
             Control::NextSpell => button(&["key:KeyZ", "pad:DPadLeft"]),
+            // A key of its own (owner 2026-12-25); H as Red Dead Redemption 2 on PC. No pad button is free: next spell held.
+            Control::Whistle => button(&["key:KeyH"]),
             // The wheel click (Elden Ring, Dark Souls III on PC; Q went to Use Secondary, `IN47c`);
             // R3 on a pad.
             Control::LockOn => button(&["mouse:Middle", "pad:RightThumb"]),
@@ -587,6 +593,7 @@ mod tests {
             Control::QuickSave | Control::QuickLoad => Some("the pause menu's Save and Load entries"),
             Control::Zoom => Some("the look stick while Zoom (hold) is held"),
             Control::ToggleView => Some("a tap of Zoom (hold)"),
+            Control::Whistle => Some("Next spell, held"),
             _ => None,
         }
     }
