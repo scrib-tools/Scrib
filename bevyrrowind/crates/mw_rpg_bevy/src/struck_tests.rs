@@ -9,6 +9,7 @@ use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use sf_coords::WorldPos;
 
 use super::*;
+use crate::bash::PLAYER_USER;
 use crate::stats::MwStats;
 
 const GUARD: sf_rpg::ActorKey = sf_rpg::ActorKey(77);
