@@ -33,6 +33,12 @@
     background-color: rgb(60, 190, 190);
 }
 
+/* What somebody says, over their head. */
+#sf-words-over-head {
+    color: var(--text);
+    text-shadow: 1px 1px black;
+}
+
 /* The level stands still behind the main menu; it is not to be seen. */
 #sf-main-menu {
     background-color: rgb(35, 35, 40);

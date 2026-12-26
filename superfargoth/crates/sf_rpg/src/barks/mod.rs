@@ -119,6 +119,11 @@ pub trait BarkHost {
     fn position(&self, speaker: ActorKey) -> Option<[f32; 3]>;
     /// The nearest player to `pos` and its distance in metres (the hearing gate stays AI's).
     fn nearest_player(&self, pos: [f32; 3]) -> Option<(PlayerId, f32)>;
+    /// Whether something solid stands between a speaker at `pos` and the nearest player. Asked only where the answer decides,
+    /// so it may cast a ray.
+    fn muffled(&self, _pos: [f32; 3]) -> bool {
+        false
+    }
 }
 
 /// What one tick produced.
@@ -166,6 +171,15 @@ pub const RANGE_M: Def<f32> = def!(float "barks.range_m" = 40.0)
     .unit(Unit::Meters)
     .help("A bark is said only with a player within this distance of the speaker")
     .source(Source::Reference("OpenMW idle voice 3000 units ~ 43 m, apps/openmw/mwmechanics/actors.cpp:442"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+pub const OCCLUDED_MUL: Def<f32> = def!(float "barks.occluded_mul" = 0.5)
+    .range(0.0, 1.0)
+    .unit(Unit::None)
+    .help("How far a bark carries through a wall, as a share of barks.range_m (0 = never, 1 = walls change nothing)")
+    .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
@@ -244,6 +258,8 @@ pub const MAX_QUERIES_PER_TICK: Def<u32> = def!(count "barks.max_queries_per_tic
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BarkParams {
     pub range_m: f32,
+    /// Of `range_m`, for a speaker the host calls [`BarkHost::muffled`].
+    pub occluded_mul: f32,
     pub max_concurrent: u32,
     pub speaker_gap_ticks: u64,
     pub concept_gap_ticks: u64,
@@ -264,6 +280,7 @@ impl BarkParams {
     pub fn defaults(tick_hz: f32) -> Self {
         Self {
             range_m: RANGE_M.default_value(),
+            occluded_mul: OCCLUDED_MUL.default_value(),
             max_concurrent: MAX_CONCURRENT.default_value(),
             speaker_gap_ticks: ticks(SPEAKER_GAP_S.default_value(), tick_hz),
             concept_gap_ticks: ticks(CONCEPT_GAP_S.default_value(), tick_hz),
@@ -446,7 +463,7 @@ impl BarkQueue {
         for cue in self.cues.drain(..) {
             let (Some(base), Some(pos)) = (host.speaker_base(cue.speaker), host.position(cue.speaker)) else { continue };
             let Some((player, d)) = host.nearest_player(pos) else { continue };
-            if d > p.range_m {
+            if d > p.range_m || (d > p.range_m * p.occluded_mul && host.muffled(pos)) {
                 continue;
             }
             #[expect(clippy::cast_possible_truncation, reason = "folding the halves of a u128 key")]

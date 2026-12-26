@@ -36,6 +36,7 @@ mod save;
 mod search;
 mod ships;
 mod shots;
+mod shouts;
 mod talk;
 mod tunables;
 mod usable;
@@ -49,6 +50,7 @@ use std::sync::Mutex;
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use sf_app_bevy::{AppPhase, AppPhasePlugin};
+use sf_ai_bevy::callouts::AiCallouts;
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, ActionSystems, SfActionPlugin};
 use sf_camera_bevy::{CameraSystems, PlayerCamera, SfCameraPlugin};
 use sf_combat::HurtShape;
@@ -106,7 +108,7 @@ pub struct SamplePlugin {
 }
 
 /// The files, and what was read and checked from them.
-type Parts = (Content, UiKeymap, People, Lines, Jobs, Fights, Loot, Tables, Doings, bodies::Bodies, flames::Flames);
+type Parts = (Content, UiKeymap, People, (Lines, AiCallouts), Jobs, Fights, Loot, Tables, Doings, bodies::Bodies, flames::Flames);
 
 impl SamplePlugin {
     /// # Errors
@@ -128,7 +130,8 @@ impl SamplePlugin {
         items::check(&content.level, &content.records, &content.items, &people, fights.creatures(), &loot, &tables)?;
         let doings = Doings::read(&content.records, &content.items)?;
         let lines = Lines::read(&content.records, &known, &content.strings)?;
-        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot, tables, doings, bodies, flames))), saves: None, menu: false, loading: false, seed: 0, warnings })
+        let callouts = shouts::read(&content.records, &lines)?;
+        Ok(Self { parts: Mutex::new(Some((content, keymap, people, (lines, callouts), jobs, fights, loot, tables, doings, bodies, flames))), saves: None, menu: false, loading: false, seed: 0, warnings })
     }
 
     /// What [`Self::new`] found odd, but stops nothing; for whoever starts the game to tell: there is no log yet.
@@ -166,7 +169,7 @@ impl SamplePlugin {
 impl Plugin for SamplePlugin {
     fn build(&self, app: &mut App) {
         let taken = self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (mut content, keymap, people, lines, jobs, fights, loot, tables, doings, bodies, flames) = taken.expect("a plugin builds once");
+        let (mut content, keymap, people, (lines, callouts), jobs, fights, loot, tables, doings, bodies, flames) = taken.expect("a plugin builds once");
         for line in &content.left_out {
             warn!("{line}");
         }
@@ -204,6 +207,7 @@ impl Plugin for SamplePlugin {
         making::add(app, tables);
         pot::add(app);
         fights.add(app);
+        shouts::add(app, callouts);
         word::add(app, &content.records);
         chat::add(app);
         meters::add(app, doings);

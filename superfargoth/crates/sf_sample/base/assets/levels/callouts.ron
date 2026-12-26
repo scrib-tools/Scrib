@@ -1,0 +1,19 @@
+// spec: superfargoth/docs/specs/call-outs.md
+// Two brutes in a yard and a wall to hide behind: `cargo run -p sf_sample callouts`. Walk up until they shout, run behind the wall and wait:
+// one says it lost you. Step out again: found. Strike one until it is badly hurt, and dead: the other says something. Without the shouts:
+// `ai.callouts.enabled` in records/tunables.ron, or as a switch in the game (Ctrl+F3).
+(
+    name: "callouts",
+    description: "Two brutes in a yard, a wall to hide behind",
+    hour: Some(10.0),
+    cameras: [(name: "overview", eye: (12.0, 9.0, 12.0), target: (0.0, 1.0, 0.0))],
+    spawns: [(name: "start", at: (0.0, 0.2, 6.0), yaw: 0.0)],
+    placed: [
+        (id: "sample/brute", at: (-2.0, 0.0, -6.0), yaw: 180.0),
+        (id: "sample/brute", at: (2.0, 0.0, -6.0), yaw: 180.0),
+    ],
+    objects: [
+        (name: "ground", shape: Ground(size: (60.0, 60.0)), at: (0.0, 0.0, 0.0), material: Floor),
+        (name: "wall", shape: Box(size: (8.0, 3.0, 0.4)), at: (8.0, 0.0, 6.0), material: Grey),
+    ],
+)

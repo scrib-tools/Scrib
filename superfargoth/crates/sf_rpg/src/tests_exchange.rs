@@ -46,6 +46,7 @@ fn params() -> ExchangeParams {
 fn bark_params() -> BarkParams {
     BarkParams {
         range_m: 40.0,
+        occluded_mul: 1.0,
         max_concurrent: 3,
         speaker_gap_ticks: 0,
         concept_gap_ticks: 0,

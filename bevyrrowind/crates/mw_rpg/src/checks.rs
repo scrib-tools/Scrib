@@ -30,20 +30,23 @@ use crate::stats::stat_function;
 pub const REPLIES_PATH: &str = "dialogue/replies.ron";
 pub const CHECKS_PATH: &str = "dialogue/checks.ron";
 pub const CHAT_PATH: &str = "dialogue/chat.ron";
+/// What people say in a fight and on a search where Morrowind has no voice for it (call-outs.md).
+pub const CALLOUTS_PATH: &str = "dialogue/callouts.ron";
 
-/// The text of the pack's dialogue files: the quick replies, the showcase checks and exchanges.
+/// The text of the pack's dialogue files: the quick replies, the showcase checks and exchanges, the call-outs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackTexts {
     pub replies: String,
     pub checks: String,
     pub chat: String,
+    pub callouts: String,
 }
 
 impl PackTexts {
     /// The shipped files (no VFS: tests, viewers).
     pub fn builtin() -> Self {
         let text = |path| mw_base::GAME.text(path);
-        Self { replies: text(REPLIES_PATH), checks: text(CHECKS_PATH), chat: text(CHAT_PATH) }
+        Self { replies: text(REPLIES_PATH), checks: text(CHECKS_PATH), chat: text(CHAT_PATH), callouts: text(CALLOUTS_PATH) }
     }
 
     /// Each file by its VFS path through `read` (the mounted profile, so a mod's file wins), the
@@ -60,11 +63,12 @@ impl PackTexts {
             replies: file(REPLIES_PATH),
             checks: file(CHECKS_PATH),
             chat: file(CHAT_PATH),
+            callouts: file(CALLOUTS_PATH),
         };
         (texts, missing)
     }
 
-    /// The three files as one pack, replies first.
+    /// The files as one pack, replies first.
     pub fn pack(&self) -> Result<(crate::replies::PackReplies, DialoguePack), String> {
         let replies = crate::replies::PackReplies::parse(&self.replies).map_err(|e| format!("{REPLIES_PATH}: {e}"))?;
         // A record file may leave a rule's `id` out; these files have nobody to fill it in.
@@ -78,6 +82,7 @@ impl PackTexts {
         let mut pack = replies.to_pack();
         pack.extend(file(CHECKS_PATH, &self.checks)?);
         pack.extend(file(CHAT_PATH, &self.chat)?);
+        pack.extend(file(CALLOUTS_PATH, &self.callouts)?);
         Ok((replies, pack))
     }
 }

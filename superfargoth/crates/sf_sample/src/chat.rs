@@ -15,7 +15,7 @@ use sf_interaction_bevy::InteractionTick;
 use sf_physics_bevy::Physics;
 use sf_records::RecordId;
 use sf_rpg::PlayerId;
-use sf_rpg::barks::{BarkHost, BarkParams, BarkQueue};
+use sf_rpg::barks::{BarkHost, BarkQueue};
 use sf_rpg::exchange::{ExchangeHost, ExchangeRunner, LineTiming};
 use sf_rpg::rules::{DialogueTick, LineRef};
 use sf_ui_bevy::Subtitles;
@@ -27,13 +27,11 @@ use crate::people::Standing;
 use crate::talk::{HZ, Host, Lines, Talk};
 use crate::{Feel, Player};
 
-/// Needs `word::add` and `talk::add_settings`.
+/// Needs `word::add`, `talk::add_settings` and the bark queue (`shouts::add`), which knows who is saying a line.
 pub(crate) fn add(app: &mut App) {
     talk_host::bind_exchanges(app);
     let params = app.world().resource::<ExchangeSettings>().params(HZ);
-    // Nobody here calls out: the queue only knows who is saying a line.
     app.insert_resource(ExchangeRunner::new(params))
-        .insert_resource(BarkQueue::new(BarkParams::defaults(HZ)))
         .add_systems(FixedUpdate, go_on.after(AiPerceptionSystems::Sight))
         .add_systems(Update, (turn, speak).chain().run_if(any_turned));
 }
@@ -42,7 +40,6 @@ pub(crate) fn add(app: &mut App) {
 pub(crate) fn hush(world: &mut World) {
     let params = world.resource::<ExchangeRunner>().params();
     world.insert_resource(ExchangeRunner::new(params));
-    world.insert_resource(BarkQueue::new(BarkParams::defaults(HZ)));
 }
 
 /// Somebody who turned to another, and how they stood before.
@@ -124,7 +121,7 @@ impl ExchangeHost for Room<'_> {
 }
 
 #[derive(SystemParam)]
-struct Around<'w, 's> {
+pub(crate) struct Around<'w, 's> {
     people: Query<'w, 's, (&'static AiActor, &'static Standing, &'static AiStands)>,
     players: Query<'w, 's, &'static ActionBody, With<Player>>,
     talk: Option<Res<'w, Talk>>,
@@ -155,7 +152,7 @@ type Unturned = (With<Standing>, Without<Turned>);
 
 /// Who learned something is told it aloud, and every talk under way goes on.
 #[allow(clippy::too_many_arguments)] // system parameters
-fn go_on(
+pub(crate) fn go_on(
     mut commands: Commands,
     mut news: MessageReader<AiNewsTold>,
     mut runner: ResMut<ExchangeRunner>,

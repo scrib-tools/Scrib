@@ -51,6 +51,7 @@ pub mod keybinds;
 pub mod motion;
 pub mod nav;
 pub mod notify;
+pub mod over_heads;
 pub mod page;
 pub mod profile;
 pub mod reader;
@@ -70,6 +71,8 @@ mod tests_display;
 mod tests_hud_file;
 #[cfg(test)]
 mod tests_idle;
+#[cfg(test)]
+mod tests_over_heads;
 #[cfg(test)]
 mod tests_page;
 #[cfg(test)]
@@ -112,6 +115,7 @@ pub use notify::{
     ClearOfToasts, MessageBoxes, NotifyColors, HUD_EDGE_PERCENT, ScreenOverPlay, SubtitleStack, SubtitleView, Subtitles, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
 };
 pub use display::DisplaySettingsPlugin;
+pub use over_heads::{WordsOverHead, WordsOverHeadPlugin};
 pub use page::{Page, PageAim, PagePoint, PagePointer, PageSettings, PageSurface, PageSystems, Pages, UiPagePlugin};
 pub use scroll::{UiScrollEvent, UiScrollSpeed};
 pub use settings::{

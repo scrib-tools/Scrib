@@ -52,6 +52,7 @@ pub use state::{CharacterRpg, RpgCommand, RpgError, RpgEvent, WorldRpg};
 /// the dialogue host registers it.
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &barks::RANGE_M,
+    &barks::OCCLUDED_MUL,
     &barks::MAX_CONCURRENT,
     &barks::SPEAKER_GAP_S,
     &barks::CONCEPT_GAP_S,

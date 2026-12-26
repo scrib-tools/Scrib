@@ -33,7 +33,7 @@ use crate::making::Book;
 use crate::player::{self, Entrance};
 use crate::search::Searched;
 use crate::talk::{Story, StorySave};
-use crate::{Player, chat, controls, jobs};
+use crate::{Player, chat, controls, jobs, shouts};
 
 /// Whose saved job is the player's.
 const PLAYER: PlayerKey = PlayerKey(1);
@@ -189,6 +189,7 @@ fn enter(In((at, yaw, health)): In<(WorldPos, f32, f32)>, mut entrance: Entrance
 /// No window stays open, and no choice made in the old game reaches the loaded one.
 fn reset(world: &mut World) {
     jobs::no_news(world);
+    shouts::reset(world);
     chat::hush(world);
     if let Some(mut stack) = world.get_resource_mut::<ScreenStackRes>() {
         stack.0.clear(Layer::Menu);
