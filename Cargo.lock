@@ -10919,6 +10919,7 @@ dependencies = [
  "sf_diag",
  "sf_diag_bevy",
  "sf_effects",
+ "sf_fx_bevy",
  "sf_ids",
  "sf_interaction_bevy",
  "sf_level",

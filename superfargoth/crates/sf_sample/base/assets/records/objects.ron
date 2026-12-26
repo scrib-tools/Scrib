@@ -57,6 +57,24 @@
     verbs: { "relight": Some((requires: Some((none: ["lit"])))) },
   )),
 
+  // Two that burn (`sample.flame`, effects.ron): a torch on a post 1.5 m high, and a fire on the ground.
+  define(kind: "sf.interact.def", id: "sample/torch", value: (
+    slots: { "light": Some((
+      kind: Light((radius_m: 8.0, intensity: 1.0, lit_default: true)),
+      local: (translation: (0.0, 1.5, 0.0), rotation: (0.0, 0.0, 0.0, 1.0)),
+      verb: "snuff", requires: (all: ["lit"]),
+    )) },
+    verbs: { "relight": Some((requires: Some((none: ["lit"])))) },
+  )),
+  define(kind: "sf.interact.def", id: "sample/fire", value: (
+    slots: { "light": Some((
+      kind: Light((radius_m: 10.0, intensity: 1.5, lit_default: true)),
+      local: (translation: (0.0, 0.6, 0.0), rotation: (0.0, 0.0, 0.0, 1.0)),
+      verb: "snuff", requires: (all: ["lit"]),
+    )) },
+    verbs: { "relight": Some((requires: Some((none: ["lit"])))) },
+  )),
+
   // A door 1.2 m wide: `hinge` is the point it turns about, from the middle of its bottom, so a door of another width
   // is another kind. `local` is the middle of the leaf; `both_ways` swings it away from whoever opens it. How long the
   // swing takes: `interact.door.swing_s` in tunables.ron.

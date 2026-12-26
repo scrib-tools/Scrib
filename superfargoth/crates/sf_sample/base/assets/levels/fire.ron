@@ -1,0 +1,16 @@
+// Fire at dusk, to try by hand: `cargo run -p sf_sample fire`. Walk up to one and press E: it goes out, and on again. Format: start.ron.
+// spec: superfargoth/docs/specs/particles.md
+(
+    name: "fire",
+    description: "A fire on the ground and two torches by a wall, each to put out and light again",
+    hour: Some(20.5),
+    cameras: [(name: "overview", eye: (5.0, 3.0, 7.0), target: (0.0, 1.0, 0.0))],
+    spawns: [(name: "start", at: (0.0, 0.2, 5.0), yaw: 0.0)],
+    objects: [
+        (name: "ground", shape: Ground(size: (40.0, 40.0)), at: (0.0, 0.0, 0.0), material: Floor),
+        (name: "wall", shape: Box(size: (8.0, 2.8, 0.3)), at: (0.0, 0.0, -3.0), material: Grey),
+        (name: "logs", shape: Box(size: (0.6, 0.15, 0.6)), at: (0.0, 0.0, 1.5), material: Orange, interact: Some("sample/fire")),
+        (name: "torch-west", shape: Box(size: (0.08, 1.5, 0.08)), at: (-2.0, 0.0, -1.5), material: Orange, interact: Some("sample/torch")),
+        (name: "torch-east", shape: Box(size: (0.08, 1.5, 0.08)), at: (2.0, 0.0, -1.5), material: Orange, interact: Some("sample/torch")),
+    ],
+)
