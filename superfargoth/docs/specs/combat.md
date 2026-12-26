@@ -306,7 +306,7 @@ plus per-attack override for chokes and stealth knock-outs, no global toggle).
   - *Yielded* (Q11): only from a `Yield { who }` command sent by AI37 (humans, its morale threshold; C6 never yields);
     health kept, slot `react.yield` (cower), weapon sheathed, `until: None`.
   - Hits while Downed: `Lethal` -> death, unless `always_recover` (essential NPCs, companions by default: followers.md),
-    which restarts the Knockout instead; `NonLethal` -> Knockout, `until` restarts. C2c's "invulnerable while down" is
+    which restarts the Knockout instead; `NonLethal` -> Knockout, `until` restarts. C2c's knockdown (a player invulnerable, others struck) is
     a standing fighter's poise knockdown (health > 0), not `Downed`: a downed foe is fragile (CP2077).
   - Exits (Q13): **Recovered** (Knockout past `until`: C2c get-up, health `.wake_health` x max; Yielded: no hostile within
     `.leave_m` for `.leave_s`, AI resumes the routine, content lowers disposition) emits `Spared { who, credit }`;
@@ -511,14 +511,19 @@ Front, a missing tier to the next lower.
   (`root_scale` keeps the push short) and windows (`Cancel(Dodge)` late in Large for a roll-out). Each sheet entry is
   `(slot, rate, free_s)`: the reaction's cancels open at `free_s` played (AN35).
 - **Knockdown / Death**: a forced move with `Owner::Physics`: `sf_action` emits `PhysicsTakeover { impulse, point }` and
-  holds the move until the shell's hand-back; invulnerable while down, a roll-out window on the get-up. The content routes it
-  to its ragdoll (Bevyrrowind: walkers' powered ragdoll or Delirium, combat-adapter.md).
+  holds the move until the shell's hand-back; a player is invulnerable while down, anybody else is struck (below); a roll-out window
+  on the get-up. The content routes it to its ragdoll (Bevyrrowind: walkers' powered ragdoll or Delirium, combat-adapter.md).
+  *Struck while down (owner 2026-12-26, `sf_combat/src/down.rs`):* the i-frames of a knockdown and its get-up count for whom
+  `combat.down.struck` [on: everybody but players] and `combat.down.struck_player` [off] leave them; a dodge's always count.
+  A blow at one that lies takes health and may kill; no reaction, no second knockdown, no poise. `defender_state.down` reaches the
+  rules as before, so Morrowind's x 1.5 counts. A body under physics is met where it lies (`Lying`: its place and limbs, told by
+  the host each tick), one that only plays its clip in the clip's pose. A death asks the physics layer again.
   *As built C2c (framework, 2026-12-01):* a reaction entry with `get_up: (slot, rate, roll_out, free)` compiles to a
   `Physics`-owned down move (its slot loops, i-frames `All` to the end, out only on `ExitOn::HandBack`) and a forced
   get-up Clip move: i-frames to `roll_out`, `Dodge` accepted and cancelling from it (the roll-out), `REACTION_FREE` from
   `free`. The combat step sets `ActionState::push` (point, direction, the row's mv, `terminal` on a kill) with the forced
   move; a Death with no entry of its own falls back to the knockdown's. Reaction free points now accept their classes
-  too (before, a press there never latched). Get-up i-frames to the roll-out: a downed fighter is never hit before it
+  too (before, a press there never latched). Get-up i-frames to the roll-out: a downed player is never hit before it
   can act (ER gives i-frames on the get-up's first frames, cyberpost.co "invincibility frames in Elden Ring", search
   text only: U). Tests: `sf_combat` `a_knockdown_*` (2), `sf_action` `a_physics_owner_needs_a_hand_back_exit_*`.
 - **Backstep** (C2c): a sheet move with `still: true` (`Entry::still`: the stick inside the deadzone, else

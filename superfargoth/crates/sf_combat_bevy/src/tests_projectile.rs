@@ -45,7 +45,11 @@ struct Seen {
 struct Mover(BodyTarget);
 
 fn app() -> App {
-    let mut app = fight_app();
+    flying(fight_app())
+}
+
+/// `app` with flights, their world and what comes out of them.
+fn flying(mut app: App) -> App {
     app.add_plugins(SfProjectilePlugin::<Wall>::default())
         .init_resource::<Wall>()
         .init_resource::<Seen>()
@@ -63,8 +67,13 @@ fn app() -> App {
 }
 
 fn launch(app: &mut App, token: u64) {
+    launch_at(app, token, 1.2);
+}
+
+/// Like [`launch`], `height` over the ground.
+fn launch_at(app: &mut App, token: u64, height: f32) {
     let spec = ProjectileSpec { radius: 0.1, speed: (SPEED, SPEED), gravity_scale: 0.0, drag: 0.0, life_s: 1.0, owner_grace_s: 0.2, impact: Impacts::default() };
-    let from = WorldPos::ORIGIN.offset(Vec3::Y * 1.2);
+    let from = WorldPos::ORIGIN.offset(Vec3::Y * height);
     app.world_mut().write_message(LaunchProjectile(Launch { token, owner: CASTER, spec, from, vel: Vec3::Z * SPEED, burst_m: 0.0 }));
 }
 
@@ -281,4 +290,64 @@ fn a_field_strikes_fighters_and_the_hosts_bodies_on_its_tick() {
     let out = &app.world().resource::<Out>().0;
     let got: Vec<(u64, bool, Vec<Entity>)> = out.iter().map(|f| (f.token, f.went.is_some(), f.reached.iter().map(|r| r.entity).collect())).collect();
     assert_eq!(got, [(4, true, vec![other]), (5, false, vec![])]);
+}
+
+/// The fight with [`BYSTANDER`] at `z`, knocked down: nothing hands it back.
+fn downed(z: f32) -> (App, Entity) {
+    let stands = r#"(Medium, Front): (slot: "react.app.medium.front") }"#;
+    let falls = r#"(Medium, Front): (slot: "react.app.medium.front"), (Knockdown, Front): (slot: "react.app.down", get_up: (slot: "react.app.up", roll_out: 0.5, free: 0.8)) }"#;
+    assert!(crate::tests::SHEET.contains(stands), "the test sheet changed");
+    let mut app = flying(crate::tests::app_with(&crate::tests::SHEET.replace(stands, falls)));
+    let who = spawn(&mut app, BYSTANDER, Vec3::Z * z, 0.0);
+    let key = app.world().get::<Combatant>(who).unwrap().fighter.moveset;
+    let down = app.world().resource::<crate::CombatData>().movesets.sheets[&key].reactions.lookup(sf_combat::Tier::Knockdown, sf_combat::Side::Front).expect("the sheet has a knockdown");
+    app.world_mut().get_mut::<ActionCharacter>(who).unwrap().state.forced = Some(sf_action::Forced { rule: down, side: 0 });
+    app.update();
+    assert_eq!(app.world().get::<ActionCharacter>(who).unwrap().state.mov, down);
+    (app, who)
+}
+
+/// An arrow over one that lies goes on and a low one strikes; who may not be struck lets both through.
+#[test]
+fn a_flight_strikes_one_that_lies_where_it_lies() {
+    let lie = |app: &mut App, who: Entity| {
+        // It slid from 9 m to 5 m; a body along the flight, 0.2 m over the ground.
+        let limbs = vec![(Vec3::new(0.0, 0.2, -0.8), Vec3::new(0.0, 0.2, 0.8), 0.15)];
+        app.world_mut().get_mut::<Combatant>(who).unwrap().lying = Some(sf_combat::Lying { feet: WorldPos::ORIGIN.offset(Vec3::Z * 5.0), yaw: 0.0, limbs });
+    };
+    let hit = |who: Entity| (2, End::Character(BYSTANDER), Some(who));
+    let (mut app, who) = downed(9.0);
+    lie(&mut app, who);
+    launch_at(&mut app, 1, 1.2);
+    assert_eq!(fly(&mut app), [(1, End::Expired, None)]);
+    launch_at(&mut app, 2, 0.2);
+    assert_eq!(fly(&mut app)[1..], [hit(who)]);
+    let at = WorldPos::ORIGIN.delta_f32(app.world().resource::<Seen>().ended[1].ended.at);
+    assert!((3.5..5.0).contains(&at.z), "at its feet end, not at its root: {at}");
+
+    let (mut app, who) = downed(9.0);
+    lie(&mut app, who);
+    app.world_mut().resource_mut::<crate::CombatData>().movesets.down.others = false;
+    launch_at(&mut app, 2, 0.2);
+    assert_eq!(fly(&mut app), [(2, End::Expired, None)]);
+
+    let (mut app, who) = downed(9.0);
+    lie(&mut app, who);
+    app.world_mut().entity_mut(who).insert(sf_action_bevy::PlayerControls);
+    launch_at(&mut app, 2, 0.2);
+    assert_eq!(fly(&mut app), [(2, End::Expired, None)]);
+}
+
+/// Nothing but its clip has it on the ground: the flight meets the clip's pose.
+#[test]
+fn a_flight_strikes_one_that_lies_by_its_clip() {
+    let (mut app, who) = downed(5.0);
+    let key = app.world().get::<Combatant>(who).unwrap().fighter.moveset;
+    let flat = (Vec3::Y * 0.2, bevy_math::Quat::from_rotation_x(std::f32::consts::FRAC_PI_2));
+    let set = sf_combat::HurtSet::from_capsules([(0, flat, 0.15, 0.8, 0)], vec!["core".into()], &[sf_anim::Trs::IDENTITY]);
+    app.world_mut().resource_mut::<crate::CombatData>().sockets.set_limbs(key, set);
+    launch_at(&mut app, 1, 1.2);
+    assert_eq!(fly(&mut app), [(1, End::Expired, None)]);
+    launch_at(&mut app, 2, 0.2);
+    assert_eq!(fly(&mut app)[1..], [(2, End::Character(BYSTANDER), Some(who))]);
 }

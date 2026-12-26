@@ -186,8 +186,11 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   **Difficulty** (C28, `sf_combat/src/difficulty.rs`, combat-difficulty.md): the combat step scales landed health damage by `damage_scale` (to / by a player only); a foe's swing runs up to its first hit row at the row's `startup_rate`, or slower against a player with `slow_windups` (`step.rs` `windup_rate`); the game's steps are its own `base/framework/combat/difficulty.ron` (`PlayerFiles::difficulty`, `combat::load_difficulty`); the options screen's Gameplay rows (`sf_combat_bevy/src/settings.rs`) set `CombatData.difficulty`, the player's `CombatAssists` and its early-buffer ticks the frame they change.
   **Knockdown** (C2c1, framework only): a reaction entry with `get_up` compiles to an `Owner::Physics` down move
   (`sf_combat/src/sheet.rs`): its start tick puts `ActionOutput::takeover` (the blow from `ActionState::push`, set by
-  `sf_combat` with the forced move), it holds invulnerable and latches nothing until `Sense::handed_back` takes its
-  `ExitOn::HandBack` exit into the get-up (i-frames to `roll_out`, Dodge from there); the shell sets it through
+  `sf_combat` with the forced move), it holds with i-frames and latches nothing until `Sense::handed_back` takes its
+  `ExitOn::HandBack` exit into the get-up (i-frames to `roll_out`, Dodge from there). **Those i-frames protect a player only**
+  (`combat.down.struck` on, `combat.down.struck_player` off; `sf_combat/src/down.rs` `Movesets::defence`, the one answer for blades,
+  shots and areas): anyone else who lies loses health and can die of it, without a reaction or poise loss (`Defence::Lying`). While
+  physics holds the body, `takeover.rs` `lay` tells combat its place and limbs (`Combatant::lying`); otherwise the clip poses it. The shell sets the hand-back through
   `sf_action_bevy::PhysicsHandBack`. In the game (C2c2, `mw_player_bevy/src/takeover.rs`) the sword's knockdown (and a
   death, which falls back to it) asks the walkers' takeover hook; it gets up on `mw_walkers_bevy::physics::HandedBack`, or,
   when nothing takes it (the player and the dummies: no walker mover), once Morrowind's `Knockdown` clip has played (a

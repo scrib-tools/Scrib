@@ -59,8 +59,8 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   `behind`, F to draw); stand in the partner's reach. **Knockdown blow armed** (Fight tab, Alt+6) arms it (the switch reads ON, back to OFF
   once it lands); **Shift** tapped with no direction backsteps, with a direction rolls. Ask every question in third, then first person (Tab).
 - (1) I, then take the partner's next blow unguarded: does the player fall (Morrowind's knockdown clip), stay down a moment and get up
-  on its own, with no pop or slide? (2) While down and getting up, do the partner's blows pass without hitting, and can a
-  Shift press roll out of the get-up? (3) Does a neutral Shift tap step back out of a swing, quick and short, facing the partner?
+  on its own, with no pop or slide? (2) While you are down and getting up, do the partner's blows pass without hitting you (the player's protection; an enemy
+  that lies can be struck since 2026-12-26), and can a Shift press roll out of the get-up? (3) Does a neutral Shift tap step back out of a swing, quick and short, facing the partner?
 - Reachable: `mw_exterior_bevy` `the_knockdown_key_arms_the_blow_and_the_line_confirms_each` + `mw_player_bevy`
   `the_armed_knockdown_blow_lands_once_then_disarms`, `a_knocked_down_fighter_is_held_until_the_physics_layer_hands_it_back`,
   `a_neutral_dodge_tap_backsteps_and_a_directed_one_rolls` + `mw_bake` `the_sword_knockdown_and_backstep_play_baked_clips`. No physics
