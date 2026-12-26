@@ -227,7 +227,7 @@ another thing: a coarser raster to save time (removed, ledger `perf.md`).
 
 #### Owner
 
-2026-12-26: "let's try the sun blur on caustics, I'll check the difference in a test scene". Check: WA-52.
+2026-12-26: "let's try the sun blur on caustics, I'll check the difference in a test scene". Check WA-52, same day: "yeah it fixes it. 0.53 works, but high values also work, they just produce softer results. hopefully it's not costly." Next: its GPU cost, then default 0.53.
 
 ### Depth modes (U5-P2, 2026-12-14)
 
