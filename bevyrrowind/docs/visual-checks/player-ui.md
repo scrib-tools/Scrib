@@ -208,7 +208,7 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Reach: `sf_ui_screens` `tests_legend` (`every_stock_screen_names_its_buttons`), `mw_rpg_bevy` `an_override_turns_the_legend_off`.
 - Questions: (1) Does each button do what the line says? (2) Does the line cover anything you need?
 
-### SNK-1: An eye says whether the sneaking player is seen (`bevyrrowind scene level-sneak-eye`, noon, clear)
+### SNK-1: An eye says whether the sneaking player is seen (`bevyrrowind scene level-sneak-eye`, noon, clear) (passed 2026-12-26, the dark edges stay)
 - Kind: test level, awaiting owner (built 2026-12-23, "searched for" 2026-12-25, not run: no display). F11 drops the player at the start; Insert has the switch and the times.
 - Do: sneak. Right of the grey wall: behind the guard, round into his sight, then behind the orange wall and wait. Left: behind the other man,
   then in front of him, close and far (whoever sees you can witness a theft, so the eye is open at any distance). Draw a weapon
