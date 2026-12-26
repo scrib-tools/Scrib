@@ -560,7 +560,7 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 
 ## Falling leaves (superfargoth `docs/specs/fall-leaves.md`)
 
-### LEAF-1: Leaves and needles fall from the trees (2026-12-25)
+### LEAF-1: Leaves and needles fall from the trees (2026-12-25) (FAILED 2026-12-26: no leaf is seen, BG-655)
 - Kind: test scene. Run: `bevyrrowind scene level-fall-leaves` (10:00, clear, camera `glade`; the scene turns `fx.leaves.enabled` on, it stays off in the game).
 - Do: Insert: Wind 0 to 15; Season autumn, winter; How many; Go to camera `ground`, `under`.
 - Questions: (1) Do they read as leaves and needles by how they rock, turn and drift? (2) Is a gust a flurry, and calm air about right? (3) Do they lie
@@ -601,7 +601,7 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 
 ## Wild animals (superfargoth `sf_wildlife`)
 
-### WILD-1: Animals that live by themselves (world-life, 2026-12-25)
+### WILD-1: Animals that live by themselves (world-life, 2026-12-25) (almost, 2026-12-26: BG-662 to 664)
 - Kind: test scene. Run: `bevyrrowind scene level-wildlife` (10:00, clear; the player stands south of a pond; the scene turns `wildlife.enabled`
   on, it stays off in the game). Seven large brown animals, six small light ones, a dark hunter: plain blocks with swinging legs.
 - Do: wait two or three minutes, then walk up to a herd. Insert: what they do now, on / off, how long they stand and drink.
@@ -610,7 +610,7 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - Log: `level: 3 herds of wild animals`, no `level:` error. Known: they pass through each other.
 - Reachable (headless): `mw_exterior_bevy` `level/wildlife_tests.rs`. Not proven: the look, a real card, the cost. Status: awaiting owner.
 
-### WILD-2: Big animals warn, then charge; hunters kill (owner's answer B, 2026-12-25)
+### WILD-2: Big animals warn, then charge; hunters kill (owner's answer B, 2026-12-25) (almost, 2026-12-26: BG-664)
 - Kind: test scene, the same one: `bevyrrowind scene level-wildlife`. The large brown ones no longer run from the player.
 - Do: walk up to one; the herd turns to you and rears. Go away once, the second time stay; then strike one. Insert: how long they warn, days until a killed one is back.
 - Questions: (1) Is the warning easy to see, and long enough to go? (2) Left alone when you go, one charge and one blow when you stay: fair?
