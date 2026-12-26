@@ -402,7 +402,7 @@ WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 - Do: Insert, Go to camera `rapids`, `fall`, `riffle`, `mouth`, `under`; then dive in the pool under the fall and in the sea, look up.
 - Questions: (1) One water from spring to sea, no gap, step or seam? (2) Do the rapids look like water over stones? (3) Can you dive in both?
 - Reach: `source_sea_tests` (the water rests, one fall, the pool and the sea are deep enough). Status: awaiting owner.
-### WA-49: Water in any shape at any height, a dry room under water (V1, V4, V5, 2026-12-25)
+### WA-49: Water in any shape at any height, a dry room under water (V1, V4, V5, 2026-12-25; passed 2026-12-26, old foam there: BG-656)
 - Kind: test scene. Run: `bevyrrowind scene level-raised-water` (12:00, clear, camera `overview`). A pool 5 m up on a block, a chute from it into
   the basin, an orange room on the basin's floor with an open door.
 - Do: walk up the stairs into the pool, down the chute, dive to the room, walk in. Insert: on / off, Go to camera.
