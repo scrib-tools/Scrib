@@ -1,0 +1,98 @@
+diff -ru --strip-trailing-cr a/src/render/batch.rs b/src/render/batch.rs
+--- a/src/render/batch.rs	2006-07-24 08:21:28.000000000 +0700
++++ b/src/render/batch.rs	2026-12-26 12:27:12.002209700 +0700
+@@ -723,9 +723,11 @@
+     /// Index of the [`EffectBatch`] in the [`SortedEffectBatches`] this draw
+     /// batch is part of.
+     ///
+-    /// Note: currently there's a 1:1 mapping between effect batch and draw
+-    /// batch.
++    /// Note: a merged effect batch has one draw batch for each of its effects.
+     pub effect_batch_index: EffectBatchIndex,
++    // superfargoth patch (own: a draw of its own for each merged effect): which of the batch's
++    // `effect_data` this one draws, so that each is sorted by its own place.
++    pub effect_index: usize,
+     /// Position of the emitter so we can compute distance to camera.
+     pub translation: Vec3,
+     /// The main-world entity that contains this effect.
+diff -ru --strip-trailing-cr a/src/render/mod.rs b/src/render/mod.rs
+--- a/src/render/mod.rs	2006-07-24 08:21:28.000000000 +0700
++++ b/src/render/mod.rs	2026-12-26 12:27:24.204717000 +0700
+@@ -4807,10 +4807,16 @@
+         // one.
+         let (new_effect_batch_index, sort_prefix_sum_index) =
+             batcher.push(effect_batch, instance_spawn_count);
+-        if let Some(new_effect_batch_index) = new_effect_batch_index {
++        // superfargoth patch (own: a draw of its own for each merged effect): upstream spawns a draw batch only
++        // for a new effect batch, so all effects merged into it are drawn at the first one's depth.
++        let effect_batch_index = new_effect_batch_index
++            .unwrap_or_else(|| batch::EffectBatchIndex(batcher.len() as u32 - 1));
++        if let Some(effect_batch) = batcher.last() {
++            let effect_index = effect_batch.effect_data.len() - 1;
+             trace!(
+-                "Spawned new effect batch #{:?} from cached instance on entity {:?}.",
+-                new_effect_batch_index,
++                "Spawned draw #{} of effect batch #{:?} from cached instance on entity {:?}.",
++                effect_index,
++                effect_batch_index,
+                 entity,
+             );
+ 
+@@ -4821,7 +4827,8 @@
+             // for rendering. For now we just use the same batches.
+             commands
+                 .spawn(EffectDrawBatch {
+-                    effect_batch_index: new_effect_batch_index,
++                    effect_batch_index,
++                    effect_index,
+                     translation,
+                     main_entity: *main_entity,
+                 })
+@@ -5483,10 +5490,11 @@
+             // TODO - Profile to confirm.
+             #[cfg(feature = "trace")]
+             let _span_check_vis = bevy::log::info_span!("check_visibility").entered();
++            // superfargoth patch (own: a draw of its own for each merged effect)
+             let has_visible_entity = effect_batch
+                 .effect_data
+-                .iter()
+-                .any(|effect_data| view_entities.contains(effect_data.entity as usize));
++                .get(draw_batch.effect_index)
++                .is_some_and(|effect_data| view_entities.contains(effect_data.entity as usize));
+             if !has_visible_entity {
+                 trace!("No visible entity for view, not emitting any draw call.");
+                 continue;
+@@ -5694,10 +5702,11 @@
+             // TODO - Profile to confirm.
+             #[cfg(feature = "trace")]
+             let _span_check_vis = bevy::log::info_span!("check_visibility").entered();
++            // superfargoth patch (own: a draw of its own for each merged effect)
+             let has_visible_entity = effect_batch
+                 .effect_data
+-                .iter()
+-                .any(|effect_data| view_entities.contains(effect_data.entity as usize));
++                .get(draw_batch.effect_index)
++                .is_some_and(|effect_data| view_entities.contains(effect_data.entity as usize));
+             if !has_visible_entity {
+                 trace!("No visible entity for view, not emitting any draw call.");
+                 continue;
+@@ -6943,7 +6952,8 @@
+                 "Emit non-batched draw_indexed_indirect() for {} effect instances...",
+                 effect_batch.effect_data.len()
+             );
+-            for effect_data in &effect_batch.effect_data {
++            // superfargoth patch (own: a draw of its own for each merged effect)
++            for effect_data in effect_batch.effect_data.iter().skip(effect_draw_batch.effect_index).take(1) {
+                 pass.set_bind_group(
+                     2,
+                     property_bind_group,
+@@ -6978,7 +6988,8 @@
+                 "Emit non-batched draw_indirect() for {} effect instances...",
+                 effect_batch.effect_data.len()
+             );
+-            for effect_data in &effect_batch.effect_data {
++            // superfargoth patch (own: a draw of its own for each merged effect)
++            for effect_data in effect_batch.effect_data.iter().skip(effect_draw_batch.effect_index).take(1) {
+                 pass.set_bind_group(
+                     2,
+                     property_bind_group,

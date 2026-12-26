@@ -1318,8 +1318,6 @@ dependencies = [
 [[package]]
 name = "bevy_hanabi"
 version = "0.20.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4364f703ea01bf311e4243abd73907ae77f61bb808d9234db207d217b9b49b2"
 dependencies = [
  "anyhow",
  "bevy",

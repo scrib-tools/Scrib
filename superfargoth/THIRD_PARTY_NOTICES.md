@@ -815,3 +815,9 @@ SOFTWARE.
 - Licence: Apache-2.0, Copyright 2026 Google LLC; a part (tongue meshes) MIT, Copyright (c) 2022 Salvador Medina. Full text:
   `crates/sf_human/src/convert/GNM-LICENSE.txt`, which the converter also writes beside every model it cooks.
 - Ported into: `crates/sf_human/src/convert/` (feature `convert`). The model file itself is not in this repository.
+
+## bevy_hanabi
+
+- Source: https://github.com/djeedai/bevy_hanabi, crates.io 0.20.0, by Jerome Humbert.
+- Licence: MIT OR Apache-2.0 (`superfargoth/vendor/bevy_hanabi/LICENSE-MIT`, `LICENSE-APACHE2`).
+- Vendored (altered, 2026-12-26) in `superfargoth/vendor/bevy_hanabi`: one own patch (`superfargoth/vendor/README.md`), without its examples, GPU tests and assets.

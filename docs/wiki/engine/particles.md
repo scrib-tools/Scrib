@@ -134,7 +134,7 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 
 ## Bevy features used
 
-`bevy_hanabi` 0.20 (compute and render), shared with the falls' spray ([water bodies](water-bodies.md)).
+`bevy_hanabi` 0.20 (compute and render; vendored with one patch, `superfargoth/vendor/README.md`), shared with the falls' spray ([water bodies](water-bodies.md)).
 
 ## Switches and counters
 
@@ -159,7 +159,7 @@ object's `effect`) (false), `fx.amount`, `fx.distance_scale`, `fx.max_instances`
   re-bake). A chop into the floor puffs too. Loose things show nothing; a fast tip can pass a thin pole.
 - Splashes: a puddle splashes like the sea. Who dies in the water makes none, nor does a knocked-down or Delirium body (no floater).
 - Lamps: no spot lights, no shadows; one sum for all emitters that share an instance. The CPU path caps the sum at "fully lit", this one does not.
-- `mw.particles.gpu`: the models' own emitters stay hard-edged (`soft_m` 0). The cards of one instance are not sorted among themselves.
+- `mw.particles.gpu`: the models' own emitters stay hard-edged (`soft_m` 0). The cards of one instance are not sorted among themselves, nor are the seats of a shared one; instances are, each by its own distance (our patch of hanabi, BG-643).
 - `erode`: up is the card's own, so `start_deg` and `spin_deg_s` turn it too; a translucent card that is eaten cannot be said.
 - An upright card is nearly gone from right above.
 - Soft edges hold in the game's own view; another camera that drew particles would read that view's depth. No shadow on particles. Look not seen by the owner, cost not measured ([ledger](../../ledger/particles.md)).
