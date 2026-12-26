@@ -6,6 +6,7 @@ Kit(
   title: "Sparring lab",
   sections: [
     ( name: "Fight", rows: [
+      Toggle( id: "partner_fights", label: "Sparring partner fights", tunable: "mw.combat.sparring.enabled" ),
       Button( id: "next_move", label: "Play the next key-pose move", action: "next_move", key: "Alt+5" ),
       Readout( id: "move", label: "Last move", action: "move" ),
       Toggle( id: "knockdown", label: "Knockdown blow armed", action: "knockdown", key: "Alt+6" ),
@@ -20,7 +21,6 @@ Kit(
     ]),
     // CB-29: where a blow lands, and when a click counts.
     ( name: "Blows", rows: [
-      Toggle( id: "partner_fights", label: "Sparring partner fights", tunable: "mw.combat.sparring.enabled" ),
       Toggle( id: "lean", label: "Lean to a lower or higher target", tunable: "combat.lean.enabled" ),
       Toggle( id: "blow_pitch", label: "First person: blows go up and down with the look", tunable: "combat.lean.view_pitch.enabled" ),
       Toggle( id: "flinch", label: "Light hits show: the struck upper body gives", tunable: "combat.flinch.enabled" ),

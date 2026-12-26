@@ -4,7 +4,7 @@
 //! the pool builds off the frame, the tint takes a pooled agent (none built at the start), the partial ragdoll steps
 //! (`Ready`), its parts are shown as the body's physics pose (the upper body gives along the blow, legs and pelvis on
 //! the clip), the envelope ends and the body is the clip again. At scale 0 nothing is asked (the A/B arm). A push past
-//! Delirium's hard hit (`partial::HARD_HIT`, 50 N s) breaks the partial ragdoll into the full takeover of the fighter.
+//! Delirium's hard hit (`partial::HARD_HIT`, 50 N s) never takes a fighter over: combat's gauge knocks down.
 //!
 //! What is not real: the hit is written by the test (combat's sweeps land real ones: `mw_player_bevy`
 //! `tests_sparring`), and the animation is the skeleton's rest pose (no install clips). Skips without an install.
@@ -215,10 +215,10 @@ fn a_large_hit_staggers_a_fighter_through_the_real_provider() {
     assert!(s.app.world().get::<ActiveTint>(s.body).is_none());
 }
 
-/// A blow past Delirium's hard hit (70 N s >= `HARD_HIT` 50) breaks the fighter's partial ragdoll at once and the full
-/// takeover takes the fighter (its action body held by physics), carrying the blow.
+/// A blow past Delirium's hard hit (70 N s >= `HARD_HIT` 50) pushes a fighter but never takes it over: only combat, which knows
+/// its gauge, knocks it down (BG-645: it lay elsewhere while combat had it standing).
 #[test]
-fn a_hard_hit_breaks_into_the_takeover() {
+fn a_hard_hit_never_takes_a_fighter_over() {
     let Some(asset) = asset() else { return };
     let mut s = scene(&asset);
     let mut frames = 0;
@@ -239,7 +239,8 @@ fn a_hard_hit_breaks_into_the_takeover() {
     }
     let log = s.app.world().resource::<Log>();
     assert_eq!(log.requests, 1, "one request");
-    assert!(held.is_some(), "the takeover took the fighter (PhysicsHeld on its action body)");
+    assert!(log.ready == 1 && log.failed == 0, "the push itself ran");
+    assert!(held.is_none(), "no takeover without combat, frame {held:?}");
 }
 
 /// D4 (spec `delirium-reactions.md`): the real world under the takeover. The fighter stands 0.3 m from the edge of a

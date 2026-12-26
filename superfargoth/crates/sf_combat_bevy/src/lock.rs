@@ -164,6 +164,14 @@ fn aim_point(body: &ActionBody, lockable: Lockable, who: Option<&Combatant>) -> 
     }
 }
 
+/// [`aim_point`] from the drawn root, which stays behind while physics holds the body: what the marker and the bar go by.
+pub(crate) fn aim_over_root(body: Option<&ActionBody>, lockable: Lockable, who: Option<&Combatant>) -> Vec3 {
+    match body.filter(|_| who.is_some_and(|k| k.lying.is_some())) {
+        Some(body) => body.loco.position.delta_f32(aim_point(body, lockable, who)),
+        None => Vec3::Y * lockable.aim_height,
+    }
+}
+
 /// One tick of every owner's lock (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn update_locks<G: GroundProbe + Resource>(

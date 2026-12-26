@@ -338,6 +338,21 @@ fn a_flight_strikes_one_that_lies_where_it_lies() {
     assert_eq!(fly(&mut app), [(2, End::Expired, None)]);
 }
 
+/// The aim dot and the target bar go to the body that lies 4 m from its root and 0.2 m up, not over where it stood.
+#[test]
+fn the_aim_dot_goes_to_the_body_that_lies() {
+    let (mut app, who) = downed(9.0);
+    let over = |app: &App| {
+        let (body, fighter) = (app.world().get::<ActionBody>(who), app.world().get::<Combatant>(who));
+        crate::lock::aim_over_root(body, crate::lock::Lockable::default(), fighter)
+    };
+    assert_eq!(over(&app), Vec3::Y * crate::lock::Lockable::default().aim_height, "not lying yet");
+    let limbs = vec![(Vec3::new(0.0, 0.2, -0.8), Vec3::new(0.0, 0.2, 0.8), 0.15)];
+    app.world_mut().get_mut::<Combatant>(who).unwrap().lying = Some(sf_combat::Lying { feet: WorldPos::ORIGIN.offset(Vec3::Z * 5.0), yaw: 0.0, limbs });
+    let at = over(&app);
+    assert!(at.y < 0.5 && (-5.0..-3.0).contains(&at.z), "on the body: {at}");
+}
+
 /// Nothing but its clip has it on the ground: the flight meets the clip's pose.
 #[test]
 fn a_flight_strikes_one_that_lies_by_its_clip() {
