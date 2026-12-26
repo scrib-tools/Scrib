@@ -416,7 +416,7 @@ Built: a river, slow where wide and fast where narrow, one person standing in ea
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-wade-river`. Panel (Insert): the foam (0 = as it was), from which current, ripples, cameras.
 Questions: on the panel's check WA-51. Reachable: `mw_exterior_bevy` `level::wade_tests::the_fast_stretch_foams...`. Not proven: look, cost.
 
-### WA-48: Legs that wade splash (`scene level-wade`; particles.md "Who asks", `fx.wading.enabled`)
+### WA-48: Legs that wade splash, timing and place passed, the look not, 2026-12-26 (BG-659) (`scene level-wade`; particles.md "Who asks", `fx.wading.enabled`)
 
 Status: awaiting owner (built 2026-12-25; headless only, off in the game).
 Built: each foot that goes into shallow water or comes out throws a ring of drops, deeper legs throw water ahead of them, a wet foot drips.
