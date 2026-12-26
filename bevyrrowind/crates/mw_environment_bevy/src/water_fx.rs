@@ -15,7 +15,7 @@
 //!   ground down any step it can take, so wading in is never a fall. The water is only asked about who falls now or fell the tick
 //!   before.
 //!
-//! What legs do that wade: [`crate::wading`].
+//! What legs do that wade: [`crate::wading`]; what is to be seen under water: [`crate::below`].
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -95,6 +95,7 @@ impl Plugin for WaterFxPlugin {
                 .run_if(resource_exists::<Water>),
         );
         crate::wading::add(app);
+        crate::below::add(app);
         let _on = app.add_tunable(&FX_WATER);
         let _again = app.add_tunable(&AGAIN_AFTER_S).bind_resource(|s: &mut WaterFxSettings, v| s.again_after_s = v);
     }

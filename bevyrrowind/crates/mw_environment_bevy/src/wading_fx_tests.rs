@@ -19,14 +19,14 @@ use super::*;
 use crate::shadow_tunables::set_layer;
 use crate::water_fx::WaterFxPlugin;
 
-const HZ: f64 = 60.0;
-const LEVEL: f64 = 2.0;
+pub(crate) const HZ: f64 = 60.0;
+pub(crate) const LEVEL: f64 = 2.0;
 const WADE: &str = r#", wade: Some((reach_m: 30.0, goes_in: [(from_mps: 0.2, effect: "in")],
     pushes: (every_m: 0.2, to_depth_m: 1.0, up: 1.0, steps: [(from_mps: 0.5, effect: "push")]),
     comes_out: [(from_mps: 0.2, effect: "out")], drips: Some((effect: "drip", every_s: 0.05, for_s: 0.5)), max_size: 9.0))"#;
 
 #[derive(Resource, Default)]
-struct Seen(Vec<PlayFx>);
+pub(crate) struct Seen(pub(crate) Vec<PlayFx>);
 
 fn records(wade: &str) -> Arc<RecordDb> {
     let mut db = RecordDb::new();
@@ -38,7 +38,7 @@ fn records(wade: &str) -> Arc<RecordDb> {
 }
 
 /// A pool at [`LEVEL`] whose floor lies `depth` under it, both switches on, an eye 5 m off.
-fn pool(depth: f64, wade: &str) -> App {
+pub(crate) fn pool(depth: f64, wade: &str) -> App {
     #[allow(clippy::cast_possible_truncation)]
     let (room, world) = crate::water::flooded_interior("a pool", LEVEL as f32);
     let frame = Duration::from_secs_f64(1.0 / HZ);
@@ -73,7 +73,7 @@ fn switch(app: &mut App, on: bool) {
 }
 
 /// Somebody `x` m east whose feet stand on a floor `depth` m under the water and who walks along +Z.
-fn walker(app: &mut App, x: f64, depth: f64) -> Entity {
+pub(crate) fn walker(app: &mut App, x: f64, depth: f64) -> Entity {
     let body = app.world_mut().spawn((Transform::IDENTITY, Animator::new(crate::float::tests::walk_asset()), AnimLod::forced(AnimTier::A0))).id();
     let mut mover = Mover::new(WorldPos::from_f64(DVec3::new(x, LEVEL - depth, 0.0)), 0.0, MoverParams::default(), WorldPos::ORIGIN);
     mover.animator = Some(body);
@@ -81,7 +81,7 @@ fn walker(app: &mut App, x: f64, depth: f64) -> Entity {
     app.world_mut().spawn((mover, intent)).add_child(body).id()
 }
 
-fn run(app: &mut App, seconds: f64) -> Vec<PlayFx> {
+pub(crate) fn run(app: &mut App, seconds: f64) -> Vec<PlayFx> {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     for _ in 0..(seconds * HZ) as u32 {
         app.update();
@@ -89,7 +89,7 @@ fn run(app: &mut App, seconds: f64) -> Vec<PlayFx> {
     std::mem::take(&mut app.world_mut().resource_mut::<Seen>().0)
 }
 
-fn of(seen: &[PlayFx], effect: &str) -> usize {
+pub(crate) fn of(seen: &[PlayFx], effect: &str) -> usize {
     seen.iter().filter(|p| p.effect.as_str() == effect).count()
 }
 

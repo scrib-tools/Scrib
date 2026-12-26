@@ -31,7 +31,7 @@ use crate::water_fx::{Loaded, drawn, records};
 
 #[cfg(test)]
 #[path = "wading_fx_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 /// Beside the splashes of what falls in ([`crate::water_fx::WaterFxPlugin`]).
 pub(crate) fn add(app: &mut App) {
@@ -46,14 +46,14 @@ pub(crate) fn add(app: &mut App) {
 }
 
 /// The same foot next frame.
-fn key(animator: Entity, leg: usize) -> u64 {
+pub(crate) fn key(animator: Entity, leg: usize) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     (animator, leg).hash(&mut h);
     h.finish()
 }
 
 /// How large a body is against a person's: the cube root of the room its capsule takes.
-fn girth(params: &MoverParams) -> f32 {
+pub(crate) fn girth(params: &MoverParams) -> f32 {
     let room = |p: &MoverParams| p.radius * p.radius * p.height;
     (room(params) / room(&MoverParams::default())).cbrt()
 }
@@ -64,7 +64,7 @@ fn wades(loco: &Locomotion) -> bool {
 }
 
 /// The body an entity with [`ActionBody`] is drawn with: the nearest animator under it.
-fn body_of(root: Entity, children: &Query<&Children>, animators: &Query<(&Animator, &Transform), Without<ViewArms>>, arms: &Query<(), With<ViewArms>>) -> Option<Entity> {
+pub(crate) fn body_of(root: Entity, children: &Query<&Children>, animators: &Query<(&Animator, &Transform), Without<ViewArms>>, arms: &Query<(), With<ViewArms>>) -> Option<Entity> {
     if animators.contains(root) {
         return Some(root);
     }

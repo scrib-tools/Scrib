@@ -1,0 +1,37 @@
+// Specks that drift in murky water, round the eye: more of them than in clear water.
+// Which one plays by how murky the water is: `below` in `water_fx.ron`. It follows the eye; the specks stay where they are, so every
+// stroke moves past them. Under water only (`in_water`): they dim with their depth and the water hides them by their distance.
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "water_specks_murky", value: (
+    max_distance_m: 60.0,
+    emitters: [
+      // Near: small ones that show each move.
+      (
+        in_water: true,
+        spawn: Rate(110),
+        shape: Box(half: (2.5, 1.8, 2.5)),
+        speed: (0.0, 0.03),
+        life_s: (3.0, 5.0),
+        gravity: 0.002, drag: 1.0,
+        sway: Some((aside_m: 0.05, every_s: 3.5)),
+        size_m: [(0.0, 0.004), (1.0, 0.005)],
+        color: [(0.0, (0.75, 0.78, 0.66, 0.0)), (0.2, (0.75, 0.78, 0.66, 0.6)), (0.8, (0.75, 0.78, 0.66, 0.6)), (1.0, (0.75, 0.78, 0.66, 0.0))],
+        capacity: 1024,
+      ),
+      // Farther off: larger, so that the water has room in it.
+      (
+        in_water: true,
+        spawn: Rate(120),
+        shape: Box(half: (8.0, 4.0, 8.0)),
+        speed: (0.0, 0.05),
+        life_s: (4.0, 7.0),
+        gravity: 0.002, drag: 1.0,
+        sway: Some((aside_m: 0.1, every_s: 4.5)),
+        size_m: [(0.0, 0.008), (1.0, 0.011)],
+        color: [(0.0, (0.7, 0.75, 0.62, 0.0)), (0.2, (0.7, 0.75, 0.62, 0.6)), (0.8, (0.7, 0.75, 0.62, 0.6)), (1.0, (0.7, 0.75, 0.62, 0.0))],
+        capacity: 1024,
+      ),
+    ],
+  )),
+]

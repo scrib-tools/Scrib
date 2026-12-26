@@ -12,12 +12,21 @@ Kit(
       Ab( id: "falls", label: "Falling water", tunable: "water.falls", a: ( value: "off", label: "none" ), b: ( value: "on", label: "drawn" ) ),
       Ab( id: "spray", label: "Droplets and mist", tunable: "water.fall.spray", a: ( value: "off", label: "none" ), b: ( value: "on", label: "at the foot of the fall" ) ),
     ]),
+    ( name: "Under water", rows: [
+      Toggle( id: "below", label: "Specks and bubbles", tunable: "fx.below.enabled" ),
+      Slider( id: "below-amount", label: "Particles", tunable: "fx.amount", min: 0, max: 4, step: 0.1 ),
+    ]),
   ],
   checks: [
     ( id: "WA-50", look_for: "follow the river from the spring (camera rapids) over the fall to the mouth, then dive in the pool under the fall and in the sea, and look up", questions: [
       "Is it one water from the spring to the sea, without a gap, a step or a seam?",
       "Do the rapids look like water over stones: quick over the steps, white behind them, calm in the pools?",
       "Can you dive in the pool under the fall and in the sea?",
+    ]),
+    ( id: "WA-55", look_for: "dive into the pool under the fall and into the sea; stay down until your breath runs low; switch \"Specks and bubbles\" off and on", questions: [
+      "Do the specks show that you move, without hiding what is in front of you?",
+      "Can you tell from the bubbles alone that your air is running out?",
+      "Does the jump into the pool, and the fall itself, make a cloud that looks like air in water?",
     ]),
   ],
 )

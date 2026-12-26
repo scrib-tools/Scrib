@@ -26,7 +26,7 @@ the spring to the sea, white water over the stones, a pool under the fall to div
 `bash bevyrrowind/tools/owner_launch.sh scene level-source-sea`: does it open, and does camera `mouth` show a step or a strip of dry sand?
 
 ## Next
-1. The owner's answer: standing waves behind steps (B), spray over stones (C).
+1. The owner's answer, 25 December 18:00: C (standing waves AND spray); a swimmer is only carried, never pushed under. Not begun. Compare with `fall_bubbles`' way of asking for the spray.
 2. Rows not begun: `water-seam` (J7 foam across rims, J8 panel), `water-below` (U1-U4 are built as code; compare with the spec and look with this
    scene's cameras `under`, `under-fall`, `deep`), `water-rivers`.
 

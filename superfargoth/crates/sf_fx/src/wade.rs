@@ -15,9 +15,9 @@ use crate::NOTHING;
 use crate::water::above_0;
 
 /// The shortest time a speed is measured over, seconds.
-const SAMPLE_S: f32 = 1.0 / 30.0; // tunables: const (maths: two frames of an animation that is updated every other one)
+pub(crate) const SAMPLE_S: f32 = 1.0 / 30.0; // tunables: const (maths: two frames of an animation that is updated every other one)
 /// A foot faster than this was put there, m/s.
-const PUT_MPS: f32 = 40.0; // tunables: const (maths: a sprinter's foot reaches 20)
+pub(crate) const PUT_MPS: f32 = 40.0; // tunables: const (maths: a sprinter's foot reaches 20)
 
 /// What legs in water show.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -80,7 +80,7 @@ pub struct Drip {
 }
 
 /// The effect a limb at `mps` plays, and its size. `None`: nothing.
-fn step_at(steps: &[SpeedStep], mps: f32, max_size: f32) -> Option<(&RecordId, f32)> {
+pub(crate) fn step_at(steps: &[SpeedStep], mps: f32, max_size: f32) -> Option<(&RecordId, f32)> {
     let reached = steps.iter().filter(|s| s.from_mps > 0.0 && s.from_mps <= mps);
     // Of two steps at one speed the effect's name decides, not their place in the file.
     let step = reached.max_by(|a, b| a.from_mps.total_cmp(&b.from_mps).then_with(|| a.effect.cmp(&b.effect)))?;
