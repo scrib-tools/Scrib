@@ -1,0 +1,35 @@
+# <lane> <cloud task> <branches>; read by tools/lanes.mjs. A row of NEXT.md taken by a lane counts for it (its commit "Claim: <lane>").
+until 2026-12-25T22:00:00+07:00
+answers trig_01U7hBsiTj9EtohS3iD8Q9a1 claude/lane-answers claude/ui-services
+climb trig_01DoDoJgXVGewmVsxNcVFiQp claude/lane-climb claude/after-weather claude/ui-magic
+combat trig_01EEcMR12yYarh3DPNK5zfSW claude/lane-combat claude/ui-hits
+gaps trig_01XPSq9hmJjQxrybw2pdh5Hf claude/lane-gaps claude/ui-creation
+items trig_01D2QY7w3VwRQ2vpFtkHnhFv claude/lane-items claude/ui-loot
+life trig_01UDSgVrgLUJsqShyZngiGTz claude/lane-life claude/after-setup claude/ui-options
+menu trig_013obuPj7bFHszjhhBxsGb9z claude/lane-menu claude/ui-kit
+people trig_018cqLoNQvsEABbUHwQ1JG5w claude/lane-people claude/after-trees claude/ui-person
+playtest trig_01VJa6AtXi6m4agwZHi4SMAj claude/lane-playtest claude/ui-pictures
+screens trig_01QTnXDh6CXNH4w5RkweN172 claude/lane-screens claude/after-crafting claude/ui-talk
+solid trig_01GJDxVPAqoY4CaHPiTBX6sY claude/lane-solid claude/ui-pause
+tools trig_01RgZC1fCGChn5Y4mptVj64U claude/lane-tools claude/ui-hud
+touch trig_01WFtSxksFkBhDqpr7vcQaKa claude/lane-touch claude/after-particles claude/ui-books
+world trig_01GbCb97PLn5qk3SPQxmLR51 claude/after-world
+ship trig_01QqcTEG5ohqLsj2JMJYjUHn claude/after-ship-float
+ride trig_01B9mmcVmdd1XCb5MfT3g261 claude/after-ride-seat
+sound trig_01R5S8SmsXfEDi43EySQ9aY9 claude/after-step-sounds
+mods trig_015P4mh1aH8RtJa8jhgZuTdH claude/after-mod-install
+net trig_01UfPsdNcHkWJNEdCVQyDsYc claude/after-net-spike
+minds trig_01AwC85E7HCakBxb1TGmafXF claude/after-minds
+hands trig_014E2FWjkMKEjDHk9gtW1WuU claude/after-hands
+magic trig_01T4MXVmvEUPbRwpmYwm6vec claude/after-magic-words
+quests trig_018kS6sSN7m3o4UP7XtL8di1 claude/after-quest-commands
+law trig_01DrdpEyaxTYjMPoaZi9FNz2 claude/after-law-table
+water trig_01Arn4SxfN1skCpNeFKxXgeu claude/after-water-fall
+speed trig_01NNeRnowu7yJ9iZKjpgSCWr claude/after-speed-reveal
+looks trig_0124MyccWamsu1Uz8QMBSRzH claude/after-human-looks
+dress trig_01S95vyfM6tgvYnwyqgN7XLC claude/after-human-dress
+ground trig_01PWUZVxzikUo16Drch6rdWy claude/after-foot-shapes
+moves trig_016PvQsoidK5TCADfvLLF6KR claude/after-moves-start-stop
+bodies trig_0125DcoFMafK9RuFvrRhTXea claude/after-bodies-stumble
+bugs trig_01CNrRAJi2T7g77uneaRwsc5 claude/after-bugs
+sample trig_01MQBWq5npgdVxU97vqzCvFG claude/after-sample-model
