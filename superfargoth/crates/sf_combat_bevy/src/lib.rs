@@ -282,13 +282,28 @@ pub struct Combatant {
     /// Classes the host withholds on top of the rules' gate (e.g. attacks while the weapon is
     /// sheathed); a press of one is refused like a gated one.
     pub withheld: ClassSet,
+    /// Where the body lies while physics holds it: the host writes it each tick before [`CombatSystems::Lock`], `None` as soon as
+    /// the body is let go.
+    pub lying: Option<sf_combat::Lying>,
     /// Feet and yaw after the last combat step (the sweep's "before" pose).
     last: Option<(WorldPos, f32)>,
 }
 
 impl Combatant {
     pub fn new(fighter: Fighter) -> Self {
-        Self { fighter, fight: FightState::default(), withheld: ClassSet::EMPTY, last: None }
+        Self { fighter, fight: FightState::default(), withheld: ClassSet::EMPTY, lying: None, last: None }
+    }
+
+    /// Where a blow finds it, feet and yaw: its root, or where it lies.
+    #[must_use]
+    pub fn place(&self, body: &ActionBody) -> (WorldPos, f32) {
+        self.lying.as_ref().map_or((body.loco.position, body.loco.motion.yaw), |l| (l.feet, l.yaw))
+    }
+
+    /// Its hurt shape at [`Self::place`] as what flies tests it: laid along the limbs while physics holds it.
+    #[must_use]
+    pub fn hurt(&self) -> sf_combat::HurtShape {
+        self.lying.as_ref().map_or(self.fighter.hurt, |l| sf_combat::laid(&self.fighter.hurt, &l.limbs))
     }
 }
 
@@ -467,12 +482,14 @@ fn step<R: CombatRules + Resource>(
     let mut units: Vec<Unit<'_>> = rows
         .iter_mut()
         .map(|(_, combatant, character, body, player, (assists, brain))| {
-            let (pos, yaw) = (body.loco.position, body.loco.motion.yaw);
-            let (prev_pos, prev_yaw) = combatant.last.unwrap_or((pos, yaw));
+            let (pos, yaw) = combatant.place(body);
+            // Physics put it there: it has no way from its root to there, nor back.
+            let lies = combatant.lying.is_some();
+            let (prev_pos, prev_yaw) = combatant.last.filter(|_| !lies).unwrap_or((pos, yaw));
             let body = Body { pos: anchor.delta_f32(pos), yaw, prev_pos: anchor.delta_f32(prev_pos), prev_yaw };
-            combatant.last = Some((pos, yaw));
+            combatant.last = (!lies).then_some((pos, yaw));
             let (combatant, character) = (&mut **combatant, &mut **character);
-            Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body, swing_pitch: character.command.swing_pitch, player: *player, assists: assists.map_or_else(Default::default, |a| a.0), foe: brain.and_then(|b| b.target) }
+            Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body, lying: combatant.lying.as_ref().map(|l| &*l.limbs), swing_pitch: character.command.swing_pitch, player: *player, assists: assists.map_or_else(Default::default, |a| a.0), foe: brain.and_then(|b| b.target) }
         })
         .collect();
     let mut shooters: HashMap<_, Entity> = HashMap::new();

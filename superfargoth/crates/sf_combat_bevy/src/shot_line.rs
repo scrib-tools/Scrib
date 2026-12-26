@@ -82,8 +82,9 @@ pub(crate) fn look<G: GroundProbe + Resource>(
         .iter()
         .filter(|(e, .., combatant)| !others.skip.contains(e) && combatant.is_none_or(|k| !k.fighter.dead()))
         .map(|(_, c, body, k)| {
-            let hurt = k.map_or_else(|| HurtShape::from_capsule(body.params.radius, body.params.height), |k| k.fighter.hurt);
-            (c.id, body.loco.position, body.loco.motion.yaw, hurt)
+            let hurt = k.map_or_else(|| HurtShape::from_capsule(body.params.radius, body.params.height), Combatant::hurt);
+            let (feet, yaw) = k.map_or((body.loco.position, body.loco.motion.yaw), |k| k.place(body));
+            (c.id, feet, yaw, hurt)
         })
         .collect();
     living.extend(others.extra.iter().filter(|t| !bodies.contains(t.entity)).map(|t| (t.id, t.feet, t.yaw, t.hurt)));

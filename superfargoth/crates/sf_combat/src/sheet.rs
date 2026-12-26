@@ -619,6 +619,8 @@ pub struct Movesets {
     pub feel: crate::HitFeelTable,
     /// Poise numbers (C3a; the built-in values until the content sets them).
     pub poise: crate::PoiseTuning,
+    /// Who can be struck while knocked down (the built-in values until the shell sets them).
+    pub down: crate::DownTuning,
     /// Item-use rule (C32; the built-in value until the content sets it).
     pub use_item: crate::UseTuning,
 }
@@ -1141,7 +1143,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
                 warnings.push(format!("moveset '{}': get-up slot '{}' has no clip; knockdown '{name}' dropped", def.id, g.slot));
                 continue;
             };
-            // Down: its slot loops (no end) until the hand-back; invulnerable throughout.
+            // Down: its slot loops (no end) until the hand-back; i-frames throughout, for whom `crate::down` leaves them.
             let up_id = format!("{id}.get_up");
             played.push((slot.clone(), SlotInfo { length: None, windows: Vec::new() }, name.clone()));
             let exits = vec![Exit { on: ExitOn::HandBack, to: ExitTo::Rule(up_id.clone()) }];

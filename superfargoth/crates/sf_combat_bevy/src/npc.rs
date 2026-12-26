@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_log::{debug, warn};
-use bevy_math::{Quat, Vec2, Vec3};
+use bevy_math::{Vec2, Vec3};
 use sf_action::{ActionClass, ActionState, Category, CharacterId, ClockTime, Command, MovesetKey, RuleKey, Tick, ViewDir};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, Operated};
 use sf_combat::lead::{LeadTuning, turned};
@@ -414,13 +414,14 @@ pub(crate) fn fight(
             (phase == TargetPhase::Active).then_some((ch.state.mov, ch.state.started, now, moveset))
         });
         let v = body.loco.motion.velocity;
+        let (pos, yaw) = c.place(body);
         shown.insert(e, Shown {
             id: ch.id,
-            pos: body.loco.position,
+            pos,
             hover: hover_m(body),
-            yaw: body.loco.motion.yaw,
+            yaw,
             speed: Vec2::new(v.x, v.z).length(),
-            middle: body.loco.position.offset(Quat::from_rotation_y(body.loco.motion.yaw) * c.fighter.hurt.bottom.midpoint(c.fighter.hurt.top)),
+            middle: pos.offset(c.hurt().core(Vec3::ZERO, yaw)),
             vel: Vec3::new(v.x, 0.0, v.z),
             radius: ch.params.radius,
             hurt: c.fighter.hurt,

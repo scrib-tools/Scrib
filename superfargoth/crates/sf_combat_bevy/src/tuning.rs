@@ -1,5 +1,5 @@
 //! The live `combat.*` tunables reach the combat plugins' own resources here, for every game: the NPC fighters' numbers, the
-//! lean of a swing, the flinch, a gamepad's thuds, the blows' sounds, the lock and the soft aim, the assists, the enemy bars. On a
+//! lean of a swing, who can be struck while down, the flinch, a gamepad's thuds, the blows' sounds, the lock and the soft aim, the assists, the enemy bars. On a
 //! change of the store, and when one of the resources comes later than it. (One put in over another counts as set by hand: it stays
 //! until the store changes.)
 //!
@@ -12,7 +12,7 @@ use bevy_app::{App, Plugin, PreUpdate};
 use bevy_ecs::component::Mutable;
 use bevy_ecs::prelude::*;
 use sf_combat::sf_tunables::Def;
-use sf_combat::{FlinchTuning, LeanRules, ThudTuning, aim, difficulty, feel, flinch, lean, lock, sounds};
+use sf_combat::{DownTuning, FlinchTuning, LeanRules, ThudTuning, aim, difficulty, down, feel, flinch, lean, lock, sounds};
 use sf_tunables_bevy::{TunableSystems, Tunables};
 
 use crate::npc::NpcTuning;
@@ -99,6 +99,7 @@ fn follow(store: Option<Res<Tunables>>, (mut npc, mut data, mut flinch_feel, mut
         to_target: live.switch(&lean::ENABLED),
         by_view: live.switch(&lean::VIEW_PITCH),
     });
+    store.tune(&mut data, |r| &mut r.movesets.down, |_, live| DownTuning { others: live.switch(&down::STRUCK), players: live.switch(&down::STRUCK_PLAYER) });
     store.tune(&mut flinch_feel, |r| &mut r.0, |_, live| FlinchTuning::from_values(live.switch(&flinch::ENABLED), |d| live.float(d)));
     store.tune(&mut thuds, |r| &mut r.0, |_, live| ThudTuning::from_values(live.switch(&feel::RUMBLE_ON), |d| live.float(d)));
     store.tune(&mut blows, |r| &mut r.0, |_, live| sounds::SoundTuning::from_values(|d| live.switch(d), |d| live.float(d)));
