@@ -161,10 +161,10 @@ pub struct ResistIn {
 }
 
 /// Rule `sf.effects.resist` (modern default, deterministic): the magnitude multiplier
-/// `1 - clamp(resist - weakness, -100, 100) / 100`, in `[0, 2]`; 0 = fully resisted.
+/// `1 - min(resist - weakness, 100) / 100`; 0 = fully resisted, a weakness has no end.
 #[allow(clippy::trivially_copy_pass_by_ref, reason = "every rule takes its input by reference (rule-hooks.md)")]
 pub fn resist_rule(i: &ResistIn) -> f32 {
-    1.0 - (i.resist - i.weakness).clamp(-100.0, 100.0) / 100.0
+    1.0 - (i.resist - i.weakness).min(100.0) / 100.0
 }
 
 /// Input of rule `sf.effects.item_charge`.

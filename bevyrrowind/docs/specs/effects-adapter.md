@@ -88,7 +88,7 @@ From `spelleffects.cpp` `applyMagicEffect` (1223-1400) and `applyProtections` (3
    `x *= 50 / castChance` (caster's uncapped chance for spells), `roll = U[0,1] × 100` (minus resistance for
    `NoMagnitude`), `x <= roll` → 0 else (`NoMagnitude` → 100 or `roll / min(x, 100)`), then `min(x + resistance,
    100)`; multiplier `1 - r/100`; 0 → fully resisted (`sMagicPCResisted`). Rule `mw.effects.resist` (classic).
-   Modern: `1 - clamp(resist - weakness, -100, 100)/100`, no roll.
+   Modern: `1 - min(resist - weakness, 100)/100`, no roll; a weakness has no end, as here.
 4. Magnitude: `min + rollDice(max - min + 1)` (`roll` 47). OpenMW re-rolls rate effects every frame and multiplies by
    `dt` (clipped `min(timeLeft, dt)`); `AppliedOnce` effects roll once. **We roll once per effect** at creation
    (framework rule 3; owner question 3).

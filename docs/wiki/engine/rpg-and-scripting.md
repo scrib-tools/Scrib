@@ -150,6 +150,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `sf.effects.effect`, `.word`, `.spell`; `MagicTables::build` reads them, leaves bad ones out and names them (`MagicIssue`).
   How it is cast can be a word too (`Word::Casts`, behind the first word). `SpellDraft` (`sf_effects/src/draft.rs`) puts a sentence together word by word: what fits next and why not
   (`SentenceError`), what each word costs; no window uses it yet.
+  Every landing asks the target's own sheet (`EffectEnv::sheet`, as it stood before the tick's ops) for the stats that resist or weaken the effect
+  (`resist_rule`, `sf_effects/src/standard.rs`): resistance ends at 100, a weakness has no end; without a magnitude it is all or nothing. Abilities ignore it.
   A spell is a sentence of words that `compile` (`sf_effects/src/words.rs`) makes into `SourceDef`s; limits `magic.words.*`
   (`WordLimits`). Tags: `EffectDef::grants` and `Effects::tags`, asked by `has_tag`; `needs` asks them at the landing
   (`sf_effects/src/facts.rs`). `run_casts` and

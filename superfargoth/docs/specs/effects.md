@@ -238,8 +238,8 @@ pub trait ItemModel: Send + Sync {
   `sf_rules` registry yet, owner 2026-11-08: Rust first, the id lives in the fn's doc). Framework rules: `sf.effects.cast`, `sf.effects.magnitude`, `sf.effects.protect`,
   `sf.effects.resist`, `sf.effects.item_charge`; content declares its own (`mw.effects.*`) for its formulas.
 - **Modern defaults (`StandardEffectRules`)**: casting never fizzles (chance 1 when the pool covers the cost; the
-  skill lowers the cost); magnitude uniform in `[min, max]`; resist deterministic `1 - clamp(resist - weakness, -100,
-  100)/100`; reflect and spell absorption roll their percentage; cooldown per source in ticks (`SourceDef` field).
+  skill lowers the cost); magnitude uniform in `[min, max]`; resist deterministic `1 - min(resist - weakness,
+  100)/100` on the target's own sheet, a weakness has no end; reflect and spell absorption roll their percentage; cooldown per source in ticks (`SourceDef` field).
 - **Content, not rules**: what an archetype does to stats, which stat resists which effect, stacking, cure filters,
   the 24 h power recharge (content semantics, one implementation, ARCHITECTURE §1b).
 - `EffectRules` is chosen per new game and stored in the world meta's rule-set id, like `Rules` and `CombatRules`.

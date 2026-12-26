@@ -30,8 +30,7 @@ pub struct ResistQuery<'a> {
     pub entry: &'a EffectEntry,
     pub caster: Option<ActorRef>,
     pub rolls: [f32; 2],
-    /// The target's sheet (E2). `None` while the step reads no sheet (E1 step): no resistance
-    /// from stats.
+    /// The target's sheet as it stood before this tick's ops. `None` = the target has none: no resistance from stats.
     pub target: Option<SheetRead<'a>>,
 }
 
