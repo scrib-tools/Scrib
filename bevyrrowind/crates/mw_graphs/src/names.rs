@@ -96,6 +96,9 @@ pub mod params {
     /// arm animated.
     pub const HAND_IK_L: &str = "hand_ik_l";
     pub const HAND_IK_R: &str = "hand_ik_r";
+    /// Humanoids, 0..1: left / right leg IK onto the [`super::ik::FOOT_L`] / [`super::ik::FOOT_R`] targets (a rider's stirrups).
+    pub const FOOT_IK_L: &str = "foot_ik_l";
+    pub const FOOT_IK_R: &str = "foot_ik_r";
     /// Humanoids, 0..1: the trunk gives for the left / right hand's target (full-body IK onto the same
     /// [`super::ik::HAND_L`] / [`super::ik::HAND_R`] targets before the arm's two-bone IK): a host raises it
     /// when the target is past the arm's reach (an object use's grip, interaction-object-use.md "Reach and
@@ -168,6 +171,9 @@ pub mod ik {
     /// [`super::params::HAND_IK_R`].
     pub const HAND_L: &str = "hand_l";
     pub const HAND_R: &str = "hand_r";
+    /// Humanoids: the feet's targets off the ground, weighted by [`super::params::FOOT_IK_L`] / [`super::params::FOOT_IK_R`].
+    pub const FOOT_L: &str = "foot_l";
+    pub const FOOT_R: &str = "foot_r";
 }
 
 /// Slot names.

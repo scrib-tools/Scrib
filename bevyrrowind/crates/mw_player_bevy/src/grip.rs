@@ -20,6 +20,8 @@
 //!
 //! - **Use gesture** ([`crate::use_gesture`]): the hand that reaches to a used object; the brace leaves that hand.
 //!
+//! - **Reins** ([`crate::ride_pose`]): a rider's hands; only what is above wins over them.
+//!
 //! Per hand the ledge grip wins while its weight is above 0; then the held prop, the gesture, otherwise the brace. Targets go into
 //! the drawn body's character space (its feet and yaw, unscaled by the body's scale, as
 //! [`crate::avatar::feed`] converts). With neither, the weight is 0 and the target cleared: these
@@ -51,6 +53,7 @@ use mw_game_core::player::PlayerBody;
 use crate::avatar::PlayerFeed;
 use crate::combat::Stance;
 use crate::dummy::TrainingDummy;
+use crate::ride_pose::RidePose;
 use crate::use_gesture::UseGesture;
 
 /// The graph's left-hand IK target slot.
@@ -98,7 +101,7 @@ pub(crate) fn feed(
     time: Res<Time>,
     physics: Option<Res<Physics>>,
     mut players: Query<
-        (Entity, &ActionBody, &ActionCharacter, &Transform, &PlayerFeed, Option<&Stance>, Option<(&UseHands, &UseSpace)>, Has<ActiveUse>, Option<&mut UseGesture>),
+        (Entity, &ActionBody, &ActionCharacter, &Transform, &PlayerFeed, Option<&Stance>, Option<(&UseHands, &UseSpace)>, Has<ActiveUse>, Option<&mut UseGesture>, Option<&RidePose>),
         Or<(With<PlayerBody>, With<TrainingDummy>, With<crate::npc_fighters::NpcFighter>)>,
     >,
     mut animators: Query<(&mut Animator, Option<&Transform>)>,
@@ -109,7 +112,7 @@ pub(crate) fn feed(
     let alpha = fixed.overstep_fraction().clamp(0.0, 1.0);
     braces.retain(|e, _| players.contains(*e));
     logged.retain(|e, _| players.contains(*e));
-    for (entity, body, character, transform, feed, stance, held, in_use, mut gesture) in &mut players {
+    for (entity, body, character, transform, feed, stance, held, in_use, mut gesture, riding) in &mut players {
         let Some((mut animator, body_transform)) = feed.animator.and_then(|e| animators.get_mut(e).ok()) else { continue };
         let a = &mut *animator;
         let grip = character.state.warp.and_then(|w| w.grip);
@@ -158,7 +161,8 @@ pub(crate) fn feed(
                 let (at, w) = wall.map_or((r.target, r.weight), |(t, _, w)| (t.lerp(r.target, r.weight / (r.weight + w)), w.max(r.weight)));
                 ((at, r.palm), w)
             });
-            let feed = hold.or(used).or(gestured).or(on_wall);
+            let reins = riding.and_then(|r| r.hand(i)).map(|(at, w)| ((at, None), w));
+            let feed = hold.or(used).or(gestured).or(reins).or(on_wall);
             if let Some(k) = a.asset.graph.ik_target(slot)
                 && let Some(target) = a.drive.ik_targets.get_mut(k)
             {

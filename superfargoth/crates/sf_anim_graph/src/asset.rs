@@ -1205,6 +1205,9 @@ pub enum OpSpec {
         target: String,
         #[serde(default)]
         weight: ValueSpec,
+        /// Which way the middle joint bends, in the rest pose; left out: backward, an elbow. A knee: (0, 0, 1).
+        #[serde(default = "elbow", skip_serializing_if = "is_elbow")]
+        pole: (f32, f32, f32),
         #[serde(default = "lod0")]
         max_lod: u8,
     },
@@ -1320,6 +1323,14 @@ fn spine_gain() -> f32 {
 fn lean_gain() -> f32 {
     0.04
 }
+fn elbow() -> (f32, f32, f32) {
+    (0.0, 0.0, -1.0)
+}
+
+fn is_elbow(pole: &(f32, f32, f32)) -> bool {
+    *pole == elbow()
+}
+
 fn fabrik() -> LimbSolver {
     LimbSolver::Fabrik
 }

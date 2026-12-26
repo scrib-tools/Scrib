@@ -39,6 +39,9 @@ pub struct Mount {
     pub reins: [f32; 3],
     /// Where the feet are, on the left; the right one mirrors it.
     pub stirrup: [f32; 3],
+    /// The clip its rider sits in, by the name the game's body has it under; empty: it stands in the saddle.
+    #[serde(default)]
+    pub sits: String,
     /// The sides one gets on from.
     pub sides: Vec<Side>,
     pub gaits: Vec<Gait>,

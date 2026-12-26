@@ -54,6 +54,7 @@ pub mod defense;
 pub mod skill_use;
 pub mod sneak_use;
 pub mod ladder_climb;
+pub mod ride_pose;
 pub mod use_gesture;
 mod dodge_sprint;
 pub mod dummy;
@@ -487,6 +488,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     skill_use::add(app);
     sneak_use::add(app);
     ladder_climb::add(app);
+    ride_pose::add(app);
     use_gesture::add(app);
     let sheet = combat::load_sheet(&clips);
     let class_sheets = combat::PlayerCombat::new(sheet.clone(), &clips, &mw_combat::windows::WindowParams::default()).class_sheets();
