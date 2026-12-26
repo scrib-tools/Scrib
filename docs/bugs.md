@@ -471,6 +471,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-662 | open, owner 2026-12-26 (`scene level-wildlife`, WILD-1, WILD-2, 10:30 build): "all the animals of a pack walk exactly at the same time, warn me at the same time etc. clones. that's not natural" | Wanted: each its own delay, pace and pauses; one or two warn, the others look up later or not at all. A future item. | - | B
 - BG-663 | open, owner 2026-12-26 (same look): "they also move in a certain direction before having turned correctly towards that direction" | Wanted: a body goes where it faces: turn first, or walk a curve. A future item. | - | B
 - BG-664 | open, owner 2026-12-26 (same look): "the warning is clear but it shouldn't be done repeatedly like it is now" | Wanted: warn once, then watch, charge or calm down. A future item. | - | C
+- BG-665 | open, owner 2026-12-26 (`scene level-climb`, AI-CLIMB, 10:30 build): "the lady could climb the yellow but got stuck up there. she was frozen in an animation for a while then unstuck" | Cause not looked for; the log has her crossing links and no "given up". Passed in the same look: the attacker climbs up while the animal takes the ramp, the animal gives up and faces you, the view of where people may climb. A future item. | - | B
 
 ## Crime, law, stealth, locks and traps
 
