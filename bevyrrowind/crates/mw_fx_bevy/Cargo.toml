@@ -53,6 +53,7 @@ semver.workspace = true
 sf_combat.workspace = true
 sf_coords.workspace = true
 sf_mods.workspace = true
+sf_render_order_bevy.workspace = true
 sf_tunables_bevy.workspace = true
 sf_world_bevy.workspace = true
 tempfile.workspace = true
