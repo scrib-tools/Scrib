@@ -373,7 +373,7 @@ CLO-1 | movement and pushing passed 2026-12-26; light through cloth not, BG-634 
 CLO-3 | passed 2026-12-26, wishes BG-670 | [rendering](visual-checks/rendering.md) | The sun shows through thin cloth, its disc and a glow, a lamp a glow only, by a switch (scene level-cloth-lab, 2026-12-26)
 CLO-2 | passed 2026-12-26 | [rendering](visual-checks/rendering.md) | Cloth with a soft bright edge seen from the side, by a switch on the panel (scene level-cloth-lab, 2026-12-26)
 NV-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Moonlight that feels like night: bluer, reds dark beside the rest, warm round a lamp, by a switch (scene level-night-colour, 2026-12-26)
-GLIT-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Thin rods and small balls of metal stop glittering, a large ball stays shiny, by a switch (scene level-glitter-lab, 2026-12-26)
+GLIT-1 | passed 2026-12-26 | [rendering](visual-checks/rendering.md) | Thin rods and small balls of metal stop glittering, a large ball stays shiny, by a switch (scene level-glitter-lab, 2026-12-26)
 ENV-CLOUDS-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Clouds in the light and reflections from the sky: metal, water and white blocks, switch on the panel (scene level-env-clouds, 2026-12-25)
 GLARE-1 | dropped: the owner kept today's look (2026-12-25) | [rendering](visual-checks/rendering.md) | The low sun bleeds over a bare tree, a roof and pillars, not over a wall that hides it; strength and reach (scene level-sun-glare, 2026-12-25)
 LEAF-1 | FAILED 2026-12-26: no leaf is seen (BG-655) | [rendering](visual-checks/rendering.md) | Leaves and needles fall from the trees round a glade: how they fall and lie, a gust, calm air, seasons (scene level-fall-leaves, 2026-12-25)
