@@ -12,7 +12,7 @@ use sf_anim::{Proportions, Skeleton, TwistShare};
 use sf_character::RigMap;
 use sf_character_bevy::{assembled_mesh_to_mesh, outfit_inverse_bindposes};
 use sf_human::fit::wear;
-use sf_human::races::{RaceMember, tint};
+use sf_human::races::{RaceMember, SkinTones, tint};
 use sf_human::{HumanModel, HumanShape, SurfaceLook, evaluate, figure_rigged, figure_wearing, rig};
 
 use crate::HumanLibrary;
@@ -25,6 +25,7 @@ pub(crate) struct Wish {
     pub shape: HumanShape,
     pub worn: Vec<String>,
     pub member: Option<RaceMember>,
+    pub head: Option<String>,
     /// None: it stands.
     pub on: Option<Bones>,
     /// Of the library.
@@ -92,7 +93,11 @@ pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
         }
         Some((race?, m.person))
     });
+    let found = wish.head.as_ref().and_then(|head| library.face(head).map_err(|why| told.push(format!("the face {head:?}: {why}"))).ok());
     let mut shape = wish.shape.clone();
+    // What the person asks for itself wins over the found face.
+    let face = found.as_ref().map(|f| f.shown().0).unwrap_or_default();
+    shape.0.extend(face.into_iter().filter(|(n, _)| !wish.shape.0.iter().any(|(own, _)| own == n)));
     // The person's own weights come on top: one of 0 leaves them as they are.
     for (name, weight) in of.map(|(race, person)| race.drawn(person).0).unwrap_or_default() {
         match shape.0.iter_mut().rfind(|(n, _)| *n == name) {
@@ -105,7 +110,19 @@ pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
         Some(sliders) => evaluate(&model, &sliders.limit(&shape)),
         None => evaluate(&model, &shape),
     };
-    let skin = of.and_then(|(race, n)| Some(tint(&model, &race.skin.as_ref()?.of(n), &races.rule)));
+    // The colour is the head's own, how hands and body differ from it the people's.
+    let tones = of.and_then(|(race, n)| Some(race.skin.as_ref()?.of(n)));
+    let tones = match found.as_ref().and_then(|f| f.colours.get("skin")) {
+        Some(&tone) => Some(SkinTones { tone, ..tones.unwrap_or_default() }),
+        None => tones,
+    };
+    let mut skin = tones.map(|t| tint(&model, &t, &races.rule));
+    if let (Some(skin), Some(marks)) = (&mut skin, found.as_ref().and_then(|f| f.marks.as_ref())) {
+        match marks.on(skin, model.positions.len()) {
+            Some(marked) => *skin = marked,
+            None => told.push(format!("the painted marks of the face {:?} are for another model than {:?}", wish.head, model.name)),
+        }
+    }
     let skin = skin.map(|t| {
         person.colors = t.shares;
         t.color

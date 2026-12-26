@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{FittedHead, Fitter, Marks, OldHead};
+use super::{FittedHead, Fitter, Marks, OldHead, PaintedMarks};
 use crate::HumanShape;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -15,6 +15,9 @@ pub struct Likeness {
     pub numbers: Vec<(String, f32)>,
     /// Linear red, green, blue, by the names of the rule.
     pub colours: BTreeMap<String, [f32; 3]>,
+    /// Brows, lips, scars, tattoos on the skin. None: no picture, or a file from before they were read.
+    #[serde(default)]
+    pub marks: Option<PaintedMarks>,
     /// Metres on the new head for one unit of the old one.
     pub size: f32,
     /// The share of how faces differ that the old head pins down, 0 to 1.

@@ -66,7 +66,13 @@ fn new_head(fitter: &Fitter, found: &Likeness, exaggerate: f32, turn: f32, pixel
     }
     let eye = Eye::new(skin.iter().copied(), turn, pixels);
     let colour = found.colours.get("skin").copied().unwrap_or([0.4; 3]);
-    eye.lit(&skin, &normals, &fitter.triangles, |_, _| colour)
+    let marks = found.marks.as_ref().and_then(|m| m.factors(fitter.model.positions.len()));
+    let vertices = fitter.vertices();
+    eye.lit(&skin, &normals, &fitter.triangles, |t, s| {
+        let Some(marks) = &marks else { return colour };
+        let [a, b, c] = fitter.triangles[t].map(|i| Vec3::from(marks[vertices[i]]));
+        ((a * s.x + b * s.y + c * s.z) * Vec3::from(colour)).to_array()
+    })
 }
 
 pub(crate) fn escape(text: &str) -> String {
@@ -89,4 +95,4 @@ const HEAD: &str = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8
 <title>Old and new heads</title><style>body{margin:0;background:#363638;color:#ddd;font:16px/1.5 Georgia,serif}main{padding:24px}\
 section{border-top:1px solid #666;padding:12px 0}h1,h2{font-weight:normal;margin:0}section div{display:flex;flex-wrap:wrap;gap:8px}\
 figure{margin:0}img{display:block}figcaption,.n{color:#aaa;font-size:14px}</style></head><body><main><h1>Old and new heads</h1>\
-<p>The new heads have no hair, no eyes and one skin colour. Judge the shape: would you know the person?</p>";
+<p>The new heads have no hair and no eyes. Brows, lips and scars are painted faintly on the skin. Judge the shape: would you know the person?</p>";

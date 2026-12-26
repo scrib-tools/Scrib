@@ -72,12 +72,15 @@ pub struct Human {
     pub worn: Vec<String>,
     /// Someone of a people of the library, with its build and skin; `shape` comes on top. A change makes the person anew.
     pub member: Option<RaceMember>,
+    /// Whose face, skin colour and painted marks it has: a head by the name of its file in the library ([`HumanLibrary::face`]). `shape` wins where both
+    /// name a weight. A change makes the person anew.
+    pub head: Option<String>,
 }
 
 impl Default for Human {
     /// The made-up human as it is.
     fn default() -> Self {
-        Self { model: MADE_UP.to_owned(), shape: HumanShape::default(), expressions: HumanShape::default(), worn: Vec::new(), member: None }
+        Self { model: MADE_UP.to_owned(), shape: HumanShape::default(), expressions: HumanShape::default(), worn: Vec::new(), member: None, head: None }
     }
 }
 
@@ -336,7 +339,7 @@ fn build(
         b.stale |= human.is_changed() || library.is_changed() || b.asked.as_ref().is_some_and(|w| w.on != on);
         if b.stale && b.task.is_none() {
             b.stale = false;
-            let wish = Wish { model: human.model.clone(), shape: human.shape.clone(), worn: human.worn.clone(), member: human.member.clone(), on, version: library.version };
+            let wish = Wish { model: human.model.clone(), shape: human.shape.clone(), worn: human.worn.clone(), member: human.member.clone(), head: human.head.clone(), on, version: library.version };
             if b.asked.as_ref() != Some(&wish) {
                 b.asked = Some(wish.clone());
                 let library = library.clone();

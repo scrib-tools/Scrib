@@ -11,7 +11,7 @@ use sf_human::fit::{BoundGarment, Garment, Wardrobe, bind};
 use sf_human::faces::Likeness;
 use sf_human::measures::Sliders;
 use sf_human::races::Races;
-use sf_human::{HumanLook, HumanModel, HumanShape, JointMap, ModelError, Parts, sample};
+use sf_human::{HumanLook, HumanModel, JointMap, ModelError, Parts, sample};
 
 /// The model that is always there ([`sample::made_up`]).
 pub const MADE_UP: &str = "made-up";
@@ -207,14 +207,14 @@ impl HumanLibrary {
         .clone()
     }
 
-    /// The face found for an old head called `name` (`faces/<name>.face.ron` beside the models), as weights of the model it was found for.
+    /// The face found for an old head called `name` (`faces/<name>.face.ron` beside the models), for the model it was found for.
     ///
     /// # Errors
     /// No such file, or it is none; the reason in words.
-    pub fn face(&self, name: &str) -> Result<HumanShape, String> {
+    pub fn face(&self, name: &str) -> Result<Likeness, String> {
         let path = self.file(name, "faces", "face.ron")?;
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        Likeness::from_text(&text).map(|found| found.shown()).map_err(|e| format!("{}: {e}", path.display()))
+        Likeness::from_text(&text).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     /// The file of the model called `name`.
