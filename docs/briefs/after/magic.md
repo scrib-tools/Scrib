@@ -5,9 +5,13 @@ The row is in every game's magic window while `magic.words.enabled` is on; in a 
 Scene `level-spell-shapes`: the next-spell key picks, X casts. Ember Ring burns all round you, Ember Breath (hold X) in front, Ember Ray in line, Ember Fall where you aim. Same switches as below, plus particles, on in the
 scene, off in the game. Look for: do you see where each strikes, and are the sizes right? No own flame, beam or sound yet, only balls of particles.
 
+**Not in tonight's `main`** (cut `ci/after24`, d938c2221, compared 25th 21:00): the row "Make a spell" in the magic window came after the cut. There the spell window opens only from the scene's panel (Insert), and
+the shapes are in. The row, the repair "ready at once though the world waits" (dc03bde23) and the panel's reason in words (98f904446) are in `claude/after`; they reach `main` with its next merge.
+
 # Lane `magic` (branch `claude/after-magic-words`)
 
-Spec: `superfargoth/docs/specs/magic.md`, "Making a spell". **Nobody has seen the window; CI never ran.**
+Spec: `superfargoth/docs/specs/magic.md`, "Making a spell". **Nobody has seen the window.** CI on the cut `ci/after24` (run 51791054775):
+`mw_rpg_bevy` 864, `sf_combat` 146, `sf_combat_bevy` 113, `sf_effects` 107, `sf_effects_bevy` 15, `sf_ui_screens` 495, all green; its five red tests are other lanes'. CI has not run on what came after the cut (above).
 Checked for the shapes: all tests of `sf_combat`, `sf_combat_bevy`, `sf_effects`; all of `mw_rpg_bevy` on the merge 4d24e12ae (one failed, a count of resting listeners that these shapes raise by one, corrected and run
 again by name); `level::known::` of `mw_exterior_bevy`. After later merges only the named tests, clippy and the build of the game.
 Checked for the magic window's row (ee14aaa17): `cast::`, `magic_window`, `recharge`, `spellmaking` of `mw_rpg_bevy`; legend, list and compose of `sf_ui_screens`; `level::known`, `level::spell_words` and the pause menu's magic entry of
