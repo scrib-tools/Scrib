@@ -12,6 +12,7 @@ mod wear;
 
 #[cfg(test)]
 mod edge_tests;
+#[cfg(test)]
 mod file_tests;
 #[cfg(test)]
 mod tests;

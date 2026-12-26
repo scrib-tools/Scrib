@@ -144,7 +144,7 @@ fn a_garment_beside_its_model_is_worn_with_its_picture() {
         std::fs::write(tmp.path().join("quux").join("shirt.sfgarment"), bytes).unwrap();
         let mut library = library.clone();
         library.set_folder(tmp.path());
-        make(&library, Wish { model: "quux".to_owned(), shape: HumanShape::default(), worn: vec!["shirt".to_owned(), "../shirt".to_owned()], member: None, on: None, version: 0 }).unwrap()
+        make(&library, Wish { model: "quux".to_owned(), shape: HumanShape::default(), worn: vec!["shirt".to_owned(), "../shirt".to_owned()], member: None, head: None, on: None, version: 0 }).unwrap()
     };
     let picture = |made: &Made| made.parts.iter().filter(|p| p.surface == "shirt").map(|p| p.painted.as_ref().and_then(|(_, m)| m.base_color_texture.clone())).collect::<Vec<_>>();
 
