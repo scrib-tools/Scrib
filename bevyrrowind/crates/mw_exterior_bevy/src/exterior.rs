@@ -956,6 +956,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // IN36: a thrown or falling thing hurts whom it hits (`interact.impact.hurts_people`, off).
     mw_rpg_bevy::struck::add(&mut app);
     mw_rpg_bevy::inventory_ui::add(&mut app, options.open_ui.as_deref() == Some(mw_rpg_bevy::inventory_ui::SCREEN));
+    // Nobody comes by at night through deep water (rest.md "Visitors").
+    app.insert_resource(mw_rpg_bevy::visitors::WaterOver(crate::water_over::water_over));
     let map = options.actors.as_ref().filter(|_| mapped).and_then(|db| mw_rpg_bevy::map_ui::MapData::load(db, &options.store, &manifest));
     mw_rpg_bevy::map_ui::add(&mut app, map);
     mw_rpg_bevy::item_pictures::add(&mut app, &vfs, Some(options.store.root().to_owned()));

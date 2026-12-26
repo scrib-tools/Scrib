@@ -2,9 +2,10 @@
 //! records ask for, a region's own list of creatures (`Region::sleep_creature`), and the visitor's body in the world.
 //!
 //! - **Before the time passes** ([`expect`]): who comes and after how many hours, and where they will stand. With no place to
-//!   stand nobody comes, and the rest goes on.
+//!   stand nobody comes, and the rest goes on. Water deeper than `rest.visitors.wade_m` is no place ([`WaterOver`]).
 //! - **After it** ([`arrive`]): each becomes a placement of the world's changes, as anything a game puts there, so a save keeps
-//!   them; a line says that the player was woken.
+//!   them; a line says that the player was woken. Whoever is left alone is gone when the place is loaded a day later
+//!   (`world.reset.ephemeral.*`).
 //! - **Told beforehand** ([`unsafe_here`]): the rest screen says so where somebody hostile is likely in a night.
 //! - **To fight** ([`set_on`]): once the body is there and can perceive, by the order scripts use ([`ScriptFight::Start`]).
 //! - **Off** (`rest.visitors.enabled`) until the owner has seen it.
@@ -35,7 +36,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_ui_bevy::{Toasts, UiLocalizer};
 use sf_vfs::VfsPath;
-use sf_world::{Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
+use sf_world::{Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, ResetClass, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 use tes3::esp::Region;
 
@@ -86,6 +87,16 @@ pub const STEP_M: Def<f32> = def!(float "rest.visitors.step_m" = 0.8)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `rest.visitors.wade_m`: how deep the water on the way may be.
+pub const WADE_M: Def<f32> = def!(float "rest.visitors.wade_m" = 0.5)
+    .range(0.0, 3.0)
+    .unit(Unit::Meters)
+    .help("The deepest water a visitor stands in or comes through")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// `rest.visitors.warn_from`: from which risk the rest screen calls a place unsafe.
 pub const WARN_FROM: Def<f32> = def!(float "rest.visitors.warn_from" = 0.1)
     .range(0.0, 1.0)
@@ -107,7 +118,7 @@ pub const WARN_HOURS: Def<i64> = def!(int "rest.visitors.warn_hours" = 8)
     .lifetime(Lifetime::Live);
 
 /// The visitors' tunables (the game catalog lists them).
-pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &OFTEN, &RADIUS_M, &STEP_M, &WARN_FROM, &WARN_HOURS];
+pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &OFTEN, &RADIUS_M, &STEP_M, &WADE_M, &WARN_FROM, &WARN_HOURS];
 
 /// The tunables' live values.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -115,6 +126,7 @@ pub struct VisitorSettings {
     pub enabled: bool,
     pub often: f32,
     pub room: StandRoom,
+    pub wade: f32,
     pub warn_from: f32,
     pub warn_hours: u32,
 }
@@ -122,9 +134,14 @@ pub struct VisitorSettings {
 impl Default for VisitorSettings {
     fn default() -> Self {
         let room = StandRoom { radius: RADIUS_M.default_value(), step: STEP_M.default_value() };
-        Self { enabled: ENABLED.default_value(), often: OFTEN.default_value(), room, warn_from: WARN_FROM.default_value(), warn_hours: hours_of(WARN_HOURS.default_value()) }
+        Self { enabled: ENABLED.default_value(), often: OFTEN.default_value(), room, wade: WADE_M.default_value(), warn_from: WARN_FROM.default_value(), warn_hours: hours_of(WARN_HOURS.default_value()) }
     }
 }
+
+/// How deep the water over a point of a worldspace is, metres; `None`: there is none. Handed in by whoever has the game's
+/// water; without it every place is dry.
+#[derive(Resource, Clone, Copy)]
+pub struct WaterOver(pub fn(&World, &WorldspaceId, WorldPos) -> Option<f32>);
 
 /// Visitors who came to fight and have no body yet.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
@@ -137,6 +154,7 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&OFTEN).bind_resource(|s: &mut VisitorSettings, v| s.often = v);
     let _ = app.add_tunable(&RADIUS_M).bind_resource(|s: &mut VisitorSettings, v| s.room.radius = v);
     let _ = app.add_tunable(&STEP_M).bind_resource(|s: &mut VisitorSettings, v| s.room.step = v);
+    let _ = app.add_tunable(&WADE_M).bind_resource(|s: &mut VisitorSettings, v| s.wade = v);
     let _ = app.add_tunable(&WARN_FROM).bind_resource(|s: &mut VisitorSettings, v| s.warn_from = v);
     let _ = app.add_tunable(&WARN_HOURS).bind_resource(|s: &mut VisitorSettings, v| s.warn_hours = hours_of(v));
     app.add_systems(Update, set_on.run_if(|c: Res<ComingToFight>| !c.0.is_empty()));
@@ -234,13 +252,15 @@ pub fn expect(world: &mut World, plan: &mut RestPlan) -> Option<Expected> {
         None => night.own_list(&db).map(|list| (list, 1)).into_iter().collect(),
     };
     let physics = world.get_resource::<Physics>()?;
+    let water = world.get_resource::<WaterOver>().copied();
+    let dry = |at| water.and_then(|w| (w.0)(world, &night.worldspace, at)).is_none_or(|deep| deep <= settings.wade);
     let mut taken: Vec<WorldPos> = Vec::new();
     let mut who = Vec::new();
     for (id, count) in drawn {
         for _ in 0..count {
             // A list of the game's own may name another, or nobody.
             let Some(id) = levelled_creature(&db, &id, level, &mut roll).filter(|id| is_actor(&db, id)) else { continue };
-            let Some(pos) = stand_place(physics, feet, yaw, visitor.away, settings.room, &taken) else { break };
+            let Some(pos) = stand_place(physics, feet, yaw, visitor.away, settings.room, &taken, dry) else { break };
             taken.push(pos);
             who.push((id, WorldTransform { pos, rotation: facing(pos, feet), ..WorldTransform::IDENTITY }));
         }
@@ -273,6 +293,7 @@ fn facing(at: WorldPos, to: WorldPos) -> Quat {
 /// Puts the visitors into the world and says so (module docs).
 pub fn arrive(world: &mut World, expected: Expected, slept: bool) {
     let (Some(db), Some(overlay)) = (world.get_resource::<ItemRecords>().map(|r| r.0.clone()), world.get_resource::<WorldOverlay>().map(|o| o.0.clone())) else { return };
+    let now = world.get_resource::<GameClock>().map_or(0, |c| c.now.0);
     let placed: Vec<Placement> = {
         let mut overlay = overlay.write().unwrap_or_else(std::sync::PoisonError::into_inner);
         let stand = |(id, transform): &(RecordId, WorldTransform)| {
@@ -286,6 +307,7 @@ pub fn arrive(world: &mut World, expected: Expected, slept: bool) {
                 flags: PlacementFlags::empty(),
             };
             placement.id = overlay.spawn(expected.worldspace.clone(), placement.clone());
+            overlay.mark(placement.id, ResetClass::Ephemeral, now);
             Some(placement)
         };
         expected.who.iter().filter_map(stand).collect()

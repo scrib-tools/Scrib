@@ -1,7 +1,7 @@
 //! Where somebody else can stand near a character ([`stand_place`]): over the floor, so far away, with nothing in between.
 //!
 //! The way there is felt out in strides, each over the floor of the last one, so a slope or a stair is followed and a wall, a
-//! ledge or a pit ends it: whoever stands there can also walk back.
+//! ledge, a pit or water that is too deep ends it: whoever stands there can also walk back.
 
 use bevy_math::{Quat, Vec3};
 use sf_controller::{GroundProbe, ProbeQuery, forward};
@@ -25,16 +25,25 @@ const STRIDE: f32 = 1.0;
 const WAYS: u8 = 12;
 
 /// On the floor, at least `away.0` and at most `away.1` metres from `feet` and two bodies from each of `taken`: straight ahead if
-/// it can be, else to the sides, behind last. `None`: walls or pits all round.
+/// it can be, else to the sides, behind last. `dry`: whether somebody can stand on that floor for all the water over it.
+/// `None`: walls, pits or water all round.
 #[must_use]
-pub fn stand_place(probe: &impl GroundProbe, feet: WorldPos, yaw: f32, away: (f32, f32), room: StandRoom, taken: &[WorldPos]) -> Option<WorldPos> {
+pub fn stand_place(
+    probe: &impl GroundProbe,
+    feet: WorldPos,
+    yaw: f32,
+    away: (f32, f32),
+    room: StandRoom,
+    taken: &[WorldPos],
+    dry: impl Fn(WorldPos) -> bool,
+) -> Option<WorldPos> {
     (0..WAYS).find_map(|n| {
         let turn = f32::from(n.div_ceil(2)) * std::f32::consts::TAU / f32::from(WAYS) * if n % 2 == 1 { 1.0 } else { -1.0 };
         let to = Quat::from_rotation_y(turn) * forward(yaw);
         let (mut at, mut gone, mut best) = (feet, 0.0_f32, None);
         while gone < away.1 {
             let stride = STRIDE.min(away.1 - gone);
-            let Some(next) = stride_to(probe, at, to, stride, room) else { break };
+            let Some(next) = stride_to(probe, at, to, stride, room).filter(|p| dry(*p)) else { break };
             (at, gone) = (next, gone + stride);
             let free = taken.iter().all(|t| t.delta(at).as_vec3().length() >= 2.0 * room.radius);
             if gone >= away.0 && free {
@@ -96,7 +105,7 @@ mod tests {
     fn stand(yard: &Yard, taken: &[WorldPos]) -> Option<Vec3> {
         // Looking along +Z.
         let yaw = if forward(0.0).z > 0.5 { 0.0 } else { std::f32::consts::PI };
-        stand_place(yard, WorldPos::default(), yaw, (6.0, 10.0), ROOM, taken).map(|p| WorldPos::default().delta(p).as_vec3())
+        stand_place(yard, WorldPos::default(), yaw, (6.0, 10.0), ROOM, taken, |_| true).map(|p| WorldPos::default().delta(p).as_vec3())
     }
 
     #[test]
@@ -112,6 +121,20 @@ mod tests {
             assert!(away.z < 2.0 && away.length() >= 6.0 - 1e-3, "{away}");
         }
         assert_eq!(stand(&Yard { edge: -99.0, ..OPEN }, &[]), None, "no floor at all");
+    }
+
+    #[test]
+    fn nobody_stands_in_deep_water_or_beyond_it() {
+        let yaw = if forward(0.0).z > 0.5 { 0.0 } else { std::f32::consts::PI };
+        let stand = |dry: &dyn Fn(Vec3) -> bool| {
+            let dry = |p: WorldPos| dry(WorldPos::default().delta(p).as_vec3());
+            stand_place(&OPEN, WorldPos::default(), yaw, (6.0, 10.0), ROOM, &[], dry).map(|p| WorldPos::default().delta(p).as_vec3())
+        };
+        let shore = stand(&|p| p.z < 8.5).unwrap();
+        assert!((shore.z - 8.0).abs() < 1e-3, "at the water's edge: {shore}");
+        let brook = stand(&|p| !(2.5..4.5).contains(&p.z)).unwrap();
+        assert!(brook.z < 2.5 && brook.length() >= 6.0 - 1e-3, "this side of it: {brook}");
+        assert_eq!(stand(&|_| false), None);
     }
 
     #[test]
