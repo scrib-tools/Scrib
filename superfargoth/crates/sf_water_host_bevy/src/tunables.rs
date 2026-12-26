@@ -136,7 +136,7 @@ pub fn bind_lens(app: &mut App) {
 /// (`sf_water::caustics`), live into `WaterCausticsSettings`. The tier is `WaterQuality`, which the pass reads in extract (Low: none; it caps the planes).
 pub fn bind_caustics(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
-    use sf_water::caustics::{DEPTH_MAX_M, DEPTH_MIN_M, FADE_IN_M, FADE_START_M, MIP_BLEND_M, MIP_PLANE_M, VIEW_FADE_END_M, VIEW_FADE_START_M};
+    use sf_water::caustics::{DEPTH_MAX_M, DEPTH_MIN_M, FADE_IN_M, FADE_START_M, MIP_BLEND_M, MIP_PLANE_M, SUN_DISC_DEG, VIEW_FADE_END_M, VIEW_FADE_START_M};
     use sf_water_bevy::{
         WaterCausticsSettings as C, WATER_CAUSTICS, WATER_CAUSTICS_LAND_ONCE, WATER_CAUSTICS_MARGIN_M, WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_EVERY_PLANE,
         WATER_CAUSTICS_STRENGTH, WATER_CAUSTICS_DEPTH_MODE, WATER_CAUSTICS_MIP_DOWNSAMPLE,
@@ -153,6 +153,7 @@ pub fn bind_caustics(app: &mut App) {
     let _mode = app.add_tunable(&WATER_CAUSTICS_DEPTH_MODE).bind_resource(|c: &mut C, v| c.depth_mode = sf_water_bevy::CausticsDepthMode::from_name(v));
     let _plane = app.add_tunable(&MIP_PLANE_M).bind_resource(|c: &mut C, v| c.look.mip_plane_m = v);
     let _blend = app.add_tunable(&MIP_BLEND_M).bind_resource(|c: &mut C, v| c.look.mip_blend_m = v);
+    let _disc = app.add_tunable(&SUN_DISC_DEG).bind_resource(|c: &mut C, v| c.look.sun_disc_deg = v);
     let _chain = app.add_tunable(&WATER_CAUSTICS_MIP_DOWNSAMPLE).bind_resource(|c: &mut C, v| c.mip_downsample = v);
     let _min = app.add_tunable(&DEPTH_MIN_M).bind_resource(|c: &mut C, v| c.look.depth_min_m = v);
     let _max = app.add_tunable(&DEPTH_MAX_M).bind_resource(|c: &mut C, v| c.look.depth_max_m = v);

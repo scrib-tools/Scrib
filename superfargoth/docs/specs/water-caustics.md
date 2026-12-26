@@ -195,7 +195,39 @@ Same rules as the parent's [Tunables](water-underwater.md#tunables): declared wi
 | `water.caustics.depth_mode` | choice | planes, mip | mip | Owner 2026-12-14 (HDRP's form beside the planes); 2026-12-15 default mip (measured -0.49 ms GPU) | U5-P2 |
 | `water.caustics.mip.plane_m` | m | 0.5-30 | 5 | Industry (Unity HDRP 17.7.0 `WaterSurface.cs` `virtualPlaneDistance`) | U5-P2 |
 | `water.caustics.mip.blend_m` | m | 0.05-10 | 1 | Industry (Unity HDRP 17.7.0 `WaterSurface.cs` `causticsPlaneBlendDistance`) | U5-P2 |
+| `water.caustics.sun_disc_deg` | deg | 0-2 | 0 | Industry (GPU Gems 1 ch. 2: 0.53); 0 until the owner's look, WA-52 | U5-S1 |
 | `water.caustics.mip.downsample` | bool | - | on | Industry (HDRP `GenerateMips` every frame); off = a debug arm, the lower mips keep what they hold (BG-289) | U5-P2 |
+
+### The sun's size (U5-S1, 2026-12-26; BG-297, perhaps BG-92)
+
+`water.caustics.sun_disc_deg` (default 0 = a point sun, the picture until now; 0.53 = the real sun). The resolve makes each texel the
+mean of the texels the sun's disc covers on its plane: radius `θ/2 / n_w · z / (−t0.y)` (Snell for small angles, over the slant way
+down; 1.2 texels at 5 m on High), a one-texel ramp at the rim, wrapped at the tile. No extra pass; the twin is `soften`.
+
+**Why.** Offline (Python twin of the raster with our spectrum, wind 8 m/s, the 5 m plane, against a surface sampled 16 times finer under a
+real sun): correlation with the truth 0.78 today, 0.91 with the disc; power in the finest half of the frequencies 24 % -> 2 % (truth 1 %);
+correlation with the next frame at 60 Hz 0.63 -> 0.86 (truth 0.90). So the white noise is what a point sun and one sample per texel
+leave; not yet confirmed in the game. Drawing the raster at twice the resolution gives 0.93 (10 % fine power) for 4x the triangles
+and fill: not built.
+
+#### Industry comparison (opened 2026-12-26)
+
+- [GPU Gems 1, ch. 2](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-2-rendering-water-caustics) (Guardado,
+  Sanchez-Crespo 2004): the sun as a disc of 0.53 degrees. Taken: the angle.
+- [Ray Tracing Gems II, ch. 30](https://developer.download.nvidia.com/ray-tracing-gems/rtg2-chapter30-preprint.pdf) (Yang, Ouyang 2021) 30.3: its
+  Procedural Caustic Mesh is our raster (a triangle grid landed on the bed, brightness by area), advised for lakes and oceans; soft
+  water caustics from lights with a size, by random rays gathered over frames. Ours sums the disc in one frame: no history, no lag.
+- [Yuksel and Keyser 2009](https://www.cemyuksel.com/research/heightfield_caustics/): each water sample leaves a square of one texel, gathered in
+  two passes over 7 x 7. Not taken: at 5 m only 6 % of our light lands inside that window, and without the window its grain is 41 %.
+
+#### Reuse check
+
+Nothing in Bevy or on crates.io (see "U5: caustics"); a few lines in our own resolve. The `sun_disc_deg` of 2026-12-14 was
+another thing: a coarser raster to save time (removed, ledger `perf.md`).
+
+#### Owner
+
+2026-12-26: "let's try the sun blur on caustics, I'll check the difference in a test scene". Check: WA-52.
 
 ### Depth modes (U5-P2, 2026-12-14)
 

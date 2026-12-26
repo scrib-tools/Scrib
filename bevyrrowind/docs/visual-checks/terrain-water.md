@@ -591,6 +591,15 @@ Yes/no: the 4 questions in the kit (flows to the sea; even, no pulse or repeat; 
 visible edge at start and mouth). Reachable: `mw_environment_bevy` `shipped_rivers_fall_to_the_sea_and_flow` (the shipped file, 0.80 m/s
 half-way, a swimmer is carried), `the_river_panel_binds_the_flow`, `flow_tunables_bind_live`. Expect no foam: the Odai is too slow.
 
+### WA-52: Caustics under a sun with its real size (U5-S1; `scene wa-caustics`, `water-caustics.md` "The sun's size")
+
+Status: awaiting owner. For BG-297 (fine white noise) and BG-92 (too fast). Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-caustics` (WA-19's
+view: Seyda Neen docks, noon, clear, High). Panel (Insert), first row: "as before (sun = a point)" or "new (sun has its real size)"; the slider under it goes
+past the real size. Starts on "as before". Do: watch the bed ~10 s, switch, watch again; then the same from 1 m under.
+Yes/no: noise gone? calmer or still too fast? still bright and sharp enough? keep as the default?
+Reachable: WA-19's `scenes::caustics_reach_tests`; `the_caustics_kit_binds_registered_tunables`, `caustics_switch_and_tunables_live` (the value reaches the
+drawn frame), `each_plane_resolves_with_its_own_sun_disc`. Cost: `ab water.caustics.sun_disc_deg 0,0.53` in the running game.
+
 ### WA-26: Caustics on one plane and its mips, Unity HDRP's form (U5-P2; `scene wa-caustics`, `superfargoth/docs/specs/water-caustics.md` "Depth modes")
 
 Status: passed (owner 2026-12-15: "everything works fine. the one plane version is a little less detailed but frankly it's very very good"); noise in both modes: BG-297. Measured -0.49 ms GPU on standing Balmora, so `mip` becomes the default. Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-caustics` (WA-19's view: Seyda Neen docks, noon,
