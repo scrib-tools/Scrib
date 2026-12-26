@@ -86,6 +86,12 @@ impl Ride {
         Some(ride)
     }
 
+    /// The mover the game spawns its player with (`crate::spawn_body`); the harness's own has the NPCs' springs, which take 1.7 m to
+    /// stop from a run.
+    fn on_the_players_springs(&mut self) {
+        self.app.world_mut().get_mut::<ActionBody>(self.player).expect("a body").params = feel::mover_params();
+    }
+
     pub fn look(&mut self, yaw: f32, pitch_deg: f32) {
         self.yaw = yaw;
         self.app.world_mut().get_mut::<PlayerCamera>(self.cam).expect("the camera").set_look(Look::new(yaw, pitch_deg.to_radians()));
@@ -98,25 +104,35 @@ impl Ride {
 
     /// The same, the look turning by `rate` rad/s.
     pub fn turn(&mut self, stick: Vec2, sprint: bool, secs: f32, rate: f32) -> Vec<Seen> {
-        let pad = action(&mut self.app, PlayerAction::Stick);
-        hold_key(&mut self.app, KeyCode::ShiftLeft, sprint);
-        let until = self.at + secs;
         let mut seen = Vec::new();
-        while self.at < until {
+        self.drive(secs, |ride, _, dt| {
+            if rate != 0.0 {
+                let yaw = ride.yaw + rate * dt;
+                ride.look(yaw, 0.0);
+            }
+            (stick, sprint)
+        }, |ride| seen.push(ride.seen()));
+        seen
+    }
+
+    /// `secs` of frames: before each `ask` turns the look and gives the stick and the sprint (from the seconds gone and the frame's
+    /// own), after it `see` reads what came of it.
+    pub fn drive(&mut self, secs: f32, mut ask: impl FnMut(&mut Self, f32, f32) -> (Vec2, bool), mut see: impl FnMut(&mut Self)) {
+        let pad = action(&mut self.app, PlayerAction::Stick);
+        let from = self.at;
+        while self.at < from + secs {
             // 5.9 to 9.5 ms, no pattern that beats with the ticks.
             self.frame += 1;
             let dt = 0.0077 + 0.0018 * ((f32::from(self.frame) * 2.399).sin());
             self.at += dt;
-            if rate != 0.0 {
-                let yaw = self.yaw + rate * dt;
-                self.look(yaw, 0.0);
-            }
+            let gone = self.at - from;
+            let (stick, sprint) = ask(self, gone, dt);
+            hold_key(&mut self.app, KeyCode::ShiftLeft, sprint);
             self.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(dt)));
             mock(&mut self.app, pad, stick);
             self.app.update();
-            seen.push(self.seen());
+            see(self);
         }
-        seen
     }
 
     /// The drawn chest, from the root.
@@ -323,5 +339,138 @@ fn a_low_eye_stays_under_a_beam() {
         }
         println!("pitch {pitch}: {under} frames under it, eye at most {high:.2} m up");
         assert!(under > 100 && high < 1.3 - 0.05, "{pitch}: {under} {high}");
+    }
+}
+
+/// What the player asks for by the seconds gone.
+#[derive(Clone, Copy, Debug, Default)]
+struct Ask {
+    /// Degrees.
+    yaw: f32,
+    pitch: f32,
+    stick: Vec2,
+    sprint: bool,
+}
+
+impl Ask {
+    fn look(yaw: f32, pitch: f32) -> Self {
+        Self { yaw, pitch, ..Self::default() }
+    }
+
+    fn go(stick: Vec2) -> Self {
+        Self { stick, ..Self::default() }
+    }
+}
+
+/// 0 to 1, begun after half a second and over in `secs`, soft at both ends.
+fn begun(t: f32, secs: f32) -> f32 {
+    sf_camera::smoothstep((t - 0.5) / secs)
+}
+
+/// `stick` until `end`.
+fn until(t: f32, end: f32, stick: Vec2) -> Ask {
+    Ask::go(if t < end { stick } else { Vec2::ZERO })
+}
+
+const ASKS: [(&str, f32, fn(f32) -> Ask); 13] = [
+    ("stand", 10.0, |_| Ask::default()),
+    ("look 20", 3.5, |t| Ask::look(20.0 * begun(t, 0.15), 0.0)),
+    ("look 50", 3.5, |t| Ask::look(50.0 * begun(t, 0.2), 0.0)),
+    ("look 90", 3.5, |t| Ask::look(90.0 * begun(t, 0.3), 0.0)),
+    ("look to and fro", 6.5, |t| Ask::look(if (0.5..4.5).contains(&t) { 25.0 * (std::f32::consts::PI * (t - 0.5)).sin() } else { 0.0 }, 0.0)),
+    ("look down 60", 3.5, |t| Ask::look(0.0, -60.0 * begun(t, 0.3))),
+    ("walk stop", 5.0, |t| until(t, 2.0, Vec2::Y * 0.4)),
+    ("run stop", 5.0, |t| until(t, 2.0, Vec2::Y)),
+    ("sprint stop", 5.0, |t| Ask { sprint: t < 2.0, ..until(t, 2.0, Vec2::Y) }),
+    ("run look 90", 4.0, |t| Ask { yaw: 90.0 * begun(t - 1.5, 0.3), ..Ask::go(Vec2::Y) }),
+    ("right left right", 4.0, |t| until(t, 2.0, if (1.0..1.5).contains(&t) { Vec2::NEG_X } else { Vec2::X })),
+    ("ahead back", 4.0, |t| until(t, 2.0, if t < 1.0 { Vec2::Y } else { Vec2::NEG_Y })),
+    ("back stop", 4.0, |t| until(t, 1.5, Vec2::NEG_Y)),
+];
+
+/// The game's own values (`bevyrrowind/base/records/tunables.ron`); the harness has the framework's.
+const GAME: [(&str, f64); 2] = [("camera.fp.ahead_least_m", 0.25), ("camera.fp.feel.travel", 0.35)];
+
+/// One source of motion off at a time: numbers, then switches turned off.
+type Arm = (&'static str, &'static [(&'static str, f64)], &'static [&'static str]);
+const SOURCES: [Arm; 7] = [
+    ("game", &[], &[]),
+    ("no body lean", &[], &["anim.body.lean"]),
+    ("no feel layers", &[("camera.fp.feel.strength", 0.0)], &[]),
+    ("body never turns", &[("move.view.turn_limit_deg", 180.0)], &[]),
+    ("eye on the head", &[("camera.fp.ahead_least_m", 0.0), ("camera.fp.forward_m", 0.0)], &[]),
+    ("no steadying", &[("camera.fp.follow", 1.0)], &[]),
+    ("no lean layers or turn", &[("camera.fp.feel.strength", 0.0), ("move.view.turn_limit_deg", 180.0)], &["anim.body.lean"]),
+];
+
+/// Every movement the view has that nobody asked for (BG-529): the drawn feet and the look are what the player asked for, all else
+/// is on top. The whole of it per frame goes to the CSV that `SCRIB_FP_CSV` names (metres, degrees).
+#[test]
+#[ignore = "measurement: what the first-person view adds to the feet and the look, one source off at a time"]
+fn measure_what_the_view_adds() {
+    use mw_graphs::names::{LOCOMOTION, Stance as Hold, params as gp};
+    use std::fmt::Write as _;
+    let mut csv = String::from("arm,hold,case,t,look,look_down,stick_x,stick_y,body,root_x,root_y,root_z,eye_x,eye_y,eye_z,head_x,head_y,head_z,chest_x,chest_y,chest_z,add_yaw,add_pitch,add_roll,fov,arms,state\n");
+    println!("most the eye goes from where it stood over the feet (world axes), and most the view turns over the look");
+    for (hold_name, hold) in [("empty", Hold::None), ("sword", Hold::OneHand)] {
+        for (arm, numbers, off) in SOURCES {
+            for (case, secs, asked) in ASKS {
+                let set: Vec<(&str, f64)> = GAME.iter().chain(numbers).copied().collect();
+                let Some(mut ride) = Ride::new(&floor(""), &set) else { return };
+                {
+                    let mut t = ride.app.world_mut().resource_mut::<Tunables>();
+                    for name in off {
+                        let id = t.0.id(name).unwrap_or_else(|| panic!("{name} is registered"));
+                        t.0.set(id, Value::Bool(false)).expect("a switch");
+                    }
+                }
+                // The arms of their own, whose trail is theirs alone.
+                let trail = ride.app.world_mut().spawn(sf_character_bevy::ArmsTrail::default()).id();
+                let animator = ride.animator;
+                ride.app.world_mut().get_mut::<Animator>(animator).expect("the body").set_float(gp::STANCE, hold.value());
+                ride.on_the_players_springs();
+                ride.go(Vec2::ZERO, false, 1.5);
+                let asks = std::cell::Cell::new(Ask::default());
+                let start = ride.at;
+                let mut most = (Vec3::ZERO, 0.0f32);
+                let mut first = None;
+                ride.drive(
+                    secs,
+                    |ride, t, _| {
+                        let ask = asked(t);
+                        ride.look(ask.yaw.to_radians(), ask.pitch);
+                        asks.set(ask);
+                        (ask.stick, ask.sprint)
+                    },
+                    |ride| {
+                        let s = ride.seen();
+                        let Ask { yaw: look, pitch: look_down, stick, .. } = asks.get();
+                        let w = ride.app.world();
+                        let head = w.get::<EyeAnchor>(ride.player).and_then(|a| a.0).expect("a head");
+                        let chest = ride.chest().first().map_or(Vec3::ZERO, |p| p.b);
+                        let body = w.get::<Transform>(ride.player).expect("the body").rotation.to_euler(EulerRot::YXZ).0;
+                        let pose = *w.get::<PlayerCamera>(ride.cam).and_then(PlayerCamera::pose).expect("a pose");
+                        let (yaw, pitch, roll) = (Look::new(look.to_radians(), look_down.to_radians()).rotation().inverse() * pose.rotation).to_euler(EulerRot::YXZ);
+                        let Some(Projection::Perspective(p)) = w.get::<Projection>(ride.cam) else { panic!("a projection") };
+                        let arms = w.get::<sf_character_bevy::ArmsTrail>(trail).expect("the arms").turn.to_scaled_axis().length();
+                        let a = w.get::<Animator>(ride.animator).expect("the body");
+                        let state = a.asset.graph.node(LOCOMOTION).and_then(|n| Some(a.asset.graph.state_names(n)[a.instance.current_state(n)?].to_owned())).unwrap_or_default();
+                        let from = *first.get_or_insert(s.eye_at);
+                        let off = (s.eye_at - from).abs();
+                        most = (most.0.max(off), most.1.max(yaw.abs().max(pitch.abs()).max(roll.abs())));
+                        let deg = f32::to_degrees;
+                        write!(csv, "{arm},{hold_name},{case},{:.4},{look:.3},{look_down:.3},{},{},{:.3}", s.t - start, stick.x, stick.y, deg(body)).expect("text");
+                        for v in [s.root, s.eye_at, head, chest] {
+                            write!(csv, ",{:.5},{:.5},{:.5}", v.x, v.y, v.z).expect("text");
+                        }
+                        writeln!(csv, ",{:.3},{:.3},{:.3},{:.3},{:.3},{state}", deg(yaw), deg(pitch), deg(roll), deg(p.fov), deg(arms)).expect("text");
+                    },
+                );
+                println!("{hold_name:6} {arm:22} {case:19} x {:5.1} y {:5.1} z {:5.1} cm, {:5.2} deg", most.0.x * 100.0, most.0.y * 100.0, most.0.z * 100.0, most.1.to_degrees());
+            }
+        }
+    }
+    if let Some(path) = std::env::var_os("SCRIB_FP_CSV") {
+        std::fs::write(path, csv).expect("the CSV is written");
     }
 }
