@@ -1,0 +1,22 @@
+// Small air off a hand or a foot that goes fast through water (`below: trail` in `water_fx.ron`).
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "swim_bubbles", value: (
+    max_distance_m: 20.0,
+    emitters: [
+      (
+        in_water: true,
+        spawn: Burst(7),
+        shape: Sphere(radius: 0.06),
+        speed: (0.0, 0.2),
+        life_s: (0.6, 1.4),
+        gravity: -0.1, drag: 5.0,
+        sway: Some((aside_m: 0.02, every_s: 0.6)),
+        lies_s: (0.1, 0.3), fade_s: 0.3,
+        size_m: [(0.0, 0.006), (1.0, 0.004)],
+        color: [(0.0, (0.85, 0.93, 0.97, 0.55))],
+        capacity: 16,
+      ),
+    ],
+  )),
+]

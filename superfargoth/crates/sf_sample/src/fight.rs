@@ -18,7 +18,7 @@ use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
 use sf_combat::{CompiledSheet, Defense, Fighter, HitSource, HurtShape, Offense, Pool, PoiseSpec, Side, SocketSource, SocketTracks, Tier, Vitals, WeaponShape};
 use sf_combat_bevy::npc::TacticsBook;
 use sf_combat_bevy::projectile::ClearProjectiles;
-use sf_ai_bevy::AiHostilities;
+use sf_ai_bevy::{AiCombatSystems, AiHostilities};
 use sf_combat_bevy::{CombatData, CombatSystems, Combatant, CombatantDied, SfCombatPlugin, StandardCombat};
 use sf_death_bevy::SfDeathPlugin;
 use sf_controller::{Locomotion, MoverParams};
@@ -258,7 +258,7 @@ impl Fights {
             .insert_resource(self.data)
             .insert_resource(self.body)
             .insert_resource(self.cast)
-            .add_systems(FixedUpdate, ((report_fallen, fall).chain().after(CombatSystems::Apply), let_go.after(ActionSystems::Command).before(CombatSystems::Gate)))
+            .add_systems(FixedUpdate, ((report_fallen, fall.after(AiCombatSystems)).chain().after(CombatSystems::Apply), let_go.after(ActionSystems::Command).before(CombatSystems::Gate)))
             .add_systems(Update, (wield, sway, hold_back, show_health.before(ScreenSystems::Sync)));
     }
 }

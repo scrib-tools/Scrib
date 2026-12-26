@@ -97,11 +97,29 @@ pub(super) struct ExchangeWorld<'a> {
     /// The open conversation's speaker (claimed: no exchange).
     pub(super) talking: Option<ActorKey>,
     pub(super) rpg: &'a Rpg,
+    pub(super) ears: Ears<'a>,
+}
+
+/// The hearing ray, at ear height on the physics probe.
+#[derive(Clone, Copy)]
+pub(super) struct Ears<'a> {
     /// The player's render position and world position: a render point `p` is at
     /// `world + (p - render)` (both are this frame's, so their difference is exact).
     pub(super) anchor: Option<([f32; 3], WorldPos)>,
     pub(super) probe: Option<&'a Physics>,
-    pub(super) ear_height_m: f32,
+    pub(super) height_m: f32,
+}
+
+impl Ears<'_> {
+    /// Nothing solid from `from` to `to`; clear without physics or a world anchor.
+    pub(super) fn clear(&self, from: [f32; 3], to: [f32; 3]) -> bool {
+        let (Some(probe), Some((render, world))) = (self.probe, self.anchor) else { return true };
+        let at = |p: [f32; 3]| world.offset([p[0] - render[0], p[1] - render[1] + self.height_m, p[2] - render[2]].into());
+        let (a, b) = (at(from), at(to));
+        let d = a.delta_f32(b);
+        let len = d.length();
+        len <= f32::EPSILON || probe.probe_one(ProbeQuery::ray(a, d / len, len)).is_none()
+    }
 }
 
 impl BarkHost for ExchangeWorld<'_> {
@@ -128,18 +146,8 @@ impl ExchangeHost for ExchangeWorld<'_> {
         if player == PlayerId::HOST { self.bark.player } else { None }
     }
 
-    /// A ray at ear height on the physics probe; clear without physics or a world anchor.
     fn line_of_sight(&self, from: [f32; 3], to: [f32; 3]) -> bool {
-        let (Some(probe), Some((render, world))) = (self.probe, self.anchor) else { return true };
-        let ear = self.ear_height_m;
-        let at = |p: [f32; 3]| world.offset([p[0] - render[0], p[1] - render[1] + ear, p[2] - render[2]].into());
-        let (a, b) = (at(from), at(to));
-        let d = a.delta_f32(b);
-        let len = d.length();
-        if len <= f32::EPSILON {
-            return true;
-        }
-        probe.probe_one(ProbeQuery::ray(a, d / len, len)).is_none()
+        self.ears.clear(from, to)
     }
 
     fn line_timing(&self, line: &LineRef) -> LineTiming {
@@ -227,6 +235,10 @@ pub(super) struct HearingWorld<'w, 's> {
 }
 
 impl HearingWorld<'_, '_> {
+    pub(super) fn ears(&self, height_m: f32) -> Ears<'_> {
+        Ears { anchor: self.anchor(), probe: self.physics.as_deref(), height_m }
+    }
+
     /// The player's render and world positions (its body, else the free camera).
     fn anchor(&self) -> Option<([f32; 3], WorldPos)> {
         let (e, g) = self.bodies.iter().next().or_else(|| self.cameras.iter().next())?;
@@ -262,9 +274,7 @@ pub(super) fn run_exchanges(
             bark: world.host(),
             talking: hearing.talk.as_deref().map(|t| t.talk.speaker),
             rpg: &rpg,
-            anchor: hearing.anchor(),
-            probe: hearing.physics.as_deref(),
-            ear_height_m: state.ear.0,
+            ears: hearing.ears(state.ear.0),
         };
         let budget = params.budget(Instant::now());
         let ExchangeState { runner, barks, mem, .. } = &mut state;

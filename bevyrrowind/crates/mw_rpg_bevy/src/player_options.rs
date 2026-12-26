@@ -74,6 +74,7 @@ mod tests {
             .register_tunables(SIZE_TUNABLES)
             .register_tunables(mw_player_bevy::combat::MW_COMBAT_TUNABLES)
             .register_tunables(&[&sf_rpg_ui::LAYOUT])
+            .register_tunables(sf_ui::typing::TYPING_TUNABLES)
             .register_tunables(sf_skin_bevy::TUNABLES)
             .register_tunables(sf_sky_bevy::sf_sky::glare::TUNABLES)
             .register_tunables(sf_ui::HUD_TUNABLES);
@@ -92,7 +93,7 @@ mod tests {
             }
         }
         // A choice reaches its tunable as its id.
-        for (key, pick) in [("ui.main_menu.look", "classic"), ("ui.backdrop.mode", "original"), ("ui.theme.active", "of_some_mod"), ("ui.hud.layout", "quiet_harbour")] {
+        for (key, pick) in [("ui.main_menu.look", "classic"), ("ui.backdrop.mode", "original"), ("ui.theme.active", "of_some_mod"), ("ui.hud.layout", "quiet_harbour"), ("ui.typing.keys", "azerty")] {
             app.world_mut().resource_mut::<UiSettingsStore>().0.set(key, SettingValue::Text(pick.into())).unwrap();
             app.update();
             let tunables = app.world().resource::<Tunables>();

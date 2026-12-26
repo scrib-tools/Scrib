@@ -53,7 +53,10 @@ Counts: call sites in the original, `scripting-adapter.md` "The corpus"; "?" = n
 
 ## Tests, 2026-12-25 18:42 (third slice, before its merge)
 `mw_rpg` 215 and `mw_rpg_bevy` 858 green, whole. `mw_walkers_bevy`: only `hidden`, `follow_doors`, `link_cross` (25 green).
-`mw_script` whole: not run (the test script takes three crates). Clippy of the four with `--all-targets`: clean. CI never ran.
+Clippy of the four with `--all-targets`: clean.
+`mw_script` whole was not run then, and one test was red: `binding_matches_the_dispatch_for_every_function` (its test host did
+not answer `Position` / `PositionCell`; the game's hosts do). Repaired in the test only, 21:01: whole crate green, clippy clean.
+CI `ci/after22`: `mw_rpg`, `mw_rpg_bevy`, `mw_walkers_bevy` green; its one red test was this one. `ci/after24` needs 25d85a90f.
 MERGED: claude/after-quest-commands (first to third slice).
 
 ## For the laptop

@@ -2,6 +2,40 @@
 
 **Everything of this branch is in `claude/after`** (af3672bf7, pushed 11:45 UTC). Nothing is left to take.
 
+## Last run of 25 December (14:00 to 14:50 UTC)
+**Nothing is left to take from this branch.** The two test repairs it named (foot steps panel, human sliders) are in `claude/after` since b735dd844 and b4c63ce11.
+- b4c63ce11 says NOT COMPILED YET: its two test files are compiled and green here (Linux, 14:53 UTC), with the four tests `ci/after24` test (2) names: foot steps panel, `every_slider_reaches_the_person_who_is_shown`,
+  both of `come_back_tests`. Tested on `claude/after` a4edcdfbe plus those two files. **`ci/after26` (1e0958cde) is older than these repairs, so its test (2) will be red by the foot steps panel.**
+- `ci/after24`: test (0) red by `mw_script` `binding_matches_the_dispatch_for_every_function` (the test's host did not answer `Position`); already repaired in `claude/after`. On Linux all of `mw_script` is
+  green with this lane's own version of that repair, which is not kept. test (1) green. test (2) red by four tests of `mw_exterior_bevy`: the two above, and two of `come_back_tests` (`sf/wildlife`),
+  repaired by 18f999aac.
+- `main` dace80b05 is red twice, and the same tree was green as `ci/b20e`: test (0) the open games' ports (BG-598, repaired on `ci/after27`), test (1) a crash of the program `start_page` in `sf_ui_screens`
+  (BG-452, third time; new: it starts no renderer).
+- clippy of `sf_audio` and `mw_script`: green.
+
+## For the last cut (13:30 UTC): one test will be red, its repair is here
+**`mw_exterior_bevy` `level::foot_steps_tests::the_panel_has_the_switch_and_its_sliders_and_no_key` fails in `ci/after23` and `ci/after24`** (and on `claude/after` 27cc46e02): the panel got the slider `fit`, the test's
+list did not. Repair, one word in one test: **d195e412f** on `claude/together` (`git cherry-pick d195e412f`). With it all 12 tests of that level and of the walking people are green on Linux, the animation files fetched
+from Git LFS. `main` does not have the fault.
+- The other reds of `ci/after17` and `ci/after21` (theme sizes, golden frames, coming back, quick keys, the spellmaker's room, walking people) are green on Linux on `claude/after` at 12:57 UTC or later.
+- 13:22 UTC, c7d461999: clippy of the workspace stopped at `sf_audio` `cue_records.rs`:48; repaired by its lane in 29bb2f2a2, and not in the cut.
+- 13:26 UTC, `claude/after` 27cc46e02 with the repair above: clippy of the workspace, all targets, green. **Not run by this lane:** Windows, the other crates' tests, the `dev` clippy, `deny`, `hakari`, the game.
+
+## Evening run (12:00 to 12:55 UTC)
+**`claude/after` at d56c190cd: clippy of the workspace, all targets, green (12:50 UTC), all five gates too.** Tests on Linux: `mw_rpg_bevy` 862 and `sf_sample` 195 green at 84712c95c; the 50 theme tests of
+`mw_boot_bevy` green at bf9f39c36.
+
+**Fifteen open branches merged together in a local trial (12:55 UTC): the lanes do not break each other.** What is red belongs to one lane each; **repair it before you merge**:
+- `sun-glare`: `sf_sky_bevy` `night.rs`:143 has 8 arguments (put `weather` and `glow` in one tuple); `sun_glare.rs`:79 `share(self, ..)`, not `&self`; `sun_glare_tests.rs`:96 compares floats with `==`.
+- `step-sounds`: `sf_audio` `cue_records.rs`:48 `names` too like `named` (call it `absent`); `mw_rpg_bevy` `shot_sound_tests.rs`:6 `FlightSound` is not used.
+- `ship-aboard`, **tests do not compile**: `"true".into()` has no type in `sf_ship_bevy` `tests_crew.rs`:182 and `sf_sample` `tests/it/ship.rs`:168 (pass `"true"`).
+- `water-below`, **tests do not compile**: `mw_exterior_bevy` `level/source_sea_tests.rs`:93 `kit.["WA-50", ..]` (drop `kit.`); `sf_water_fx_bevy` `below.rs`:96 `under` always returns `Some`.
+- `net-spike`: `sf_ui_screens` `tests_name_tags.rs`:39 a cast, 89 and 99 floats compared with `==`.
+With these lines mended in the trial (local only, not pushed), clippy of the whole workspace, all targets, is green for all fifteen together (12:57 UTC). Lint only: their tests were not run.
+
+Conflicts, both lines stay: `sample-guide` in `sf_sample` `tests/it/main.rs` (`mod callouts;` and `mod changes;`), `water-below` in `CHANGELOG.md`.
+Clean together: `call-outs`, `human-points`, `law-table`, `magic-words`, `minds`, `moves-start-stop`, `sea`, `world`, `world-life`.
+
 ## Repaired, for tonight's cut
 Red in `ci/after15` and `ci/b20c`:
 - `sf_sample` `dev::the_list_has_every_tunable_of_a_run`: the sample's list lacked the knockdown, the shape memory and, new since those runs, typing with a pad.

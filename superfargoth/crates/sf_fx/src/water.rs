@@ -8,7 +8,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use sf_records::{RecordDb, RecordId};
 
-use crate::{DEFAULT, NOTHING, Wade};
+use crate::{Below, DEFAULT, NOTHING, Wade};
 
 /// Record kind of the splashes.
 pub const WATER_KIND: &str = "sf.fx.water";
@@ -25,6 +25,9 @@ pub struct WaterFx {
     /// What legs do that walk through it. None: nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wade: Option<Wade>,
+    /// What floats and rises under the surface. None: nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub below: Option<Below>,
 }
 
 /// One effect and the fall it takes.

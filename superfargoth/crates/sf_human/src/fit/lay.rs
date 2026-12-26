@@ -9,7 +9,7 @@ use sf_character::{HumanoidBone, Side};
 use sf_model::SkinVertex;
 
 use super::bind::points;
-use super::{FitError, Garment};
+use super::{FitError, Garment, Paint};
 use crate::races::{OldBody, OldPart};
 use crate::{HumanModel, HumanShape, JointMap, Parts, evaluate};
 
@@ -31,6 +31,8 @@ pub struct OldPiece {
     pub part: OldPart,
     /// It is a plate.
     pub stiff: bool,
+    /// The picture on it, by its path; `part` holds the picture itself only for who reads colours.
+    pub paint: Option<Paint>,
 }
 
 /// `cloth`, which sits on `body`, as a garment of `model`. `made` says all but the mesh: its name, its layer, what it lies over.
@@ -41,7 +43,7 @@ pub fn lay(model: &HumanModel, map: &JointMap, parts: &Parts, body: &OldBody, cl
     worn.check().map_err(old)?;
     let changes = changes(model, map, parts, body, settings).ok_or_else(|| old(crate::races::OldBodyError::Strange))?;
 
-    let mut out = Garment { positions: Vec::new(), normals: Vec::new(), uvs: Vec::new(), triangles: Vec::new(), plates: Vec::new(), ..made };
+    let mut out = Garment { positions: Vec::new(), normals: Vec::new(), uvs: Vec::new(), triangles: Vec::new(), plates: Vec::new(), paints: Vec::new(), painted: Vec::new(), ..made };
     for (piece, part) in cloth.iter().zip(&worn.parts) {
         let first = u32::try_from(out.positions.len()).unwrap_or(u32::MAX);
         let moved = part.positions.iter().zip(&part.skin).map(|(&p, skin)| {
@@ -56,6 +58,17 @@ pub fn lay(model: &HumanModel, map: &JointMap, parts: &Parts, body: &OldBody, cl
         out.positions.extend(moved.map(|p| p.to_array()));
         out.uvs.extend(if part.uvs.is_empty() { vec![[0.0; 2]; part.positions.len()] } else { part.uvs.clone() });
         out.triangles.extend(part.triangles.iter().map(|t| t.map(|v| v + first)));
+        let paint = match &piece.paint {
+            Some(paint) => {
+                let at = out.paints.iter().position(|p| p == paint).unwrap_or_else(|| {
+                    out.paints.push(paint.clone());
+                    out.paints.len() - 1
+                });
+                Some(u16::try_from(at).map_err(|_| FitError::Old { garment: out.name.clone(), what: "it has too many pictures".to_owned() })?)
+            }
+            None => None,
+        };
+        out.painted.extend(part.triangles.iter().map(|_| paint));
         if piece.stiff {
             out.plates.push((first..).take(part.positions.len()).collect());
         }

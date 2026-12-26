@@ -1,0 +1,32 @@
+# Owner's answers, 2026-12-25 from 18:00 (asked one by one; complete at 19:12)
+Their words win over the page and your spec; the spec's part "Owner" gets them. The number is the page's; build yours first, for the 21:30 batch (into `claude/after` whole and compiling by 20:10). What the option needs and is not done by then: say so in the handoff, do not half-merge.
+- 10 huggingface.co for the cloud sessions: YES.
+- 42 memory run, about 20 minutes, only when they do not play: YES.
+- 31 real heads: "5 or 6" right. The way works: go on with all the faces like this (human-faces, climb).
+- 38 cloudy day: "there is absolutely zero difference in any of these pictures". No option picked: the switch shows nothing. Find out whether it does anything at all.
+- 39 sun glare: KEEP today's look; its strength is an option in Options (toggle, a slider from off to strong: yes). A is not taken.
+- 38 measured: A, B, C, today differ by about 1 of 255 per point, the noise of two pictures of the same thing. Stays as today; does the switch reach the light at all, does the exposure eat it?
+- 43 sample quest: B (free her, then the favour, truth or lie); the key stays with the player: yes.
+- 19 night visitors: B (woken in time); how often: DEPENDS ON THE AREA (data per region, not one night in four everywhere); warning line on the rest screen: yes; peaceful visitors: yes, later.
+- 20 wild animals: B; big animals warn: yes; herds grow back after three days: yes; a herd every few minutes: yes.
+- 21 spell words: A (one window); anywhere outside a fight; free to make.
+- 22 ships: B is the DEFAULT, A too as a choice: "A too would be nice (boats like mounts)": wheel only, the rest by itself. Sinking: not yet.
+- 23 rapids: C (standing waves AND spray); a swimmer is only carried.
+- 24 wading: B (rings when slow, water thrown when fast) PLUS the spray of C; a fast river foams round standing legs: yes.
+- 32 under water: B (living water); bubbles faster as air runs out: yes; for the player and other people, not animals.
+- 25 stumble: A (steady), "but that should be done via Delirium": the steps come from Delirium, not from clips or hand-made poses. The player too, only by a real blow.
+- 34 knockdown: B (QUICK: up again at once, not by the blow); rolling away while down: yes.
+- Prop remake: "Remade props" is on by default in our own Scrib once the three test models, then the full set, passed the owner's look and the frame cost is measured; off until then. Lamps and candles that stay on the old model: a list for the owner.
+- 26 foot steps: C (clips where they fit, small computed steps for the rest); the player's own character does NOT stop more slowly.
+- 41 brushing past: A (natural); the player is pushed a little too; running somebody over is only an angry word, no offence.
+- 37 archers and mages in cover: B (each alone behind something near, steps out to shoot); easy to flush out; driven out three times: stand and fight.
+- 27 call-outs: C (talkative); lines without a voice as subtitles: yes.
+- 35 bridges in made-up worlds: C (by road and river: planks for a path, stone for a big road over a wide river); railings only where a fall would hurt.
+- 44 houses in made-up worlds: POSTPONED: "don't spend any tokens in this, it's just placeholder". STOP the work now; the grey blocks stay, spec and page stay as they are. When it is taken up one day: you can go in, no loading screen.
+- 33 mod parts: C (one row per mod that opens and shows its parts); RAR: TRY THE YOUNG READER (its licence must fit deny.toml; a file it cannot read is named in plain words, never half unpacked); a mod for the old script extender: OFF until the player confirms, after the warning.
+- 40 typing with a controller: A (keyboard on the screen, ON now); letter order is a choice in Options: QWERTY, AZERTY, ABC.
+- 28 people of the starter game: A now (plain figure), C (adjustable human) later.
+- 7 eyes of the new humans: a little brighter, so they read from across a room.
+- 1 golden frames: "Closest" (and its black and white form) MAY go into the public project; our own drawing only, no file of Morrowind's.
+- 45 elves, orcs, cats, lizards (19:20): B, "best inspo here is Oblivion remastered": look first at how Oblivion Remastered does its elves, orcs, Khajiit and Argonians. Ears: not said, so the page's default (Morrowind's length, measured).
+- 12 sounds (19:20): "all the sounds seem very good. I think we can generally use both for diversity no? idk": YES to all rows; both sounds into one cue with `no_repeat` (`sf_audio/src/group.rs`) for everything that repeats (steps, blows, landings, water, doors, picking up); one fixed sound (the first) only where the sound is a signal: menus, level-up, a lock that opens.

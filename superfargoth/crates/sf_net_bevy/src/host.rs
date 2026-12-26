@@ -11,6 +11,7 @@ use renet::{ClientId, RenetServer, ServerEvent};
 use renet_netcode::NetcodeServerTransport;
 use sf_action::TICK_HZ;
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionTick};
+use sf_controller::MoverMode;
 use sf_net::tunables::SILENCE_S;
 use sf_net::wire::{Poses, decode, decode_first, encode, encode_first, tidy_name};
 use sf_net::{Hello, HostFeed, MAX_PLAYERS, News, Notice, Place, PlayerId, PlayerKey, Pose, Refusal, Taken, Welcome};
@@ -209,7 +210,16 @@ fn pose(character: &ActionCharacter, body: &ActionBody, ack: Option<sf_action::T
     let (before, now) = body.poses();
     #[allow(clippy::cast_precision_loss)] // a rate
     let velocity = before.position.delta_f32(now.position) * TICK_HZ as f32;
-    Pose { feet: now.position, yaw: body.loco.motion.yaw, velocity, grounded: body.loco.grounded.is_some(), mov: character.state.mov, mov_start: character.state.started, ack }
+    Pose {
+        feet: now.position,
+        yaw: body.loco.motion.yaw,
+        velocity,
+        grounded: body.loco.grounded.is_some(),
+        swims: matches!(body.loco.mode, MoverMode::Swim { .. }),
+        mov: character.state.mov,
+        mov_start: character.state.started,
+        ack,
+    }
 }
 
 /// The frame's packets out.

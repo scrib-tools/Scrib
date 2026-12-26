@@ -15,6 +15,7 @@ use sf_combat_bevy::CombatSystems;
 use sf_coords::WorldPos;
 use sf_ids::{ActorKey, PlayerKey};
 use sf_physics_bevy::Physics;
+use sf_ui_bevy::WordsOverHead;
 
 use crate::Creature;
 
@@ -57,9 +58,9 @@ pub(crate) fn calm(book: &mut AiHostilities, key: ActorKey) {
     let _ = book.remove(key);
 }
 
-/// The dead notice nobody, and nobody looks for them. (`NpcEngage` goes with the fight, after the engine has seen it dead.)
+/// The dead notice nobody and say nothing more, and nobody looks for them. (`NpcEngage` goes with the fight, after the engine has seen it dead.)
 pub(crate) fn sleep(commands: &mut Commands, body: Entity) {
-    commands.entity(body).remove::<(AiActor, AiObserver, AiAwareness, AiCombat, AiFightsOnSight, Post, Perceivable)>();
+    commands.entity(body).remove::<(AiActor, AiObserver, AiAwareness, AiCombat, AiFightsOnSight, Post, Perceivable, WordsOverHead)>();
 }
 
 type Idle = (Entity, &'static Post, &'static ActionBody, &'static AiAwareness, Has<NpcEngage>);

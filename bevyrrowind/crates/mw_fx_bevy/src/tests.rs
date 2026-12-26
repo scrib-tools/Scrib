@@ -17,6 +17,7 @@ use sf_fx_bevy::sf_fx::{EffectDef, KIND};
 use sf_fx_bevy::{FxKey, FxPlace, FxRequest, FxSettings, FxStats, PlayFx};
 use sf_mods::ModId;
 use sf_records::{RecordFormat, RecordId, apply_record_file};
+use sf_render_order_bevy::EyeMedium;
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_world_bevy::big_space::prelude::*;
 use sf_world_bevy::{WorldspaceId, WorldspaceRoot, to_grid, world_grid};
@@ -94,16 +95,22 @@ fn every_shipped_file_is_a_playable_effect() {
         let source = db.add_source("file", &[]);
         let applied = apply_record_file(&mut db, source, &mw_base::GAME.text(&file), RecordFormat::Ron).unwrap();
         assert!(applied.errors.is_empty(), "{file}: {:?}", applied.errors);
-        let effects: Vec<(RecordId, usize)> = db.iter::<EffectDef>().map(|(id, def)| {
+        let effects: Vec<(RecordId, usize, bool)> = db.iter::<EffectDef>().map(|(id, def)| {
             assert_eq!(def.check(), Ok(()), "{file}: {}", id.as_str());
             for picture in def.emitters.iter().filter_map(|e| e.texture.as_ref()) {
                 assert!(pictures().join(picture).is_file(), "{file}: there is no picture {picture}");
             }
-            (id.clone(), def.emitters.len())
+            (id.clone(), def.emitters.len(), def.below())
         }).collect();
         assert!(!effects.is_empty(), "{file} holds no effect");
-        for (id, emitters) in effects {
+        for (id, emitters, below) in effects {
+            // What lives under water starts only while the eye is in it.
+            if below {
+                assert_eq!(play(&mut app, id.as_str()), 0, "{file}: {} waits for an eye under water", id.as_str());
+                app.insert_resource(EyeMedium::default());
+            }
             assert_eq!(play(&mut app, id.as_str()), emitters, "{file}: {} starts", id.as_str());
+            app.world_mut().remove_resource::<EyeMedium>();
             tune(&mut app, "fx.enabled", "false");
             tune(&mut app, "fx.enabled", "true");
         }

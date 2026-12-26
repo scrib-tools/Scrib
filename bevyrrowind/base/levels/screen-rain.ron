@@ -1,0 +1,39 @@
+// Rain on the screen (scene `level-screen-rain`; superfargoth screen-rain.md): a yard under the open sky, a porch to step under in the
+// east, a tower with stairs in the west to look down from. Posts and a wall in plain colours stand in the north, so that a drop shows
+// what it bends. The weather is the panel's (`screen-rain.kit.ron`). All made up.
+// Meters, y up, x east, z south.
+(
+    name: "screen-rain",
+    description: "a yard in the rain, a porch, a tower to look down from; coloured posts and a wall to see the drops against",
+    cameras: [
+        (name: "yard", eye: (0, 1.7, 9), target: (0, 1.7, -8)),
+        (name: "looking up", eye: (0, 1.7, 9), target: (0, 14, -3)),
+        (name: "under the porch", eye: (12, 1.7, 1), target: (4, 1.6, -8)),
+        (name: "edge of the porch", eye: (8.5, 1.7, 1), target: (0, 1.6, -8)),
+        (name: "tower, looking down", eye: (-14, 8.9, -4.6), target: (-10, 0, -10)),
+    ],
+    spawns: [(name: "start", at: (0, 0, 9))],
+    player_equipped: [("long bow", 1), ("iron arrow", 200)],
+    hour: Some(13.0),
+    objects: [
+        (name: "ground", shape: Ground(size: (120, 120))),
+
+        // To see the drops against.
+        (name: "wall", shape: Box(size: (16, 4, 0.4)), at: (0, 0, -10), material: Grey),
+        (name: "post-white", shape: Cylinder(radius: 0.2, height: 4.5), at: (-6, 0, -7), material: White),
+        (name: "post-orange", shape: Cylinder(radius: 0.2, height: 4.5), at: (-2, 0, -7), material: Orange),
+        (name: "post-blue", shape: Cylinder(radius: 0.2, height: 4.5), at: (2, 0, -7), material: Blue),
+        (name: "post-white-2", shape: Cylinder(radius: 0.2, height: 4.5), at: (6, 0, -7), material: White),
+
+        // The porch: a roof 3 m up on four posts, its western edge at x = 8.5.
+        (name: "roof", shape: Box(size: (7, 0.2, 7)), at: (12, 3, 1), material: Grey),
+        (name: "roof-post-nw", shape: Box(size: (0.2, 3, 0.2)), at: (8.8, 0, -2.2), material: Grey),
+        (name: "roof-post-ne", shape: Box(size: (0.2, 3, 0.2)), at: (15.2, 0, -2.2), material: Grey),
+        (name: "roof-post-sw", shape: Box(size: (0.2, 3, 0.2)), at: (8.8, 0, 4.2), material: Grey),
+        (name: "roof-post-se", shape: Box(size: (0.2, 3, 0.2)), at: (15.2, 0, 4.2), material: Grey),
+
+        // The tower: stairs that climb north onto its top, 7.2 m up.
+        (name: "tower-stairs", shape: Stairs(width: 3, steps: 40, rise: 0.18, run: 0.3), at: (-14, 0, 6), material: Grey),
+        (name: "tower", shape: Box(size: (5, 7.2, 5)), at: (-14, 0, -2.5), material: Grey),
+    ],
+)

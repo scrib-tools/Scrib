@@ -17,6 +17,8 @@ bevy_camera.workspace = true
 bevy_color.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_log.workspace = true
+# AlphaMode of a garment's picture.
+bevy_material.workspace = true
 bevy_math = { workspace = true, features = ["std"] }
 # "morph": MeshMorphWeights (live expressions).
 bevy_mesh = { workspace = true, features = ["morph"] }
@@ -35,6 +37,8 @@ sf_character.workspace = true
 # An assembled outfit as Bevy meshes, and how long a new one settles.
 sf_character_bevy.workspace = true
 sf_human.workspace = true
+# `Material`: a garment's picture, as a game maps it.
+sf_model.workspace = true
 # `BodyPart`: which mesh is skin, an eye or hair.
 sf_skin_bevy.workspace = true
 sf_tunables_bevy.workspace = true
@@ -47,7 +51,6 @@ sf_view_bevy.workspace = true
 # A walk made in the test (`moving_tests.rs`).
 sf_anim_graph.workspace = true
 sf_bake.workspace = true
-sf_model.workspace = true
 # A model's file and its sliders beside it.
 tempfile.workspace = true
 

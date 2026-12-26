@@ -48,6 +48,9 @@ Game Developer, Wikipedia. Nothing here is quoted from them. Open them first whe
   - The use key again: it stops, then the rider gets off on the first free side; none free: it stays on. A hit throws the rider off at the mount's speed. (Decided by the agents, owner to confirm.)
   - One that stands without a rider is not stepped; one whose ground is not loaded waits.
 - **The way of getting on** is the kind's: its sides, how long the climb takes (`climb`), how far it kneels for it (`kneel`). Two made-up kinds: a quick strider, a big hauler that kneels and turns wide.
+- **The rider sits** (`mw_player_bevy/src/ride_pose.rs`; the holds: `sf_mount/src/saddle.rs` `holds`): the kind's `sits` names a clip, looped over the whole body. The moving body stays, so the camera
+  does too; the drawn one is lifted until the hips of its last pose are on the saddle, so any sitting clip fits. Hands to `reins`, feet to `stirrup` by the limb IK of the graph (`foot_l`, `foot_r`, new).
+  No such clip: it stands. The shipped kinds use the chair's loop: there is no clip of a human rider. `reins` and `stirrup` were moved to where an arm and a leg reach.
 - **Called** (`Whistle`, `sf_mount_bevy/src/call.rs`): the mount its caller rode last comes at its `comes` gait and stops `waits` before them. It takes the reins itself (`sf_mount::come`), along the
   `NavCorridor` of the navmesh; without a path there, straight, as far as it dares. No headway for `mounts.give_up_s`: it stops and says so. Never teleported (decided by the agents, owner to confirm).
 - Existing keys: use (on and off), stick, sprint (faster), sneak (slower), jump. The whistle: H. Every pad button is taken in play, so on a pad it is D-pad left held; a tap stays the next spell, now when the
@@ -59,7 +62,7 @@ Game Developer, Wikipedia. Nothing here is quoted from them. Open them first whe
 
 1. `sf_mount`: the rules. **Built**, 7 tests.
 2. `ride-seat` + `ride-steer`: `sf_mount_bevy` **built**, 5 tests, and the scene `level-ride` (hills, a ditch, a cliff, a wall); open: saved: a rider loads standing beside its mount, the mount where it stood.
-3. The rider sits: pose, hands, feet by IK; the body leans with the ground from its front and hind feet.
+3. The rider sits: pose, hands, feet by IK: **built** for the player, its look awaiting the owner. Open: other people as riders, leaning with the ground.
 4. `ride-call`: whistle, it comes round obstacles (navmesh) and waits: **built**. Open: a sound for the whistle, a navmesh class as wide as the mount (it uses the walkers' one), following a road.
 5. Legs that follow the ground, stamina, throwing the rider off (only if the owner picks C).
 6. `ride-people`: a character's operator writes the same `Reins`.

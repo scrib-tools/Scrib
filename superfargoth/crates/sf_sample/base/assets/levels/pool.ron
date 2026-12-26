@@ -6,7 +6,7 @@
     hour: Some(10.0),
     water: Some((level: -0.2)),
     cameras: [(name: "overview", eye: (12.0, 9.0, 16.0), target: (0.0, -1.0, 0.0))],
-    spawns: [(name: "start", at: (0.0, 0.2, 11.0), yaw: 0.0)],
+    spawns: [(name: "start", at: (0.0, 0.2, 11.0), yaw: 0.0), (name: "start-2", at: (1.5, 0.2, 11.0), yaw: 0.0)],
     // Who drowns and who sinks: records/swimming.ron.
     placed: [
         (id: "sample/digger", at: (3.5, -4.0, 3.0), yaw: 180.0),

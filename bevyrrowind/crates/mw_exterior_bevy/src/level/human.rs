@@ -145,23 +145,15 @@ fn wear(world: &mut World, name: &str, value: Option<&KitValue>) -> String {
     String::new()
 }
 
-fn spawn(mut commands: Commands, mut registry: ResMut<WorldspaceRegistry>, people: Res<People>, library: Option<Res<HumanLibrary>>) {
+fn spawn(mut commands: Commands, mut registry: ResMut<WorldspaceRegistry>, people: Res<People>) {
     let People(people, worldspace) = &*people;
     let entry = registry.ensure(&mut commands, worldspace);
     for (i, place) in people.iter().enumerate() {
         let (cell, at) = to_grid(WorldPos::from_f64(place.at.as_dvec3()));
         let member = place.race.clone().map(|race| RaceMember { race, person: place.person });
-        let mut shape = place.shape.clone();
-        if let (Some(head), Some(library)) = (&place.head, &library) {
-            match library.face(head) {
-                // What the file asks for itself wins over the found face.
-                Ok(face) => shape.extend(face.0.into_iter().filter(|(n, _)| !place.shape.iter().any(|(own, _)| own == n))),
-                Err(why) => warn!("level: the face {head:?}: {why}"),
-            }
-        }
         let mut person = commands.spawn((
             Name::new(format!("human {}", place.model)),
-            Human { model: place.model.clone(), shape: HumanShape(shape), expressions: HumanShape(place.face.clone()), worn: place.worn.clone(), member },
+            Human { model: place.model.clone(), shape: HumanShape(place.shape.clone()), expressions: HumanShape(place.face.clone()), worn: place.worn.clone(), member, head: place.head.clone() },
             cell,
             at.with_rotation(Quat::from_rotation_y(place.yaw.to_radians())),
             RenderLayers::layer(entry.layer),

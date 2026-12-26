@@ -14,6 +14,11 @@
         (name: "low", eye: (0, 3, 0), target: (-60, 0, 0)),
         // High: 12 m over the water, looking out at the horizon.
         (name: "high", eye: (0, 12, 0), target: (-80, 0, 0)),
+        // For the storm (`level-open-sea-storm`), whose crests would go over `low`: into the wind and the afternoon sun, and
+        // across the wind, where what it tears off the crests is seen from the side. This far out because there the thunderstorm's
+        // clouds open on a dark sea with one patch of sun (`deck_gaps_tests` `print_places_for_the_storm_seas_camera`).
+        (name: "storm", eye: (-1000, 9, -1000), target: (-1060, 3, -965)),
+        (name: "across", eye: (-1000, 9, -1000), target: (-1000, 3, -930)),
     ],
     spawns: [(name: "start", at: (0, 3, 0), yaw: 90)],
     hour: 10.0,

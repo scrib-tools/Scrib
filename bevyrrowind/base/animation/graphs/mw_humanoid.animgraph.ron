@@ -68,6 +68,8 @@
     (name: "hand_body_r", kind: Float(0.0)),
     (name: "hand_ik_l", kind: Float(0.0)),
     (name: "hand_ik_r", kind: Float(0.0)),
+    (name: "foot_ik_l", kind: Float(0.0)),
+    (name: "foot_ik_r", kind: Float(0.0)),
   ],
 
   clips: {
@@ -667,6 +669,9 @@
       ], pin_support: true, iterations: 10, max_lod: 0),
     HandIk(upper: Rig("leftUpperArm"), lower: Rig("leftLowerArm"), hand: Rig("leftHand"), target: "hand_l", weight: "hand_ik_l", max_lod: 0),
     HandIk(upper: Rig("rightUpperArm"), lower: Rig("rightLowerArm"), hand: Rig("rightHand"), target: "hand_r", weight: "hand_ik_r", max_lod: 0),
+    // Feet held somewhere that is no ground: a rider's stirrups. pole: a knee bends forward.
+    HandIk(upper: Rig("leftUpperLeg"), lower: Rig("leftLowerLeg"), hand: Rig("leftFoot"), target: "foot_l", weight: "foot_ik_l", pole: (0.0, 0.0, 1.0), max_lod: 0),
+    HandIk(upper: Rig("rightUpperLeg"), lower: Rig("rightLowerLeg"), hand: Rig("rightFoot"), target: "foot_r", weight: "foot_ik_r", pole: (0.0, 0.0, 1.0), max_lod: 0),
     // Hits push the spine, neck and arms; tails swing.
     HitReact(),
     SpringBones(),

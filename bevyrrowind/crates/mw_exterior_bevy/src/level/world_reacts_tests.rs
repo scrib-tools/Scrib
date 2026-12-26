@@ -172,6 +172,39 @@ fn the_scene_has_its_bolts_rules_and_panel() {
     kit.check_bindings(|t| tunables.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
 }
 
+/// A fire bolt on the lawn: the fire goes over it, not past its edge; plants would be gone where it burnt; a body in it catches fire.
+#[test]
+fn fire_goes_over_the_lawn_and_whoever_stands_in_it_burns() {
+    use sf_reactions_bevy::TurfCell;
+    let mut yard = yard();
+    yard.app.init_resource::<sf_groundcover_bevy::Cleared>();
+    let dummy = yard.dummy;
+    yard.put(dummy, 4.0, -9.0);
+    // Past the crates, on the near side of the lawn.
+    let player = yard.player;
+    yard.put(player, -4.0, -4.0);
+    yard.cast("ember_dart", Vec3::new(-4.0, 0.0, -7.5));
+    let cells = |yard: &mut Yard| {
+        let world = yard.app.world_mut();
+        world.query::<&TurfCell>().iter(world).map(|c| c.0).collect::<Vec<_>>()
+    };
+    assert!(!cells(&mut yard).is_empty(), "it caught");
+    let mut burnt = false;
+    for _ in 0..20 {
+        yard.seconds(1);
+        burnt |= yard.is(dummy, "state.burning");
+    }
+    assert!(burnt, "the fire reached the dummy");
+    let all = cells(&mut yard);
+    assert!(all.iter().all(|(x, z)| (-4..4).contains(x) && (-9..-3).contains(z)), "only on the lawn: {all:?}");
+    assert!(all.len() > 30, "{}", all.len());
+    assert_eq!(yard.app.world().resource::<sf_groundcover_bevy::Cleared>().squares.len(), all.len(), "all of it is scorched by now");
+    assert!((1..=6).all(|n| !yard.crate_is(n, "state.burning")), "the crates stand too far off");
+    press(yard.app.world_mut(), "over", None).unwrap();
+    yard.ticks(3);
+    assert!(cells(&mut yard).is_empty() && yard.app.world().resource::<sf_groundcover_bevy::Cleared>().squares.is_empty());
+}
+
 /// Fire lights a crate and goes on to its neighbour; water puts the neighbour out and it stays so beside the fire; the rest burns out.
 #[test]
 fn fire_goes_along_the_row_and_water_stops_it() {

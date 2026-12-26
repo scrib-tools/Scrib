@@ -155,6 +155,10 @@
     value: "1",
     source: "decision: 2026-12-22: guards who notice a wanted player faster have not had their look (BG-378; framework default 2)",
   )),
+  define(kind: "sf.tunable", id: "barks.occluded_mul", value: (
+    value: "1",
+    source: "decision: 2026-12-25: voices stopped by walls have not been heard in the game yet (call-outs.md; framework default 0.5)",
+  )),
   define(kind: "sf.tunable", id: "ai.travel.end_tolerance_m", value: (
     value: "0.9144",
     source: "reference: OpenMW aitravel.cpp @ 5f3aafb, endTolerance max(64 units, speed * dt) (framework default 1 m)",
@@ -194,5 +198,17 @@
   define(kind: "sf.tunable", id: "quests.hud.tracked_line", value: (
     value: "off",
     source: "decision: the followed quest's line on the HUD waits for the owner's look (DJ-17, 2026-12-22; framework default always)",
+  )),
+  define(kind: "sf.tunable", id: "audio.step.enabled", value: (
+    value: "true",
+    source: "owner: 2026-12-25: the sounds listened to and approved (\"all the sounds seem very good\"); steps by ground and pace, landings, strokes (framework default off)",
+  )),
+  define(kind: "sf.tunable", id: "audio.event.enabled", value: (
+    value: "true",
+    source: "owner: 2026-12-25: the sounds listened to and approved (\"all the sounds seem very good\"); locks, traps, chests, raised skills (framework default off)",
+  )),
+  define(kind: "sf.tunable", id: "audio.impact.enabled", value: (
+    value: "true",
+    source: "owner: 2026-12-25: the sounds listened to and approved (\"all the sounds seem very good\"); things that hit and slide (framework default off)",
   )),
 ]

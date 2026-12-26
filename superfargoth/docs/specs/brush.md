@@ -24,12 +24,14 @@ Bevy, Rapier: capsules of characters are kinematic and don't push each other. `b
   stop and nobody steps back. From there `stumble.md` decides: stands, steps or falls, so a sprint into a standing person can knock them down with no rule of its own.
 - **Once per touch:** the pair is remembered until it has been apart for `again_s`.
 - A body the slot of a chair or bed holds (`Rooted`) keeps its feet. Dormant, held, lying and ghost bodies don't take part. The player and fighters
-  push, but are not pushed (the page's question; a fight's numbers are lane `combat`'s).
+  take `steered` of the push as speed, which their own steering slows within a moment; no steps and no fall, and nothing in the air or in the middle of a move
+  (a fight's numbers are lane `combat`'s).
 - `Brushed` tells the game who, by whom, how hard and where: a word, a look, a pickpocket's chance are the game's.
+  Morrowind: whom the player runs into with `word_ns` or more says the voice line for being hit (`bark.hit`); no offence.
 - Without the feet's switch only trunks move. Off: the system doesn't run.
 
 ## Tunables
-`body.brush.enabled` (off), `.give`, `.least_mps`, `.gap_m`, `.again_s`, `.trunk_full_ns`: `Guess`.
+`body.brush.enabled` (off), `.give`, `.least_mps`, `.gap_m`, `.again_s`, `.steered`, `.trunk_full_ns`, `.word_ns`: `Guess`.
 
 ## Owner
 Page: `docs/reviews/sheet-brush-2026-12-25.html`. Answer, 2026-12-25 evening: A, natural (the defaults). The player is pushed a little too; running somebody over earns only an

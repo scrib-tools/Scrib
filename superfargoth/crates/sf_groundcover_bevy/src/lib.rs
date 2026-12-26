@@ -9,6 +9,7 @@
 //! - [`GroundcoverModels`] (resource): each mesh species' model key → [`GroundcoverModel`] (mesh handle, base
 //!   `StandardMaterial`, optional bend height). A model may arrive late; its species draw from then on.
 //! - [`GroundcoverViewer`] (component) on the camera whose `GlobalTransform` the rings follow.
+//! - [`Cleared`] (resource): squares where no plant with a model stands for now (burnt grass); empty by default.
 //! - Positions: the ground is sampled in absolute world metres (`sf_coords::WorldPos::to_f64` frame, Y up); the
 //!   floating origin is `sf_world_bevy::WorldOrigin` (absent = origin at zero), as for the static scene.
 //!
@@ -83,7 +84,7 @@ pub use ground::{FnGround, GroundSource, LatticeGround};
 pub use material::{GroundcoverMaterial, GroundcoverParams, GroundcoverSpeciesGpu, GroundcoverWind, WindSettings};
 pub use pool::SlotPool;
 pub use render::{GroundcoverUploads, GroundcoverWrite};
-pub use residency::{JobInputs, Plan, RenderSettings, Residency, ResidencyStats, TileScatter, scatter_tile, slot_bytes, slot_words};
+pub use residency::{Cleared, JobInputs, Plan, RenderSettings, Residency, ResidencyStats, TileScatter, scatter_tile, slot_bytes, slot_words};
 pub use ring::{Measure, RingDelta, RingSettings, TileRing, farthest_distance, max_ring_tiles, nearest_distance, tiles_within};
 pub use terrain_ground::{LayerChannels, TerrainGround, TerrainGroundPlugin, TerrainGroundRef};
 
@@ -172,6 +173,7 @@ impl Plugin for GroundcoverPlugin {
             .init_resource::<GroundcoverModels>()
             .init_resource::<GroundcoverUploads>()
             .init_resource::<GroundcoverStats>()
+            .init_resource::<Cleared>()
             .init_resource::<Runtime>()
             .add_systems(
                 PostUpdate,
@@ -322,7 +324,7 @@ fn drive(
     mut materials: ResMut<Assets<GroundcoverMaterial>>,
     wind_buffer: Option<Res<WindBuffer>>,
     mut shader_buffers: Option<ResMut<Assets<ShaderBuffer>>>,
-    origin: Option<Res<WorldOrigin>>,
+    (origin, cleared): (Option<Res<WorldOrigin>>, Res<Cleared>),
     viewers: Query<&GlobalTransform, With<GroundcoverViewer>>,
     mut uploads: ResMut<GroundcoverUploads>,
     mut stats: ResMut<GroundcoverStats>,
@@ -428,6 +430,7 @@ fn drive(
     }
 
     // Placements → slot runs (opening, growing and closing pools on demand).
+    residency.clear_squares(&cleared);
     let writes = residency.reconcile(origin);
 
     // Batch entities follow the pools: spawned when one opens (whole output zeroed), given the new capacity when

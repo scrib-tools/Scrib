@@ -22,7 +22,7 @@
   define(kind: "ui.option_page", id: "controls", value: (order: 30, groups: [
     (id: "keys", rows: ["sf.keybinds"]),
     (id: "view", rows: ["camera.look.mouse_sensitivity", "camera.look.stick_sensitivity", "camera.look.invert_y"]),
-    (id: "pad", rows: ["combat.feel.rumble.enabled"]),
+    (id: "pad", rows: ["combat.feel.rumble.enabled", "ui.typing.keys"]),
   ])),
   define(kind: "ui.option_page", id: "gameplay", value: (order: 40, groups: [
     (id: "fight", rows: [

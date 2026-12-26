@@ -11,7 +11,7 @@ use sf_ids::{MAX_PLAYERS, PlayerId, PlayerKey};
 use crate::pose::Pose;
 
 /// Goes up with every change of what is said here.
-pub const PROTOCOL: u16 = 1; // tunables: const (a format's version)
+pub const PROTOCOL: u16 = 2; // tunables: const (a format's version)
 /// A longer name is cut.
 pub const NAME_LETTERS: usize = 32; // tunables: const (a format's limit)
 

@@ -77,7 +77,7 @@ pub(super) fn vectors(person: &EvaluatedHuman) -> (Vec<Vec3>, Vec<Vec3>) {
     (person.positions.iter().map(|&p| p.into()).collect(), person.normals.iter().map(|&n| n.into()).collect())
 }
 
-fn check(g: &Garment) -> Result<(), FitError> {
+pub(super) fn check(g: &Garment) -> Result<(), FitError> {
     let vertices = g.positions.len();
     let broken = |what| Err(FitError::Broken { garment: g.name.clone(), what, vertices });
     if g.triangles.is_empty() {
@@ -86,8 +86,12 @@ fn check(g: &Garment) -> Result<(), FitError> {
     if g.normals.len() != vertices || g.uvs.len() != vertices {
         return broken("normals or texture places");
     }
-    if !g.positions.iter().chain(&g.normals).flatten().all(|c| c.is_finite()) {
+    if !g.positions.iter().chain(&g.normals).flatten().chain(g.uvs.iter().flatten()).all(|c| c.is_finite()) {
         return broken("numbers that are none");
+    }
+    let known = |p: &Option<u16>| p.is_none_or(|p| usize::from(p) < g.paints.len());
+    if !(g.painted.is_empty() || g.painted.len() == g.triangles.len()) || !g.painted.iter().all(known) {
+        return broken("pictures");
     }
     if g.triangles.iter().flatten().chain(g.plates.iter().flatten()).any(|&v| v as usize >= vertices) {
         return broken("triangles or plates");

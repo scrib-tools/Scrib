@@ -144,3 +144,50 @@ fn the_soft_waterline_runs_on_a_split_dry_lens_only() {
     assert_eq!((both.look.x, both.line.x), (0.5, 1.0));
     assert_eq!(of(Drive::Off, &on, drops), drops, "drops alone above the water");
 }
+
+/// Rain on the screen: nothing with the switch off; on, a storm wets the lens without the dive's drops, the uniform carries it,
+/// and a roof dries it again.
+#[test]
+fn rain_wets_the_lens_only_with_its_switch() {
+    use sf_water::lens_rain::LensSky;
+    let (mut app, camera) = app();
+    let sky = |app: &mut App, open: f32| app.world_mut().resource_mut::<crate::WaterLensSky>().0 = LensSky { intensity: 1.0, open, ..LensSky::default() };
+    let of = |app: &App| LensUniform::of(app.world().get::<WaterLens>(camera).unwrap(), app.world().resource::<WaterLensSettings>());
+    sky(&mut app, 1.0);
+    for _ in 0..64 {
+        step(&mut app, camera, None);
+    }
+    assert_eq!(of(&app), None, "off by default");
+    app.world_mut().resource_mut::<WaterLensSettings>().rain.enabled = true;
+    for _ in 0..64 {
+        assert_eq!(step(&mut app, camera, None), 0.0, "the dive's drops stay away");
+    }
+    let wet = of(&app).expect("raining: drawn");
+    assert!(wet.look.x == 0.0 && wet.rain.x > 0.0 && wet.rain.y > 0.0, "{wet:?}");
+    sky(&mut app, 0.0);
+    for _ in 0..400 {
+        step(&mut app, camera, None);
+    }
+    assert_eq!(of(&app), None, "dried under the roof");
+}
+
+/// The shader's drops are the twins of `sf_water::lens_rain`'s: every constant, the way down and the film.
+#[test]
+fn the_shaders_rain_is_its_twins() {
+    use sf_water::lens_rain as twin;
+    let src = include_str!("shaders/water_lens.wesl");
+    for (name, value) in [
+        ("PERIOD_S", twin::PERIOD_S), ("HOLD_MIN_S", twin::HOLD_MIN_S), ("HOLD_MAX_S", twin::HOLD_MAX_S), ("START_S", twin::START_S), ("START_ROWS", twin::START_ROWS),
+        ("DROP_MIN_R", twin::DROP_MIN_R), ("DROP_MAX_R", twin::DROP_MAX_R), ("LOSS", twin::LOSS), ("RAIN_SPEED_MIN", twin::SPEED_MIN), ("RAIN_SPEED_MAX", twin::SPEED_MAX),
+        ("APPEAR", twin::APPEAR), ("EDGE_IN", twin::EDGE_IN), ("EDGE_OUT", twin::EDGE_OUT),
+    ] {
+        assert!(src.contains(&format!("const {name}: f32 = {value:?};")), "{name} is not {value:?}");
+    }
+    for line in [
+        "let way = speed * running * running / (running + START_S);",
+        "let passed = (down + sqrt(down * down + 4.0 * speed * START_S * down)) / (2.0 * speed);",
+        "let hold = mix(HOLD_MAX_S, HOLD_MIN_S, big);",
+    ] {
+        assert!(src.contains(line), "{line}");
+    }
+}

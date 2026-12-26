@@ -175,8 +175,8 @@ impl Default for AiConcernRules {
     }
 }
 
-/// Reads `db`'s concern kinds, feeds and rules into [`AiConcernFeeds`] and [`AiConcernRules`], and its cover styles into
-/// [`crate::AiCoverStyles`]; a refused row
+/// Reads `db`'s concern kinds, feeds and rules into [`AiConcernFeeds`] and [`AiConcernRules`], its cover styles into
+/// [`crate::AiCoverStyles`] and its call-outs into [`crate::AiCallouts`]; a refused row
 /// logs one error line (target `sf_ai`). Returns the number refused. The host applies
 /// [`sf_ai::DEFAULT_CONCERNS`] below its mods first (a db without them loads empty tables: no concerns).
 pub fn load_concern_feeds(world: &mut World, db: &RecordDb) -> usize {
@@ -185,6 +185,7 @@ pub fn load_concern_feeds(world: &mut World, db: &RecordDb) -> usize {
     errors.extend(rule_errors);
     let (styles, style_errors) = sf_ai::CoverStyles::from_db(db);
     errors.extend(style_errors);
+    errors.extend(world.get_resource_or_init::<crate::AiCallouts>().read(db));
     for e in &errors {
         log::error!(target: "sf_ai", "{e}");
     }

@@ -12,14 +12,14 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::common_conditions::on_message;
 use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
-use sf_ai_bevy::{AiDamaged, AiPerceptionSystems};
+use sf_ai_bevy::{AiDamaged, AiPerceptionSystems, Perceivable};
 use sf_interaction_bevy::CharacterStruck;
 use sf_interaction_bevy::sf_interaction::UserKey;
 use sf_stats_bevy::sf_stats::{CauseKind, Role, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatSystems, StatTableRes, Stats};
 use sf_tunables_bevy::rest::when;
 
-use crate::bash::PLAYER_USER;
+use crate::cast::harm::body_of;
 
 pub fn add(app: &mut App) {
     app.add_message::<CharacterStruck>().add_message::<AiDamaged>().add_message::<StatCommand>().add_systems(
@@ -33,7 +33,7 @@ pub fn add(app: &mut App) {
 fn hurt(
     mut struck: MessageReader<CharacterStruck>,
     table: Res<StatTableRes>,
-    bodies: Query<Entity, With<PlayerBody>>,
+    bodies: Query<(Entity, Option<&Perceivable>), With<PlayerBody>>,
     players: Query<(&PlayerCharacter, &Stats)>,
     actors: Query<(Entity, &Stats), Without<PlayerCharacter>>,
     mut stats: MessageWriter<StatCommand>,
@@ -52,7 +52,7 @@ fn hurt(
         let Some(sheet) = sheet else { continue };
         let max = sheet.view(&table.0).max(health);
         let by = match hit.culprit {
-            Some(PLAYER_USER) => bodies.iter().next(),
+            Some(UserKey::Player(key)) => body_of(key, bodies.iter()),
             Some(UserKey::Actor(key)) => actors.iter().find(|(_, s)| s.owner == StatOwner::Actor(key)).map(|(e, _)| e),
             _ => None,
         };

@@ -20,6 +20,8 @@ pub struct Pose {
     /// How the feet move, m/s, up and down too.
     pub velocity: Vec3,
     pub grounded: bool,
+    /// It swims, at the top or under water.
+    pub swims: bool,
     /// The move it is in, and since which of the host's ticks: enough to show the move's clip.
     pub mov: RuleKey,
     pub mov_start: Tick,
@@ -87,6 +89,7 @@ pub struct Seen {
     pub yaw: f32,
     pub velocity: Vec3,
     pub grounded: bool,
+    pub swims: bool,
     pub mov: RuleKey,
     /// Seconds since the move began.
     pub mov_age: f32,
@@ -183,7 +186,7 @@ impl PoseTrack {
 fn standing((_, pose): &(Tick, Pose), now: f64) -> Seen {
     #[allow(clippy::cast_possible_truncation)] // a moment
     let mov_age = (now - secs(pose.mov_start)).max(0.0) as f32;
-    Seen { feet: pose.feet, yaw: pose.yaw, velocity: pose.velocity, grounded: pose.grounded, mov: pose.mov, mov_age }
+    Seen { feet: pose.feet, yaw: pose.yaw, velocity: pose.velocity, grounded: pose.grounded, swims: pose.swims, mov: pose.mov, mov_age }
 }
 
 /// The cubic curve from 0 to `way` that leaves along `v0` and arrives along `v1` (both per whole span), at `t` of 0..1.

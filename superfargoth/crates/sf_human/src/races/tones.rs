@@ -19,7 +19,7 @@ pub struct ReadTones {
 }
 
 /// How light a linear colour is (Rec. 709).
-pub(super) fn light([r, g, b]: [f32; 3]) -> f32 {
+pub(crate) fn light([r, g, b]: [f32; 3]) -> f32 {
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
@@ -164,8 +164,15 @@ pub fn tint(human: &HumanModel, skin: &SkinTones, rule: &RaceRule) -> Tint {
         return Tint { color: skin.tone, shares: Vec::new() };
     }
     let tones: Vec<Vec3> = skin_factors(human, skin, rule).into_iter().map(|f| (Vec3::from(f) * Vec3::from(skin.tone)).clamp(Vec3::ZERO, Vec3::ONE)).collect();
-    let color = tones.iter().copied().fold(Vec3::ZERO, Vec3::max);
-    // A channel that is black everywhere has no shares.
-    let whole = color.max(Vec3::splat(f32::MIN_POSITIVE));
-    Tint { color: color.to_array(), shares: tones.iter().map(|t| (*t / whole).to_array()).collect() }
+    Tint::of(&tones)
+}
+
+impl Tint {
+    /// From the colour of each vertex, 0 to 1.
+    pub(crate) fn of(tones: &[Vec3]) -> Self {
+        let color = tones.iter().copied().fold(Vec3::ZERO, Vec3::max);
+        // A channel that is black everywhere has no shares.
+        let whole = color.max(Vec3::splat(f32::MIN_POSITIVE));
+        Self { color: color.to_array(), shares: tones.iter().map(|t| (*t / whole).to_array()).collect() }
+    }
 }

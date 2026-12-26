@@ -1,7 +1,7 @@
 # Typing with a pad
 
 A text field takes a keyboard only; a pad gets the app's suggested name and no other. `ui.md` "Input" asks for an on-screen keyboard and default
-names. The names exist (`suggest` of the screens); this is the keyboard. Off (`ui.typing.enabled`) until the owner's answer.
+names. The names exist (`suggest` of the screens); this is the keyboard. On (`ui.typing.enabled`), the owner's answer.
 
 ## Design
 
@@ -14,7 +14,8 @@ names. The names exist (`suggest` of the screens); this is the keyboard. Off (`u
   screen as well, for the mouse. The first letter of a word is a capital unless the player changes it.
 - **A real keyboard** used meanwhile: its first letter goes into the text and closes the screen; the field has the focus again.
 - **Letters are data:** `ui.type_keys` records (`base/framework/records/type_keys.ron`): rows for small letters, capitals and symbols, all of one shape.
-  One more alphabet is one more record. `ui.typing.keys` names the one in use; unknown: the first by `order`.
+  One more alphabet is one more record. `ui.typing.keys` names the one in use; unknown: the first by `order`. A game that places a setting of that
+  name with `options_from: "typing.keys"` gets every record as a choice, by its `label` (`type_screen.rs` `offer`).
 - **Without the screen's record or any letters** Confirm does what it did before.
 
 Rules: `sf_ui/src/typing.rs` (no engine). Screen: `sf_ui_screens/src/type_screen.rs`.
@@ -42,5 +43,5 @@ Opened 2026-12-25.
 
 ## Owner
 
-Page: `docs/reviews/sheet-pad-typing-2026-12-25.html` (which way; whether the order of letters is a choice in Options). Not answered yet.
-The keyboard on the screen is built first because `ui.md` "Input" already names it (decided by the agents, owner to confirm).
+Page: `docs/reviews/sheet-pad-typing-2026-12-25.html` (which way; whether the order of letters is a choice in Options).
+Answered 2026-12-25: "A (keyboard on the screen, ON now); letter order is a choice in Options: QWERTY, AZERTY, ABC."

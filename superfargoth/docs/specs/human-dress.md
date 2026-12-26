@@ -53,11 +53,15 @@ measured by area. A point mixes its bones' changes by its weights; points at one
 **Parts of the body** (`base/framework/human/parts.ron`): the real model has no group for torso, arms or legs, so a part is the skin whose strongest joint is on the part's
 list, without the groups it leaves out. A group of that name in the model comes first. Any model with these joint names gets them (`HumanModel::add_parts`).
 
-**Garments are files**: `base/framework/human/wardrobe.ron`. A garment is a *shell* (named body parts, pushed out) or a mesh a game hands over. One more shell needs: a row.
+**Garments are files.** `base/framework/human/wardrobe.ron`: a *shell* (named body parts, pushed out); one more needs a row. `<model>/<name>.sfgarment` beside the model's file: a mesh made for
+that model (`fit/file.rs`); one more needs a file. It knows the body it was made for and is refused on another. A mesh the game hands over comes first, then the file, then the row.
+
+**Pictures**: a garment names them by path (`paints`, and for each triangle which one), never holds them, so that a mod's picture takes the old one's place and the game's own compression and mips
+hold. Each picture is a mesh of its own (`figure_model`); the colour of the look is laid over it.
 
 ## In a scene
-`Human::worn` names garments; `HumanLibrary::garment` ties each to a model once, off the frame. A game hands over its own meshes with `insert_garment`. Colour
-and roughness are the garment's. An unknown name is left out and said once in the log.
+`Human::worn` names garments; `HumanLibrary::garment` ties each to a model once, off the frame. A game hands over its own meshes with `insert_garment`, and with
+`HumanMaterials` how a picture becomes a material (Morrowind: the same mapping as every other model). Colour and roughness are the garment's. An unknown name is left out and said once in the log.
 Scene `level-human` (check HUM-2): `worn` in the level's `humans`, a switch for each garment (`human.wear.<name>`). The game reads wardrobe and parts through its VFS.
 
 ## Tests
@@ -70,5 +74,5 @@ then the counts above.
 
 ## Open
 - Never run on the real model: its time, its armpits and fingers.
-- Morrowind's shirt and cuirass: a garment as a file, its picture (`Garment` has only a colour), the tool that reads them. `lay` has only seen made-up bodies.
+- Morrowind's shirt and cuirass: the tool that reads them, lays them (`lay`) and writes the files. `lay` has only seen made-up bodies, and no garment with a picture was seen drawn.
 - Each garment is a draw of its own.

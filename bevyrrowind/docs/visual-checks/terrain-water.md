@@ -397,6 +397,11 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-55: Specks and bubbles under water (`water-below-life.md`, `fx.below.enabled`, 2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-source-sea`. Off in the game. Panel: "Under water", switch "Specks and bubbles".
+- Do: jump into the pool under the fall, swim fast and slow, stay down until the breath bar is short; then the sea (cameras `under`, `under-fall`, `deep`).
+- Questions: (1) Do the specks show that you move, without hiding what is ahead? (2) Do the bubbles alone tell that your air runs out? (3) Do the jump and the fall make a cloud like air in water?
+- Reach: `source_sea_tests` (effects exist, panel binds), `below_fx_tests` (who breathes, how often). Status: awaiting owner.
 ### WA-50: A river from its spring to the sea (`water-falls-rapids.md` slice 1, 2026-12-25)
 - Kind: test scene. Run: `bevyrrowind scene level-source-sea` (11:00, clear, camera `fall`). Rapids, a 9 m fall, a pool to dive in, a riffle, the mouth.
 - Do: Insert, Go to camera `rapids`, `fall`, `riffle`, `mouth`, `under`; then dive in the pool under the fall and in the sea, look up.
@@ -417,6 +422,16 @@ Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-wade-river`. Panel (
 Questions: on the panel's check WA-51. Reachable: `mw_exterior_bevy` `level::wade_tests::the_fast_stretch_foams...`. Not proven: look, cost.
 
 ### WA-48: Legs that wade splash, timing and place passed, the look not, 2026-12-26 (BG-659) (`scene level-wade`; particles.md "Who asks", `fx.wading.enabled`)
+### WA-53: Rain on the screen (`scene level-screen-rain`; screen-rain.md, `water.lens.rain.enabled`)
+
+Status: awaiting owner (built 2026-12-25; headless only, no GPU has drawn it; off in the game).
+Built: in heavy rain drops land near the edges of the picture, hold, let go and run down with a trail that thins. None in a drizzle, under a roof, or while you aim or fight.
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-screen-rain`. You start in the yard in a thunderstorm; porch on the right, tower with stairs on the left.
+Panel (Insert): switch, weather, cameras (yard, looking up, porch, its edge, tower), how many drops, clear middle, speed, trails, times.
+Questions: on the panel's check WA-53.
+Reachable: `mw_exterior_bevy` `level::screen_rain_tests::` (yard wet, porch dry, drizzle dry, gone while aiming, the panel binds). Not proven: look, cost, a fight.
+
+### WA-48: Legs that wade splash (`scene level-wade`; particles.md "Who asks", `fx.wading.enabled`)
 
 Status: awaiting owner (built 2026-12-25; headless only, off in the game).
 Built: each foot that goes into shallow water or comes out throws a ring of drops, deeper legs throw water ahead of them, a wet foot drips.
@@ -424,6 +439,15 @@ Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-wade`. You start on 
 Panel (Insert): "Legs splash", "Who jumps in splashes", "Ripples around people", "How many drops", cameras.
 Questions: on the panel's check WA-48.
 Reachable: `mw_exterior_bevy` `level::wade_tests::` (the level, its panel, its switches), `mw_environment_bevy` `wading::tests::` (feet ask). Not proven: look, cost.
+
+### WA-54: The storm at sea (`scene level-open-sea-storm`; storm-sea.md D0 to D5, BG-325)
+
+Status: awaiting owner (2026-12-25; built without a screen, never seen, cost not measured).
+Built: the open sea under the thunderstorm's own sky, 15:00, sea wind 16 m/s, waves of about 5 m; the storm sea's switches on here, off in the game.
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-open-sea-storm` (camera `storm`, 9 m over the water, into the wind and toward the sun).
+Panel (Insert): the sea's wind (8, 16, 25), each part on / off, the storm's cover ("Cloud cover", lower = more gaps) and cloud speed (0 holds the gap still).
+Questions: the kit's.
+Reachable: `mw_exterior_bevy` `open_sea_storm_tests::`, `mw_environment_bevy` `the_storm_sea_scene_shows_sun_and_shade`.
 
 ### WA-47: Whitecaps on the open sea (`scene level-open-sea`; storm sea slice 1, BG-325, `water.whitecaps`)
 

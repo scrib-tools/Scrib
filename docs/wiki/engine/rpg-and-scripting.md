@@ -16,6 +16,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   at the triggers' moments, kept as an attribute of its stack. Only the sample uses them (`sf_sample/src/meters.rs`); Morrowind's wear and charge do not.
 - **Loot lists** (`sf_rpg/src/loot.rs`, `sf.rpg.loot`; spec rpg.md "Loot lists"): weighted, nested lists with conditions, checked at load, drawn from a
   seed. The sample's chest and dead creatures are filled from them (`sf_sample/src/search.rs`); Morrowind's levelled lists still run on `mw_rpg/src/levelled.rs`.
+- **A bark through a wall** carries `barks.occluded_mul` of `barks.range_m`: the queue asks its host (`BarkHost::muffled`, `superfargoth/crates/sf_rpg/src/barks/mod.rs`). Morrowind sets 1 (no change) until it was heard. The sample's host is `superfargoth/crates/sf_sample/src/shouts.rs`.
 - **Dialogue rules and barks** (`sf_rpg::rules`, `sf_rpg::barks`; spec dialogue-rules.md): a rule DB queried by
   concept (`RuleDb::select`), `DialogueMemory` (once, cooldown, recency, `memory.*`; save `sf/dialogue` v1) and the
   `BarkQueue` (cues in, TTL, urgency order, dedupe, gates, cap + pre-empt, query budget, `BarkLine` out; `run` in
@@ -162,6 +163,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **The world reacts** (off: `magic.world.enabled`; the records: `bevyrrowind/base/records/world_reacts.ron`, scene `level-world-reacts`; `sf_effects/src/world.rs`, `sf_reactions_bevy/src/lib.rs`; magic.md "The world reacts"): records
   say which lasting states (`sf.effects.state`) things, ground patches and bodies carry and what meets what (`sf.effects.reaction`). A `Stimulus`
   meets every `Reacts` near it; only carriers whose states end, give off or pulse are ticked; slippery patches set `MoverParams::grip`, slowing states `MoverParams::pace`. Who is in the world's water (`Bathed`, from the swim rule) is met by `place.water`.
+  Grass burns: the host says what grows at a point (`Turf`, `sf_reactions_bevy/src/turf.rs`), and what arrives there makes cells of a lattice that carry
+  states, up to `magic.world.turf_cells_max`; `sf_groundcover_bevy::Cleared` takes the plants with a model out of the scorched ones (blades stay).
   Shapes that strike at once (`Shape::{Around, Cone, Beam, AtPoint}`, `sf_effects/src/data.rs`): the cast writes `StrikeField`, `sf_combat/src/field.rs` says who is in it, `land_fields` in `mw_rpg_bevy/src/cast/bolts.rs` lands it.
   The game (`mw_rpg_bevy/src/cast/world.rs`): a bolt that strikes tells its effects' tags, everyone alive with stats is `body.living`; `read_words` reads the rules;
   level objects by their `tags` and the rain: `mw_exterior_bevy/src/reacts.rs`.
@@ -376,8 +379,8 @@ and fires once. On the fixed tick it applies the gate's changes, `Bashed` blows 
 Lock spells), script and scheduled `CrimeCommand::{Lock, Unlock}` (a level-less Lock: the adapter's `script_lock_level`,
 Morrowind 100; shop night locks are edges of these, crime-locks.md "Scheduled locks"), and the game's `ItemTaken` / `HeldChanged` / `StolenConfiscated`,
 and files trespass, vandalism and theft as `OffenceAttempted` (judged by the game: "Witnesses" below). It mirrors `locked` and
-`trapped` into `InteractionStateTags`. Saves: `sf/crime` (`crime_save`/`crime_load`, LW7) holds each player's law and
-the sparse overlay of changed locks, traps and ownership (an entry without a content base, a spilled piece, stands on its own after a load). In the game (LW-WIRE, `mw_crime_bevy::add`, called from
+`trapped` into `InteractionStateTags`. Saves: `sf/crime` (`crime_save`/`crime_load`, LW7) holds each player's law, who
+fights them for its sake (v2, `CrimePursuits`: a pardon ends those fights after a load too) and the sparse overlay of changed locks, traps and ownership (an entry without a content base, a spilled piece, stands on its own after a load). In the game (LW-WIRE, `mw_crime_bevy::add`, called from
 `mw_exterior_bevy` after the inventory): every CELL ref's owner, lock and trap (`mw_crime::RefLaw`) fills `ObjectLaws` at
 load; `sync_view` keeps `CrimeView` current (the host player from `PlayerCharacter` + its `ActionBody`, held keys, ranks in
 owning factions, nonzero lifting globals, `stolen_goods` chests, the day from `Rpg::game_time`); `mw_rpg_bevy`'s take paths

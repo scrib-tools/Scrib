@@ -283,6 +283,7 @@ What items do by themselves (`src/meters.rs`; decided by the agents, owner to co
 | `assets/records/containers.ron` | what can be searched besides the dead: name, shape, colour, its loot list |
 | `assets/records/making.ron`, `making_items.ron` | making: tables (shape, name, way, factor), ways, traits, what comes out, powers, pages ([format](crafting.md)); its items |
 | `assets/levels/making.ron` | a crate, a pot and a bench (`cargo run -p sf_sample making`) |
+| `assets/records/effects.ron`, `assets/levels/fire.ron` | fire and smoke (`sf.fx.effect`, [format](particles.md)) and which kind of lamp burns with which (`sample.flame`); a fire and two torches to put out and light (`cargo run -p sf_sample fire`) |
 | `assets/records/loot.ron` | what containers and dead creatures hold: weights, numbers, lists in lists, conditions |
 | `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
 | `assets/records/jobs.ron` | jobs: what each asks for step by step, who gives it, what moves it on, what it pays |

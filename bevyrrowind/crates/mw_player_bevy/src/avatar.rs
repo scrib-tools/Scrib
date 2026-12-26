@@ -138,6 +138,8 @@ pub struct PlayerFeed {
     accent: Option<AccentRun>,
     /// A ladder's climb clip places the feet ([`crate::ladder_climb`]).
     pub(crate) climbing: bool,
+    /// A mount holds the feet ([`crate::ride_pose`]).
+    pub(crate) riding: bool,
     /// The clip of a move that keeps its own speed, this frame ([`driven_clip`]).
     pub(crate) driven: Option<DrivenClip>,
 }
@@ -449,7 +451,7 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
         let behind = (1.0 - alpha) * fixed.timestep().as_secs_f32();
         let rule = rules.as_deref().and_then(|r| r.rules.get(character.state.mov));
         feed.driven = rule.and_then(|r| driven_clip(r, character, slots, &a.asset, behind));
-        let owned = character.output.warp.is_some_and(|w| w.blend.is_none()) || character.output.clip.is_some() || feed.climbing || feed.driven.is_some();
+        let owned = character.output.warp.is_some_and(|w| w.blend.is_none()) || character.output.clip.is_some() || feed.climbing || feed.riding || feed.driven.is_some();
         if owned || !settings.foot_probes || ground.is_none() {
             FootProbes::drop_samples(a);
         } else {

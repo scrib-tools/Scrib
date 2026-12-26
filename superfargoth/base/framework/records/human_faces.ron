@@ -41,6 +41,13 @@
       "lips": (at: [["lip.above"], ["lip.below"]], radius: 0.006, share: (0.3, 0.7)),
       "iris": (at: [["eye.left.inner", "eye.left.outer"], ["eye.right.inner", "eye.right.outer"]], radius: 0.005, share: (0.15, 0.5)),
     },
+    // Brows, lips, scars and tattoos on the new skin (spec, "Painted marks"). Lightness that changes slowly, over `shade` metres, is painted light and stays
+    // behind; marks weaker than `quiet` are noise (0.1 = a tenth lighter or darker). `strength` = the share that is kept, `most` = where every mark ends.
+    // Nothing is taken within `radius` of the eyes: the painted eye would lie on the lids. Guess, all of it.
+    marks: (
+      reach: 0.012, shade: 0.02, quiet: 0.12, strength: 0.7, most: 0.9,
+      without: [["eye.left.inner", "eye.left.outer"], ["eye.right.inner", "eye.right.outer"]], radius: 0.013,
+    ),
     // Pictures for a detector or for clicking by hand: name, how far the head is turned to its left (degrees), pixels each way.
     views: [(name: "front", turn: 0.0), (name: "left", turn: 35.0), (name: "right", turn: -35.0)],
     pixels: 512,

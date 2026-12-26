@@ -14,6 +14,9 @@ Proof: counts in headless tests (`sf_arrivals_bevy`, `sf_world_bevy` `tests_arri
 Also green: clippy of the five crates, the loaders' named tests, `check` of `mw_exterior_bevy`, `sf_sample`, `sf_lod_bevy`, `sf_scene_bevy`.
 
 MERGED: claude/after-speed-reveal, claude/after-speed-idle (first slice), claude/after-speed-memory (two slices)
+NOT merged, on `claude/after-speed-memory` only (written after the last cut of 20:11): the ray tracer's copies of materials that are gone are given
+back (`sf_sky_bevy/src/path.rs`, `solari` build only). Merge it with the first batch after tonight; it touches nothing else.
+Evening check, 25th 21:04, on `claude/after` 4de71fbb2: `mw_boot_bevy` `ui_theme` 50, `sf_sample` `dev` 11, `sf_world_bevy` 160 tests, all green (Linux).
 
 Not covered: `.dds` and `.tga` (Bevy's loader), the far field's and precombines' files, the static scene's upload of a cell (one item).
 
@@ -36,7 +39,7 @@ buffers). So it is in what no such test has: the render side and the driver, peo
 Second slice, repaired: copies made of a material were kept for every material ever loaded, and a model that loads again brings new ids: the dark
 copies of snuffed lights (`mw_interaction_bevy` `DarkMaterials`), carried lights (`mw_actors_bevy` `SelfLitMaterials`), NIF particles (`mw_assets`
 `ParticleBuffers`; a new particle buffer rebinds all of them, a change of the fog walks them). Small, not the cause of BG-574. Proof: a test each
-(`..._that_are_gone_are_given_back`). The same fault, NOT repaired: `sf_sky_bevy/src/path.rs` `stripped` (ray tracing only, needs the `solari` build).
+(`..._that_are_gone_are_given_back`). The same fault in the ray tracer's emission-free copies (`sf_sky_bevy/src/path.rs` `stripped`, `solari` build only): repaired the same way.
 How: `heaptrack -o a <test exe> <test>` from the crate's folder, `kill -9` the test at two times, compare with `heaptrack_print -f late.gz -d early.gz
 -p0 -a0 -T0 -l1`; raise the test's `ROUNDS` for that. (`--massif` prints no places.)
 Read, bounded by content, left alone: `OutfitCache` (256 unused outfits; its `materials` are never dropped), `HeldModelCache`, `CookedMaterials`.

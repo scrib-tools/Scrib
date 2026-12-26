@@ -206,8 +206,8 @@ Several sessions may work in the same working tree.
 5. **Don't revert changes you didn't make:** check `.sessions/` and adapt.
 6. **No coordinator sessions** that relay between sessions or open them. The owner talks to each working session.
 7. **Every cloud lane always has work** (owner 2026-12-24). A lane that is done takes the first free row of
-   `docs/briefs/lanes/NEXT.md` (branch `claude/orders`); the coordination keeps five free and starts quiet lanes: `node tools/lanes.mjs`.
-8. **A general reviewer** (owner 2026-12-24; `direction.md` there) checks every four hours that we build the right engine. Its STOP
+   `docs/briefs/lanes/NEXT.md`; the coordination keeps five free and starts quiet lanes: `node tools/lanes.mjs`.
+8. **A general reviewer** (owner 2026-12-24; `docs/reviews/direction.md`) checks every four hours that we build the right engine. Its STOP
    and CHANGE lines come before a lane's next row; they never overrule the owner.
 
 ## Tests and visual checks

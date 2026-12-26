@@ -102,7 +102,7 @@ fn off_nothing_is_told_and_nobody_moves() {
 }
 
 #[test]
-fn a_rooted_body_keeps_its_feet_and_a_fighter_pushes_without_being_pushed() {
+fn a_rooted_body_keeps_its_feet_and_a_fighter_pushes() {
     let mut app = app(true);
     let sits = person(&mut app, 0.0, 0.0);
     app.world_mut().entity_mut(sits).insert(Rooted);
@@ -115,4 +115,35 @@ fn a_rooted_body_keeps_its_feet_and_a_fighter_pushes_without_being_pushed() {
     let seen = app.world().resource::<Seen>();
     assert!(seen.brushed.iter().any(|b| b.entity == sits) && x_of(&app, sits).abs() < 1e-3);
     assert!(seen.brushed.iter().any(|b| b.entity == fighter) && x_of(&app, stands) > 20.05, "{}", x_of(&app, stands));
+}
+
+/// How fast an action body goes after somebody ran into it at 4 m/s, `steered` of the touch taken.
+fn run_into(steered: f32, set_up: impl Fn(&mut ActionBody)) -> Vec3 {
+    let mut app = app(true);
+    let mut t = app.world_mut().resource_mut::<Tunables>();
+    let id = t.id_of(&brush::STEERED).expect("registered").untyped();
+    t.0.set_by(id, Value::Float(f64::from(steered)), SetBy::Console).expect("a share");
+    let mut body = ActionBody::new(Locomotion::new(WorldPos::ORIGIN, 0.0), MoverParams::default(), WorldPos::ORIGIN);
+    body.loco.grounded = Some(GroundHit::new(WorldPos::ORIGIN, Vec3::Y, 0.0, SurfaceId::default()));
+    set_up(&mut body);
+    let body = app.world_mut().spawn(body).id();
+    person(&mut app, -3.0, 4.0);
+    ticks(&mut app, 60);
+    assert!(app.world().resource::<Seen>().brushed.iter().any(|b| b.entity == body), "they met");
+    app.world().get::<ActionBody>(body).expect("a body").loco.motion.velocity
+}
+
+#[test]
+fn who_is_steered_takes_a_share_of_a_touch_as_speed_once() {
+    let (half, all) = (run_into(0.5, |_| ()), run_into(1.0, |_| ()));
+    println!("half {half}, all {all}");
+    // Never faster than who came.
+    assert!(half.x > 0.1 && (all.x - 2.0 * half.x).abs() < 1e-3 && all.x < 4.0, "{half} {all}");
+    assert!(run_into(0.0, |_| ()).x.abs() < 1e-6, "off: they push and are not pushed");
+}
+
+#[test]
+fn a_body_off_its_feet_or_in_a_climb_is_not_pushed() {
+    assert!(run_into(1.0, |b| b.loco.grounded = None).x.abs() < 1e-6);
+    assert!(run_into(1.0, |b| b.loco.traversing = true).x.abs() < 1e-6);
 }

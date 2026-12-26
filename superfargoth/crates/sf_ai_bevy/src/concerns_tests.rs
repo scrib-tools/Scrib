@@ -181,9 +181,15 @@ fn the_loader_reads_the_rules_beside_the_feeds_and_a_mod_row_wins() {
     let text = r#"[
         define(kind: "sf.ai.concern_rule", id: "harm.stranger.unknown", value: (rung: Flee)),
         define(kind: "sf.ai.concern_rule", id: "nope.owner.any", value: (rung: Flee)),
+        define(kind: "sf.ai.callout", id: "zorp/lost", value: (on: Loses, say: "zorp.lost", urgency: Alarm)),
+        define(kind: "sf.ai.callout", id: "zorp/odd", value: (on: Loses, say: "zorp.odd", urgency: Alarm, chance: 2.0)),
     ]"#;
     assert!(apply_record_file(&mut db, m, text, RecordFormat::Ron).unwrap().errors.is_empty());
-    assert_eq!(load_concern_feeds(app.world_mut(), &db), 1, "the unknown kind's row is refused");
+    assert_eq!(load_concern_feeds(app.world_mut(), &db), 2, "the unknown kind's row and the call-out with an impossible chance are refused");
+    let mut callouts = AiCallouts::default();
+    assert_eq!(callouts.read(&db).len(), 1);
+    assert_ne!(callouts, AiCallouts::default(), "one is left");
+    assert_eq!(*app.world().resource::<AiCallouts>(), callouts);
     let harm = app.world().resource::<AiConcernFeeds>().table.kind("harm").unwrap();
     let rules = &app.world().resource::<AiConcernRules>().0;
     assert_eq!(rules.rung(harm, ConcernRelation::Stranger, false), Rung::Flee);

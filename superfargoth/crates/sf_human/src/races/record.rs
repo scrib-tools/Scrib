@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sf_records::{FileError, FileOutcome, RecordDb, RecordError, RecordFormat, SourceId, apply_record_file};
 
 use super::tones::light;
-use crate::HumanShape;
+use crate::{HumanShape, Pull};
 use crate::measures::Sliders;
 use crate::measures::solve::normals;
 
@@ -136,6 +136,7 @@ fn narrow(n: f64) -> f32 {
 /// A kind name is taken by another type.
 pub fn register_race_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<Race>("sf.human.race")?;
+    db.register_serde::<Pull>("sf.human.pull")?;
     db.register_serde::<RaceRule>("sf.human.race_fit")
 }
 
@@ -167,15 +168,20 @@ pub struct RaceMember {
 pub struct Races {
     pub rule: RaceRule,
     pub all: BTreeMap<String, Race>,
+    /// Features a people may have that no human has, by the name of the shape each becomes.
+    pub pulls: BTreeMap<String, Pull>,
 }
 
 impl Races {
     #[must_use]
     pub fn from_records(db: &RecordDb) -> Self {
-        Self { rule: race_rule_of(db).unwrap_or_default(), all: db.iter::<Race>().map(|(id, race)| (id.as_str().to_owned(), race.clone())).collect() }
+        fn all<T: Clone + Send + Sync + 'static>(db: &RecordDb) -> BTreeMap<String, T> {
+            db.iter::<T>().map(|(id, value)| (id.as_str().to_owned(), value.clone())).collect()
+        }
+        Self { rule: race_rule_of(db).unwrap_or_default(), all: all(db), pulls: all(db) }
     }
 
-    /// The framework's own: a rule, and no people.
+    /// The framework's own: a rule and a few pulls, and no people.
     ///
     /// # Errors
     /// [`RACE_RECORDS`] is missing or does not parse.

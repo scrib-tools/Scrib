@@ -34,6 +34,7 @@ pub struct FaceRule {
     /// When one old corner in twenty lies farther off than this, the head is not one the model can make.
     pub fits: f32,
     pub colours: BTreeMap<String, ColourRule>,
+    pub marks: MarksRule,
     pub views: Vec<ViewRule>,
     /// Width and height of a view.
     pub pixels: u32,
@@ -68,6 +69,24 @@ pub struct ColourRule {
     pub radius: f32,
     /// Which part of the texels counts, from the darkest (0) to the lightest (1).
     pub share: (f32, f32),
+}
+
+/// How painted marks are told from painted light. Lightness is counted in natural logarithms: 0.1 is about a tenth lighter or darker.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MarksRule {
+    /// The old skin must lie this near.
+    pub reach: f32,
+    /// Lightness that changes over more than this is light and shadow (one standard deviation, metres).
+    pub shade: f32,
+    /// Weaker marks are noise.
+    pub quiet: f32,
+    /// The share of a mark that is kept.
+    pub strength: f32,
+    /// No mark is stronger than this.
+    pub most: f32,
+    /// Places without marks, each the middle of its named points: none within `radius`, all of it at twice that.
+    pub without: Vec<Vec<String>>,
+    pub radius: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

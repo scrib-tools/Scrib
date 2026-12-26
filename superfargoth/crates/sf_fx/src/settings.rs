@@ -4,7 +4,7 @@ use sf_tunables::{AnyDef, Def, Group, Source, Unit, def};
 
 /// `fx.enabled`.
 pub const FX_ENABLED: Def<bool> = def!(bool "fx.enabled" = true)
-    .help("Particle effects from the effect files: all of them. Who may ask has a switch each: fx.hits, fx.spells, fx.water, fx.wading, fx.uses (.enabled)")
+    .help("Particle effects from the effect files: all of them. Who may ask has a switch each: fx.hits, fx.spells, fx.water, fx.wading, fx.below, fx.uses (.enabled)")
     .source(Source::Owner("2026-12-24: a player must know when a blow hit"))
     .group(Group::Effects);
 
@@ -30,6 +30,13 @@ pub const FX_WATER: Def<bool> = def!(bool "fx.water.enabled" = false)
 pub const FX_WADING: Def<bool> = def!(bool "fx.wading.enabled" = false)
     .help("Particle effects: what legs do to the water they walk through (off until the owner passed their look and their cost)")
     .source(Source::Guess)
+    .group(Group::Effects);
+
+// spec: superfargoth/docs/specs/water-below-life.md
+/// `fx.below.enabled`.
+pub const FX_BELOW: Def<bool> = def!(bool "fx.below.enabled" = false)
+    .help("Particle effects: specks and bubbles under water (off until the owner passed their look and their cost)")
+    .source(Source::Reference("off until the owner passed its look and its cost (CONTRIBUTING.md)"))
     .group(Group::Effects);
 
 /// `fx.uses.enabled`.
@@ -179,4 +186,4 @@ pub const FX_LEAVES_MAX: Def<i64> = def!(int "fx.leaves.max" = 1500)
     .group(Group::Effects);
 
 /// This crate's tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&FX_ENABLED, &FX_HITS, &FX_SPELLS, &FX_WATER, &FX_WADING, &FX_USES, &FX_LEAVES, &FX_LEAVES_SEASONS, &FX_LEAVES_AMOUNT, &FX_LEAVES_REACH_M, &FX_LEAVES_MAX_CROWNS, &FX_LEAVES_MAX, &FX_AMOUNT, &FX_DISTANCE_SCALE, &FX_MAX_INSTANCES, &FX_MAX_PARTICLES, &FX_ANCHOR_REACH_M, &FX_SKY_FILL, &FX_SHARE_M, &FX_FLAME_VOLUME, &FX_FLAME_STEPS, &FX_FLAME_BRIGHT, &FX_CORONET_SIZE, &FX_CORONET_OPACITY];
+pub const TUNABLES: &[&dyn AnyDef] = &[&FX_ENABLED, &FX_HITS, &FX_SPELLS, &FX_WATER, &FX_WADING, &FX_BELOW, &FX_USES, &FX_LEAVES, &FX_LEAVES_SEASONS, &FX_LEAVES_AMOUNT, &FX_LEAVES_REACH_M, &FX_LEAVES_MAX_CROWNS, &FX_LEAVES_MAX, &FX_AMOUNT, &FX_DISTANCE_SCALE, &FX_MAX_INSTANCES, &FX_MAX_PARTICLES, &FX_ANCHOR_REACH_M, &FX_SKY_FILL, &FX_SHARE_M, &FX_FLAME_VOLUME, &FX_FLAME_STEPS, &FX_FLAME_BRIGHT, &FX_CORONET_SIZE, &FX_CORONET_OPACITY];

@@ -232,6 +232,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   parts, else the focused list, else the first. Screens that move their content themselves (item grids, map) read the event in
   `sf_ui_screens/src/stick_scroll.rs`. The cursor in menus follows the device in use: `sf_player_bevy/src/pause.rs` `MenuCursor`.
 
+- **Words over a head** (`superfargoth/crates/sf_ui_bevy/src/over_heads.rs`): `WordsOverHead` on a body keeps one text node over it (`#sf-words-over-head`), through the camera a game names (`WordsOverHeadPlugin`); who sets it takes it away. The sample's shouts use it.
+
 ## Bevy features used
 `bevy_ui`, `bevy_enhanced_input` (contexts), `bevy_flair` (CSS), `bevy_text`, `DirectionalNavigationPlugin`
 (gamepad focus, `sf_ui_bevy/src/lib.rs:211`), `Time<Virtual>` pause.
@@ -363,7 +365,7 @@ In the tabs, Confirm leads first to a tab the player never opened when it must b
 
 **Text fields**: Bevy's `TextInput` (its plugin is in `DefaultPlugins`). While an `EditableText` has the focus and the keyboard is in use, `sf_ui_bevy/src/router.rs` `Typing` leaves it the letters, Backspace, left and right; up, down, Enter and Escape still reach the screen. First user: the creation screen (`sf_ui_screens/src/chargen_screen.rs`).
 
-**Typing with a pad** (`ui.typing.enabled`, off; `superfargoth/docs/specs/pad-typing.md`): Confirm on a focused `EditableText` while the pad is in use makes the router send `UiTypeText` instead of `Activate` (`sf_ui_bevy/src/router.rs` `PadTyping`). `sf_ui_screens/src/type_screen.rs` opens the Modal screen `sf.typing` with its own copy of the text (`sf_ui/src/typing.rs` `Typist`); Done writes it into the field, Back does not. The letters are `ui.type_keys` records (`base/framework/records/type_keys.ron`), `ui.typing.keys` names the one in use; the game hands them in with `TypeKeys::set_records`. No screen record or no letters: Confirm activates the field.
+**Typing with a pad** (`ui.typing.enabled`, on; `superfargoth/docs/specs/pad-typing.md`): Confirm on a focused `EditableText` while the pad is in use makes the router send `UiTypeText` instead of `Activate` (`sf_ui_bevy/src/router.rs` `PadTyping`). `sf_ui_screens/src/type_screen.rs` opens the Modal screen `sf.typing` with its own copy of the text (`sf_ui/src/typing.rs` `Typist`); Done writes it into the field, Back does not. The letters are `ui.type_keys` records (`base/framework/records/type_keys.ron`), `ui.typing.keys` names the one in use (Options, Controls; the choices are the records, `type_screen.rs` `offer`); the game hands them in with `TypeKeys::set_records`. No screen record or no letters: Confirm activates the field.
 
 **Level-up screen and HudMarks** (BG-340): `sf_ui_screens::level_up_screen` fills the screen on `kit::full_screen`: a `kit::row` per stat (name, value, `ListDetail`, pickable) with Confirm fixed under them, at the right the class's picture (own pixels at most) and what the focused stat does; the mouse focuses too, a picked row is `selected` with a mark, a pick past the count replaces the last, Back closes and `HudMarks` a quiet top-right line any system keys by id (`level-up-mark`); the host is `mw_rpg_bevy::level_up`, the pause entry follows `LevelUpState.menu_entry`. Test scene `level-sparring`, panel tab Level up.
 

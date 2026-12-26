@@ -43,6 +43,11 @@
     label: "set-talk-layout", description: "set-talk-layout-desc", page: "interface", group: "menu",
     kind: Choice(default: "column", options_from: "talk.layouts"),
   )),
+  // The orders are the `ui.type_keys` records of the engine and the mods.
+  define(kind: "ui.setting", id: "ui.typing.keys", value: (
+    label: "set-type-keys", description: "set-type-keys-desc", page: "controls", group: "pad",
+    kind: Choice(default: "qwerty", options_from: "typing.keys"),
+  )),
   define(kind: "ui.setting", id: "ui.motion.reduce", value: (
     label: "set-reduce-motion", description: "set-reduce-motion-desc", page: "interface", group: "inventory",
     kind: Bool(default: false),

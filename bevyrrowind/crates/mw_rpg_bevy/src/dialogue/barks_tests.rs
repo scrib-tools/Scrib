@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use bevy_math::Vec3;
 use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use bevy_transform::components::{GlobalTransform, Transform};
 use mw_game_core::player::{PlayerAvatar, PlayerBody};
@@ -14,11 +15,17 @@ use mw_rpg::{MwView, NoSheets};
 use mw_walkers_bevy::greeting::{Greeting, HelloAsk};
 use sf_character::CharacterState;
 use sf_character_bevy::Character;
+use sf_coords::{WorldPos, WorldTransform};
+use sf_physics_bevy::Physics;
+use sf_physics_bevy::sf_physics::{BodyDesc, Layer, ShapeRef};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::ActorKey;
 use sf_rpg::barks::{BarkCue, BarkCut, BarkLine, BarkPresenter, BarkQueue, BarkUrgency};
 use sf_rpg::rules::DialogueTick;
 use sf_ui_bevy::Subtitles;
+use sf_world::WorldspaceId;
+use sf_world_bevy::WorldspaceRoot;
+use sf_world_bevy::coords::to_grid;
 use tes3::esp::{
     Dialogue, DialogueInfo, DialogueType2, Filter, FilterComparison, FilterFunction, FilterType, FilterValue, Npc, Script,
 };
@@ -203,6 +210,20 @@ fn attack_flee_and_thief_cues_pick_their_voice_info_with_choice_zero() {
     assert_eq!(v.local(k, &id("barked")), Some(1.0), "result script set the speaker's local");
 }
 
+/// What Morrowind has no voice for (`dialogue/callouts.ron`) is a subtitle, and the speaker is free again at once.
+#[test]
+fn a_call_out_without_a_voice_is_a_subtitle() {
+    let (mut app, _, k) = app(true);
+    cue(&mut app, k, "bark.lost", BarkUrgency::Alarm);
+    tick(&mut app);
+    let said = lines(&mut app);
+    assert!(said.len() == 1 && said[0].1.starts_with("callout.lost."), "{said:?}");
+    let shown = toasts(&app);
+    let words = app.world().resource::<Rpg>().content.dialogue.pack_text(&id(&said[0].1)).map(str::to_owned);
+    assert!(words.is_some() && shown.last() == words.as_ref(), "{shown:?}");
+    assert_eq!(app.world().resource::<BarkQueue>().playing(), 0);
+}
+
 #[test]
 fn an_unknown_speaker_or_a_far_player_gets_no_line() {
     let (mut app, _, k) = app(true);
@@ -216,6 +237,35 @@ fn an_unknown_speaker_or_a_far_player_gets_no_line() {
     cue(&mut app, k, "bark.attack", BarkUrgency::Combat);
     tick(&mut app);
     assert!(lines(&mut app).is_empty(), "beyond barks.range_m");
+}
+
+/// 30 m away with a real wall between: at half the 40 m nobody hears it, at the full share they do, and without the wall too.
+#[test]
+fn a_wall_silences_a_far_speaker_unless_walls_change_nothing() {
+    let said = |wall: bool, mul: f32| {
+        let (mut app, _, k) = app(true);
+        app.world_mut().resource_mut::<super::BarkSettings>().occluded_mul = mul;
+        let ws = WorldspaceId::new("yard");
+        let mut physics = Physics::default();
+        if wall {
+            let pose = WorldTransform::from_pos(WorldPos::ORIGIN.offset(Vec3::X * -14.0));
+            physics.insert(&ws, &BodyDesc::fixed(pose, ShapeRef::Box(Vec3::new(0.2, 3.0, 5.0)), Layer::STATIC));
+            physics.worlds.set_active(Some(ws.clone()));
+            physics.worlds.active_world_mut().expect("the wall").step();
+        }
+        app.insert_resource(physics);
+        let root = app.world_mut().spawn(WorldspaceRoot { id: ws, layer: 1 }).id();
+        let (cell, far) = to_grid(WorldPos::ORIGIN.offset(Vec3::X * -28.0));
+        let mut bodies = app.world_mut().query_filtered::<Entity, With<PlayerBody>>();
+        let body = bodies.single(app.world()).unwrap();
+        app.world_mut().entity_mut(body).insert((far, GlobalTransform::from(far), cell, ChildOf(root)));
+        cue(&mut app, k, "bark.attack", BarkUrgency::Combat);
+        tick(&mut app);
+        lines(&mut app).len()
+    };
+    assert_eq!(said(true, 0.5), 0);
+    assert_eq!(said(true, 1.0), 1);
+    assert_eq!(said(false, 0.5), 1);
 }
 
 /// BG-134: the player's own body is a character standing where the player stands, so it was always the

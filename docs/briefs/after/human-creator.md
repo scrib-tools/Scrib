@@ -34,3 +34,12 @@ MERGED: claude/after-human-creator into claude/after (25 December). On the merge
 
 Checked again on `claude/after` (25 December, 18:35): at d261098e4 all of `mw_rpg_bevy` 856, `sf_human` 64, `sf_human_bevy` 13; at a69cd3764 in `mw_exterior_bevy` the tests named human, cloth and chargen (18), and the
 cloth tests of `sf_cloth_world_bevy` and `sf_cloth_push_bevy` (3): green. `all_walk_on_the_ground_and_the_panel_makes_them_stand` needs the real clips: in the cloud first `git lfs pull -I 'bevyrrowind/assets/animation/quaternius/**'`.
+
+Looked again at 18:55 (25 December), no code changed: nothing of this lane is outside `claude/after`. The red tests of `ci/after15` and `ci/b20c` and the clippy error of `ci/after17` (`first_start_tests.rs`:290) have their
+repairs in `claude/after`; `ci/after19` holds them and was still running. At dbd74e72a the design, tunables, content and wiki checks are green; nothing was compiled in this run. `change_look` is not begun: no new slice tonight (`direction.md` 17:50).
+
+**Repaired at 20:05 (25 December): the names in "Whose build is yours?" on a small screen.** At 1280x720 the name between the two arrows had 58 px at normal text size ("Nobody" stood as "Nobo" over "dy") and
+20 px at the largest (one letter a line). It was not the arrows' words, as `pad-all.md` had it: the name only ever got half of its row. With too little room the arrows and the name now go on a line below the words, as in
+Options (`chargen_rows.rs` `CHOICE_HALF`); at 1920x1080 and normal size nothing should move. Test: `mw_boot_bevy` `a_choice_of_the_creation_keeps_its_words_whole`; its two lines in the list of known faults are gone. Nobody has seen it on a screen.
+Green with it (on `claude/after` of 19:43): all of `mw_boot_bevy` (99) and `sf_ui_screens` (493 and 8), clippy of both with all targets, the design, tunables, content and wiki checks. CI never ran.
+**NOT in `claude/after` and not in tonight's `main`:** it was green at 20:16, the last cut was at 20:12. It merges with `claude/after` 0755685d7 without a conflict. Next step: merge `claude/after-human-creator` into `claude/after` (commit 27e3643d7 is the repair).

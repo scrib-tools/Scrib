@@ -23,6 +23,7 @@ use sf_world_host_bevy::WorldFolder;
 use crate::bench::Benchmark;
 use crate::bodies::{BODY_KIND, Body};
 use crate::foreign::leave_out;
+use crate::flames::{EnginePictures, FLAME_KIND, Flame};
 use crate::fight::{CREATURE_KIND, Creature, MoveFiles, PLAYER_KIND, PlayerFight};
 use crate::items::{ITEM_KIND, Item, Items};
 use crate::making::{TABLE_KIND, Table};
@@ -99,6 +100,7 @@ impl ContentAdapter for Kinds {
         sf_tunables_bevy::presets::register_kinds(db).expect("no other adapter registers the tunable kinds");
         sf_interaction_bevy::sf_interaction::data::register_kinds(db).expect("no other adapter registers the interaction kinds");
         sf_ai::memory::FactKinds::register(db).expect("no other adapter registers the kinds of deed");
+        db.register_serde::<sf_ai::CalloutDef>(sf_ai::CALLOUT_KIND).expect("no other adapter registers the call-outs");
         db.register_serde::<Item>(ITEM_KIND).expect("no other adapter registers the item kind");
         db.register_serde::<Person>(PERSON_KIND).expect("no other adapter registers the person kind");
         db.register_serde::<Body>(BODY_KIND).expect("no other adapter registers the body kind");
@@ -107,6 +109,8 @@ impl ContentAdapter for Kinds {
         db.register_serde::<Container>(CONTAINER_KIND).expect("no other adapter registers the container kind");
         db.register_serde::<ProjectileSpec>(PROJECTILE_KIND).expect("no other adapter registers how things fly");
         db.register_serde::<Table>(TABLE_KIND).expect("no other adapter registers the table kind");
+        sf_fx_bevy::sf_fx::register_kinds(db).expect("no other adapter registers the effects");
+        db.register_serde::<Flame>(FLAME_KIND).expect("no other adapter registers the flame kind");
         sf_crafting::register_kinds(db).expect("no other adapter registers the kinds of making");
         sf_effects::item::register_kinds(db).expect("no other adapter registers what items do");
         sf_rpg::loot::register_kinds(db).expect("no other adapter registers the loot lists");
@@ -279,10 +283,10 @@ impl Content {
         LoadingPictures::new(Arc::clone(&self.vfs), PICTURES).from_source(CONTENT_SOURCE)
     }
 
-    /// Where the HUD's stylesheet is read from. Add it before Bevy's asset plugin.
+    /// Where the HUD's stylesheet and the pictures of effects are read from. Add it before Bevy's asset plugin.
     #[must_use]
-    pub fn styles(&self) -> UiCssSourcePlugin {
-        UiCssSourcePlugin::new(sf_vfs::bevy::asset_source(Arc::clone(&self.vfs)))
+    pub fn styles(&self) -> (UiCssSourcePlugin, EnginePictures) {
+        (UiCssSourcePlugin::new(sf_vfs::bevy::asset_source(Arc::clone(&self.vfs))), EnginePictures)
     }
 }
 

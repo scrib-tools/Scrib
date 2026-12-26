@@ -88,6 +88,7 @@ mod legend;
 pub mod list_screen;
 pub mod loading;
 pub mod main_menu;
+pub mod name_tags;
 mod open;
 pub mod open_options;
 pub mod options;
@@ -186,6 +187,7 @@ pub use main_menu::{
     MainMenuEntry, MainMenuEntryArt, MainMenuEvent, MainMenuFocus, MainMenuImages, MainMenuModel,
     MainMenuPart, MainMenuParts, MainMenuScreen,
 };
+pub use name_tags::{NameTag, NameTagNode, NameTagSettings, NameTagsPlugin};
 pub use options::{
     OptionKind, OptionRow, OptionsChange, OptionsEvent, OptionsFocus, OptionsModel, OptionsPage,
     OptionsPart, OptionsParts, OptionsScreen,
@@ -492,6 +494,11 @@ impl Plugin for SfScreensPlugin {
             )
             .add_systems(Update, (
                     type_screen::follow_choice.run_if(resource_exists_and_changed::<sf_tunables_bevy::Tunables>),
+                    type_screen::offer.after(type_screen::follow_choice).run_if(
+                        resource_changed::<TypeKeys>
+                            .or_else(resource_exists_and_changed::<sf_ui_bevy::UiSettingsStore>)
+                            .or_else(resource_exists_and_changed::<sf_ui_bevy::UiLocalizer>),
+                    ),
                     hud_layouts::offer_layouts.run_if(
                         resource_changed::<sf_ui_bevy::HudLayout>
                             .or_else(resource_exists_and_changed::<sf_ui_bevy::UiSettingsStore>)

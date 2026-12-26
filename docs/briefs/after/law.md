@@ -24,6 +24,14 @@ On `claude/after` of 18:58: `sf_crime_bevy` 71, `mw_crime_bevy` 76, the two test
 then is the law's. Repaired on the way: the open games' tests (`sf_net_bevy`) took ports the system also hands out, red once in `ci/b20c` (likely cause, not seen on
 Windows). `law-witness` was not begun: the orders allow repairs only.
 
+## Repaired: each player's own violence (BG-382, 25th 20:15), on this branch, NOT in `claude/after`
+Assaults and murders are filed for the player whose body struck (its `Perceivable` target); the murder goes to whoever struck last. Harmful spells and
+thrown things blame the caster's or thrower's own body, no longer the first one found. With one player nothing changes.
+Tests (Linux, 25th 20:40): `mw_crime_bevy` 77, `mw_rpg_bevy` 863 (4 ignored), clippy on both. New: `each_player_answers_for_their_own_blows`; the harmful
+touch spell's test has a second player. The thrown thing's blame has no two-player test. CI never ran. It came after the last cut (20:11): merge this branch
+into `claude/after` first when work goes on.
+Seen beside it, not touched: `struck.rs` `hurt` takes a thrown thing's harm from the host's health, whichever player it hits.
+
 ## Built: `noticed` (25th 16:30)
 Scenes `level-sneak-eye` (SNK-1) and `level-break-in`: a fourth state, further open with a pupil that looks from side to side while somebody comes to
 look for you. Slider "Searched for: a look to both sides takes"; reduced motion: it rests at one side. No page: the owner's words of 2026-11-25 fix the design.
@@ -48,7 +56,8 @@ sample and the game. CI never ran on it. A fresh cloud session first needs `apt-
    - Game: `DispositionExtras::crime_modifier` exists and is always 0 (TODO in `mw_rpg_bevy/src/dialogue.rs:238`). `fight_disposition.rs` works
      dispositions out again only when `Rpg` or the player's standing changed, so write the sum into `Rpg`.
    - Its procedure comes first (`COMMON.md` 12): the numbers are Morrowind's; whether others should show it (a word, a look) is a question for the owner.
-2. A second player's crimes (BG-382): assaults and murders are filed for the host only (`witness.rs` `file_violence`).
+2. The rest of BG-382 (see "Repaired" above): `sync_view` (`mw_crime_bevy/src/lib.rs`) lists the host only and `perceive_player`
+   (`mw_walkers_bevy/src/sight.rs`) gives every body the host's key. Both wait for the game's own net join: until then there is no second key to read.
 3. `law-guards`: whatever the laptop finds in LW-10. Then the 12 ordinators: the guard class is one word (`mw_crime/src/jurisdiction.rs:35`), so they
    never arrest. Read OpenMW's rule first; a list of classes in a file would let the owner choose.
 4. `law-fence`: a trader who is a fence in `break-in` (record ids below), `crime.fence.enabled` on its panel.
@@ -70,3 +79,4 @@ home: `give` splits into the engine's part (`ObjectLaws` of `sf_crime_bevy`: own
 - CHANGELOG: "2026-12-25: the sneak eye tells when somebody searches for you (SNK-1)."
 - CHANGELOG: "2026-12-25: a level can say whose its things are, lock them and keep the law; `level-break-in` plays a theft from sneaking to jail (LW-10)."
 - `docs/ledger/crime.md`: carries its line already.
+- `docs/bugs.md` BG-382: "half fixed 2026-12-25 on `claude/after-law-table`, headless: assaults, murders, spells and throws are blamed on the player who did them; left: `sync_view` and `perceive_player` know the host only, and `struck.rs` hurts the host for a thing that hits a guest."

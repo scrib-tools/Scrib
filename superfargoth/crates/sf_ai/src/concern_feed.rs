@@ -77,7 +77,7 @@ pub struct ConcernFeedDef {
 }
 
 /// Registers [`CONCERN_KIND_KIND`], [`CONCERN_FEED_KIND`] and the rows that answer them
-/// ([`crate::CONCERN_RULE_KIND`], `AI20a`), and those of what a fighter does by its record (temperaments, cover styles). Call once before loading mods.
+/// ([`crate::CONCERN_RULE_KIND`], `AI20a`), and those of what a fighter does by its record (temperaments, cover styles, call-outs). Call once before loading mods.
 ///
 /// # Errors
 /// A kind already registered with another type.
@@ -87,6 +87,7 @@ pub fn register_concern_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<crate::concern_rules::ConcernRuleDef>(crate::concern_rules::CONCERN_RULE_KIND)?;
     db.register_serde::<crate::temperament::TemperamentDef>(crate::temperament::TEMPERAMENT_KIND)?;
     db.register_serde::<crate::temperament::TemperamentOfDef>(crate::temperament::TEMPERAMENT_OF_KIND)?;
+    db.register_serde::<crate::callout::CalloutDef>(crate::callout::CALLOUT_KIND)?;
     crate::cover::register_cover_kinds(db)
 }
 

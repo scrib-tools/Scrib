@@ -17,7 +17,15 @@ Designs 1, 2 and 3 of `superfargoth/docs/specs/foot-steps.md`, every animated bo
 Nobody has seen any of it; proven on made-up bodies only. Known limits: on the made-up clip 16 of 60 stops find the right foot by chance, 30 after a 1.5 m walk to a known place, 60 after 5 m; the women's last
 step goes backwards in the data and is refused; the player stops in 12 cm, too short for the clip's last step; no parts for a run (never entered).
 
+## Red in the last cut (`ci/after24`, d938c2221), repaired in `claude/after`
+`level::foot_steps_tests::the_panel_has_the_switch_and_its_sliders_and_no_key` (`mw_exterior_bevy`) lists six rows, the panel has seven since `fit_pace` came in.
+Only the test is wrong. Repaired in `claude/after` by b735dd844 (another session; the same line as 272f2a85d here).
+Checked 25 December, 21:40, on c2475b3ea (`claude/after` of 21:05 plus this line): `mw_exterior_bevy` `level::foot_steps_tests` 3, all pass. Still missing in `ci/after26` too.
+`ci/after26` does not have it: a cut from it needs `git cherry-pick b735dd844`.
+
 ## What was tested
+25 December, 20:55, on 83fb7ef95: `mw_exterior_bevy` `foot_steps_tests`, `kit::tests`, `gait_lab` 7; `mw_walkers_bevy` `foot_steps_tests` 3 and its drive, moves, performer,
+directives, crossing and follow tests 76, all pass. The rest of both crates not run.
 Fitted strides, on cdb3bcb8f: clippy of the whole workspace with `--all-targets`; `sf_anim_graph` with `bake` 181 (3 ignored), `sf_controller` 134, `mw_walkers_bevy` `foot_steps_tests` 3; one merge
 earlier `sf_controller_bevy` 16, `mw_graphs` `step_tests` 4. Not run: the rest of `mw_walkers_bevy`, `sf_nav_bevy`, `sf_people_bevy`, CI, hakari, deny. No test over a real person or in the level.
 74c017522 and the clippy fixes after it: `sf_controller_bevy` 16 (1 ignored), `mw_graphs` `step_tests` 4, `sf_anim_graph` `parts` 7, `mw_player_bevy`
@@ -30,6 +38,9 @@ d7470e02b and the panel fix after it: `mw_exterior_bevy` `foot_steps_tests` 3 (t
 0. The other half of C, the kept takes of 7 December (walk.start 00, walk.stop.left 00 / right 00, pivot 00): their files and sha256 are on the laptop only. See "For the laptop" 5.
 1. The owner's look, then the cost in the running game (`ab anim.steps.on true,false`, the same for `start_phase` and `clip_parts`).
 2. `moves-slope`, `moves-first-person`, `moves-slide`: **not begun and free**. Slope: stairs have no test yet. `moves-slide` touches `people`'s parkour.
+
+3. For the row `level-hosts-home`: `bevyrrowind/crates/mw_exterior_bevy/src/level/gait_lab.rs` needs one thing of the game, `mw_game_core::player::PlayerBody`
+   (line 7, to find the player's `ActionCharacter` in `apply_pace`). All else in it is `sf_*`. Its tests also use `mw_base`, `mw_player_bevy` and `mw_devtools_bevy`.
 
 ## Lines for the shared files
 - CHANGELOG: `2026-12-25 (animation): a body that stops or turns on its spot can step into its stance instead of sliding (anim.steps.on), one that sets off starts on the foot that stands (anim.steps.start_phase), and the walk's own first and last step play where they fit (anim.steps.clip_parts); all off; scene level-steps, ANIM-24.`

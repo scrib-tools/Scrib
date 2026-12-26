@@ -38,15 +38,17 @@ is an event and an `info!` line.
   door-using camera; door open sound travels with the player through a load; `LoopEmitter` children spawned with the
   cell's near level and unloaded with it (`emitter_census` logs counts); music (below); a swing door's open or close sound on each toggle
   (`swing_door_sounds`, from the door shell's `DoorChanged`, IN33c3; travel doors: `door_sounds`).
+- **Cue records** (`sf_audio/src/cue_records.rs` `CueDef`): several sounds under one name, never the same twice in a row; `levels` and `rates` bring each
+  sound to the others' loudness and speed. A signal (screens, a lock that opens) has one sound, what repeats has several.
 - **Steps** (`mw_audio_bevy/src/steps.rs`; `sf_audio/src/footsteps.rs` `StepRows`): the clips' `SoundGen` keys (graph `footstep` events; walkers and
   action bodies alike, found from the animator up to its `Footsteps`), else a `StrideTimer`, play the rows of `sf.audio.step`
-  (`base/records/step_sounds.ron`): by event, ground and footwear, the best fit of each layer. `audio.step.enabled` (off): the ground (`water` for feet
+  (`base/records/step_sounds.ron`): by event, ground and footwear, the best fit of each layer. `audio.step.enabled` (off; on in the game): the ground (`water` for feet
   in it, `InWater`), louder the faster, `land` after a fall, swimming strokes. Off: the footwear alone. The land (`TerrainHeights`) is the surface
   `ground` (`SurfaceId::GROUND`), whatever its texture; a run's rows have `from_mps`; a sneaking body is silent (`audio.step.sneak_volume`). Files of
   the install that no record names become sounds in `base/records/sounds.ron` (`SOUN`).
 - **Events** (`mw_audio_bevy/src/events.rs`; `sf_audio/src/event_records.rs` `EventSounds`): a refused locked thing, a try at a lock or trap, an opened container
-  (at the thing) and the player's raised skill play the cue of the `sf.audio.event` record (`base/records/event_sounds.ron`): by the thing's record id, its kind
-  (`door`, `container`), else the event's own. `audio.event.enabled` (off). A closing chest and a lock opened with its key are silent.
+  (at the thing) and the player's raised skill play the cue of the `sf.audio.event` record (`base/records/event_sounds.ron`): by the thing's record id, the sound a door opens with (doors of one make),
+  its kind (`door`, `container`), else the event's own. `audio.event.enabled` (off; on in the game). A closing chest and a lock opened with its key are silent.
 - **A shooter's clips** (`mw_audio_bevy/src/clip_sounds.rs` `anim_sounds`): the `Sound: <id>` keys (`mw_anim::events::SOUND`) of a move's clip play on
   the body whose `Wielded` class shoots (`ArmedClass::shoots`): the pull and the release, as the clip has them. Each key once, whatever the clip's weight
   (it may still blend in); never those of the first-person arms, a walk or a melee class. An id without a cue is silent. While `combat.ranged.enabled`
@@ -95,15 +97,15 @@ is an event and an `info!` line.
 Volume sliders via the options screen (audio page). Log lines per start/stop; `emitter_census`. No `--off` part for
 audio. `audio.music.battle` (off): battle and death music; `audio.music.{battle_hold_s,crossfade_s,min_hold_s}`. Test scene
 `level-fight-music` (AU-7, AU-8), log line `audio: music <path>`. `audio.script.enabled` (off): what scripts play; log
-`audio: a script says <path>`, `no file` when it is missing. `audio.impact.enabled` (off): thrown, knocked and dropped things;
+`audio: a script says <path>`, `no file` when it is missing. `audio.impact.enabled` (off; on in the game, `base/records/tunables.ron`): thrown, knocked and dropped things;
 `audio.impact.*`: how hard, how loud, how often. Test scene `level-impact-sounds` (AU-9), log `audio: cue <id> -> <sound>`; a record that
 names a sound the install lacks: `sf.audio.impact names sounds that are not there`. In the game's console: `StreamMusic "Special\MW_Triumph.mp3"`.
 
 ## Known limits
 An arrow on a breakable sounds twice while `audio.impact.enabled` is on and its record has a `world`: the blow's material, and its own. A
 flight's loop is cut, not faded, at its end, and plays on while the game is paused, as every loop does.
-An item dropped from the bag sounds twice while impacts are on: the bag's click, then its landing. No slide loop is known yet, so slides are
-silent; a hit's impulse picks no harder sound yet (one per surface).
+An item dropped from the bag sounds twice while impacts are on: the bag's click, then its landing. Only stone and wood have a slide
+loop, whose seam nobody has checked; a hit's impulse picks no harder sound yet (one per surface).
 Script lines and tracks are off in the game (AU-8). `SayDone` is 0 from the `Say` until the voice is gone (`ScriptLines`, written by `script_sound.rs` `keep_audible`), 1 when nothing plays: switch off, no file, speaker not loaded. A voice that never ends (a lost sound device) counts until
 `audio.script.overtime_s` (5 s) after its file's length (`Sound::length`), or `audio.script.line_max_s` (120 s) when the file does not say; it is not cut. `StopSound` and `PlaySound3D*` do nothing (scripting-adapter.md).
 A script's line comes from the speaker's feet, as every voice does (OpenMW: its head). Interior `AmbienceLayers` "cell" beds

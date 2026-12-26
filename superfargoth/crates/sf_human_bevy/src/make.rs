@@ -12,7 +12,7 @@ use sf_anim::{Proportions, Skeleton, TwistShare};
 use sf_character::RigMap;
 use sf_character_bevy::{assembled_mesh_to_mesh, outfit_inverse_bindposes};
 use sf_human::fit::wear;
-use sf_human::races::{RaceMember, tint};
+use sf_human::races::{RaceMember, SkinTones, tint};
 use sf_human::{HumanModel, HumanShape, SurfaceLook, evaluate, figure_rigged, figure_wearing, rig};
 
 use crate::HumanLibrary;
@@ -25,6 +25,7 @@ pub(crate) struct Wish {
     pub shape: HumanShape,
     pub worn: Vec<String>,
     pub member: Option<RaceMember>,
+    pub head: Option<String>,
     /// None: it stands.
     pub on: Option<Bones>,
     /// Of the library.
@@ -74,6 +75,8 @@ pub(crate) struct MadePart {
     pub mesh: Mesh,
     pub surface: String,
     pub look: SurfaceLook,
+    /// It has a picture: the number of its paint, and what the host makes a material of.
+    pub painted: Option<(usize, sf_model::Material)>,
     /// Its colour is this person's, not the file's.
     pub own: bool,
     /// The live expressions it carries, in the order of the mesh's morph targets.
@@ -92,7 +95,11 @@ pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
         }
         Some((race?, m.person))
     });
+    let found = wish.head.as_ref().and_then(|head| library.face(head).map_err(|why| told.push(format!("the face {head:?}: {why}"))).ok());
     let mut shape = wish.shape.clone();
+    // What the person asks for itself wins over the found face.
+    let face = found.as_ref().map(|f| f.shown().0).unwrap_or_default();
+    shape.0.extend(face.into_iter().filter(|(n, _)| !wish.shape.0.iter().any(|(own, _)| own == n)));
     // The person's own weights come on top: one of 0 leaves them as they are.
     for (name, weight) in of.map(|(race, person)| race.drawn(person).0).unwrap_or_default() {
         match shape.0.iter_mut().rfind(|(n, _)| *n == name) {
@@ -105,7 +112,19 @@ pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
         Some(sliders) => evaluate(&model, &sliders.limit(&shape)),
         None => evaluate(&model, &shape),
     };
-    let skin = of.and_then(|(race, n)| Some(tint(&model, &race.skin.as_ref()?.of(n), &races.rule)));
+    // The colour is the head's own, how hands and body differ from it the people's.
+    let tones = of.and_then(|(race, n)| Some(race.skin.as_ref()?.of(n)));
+    let tones = match found.as_ref().and_then(|f| f.colours.get("skin")) {
+        Some(&tone) => Some(SkinTones { tone, ..tones.unwrap_or_default() }),
+        None => tones,
+    };
+    let mut skin = tones.map(|t| tint(&model, &t, &races.rule));
+    if let (Some(skin), Some(marks)) = (&mut skin, found.as_ref().and_then(|f| f.marks.as_ref())) {
+        match marks.on(skin, model.positions.len()) {
+            Some(marked) => *skin = marked,
+            None => told.push(format!("the painted marks of the face {:?} are for another model than {:?}", wish.head, model.name)),
+        }
+    }
     let skin = skin.map(|t| {
         person.colors = t.shares;
         t.color
@@ -142,7 +161,9 @@ pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
         .outfit
         .meshes()
         .map(|m| {
-            let mut look = bound.iter().find(|b| b.garment.name == m.material.name).map_or_else(|| library.look().surface(&m.material.name), |b| b.garment.look.clone());
+            let garment = bound.iter().map(|b| &b.garment).find(|g| g.name == m.material.name);
+            let paint = garment.and_then(|g| g.paints.iter().position(|p| Some(&p.picture) == m.material.base_color_texture.as_ref() && p.alpha == m.material.alpha && p.double_sided == m.material.double_sided));
+            let mut look = garment.map_or_else(|| library.look().surface(&m.material.name), |g| g.look.clone());
             let own = skin.filter(|_| look.toned);
             look.color = own.unwrap_or(look.color);
             Ok(MadePart {
@@ -150,6 +171,7 @@ pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
                 look,
                 mesh: assembled_mesh_to_mesh(m, figure.outfit.has_colors, RenderAssetUsages::RENDER_WORLD, true).map_err(|e| e.to_string())?,
                 surface: m.material.name.clone(),
+                painted: paint.map(|p| (p, m.material.clone())),
                 live: m.morph_targets.iter().map(|t| t.name.clone()).collect(),
             })
         })

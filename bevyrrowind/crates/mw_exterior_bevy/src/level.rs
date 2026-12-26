@@ -74,6 +74,8 @@ mod look_labs_tests;
 mod fall_leaves_tests;
 #[cfg(test)]
 mod moss_tests;
+#[cfg(test)]
+mod screen_rain_tests;
 mod season;
 pub mod shadow_lab;
 pub mod talk_lab;
@@ -185,6 +187,8 @@ mod world_reacts_tests;
 mod fire_things_tests;
 #[cfg(test)]
 mod open_sea_tests;
+#[cfg(test)]
+mod open_sea_storm_tests;
 #[cfg(test)]
 mod source_sea_tests;
 
@@ -501,6 +505,9 @@ fn forget_aims(mut aims: ResMut<FocusBodies>) {
 
 /// What only this game reads of an object, on its entity: what it is to the reactions, the lamp shadows', the surface weather's and the held boxes'.
 fn mark(spawned: &mut EntityCommands, object: &sf_level::Object, kind: PlacedAs, point: Option<&sf_level_bevy::points::Point>) {
+    if let Some(lawn) = crate::reacts::lawn(object) {
+        spawned.insert(lawn);
+    }
     if let Some(reacts) = crate::reacts::of(object, kind) {
         spawned.insert(reacts);
         if let Some(thing) = crate::reacts::thing(point) {

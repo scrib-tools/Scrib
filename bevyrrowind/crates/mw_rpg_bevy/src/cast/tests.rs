@@ -342,6 +342,16 @@ fn a_harmful_touch_spell_is_an_attack_and_a_helpful_one_is_not() {
         app.update();
     }
     assert_eq!(app.world().resource::<Hurt>().0.last().unwrap().by, Some(body));
+
+    // Two players: the caster's own body, whichever of the two the world lists first.
+    let seen = |key| sf_ai_bevy::Perceivable { target: sf_ai::PerceptTarget::Player(key), chest_m: 1.2, head_m: 1.6 };
+    app.world_mut().entity_mut(body).insert(seen(sf_stats_bevy::sf_stats::PlayerKey(77)));
+    let mine = app.world_mut().spawn((mw_game_core::player::PlayerBody, seen(HOST_KEY))).id();
+    cast(&mut app, PlayerId::HOST, HARM_SPELL, Some(owner));
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_eq!(app.world().resource::<Hurt>().0.last().unwrap().by, Some(mine), "not the other player");
 }
 
 /// The spell that kills is an attack on the living: what it did reaches the sheets after the attack is told.

@@ -318,6 +318,40 @@ fn origin_shift_rewrite_matches_a_fresh_build() {
     assert!(r.reconcile(shifted).is_empty(), "no shift, nothing to write");
 }
 
+/// Plants in a cleared square are gone, the others keep their slots; only its tiles are written; opened again, all is as before.
+#[test]
+fn cleared_squares_hold_no_plant_until_they_are_open_again() {
+    let cover = Arc::new(cover());
+    let origin = DVec3::new(256.0, 0.0, -512.0);
+    let (mut r, mut mirror) = build(&cover, settings(), [300.0, -470.0], origin);
+    let (_, before) = build(&cover, settings(), [300.0, -470.0], origin);
+    // Over the border of two tiles (x = 304), and one inside.
+    let cleared = Cleared { size_m: 3.0, squares: [(101, -157), (99, -157)].into_iter().collect() };
+    let within = |r: &Residency| -> usize {
+        let all = r.tiles().flat_map(|(&k, d)| d.scatter.species.iter().flat_map(move |s| s.instances.iter().map(move |i| i.world_position(k, 16.0))));
+        all.filter(|p| cleared.covers(p.x, p.z)).count()
+    };
+    let gone = within(&r);
+    assert!(gone > 0, "something stood there");
+    let active = |m: &Mirror| (0..4).map(|b| m.active(b)).sum::<usize>();
+    r.clear_squares(&cleared);
+    let writes = r.reconcile(origin);
+    assert!(!writes.is_empty() && writes.len() <= 2 * 3, "two tiles of three species: {}", writes.len());
+    mirror.sync(&r);
+    mirror.apply(&writes);
+    assert_eq!(active(&mirror), active(&before) - gone);
+    r.clear_squares(&cleared);
+    assert!(r.reconcile(origin).is_empty(), "nothing changed, nothing written");
+    // The origin moves: they stay away.
+    let shifted = origin + DVec3::new(256.0, 0.0, 0.0);
+    mirror.reconcile(&mut r, shifted);
+    assert_eq!(active(&mirror), active(&before) - gone);
+    mirror.reconcile(&mut r, origin);
+    r.clear_squares(&Cleared::default());
+    mirror.reconcile(&mut r, origin);
+    assert_eq!(mirror, before);
+}
+
 /// Walking moves tiles out of the ring (their blocks zeroed) and casting tiles into the plain batch; the layout
 /// stays valid at every step.
 #[test]

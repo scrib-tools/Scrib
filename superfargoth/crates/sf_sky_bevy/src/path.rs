@@ -221,7 +221,10 @@ mod solari {
             let Some(source) = materials.get(&material.0) else {
                 return false;
             };
-            let copy = materials.add(without_emission(source));
+            let copy = without_emission(source);
+            // A cell that streams in again brings materials with new ids; a proxy holds its own handle to its copy.
+            stripped.retain(|id, _| materials.contains(*id));
+            let copy = materials.add(copy);
             stripped.insert(material.id(), copy.clone());
             copy
         };
@@ -682,6 +685,32 @@ mod solari {
             assert!(world.get_entity(flame_proxy).is_err());
             assert!(world.get::<GiEmissiveProxy>(flame).is_none());
             assert!(world.get::<MirroredRayTracing>(flame).is_none());
+        }
+
+        /// The copy of a material that is gone leaves the cache with the next
+        /// new copy; the one of a material still there stays.
+        #[test]
+        fn the_copies_of_materials_that_are_gone_are_given_back() {
+            let mut world = World::new();
+            world.init_resource::<Assets<StandardMaterial>>();
+            let mut stripped = HashMap::default();
+            let mut trace = |world: &mut World| {
+                let source = world.resource_mut::<Assets<StandardMaterial>>().add(glowing());
+                let entity = world.spawn_empty().id();
+                let material = MeshMaterial3d(source.clone());
+                world.resource_scope(|world, mut materials: Mut<Assets<StandardMaterial>>| {
+                    assert!(mirror_one(&mut world.commands(), &mut materials, &mut stripped, entity, Handle::default(), &material, true));
+                });
+                world.flush();
+                (source.id(), stripped.keys().copied().collect::<Vec<_>>())
+            };
+            let (stays, _) = trace(&mut world);
+            let (goes, kept) = trace(&mut world);
+            assert_eq!(kept.len(), 2);
+            world.resource_mut::<Assets<StandardMaterial>>().remove(goes);
+            let (new, kept) = trace(&mut world);
+            assert_eq!(kept.len(), 2);
+            assert!(kept.contains(&stays) && kept.contains(&new) && !kept.contains(&goes));
         }
     }
 }

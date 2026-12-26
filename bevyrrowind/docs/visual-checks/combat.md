@@ -364,7 +364,8 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - `bevyrrowind scene level-spell-words` (14:00, clear, camera `range`; the scene turns `magic.words.enabled` and `magic.bolt.enabled` on, both stay off in the game).
 - Do: X casts Ember Dart; pick Great Ember, Mending Breath (hold X) and Ember Ward with the next-spell key or in the magic window. First cast in peace; then switch the attacker on the left on, on the panel (Insert, "Attacker"), and be struck with and without Ember Ward. "Fill" on the panel (Insert) gives magicka and health back.
 - Known: the arm keeps its own time, so Great Ember leaves after the arm is down (M3); no sound of their own yet.
-- Is each way of casting clear? Does the ward answer whoever strikes you? Do you understand when a cast was broken?
+- Your own spell: magic window, first row "Make a spell" (or the panel's button). In a fight the row says why not.
+- Do you find it, and do you understand which word comes next? Is each way of casting clear? Does the ward answer whoever strikes you? Do you understand when a cast was broken?
 - Reachable: `mw_exterior_bevy` `level/known_tests.rs` `the_spell_words_level_teaches_its_four_spells`, `level/spell_words_tests.rs` (bolt, attacker, ward, costs); `mw_rpg_bevy` `cast/words_tests.rs`.
 
 ## CB-SHAPES: spells that strike a whole shape at once (magic.md "Travel shapes")
@@ -380,7 +381,7 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - **IN-FIRE** `bevyrrowind scene level-fire-things` (20:00, clear, camera `row`): set a crate alight with the use key, put it out with Water Dart,
   snuff and light the lamps, break the lit lamp on the ground. Reachable: `fire_things_tests.rs`. Questions: the panel (Insert).
 - `bevyrrowind scene level-world-reacts` (14:00, clear, camera `row`; the scene turns `magic.world.enabled`, the words, the bolts and the particles on; all stay off in the game).
-- Do: X casts, the next-spell key or the magic window picks. Ember Dart on a crate, wait; Water Dart on one that burns; Frost Dart on the floor, walk over it; stand beside a fire until you burn, step into the puddle; on the panel (Insert) let the one on the right come and strike them with Frost Dart; then rain; "Everything as at the start" begins again.
+- Do: X casts, the next-spell key or the magic window picks. Ember Dart on a crate, wait; Water Dart on one that burns; Ember Dart on the green lawn behind the crates (a grass fire); Frost Dart on the floor, walk over it; stand beside a fire until you burn, step into the puddle; on the panel (Insert) let the one on the right come and strike them with Frost Dart; then rain; "Everything as at the start" begins again.
 - Known: ice and wet ground show by particles only, no surface changes its look; a burnt crate stays whole; no sounds of their own; states are not in saves.
 - Can you tell what burns, is wet, is frozen, has burnt out? Does fire spread at a good pace? Is ice clear and worth using? Do water, puddle and rain put fire out as you expect?
 - Reachable: `mw_exterior_bevy` `level/world_reacts_tests.rs`. Status: awaiting owner.

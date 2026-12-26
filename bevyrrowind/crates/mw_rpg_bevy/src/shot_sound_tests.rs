@@ -3,7 +3,7 @@
 
 use bevy_ecs::message::Messages;
 use mw_boot_bevy::hot_reload::LiveRecords;
-use sf_audio_bevy::flight::{FlightAudioPlugin, FlightLoop, FlightSound};
+use sf_audio_bevy::flight::{FlightAudioPlugin, FlightLoop};
 use sf_audio_bevy::sf_audio::{SoundBank, SoundFile};
 use sf_audio_bevy::{AudioEvent, PlaySound, SfAudioPlugin, SoundAt};
 use sf_combat_bevy::HitFeelCue;
@@ -16,7 +16,7 @@ pub(crate) const BY_TYPE: &str =
 /// The game's sounds with a few made-up ones, no sound card.
 pub(crate) fn add(app: &mut App) {
     let file = |s: &str| (RecordId::new(s), SoundFile { path: format!("{s}.wav"), volume: 1.0 });
-    let bank = SoundBank(["twang", "whirr", "tock", "own_twang", "own_tock"].map(file).into());
+    let bank = SoundBank(["twang", "whirr", "tock", "own_twang", "own_tock", "shot_ground"].map(file).into());
     app.add_plugins((SfAudioPlugin { bank, playback: false, vfs: None }, FlightAudioPlugin));
 }
 
@@ -111,10 +111,10 @@ fn a_hit_on_a_body_is_hit_feels_alone() {
     assert!(rig.lost() > 0.0);
 }
 
-/// The file as it ships names no sound: nothing is even asked for.
+/// The file as it ships: an arrow is heard where it strikes, its bow by the clip alone, and nothing hums in the air.
 #[test]
-fn the_shipped_records_leave_a_shot_as_silent_as_before() {
+fn the_shipped_records_let_an_arrow_strike() {
     let mut rig = archer(&[&mw_base::GAME.text("records/flight_sounds.ron")], true);
-    assert_eq!(shot(&mut rig).0, [""; 0]);
-    assert_eq!(rig.app.world().resource::<Messages<FlightSound>>().len(), 0);
+    assert_eq!(shot(&mut rig).0, ["shot_ground"]);
+    assert_eq!(loops(&mut rig.app), 0);
 }

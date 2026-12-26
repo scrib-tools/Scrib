@@ -5,7 +5,7 @@
 // Open with `bevyrrowind scene level-world-reacts`.
 (
     name: "world-reacts",
-    description: "30 m floor; six wooden crates in a row 8 m ahead, a stone block beside them, a puddle on the way, a dummy on the left, one on the right who comes at you when the panel says so",
+    description: "30 m floor; six wooden crates in a row 8 m ahead, a stone block beside them, a lawn behind them, a puddle on the way, a dummy on the left, one on the right who comes at you when the panel says so",
     weather: Some("clear"),
     player_known: ["ember_dart", "water_dart", "frost_dart"],
     // The sword of the one who comes at you.
@@ -21,6 +21,8 @@
     ],
     objects: [
         (name: "floor", shape: Ground(size: (30.0, 30.0))),
+        // Grass to burn: `place.turf` makes it ground that grows its other tags. No plants stand on it in a level.
+        (name: "lawn", shape: Ground(size: (12.0, 8.0)), at: (0.0, 0.01, -9.0), material: Green, collide: false, tags: ["place.turf", "material.grass"]),
         (name: "crate-1", shape: Box(size: (1.0, 1.0, 1.0)), at: (-3.75, 0.0, -2.0), material: Orange, surface: Some("wood"), tags: ["material.wood"]),
         (name: "crate-2", shape: Box(size: (1.0, 1.0, 1.0)), at: (-2.25, 0.0, -2.0), material: Orange, surface: Some("wood"), tags: ["material.wood"]),
         (name: "crate-3", shape: Box(size: (1.0, 1.0, 1.0)), at: (-0.75, 0.0, -2.0), material: Orange, surface: Some("wood"), tags: ["material.wood"]),

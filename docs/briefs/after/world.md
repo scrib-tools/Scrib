@@ -37,3 +37,5 @@ A bake took 75 to 140 s on 4 cloud cores; the first run also builds the tools. B
 Lines to add. Ledger `worldgen.md`: "2026-12-25 | BG-578: `stream.burst.far`; `scatter.batched` | headless, 61.7k far trees: 284 -> 29 frames; batches on llvmpipe
 187 -> 242 ms | first on in the scenes, second off; left: both on a real card". `docs/bugs.md`: BG-578 "repair written, waits for the laptop's
 time"; BG-581 "fixed 2026-12-25, test `a_runs_catalog_holds_the_generated_worlds_tunables`". CHANGELOG: "Roads of generated worlds cross rivers on bridges of planks, timber or stone, kinds in `bridges.toml`."
+
+State 21:45, after the last cut: nothing of this lane is open, all of it is in `claude/after`. For BG-452 in `docs/bugs.md`: "third time 2026-12-25, `main`'s run 51789308755, test (1): `sf_ui_screens --example start_page` died with 0xc0000005 after 6 of 8 tests had passed; all 8 pass in `ci/after24` (run 51791054775)". So `main` is red twice: by this and by BG-598.

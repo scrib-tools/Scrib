@@ -21,6 +21,10 @@ use crate::labels::ScreenLabels;
 use crate::widgets::{ScreenColors, StatBar, breaks_as_measured, line, part, set_label, spawn_button, spawn_slider, text_px, thumb_left};
 use crate::{on_target, screen_of};
 
+/// The room the words of a choice ask for, and its arrows with the value the same (px): with less than both, the arrows go on a line below
+/// (as an options row does), or the value would stand there letter under letter.
+const CHOICE_HALF: f32 = 140.0; // tunables: const (UI layout width, px)
+
 /// What a row is, and what it stands on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ChargenRowKind {
@@ -149,7 +153,16 @@ pub(crate) fn spawn_row(commands: &mut Commands, list: Entity, index: usize, kin
         ChargenRowKind::Choice => {
             // The arrows close around the value, in the value's share of the row.
             let holder = commands.spawn((part("sf-chargen-stepper"), Node { column_gap: text_px(GAP[0]), ..line() }, ChildOf(made.button))).id();
-            commands.entity(holder).entry::<Node>().and_modify(half);
+            let asks = |mut node: Mut<Node>| {
+                half(node.reborrow());
+                node.flex_basis = text_px(CHOICE_HALF);
+            };
+            commands.entity(holder).entry::<Node>().and_modify(asks);
+            commands.entity(made.label).entry::<Node>().and_modify(asks);
+            commands.entity(made.button).entry::<Node>().and_modify(|mut node| {
+                node.flex_wrap = FlexWrap::Wrap;
+                node.row_gap = text_px(GAP[0]);
+            });
             let arrow = |commands: &mut Commands, name, text: &str, by| {
                 let (arrow, _) = spawn_button(commands, None, name, text, colors);
                 commands.entity(arrow).insert(RowArrow { row: index, by });

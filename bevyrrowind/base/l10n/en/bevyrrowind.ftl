@@ -605,6 +605,8 @@ set-hud-layout-desc = Where the parts of the HUD stand. What you moved yourself 
 set-talk-layout = Conversation layout
 set-talk-layout-desc = Where the words and topics stand while you talk to someone.
 talk-layout-column = Column
+set-type-keys = On-screen keyboard
+set-type-keys-desc = The order of the letters when you type with a controller.
 hud-layout-not-installed = { $name } (not installed)
 hud-part-bars = Health, magicka and fatigue
 hud-part-compass = Compass
@@ -969,6 +971,8 @@ spell-frost-dart = Frost Dart
 spell-on-fire = On Fire
 # Putting a spell together from words.
 spellwords-title = Make a spell
+spellwords-open = Make a spell
+spellwords-about = Put a spell of your own together from words. Making it is free.
 spellwords-words = Words you know
 spellwords-no-words = You know no words yet.
 spellwords-group-travels = How it travels

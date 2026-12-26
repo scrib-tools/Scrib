@@ -28,7 +28,7 @@ use sf_ui_screens::{
 use crate::death::alive;
 use crate::hud::HUD;
 use crate::search::{Games, Searched};
-use crate::{chat, people, usable};
+use crate::{chat, people, shouts, usable};
 
 /// The records of the screens this module fills.
 pub(crate) const MAIN: &str = "main_menu"; // content: code (the screen this module fills)
@@ -217,6 +217,7 @@ pub(crate) fn new_game(world: &mut World) {
     // The baseline's number is that of the first game.
     world.resource_mut::<Searched>().seed = seed;
     // What no save holds.
+    shouts::reset(world);
     chat::hush(world);
     let left = [world.run_system_cached(usable::rest), world.run_system_cached(people::turn_back)];
     for e in left.into_iter().filter_map(Result::err) {

@@ -16,6 +16,11 @@ State 2026-12-25: **visitors are built.** Named tests (`sf_rpg` visitors, `sf_pl
 **Built from it:** `areas` in the visitor's record (every region of Morrowind and Solstheim has its own number; a mod adds one by a patch), the line on the
 rest screen (`visitors::unsafe_here`, `rest-note-unsafe`). The numbers are guesses: 8 of a hundred nights in the Ascadian Isles, 64 at Red Mountain.
 Corrected after it: a rest that somebody broke off is not autosaved any more, so the last save is not the attack.
+Repaired after it: nobody comes through water deeper than `rest.visitors.wade_m` (0.5 m), and a visitor left alone is gone when the place is loaded a day later.
+**These two repairs are NOT in `claude/after`**: they were green at 20:16 on the 25th, after the last cut (20:12). They are commit 80ce66b71 on
+`claude/after-night-camp`; the branch has `claude/after` of 20:12 merged in without conflicts. First step for whoever goes on: merge the branch.
+Tested before that merge: `sf_player_bevy` whole (16), `mw_rpg_bevy` visitors and rest, `mw_exterior_bevy` water_over and pause_menu. After it: clippy of
+the three crates clean, tests not run again. CI never ran. Nobody has seen it: try it in `level-night-camp` (as above) beside water.
 
 Ran on the merge of 25th, 14:50: `mw_rpg_bevy` (828), `mw_saves_bevy` (105), `mw_player_bevy`, `sf_camera`, `sf_camera_bevy`, `sf_ui_screens` whole green, clippy of the
 whole workspace clean. CI, hakari and deny never ran. Red in `claude/after`, not this lane's: `design-census` (crates `sf_net`, `sf_net_bevy`, `sf_arrivals_bevy` have no full spec),
@@ -24,8 +29,7 @@ whole workspace clean. CI, hakari and deny never ran. Red in `claude/after`, not
 Next:
 1. Visitors in peace (owner: later). The record can already say `hostile: false`; what they do and say is missing.
 2. An autosave before the sleep, as OpenMW does (`waitdialog.cpp:184`), so that a bad night can be taken back. Today it is asked for after the rest.
-3. A place under water is not refused; a visitor who is spared stays for good (`PlacementOverlay::mark` would clear them).
-4. Lying down first and the choice of hours after it (BG-333; `ask_rest` opens the screen at once).
+3. Lying down first and the choice of hours after it (BG-333; `ask_rest` opens the screen at once).
 
 For `docs/bugs.md`: BG-332 is built, off, awaiting the owner's look (IN-NIGHT). CHANGELOG: "Somebody can come by at night and break off a sleep; who, where
 and how likely is a file (off, scene level-night-camp)". ROADMAP: nothing.

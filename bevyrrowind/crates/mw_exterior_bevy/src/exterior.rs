@@ -565,8 +565,9 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
             .add_tunable(&sf_character_bevy::FINISH_PER_FRAME)
             .bind_resource(|b: &mut sf_character_bevy::CharacterFinishBudget, n| b.per_frame = n);
     }
-    let mapper_vfs = vfs.clone();
-    app.insert_resource(ModelMaterials(Arc::new(mw_assets::cooked::material_mapper(mapper_vfs))));
+    let model_materials = Arc::new(mw_assets::cooked::material_mapper(vfs.clone()));
+    // The clothes of the adjustable human find their pictures as everything else does.
+    app.insert_resource(ModelMaterials(model_materials.clone())).insert_resource(sf_human_bevy::HumanMaterials(model_materials));
     // Pipeline warm-up W4b1: the baked catalog precached on `Loading` (the reveal waits on it).
     crate::catalog_warm::add(&mut app, options.store.clone(), manifest.clone(), vfs.clone());
 
@@ -925,6 +926,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     if !perf.off.has(Part::WaterRain) {
         app.add_systems(Update, water_rain);
     }
+    // Rain on the screen, `water.lens.rain.enabled` off until the owner passed it.
+    crate::lens_rain::add(&mut app);
     // WA-10: after the weather's apply, so the frame's first valid wind reaches the sea that frame.
     app.add_systems(Update, sea_wind.after(WeatherSystems::Apply));
     // MA21: the worldspace graph over the door links (pathgrid approach points, load-time locks).
@@ -956,6 +959,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // IN36: a thrown or falling thing hurts whom it hits (`interact.impact.hurts_people`, off).
     mw_rpg_bevy::struck::add(&mut app);
     mw_rpg_bevy::inventory_ui::add(&mut app, options.open_ui.as_deref() == Some(mw_rpg_bevy::inventory_ui::SCREEN));
+    // Nobody comes by at night through deep water (rest.md "Visitors").
+    app.insert_resource(mw_rpg_bevy::visitors::WaterOver(crate::water_over::water_over));
     let map = options.actors.as_ref().filter(|_| mapped).and_then(|db| mw_rpg_bevy::map_ui::MapData::load(db, &options.store, &manifest));
     mw_rpg_bevy::map_ui::add(&mut app, map);
     mw_rpg_bevy::item_pictures::add(&mut app, &vfs, Some(options.store.root().to_owned()));

@@ -37,6 +37,23 @@ pub fn seat(mount: &Mount, feet: Vec3, turned: Quat) -> Vec3 {
     feet + turned * Vec3::from(mount.saddle)
 }
 
+/// What a rider holds on to, from its own feet: x to its left, y up, z ahead, m. Left, then right.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Holds {
+    pub hips: Vec3,
+    pub hands: [Vec3; 2],
+    pub feet: [Vec3; 2],
+}
+
+/// The holds of a rider whose feet are `hips_up` under the saddle, its hands `apart` from each other on the reins.
+#[must_use]
+pub fn holds(mount: &Mount, hips_up: f32, apart: f32) -> Holds {
+    let hips = Vec3::Y * hips_up;
+    let at = |p: [f32; 3]| hips + Vec3::from(p) - Vec3::from(mount.saddle);
+    let (reins, half, foot) = (at(mount.reins), Vec3::X * 0.5 * apart, at(mount.stirrup));
+    Holds { hips, hands: [reins + half, reins - half], feet: [foot, foot * Vec3::new(-1.0, 1.0, 1.0)] }
+}
+
 /// The side to get off on: the one it got on from, then the other, then behind; the first that is `free`. `None`: it stays on.
 #[must_use]
 pub fn get_off(from: Side, free: impl Fn(Side) -> bool) -> Option<Side> {

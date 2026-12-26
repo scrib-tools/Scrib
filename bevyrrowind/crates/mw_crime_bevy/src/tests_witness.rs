@@ -419,6 +419,36 @@ fn a_fight_is_one_assault_its_death_a_murder_and_self_defence_neither() {
     assert_eq!(app.world().resource::<Seen>().filed.len(), 2, "it attacked first");
 }
 
+/// `BG-382`: two players in one fight. Each answers for their own assault, the death is the murder of whoever struck last.
+#[test]
+fn each_player_answers_for_their_own_blows() {
+    #[derive(Resource, Default)]
+    struct Who(Vec<(PlayerId, String)>);
+    const GUEST: PlayerKey = PlayerKey(2);
+    let guest_id = PlayerId::new(1).unwrap();
+    let (mut app, me) = field();
+    app.init_resource::<Who>()
+        .add_systems(FixedUpdate, (move |mut view: ResMut<CrimeView>| {
+            let host = view.players[0].clone();
+            view.players.push(CrimePlayer { id: guest_id, key: GUEST, ..host });
+        }).after(sync_view).before(witness::file_violence))
+        .add_systems(FixedUpdate, (|mut filed: MessageReader<OffenceAttempted>, mut who: ResMut<Who>| {
+            who.0.extend(filed.read().map(|o| (o.0.offender, o.0.kind.as_str().to_owned())));
+        }).after(witness::file_violence));
+    let seen = Perceivable { target: PerceptTarget::Player(GUEST), chest_m: 1.2, head_m: 1.6 };
+    let guest = app.world_mut().spawn((PlayerBody, seen)).id();
+    let citizen = person(&mut app, CITIZEN, -3.0, false);
+    run(&mut app, 2);
+    for by in [guest, me, guest] {
+        hit(&mut app, citizen, by);
+    }
+    let assault = MwOffence::Assault.id().to_owned();
+    assert_eq!(app.world().resource::<Who>().0, [(guest_id, assault.clone()), (PlayerId::HOST, assault)]);
+    app.world_mut().entity_mut(citizen).insert(Dead);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Who>().0[2..], [(guest_id, MwOffence::Murder.id().to_owned())], "the host did not strike last");
+}
+
 #[test]
 fn a_guard_who_saw_it_walks_up_and_confronts_in_reach_and_fights_when_resisted() {
     let (mut app, me) = field();

@@ -140,7 +140,7 @@ the streamed view: Shift+J mover gizmos, K foot placement on/off. `--off walkers
   Six figures of square tubes, only there to test: three of a tall thin green people, three of a short broad one. Spec: superfargoth `human-races.md`.
 - Do: Insert: People, Who of them, Leg length on top (they change the left figure); Go to camera `near`; Skin reacts to light on / off.
 - Questions: (1) Are the two peoples told apart at once, and the persons of each from one another? (2) Is the skin whole: hands and feet of their own
-  tone, no black, no blink, no hole? (3) Is each number of "Who of them" another person of the same people, and the same one when you come back?
+  tone, no black, no blink, no hole? The green people's heads end in two points (their ears, on a head without any). (3) Is each number of "Who of them" another person of the same people, and the same one when you come back?
 - Log: `level: 6 people`, no `there is no people` warning, no shader error.
 - Reachable (headless): `mw_exterior_bevy` `level/human_tests.rs`. Not proven: the look, a real card, a real body. Status: awaiting owner.
 

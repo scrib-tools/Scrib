@@ -4,7 +4,7 @@
 //!
 //! - [`crime_save`]: the objects' overlay ([`ObjectLaws::overlay`]) and, per player key, the
 //!   stolen ledger, the crime ledgers, the open reports ([`CrimeLaw`]) and the unserved sentence
-//!   ([`CrimeSentences`], `LW15a`) of each player in [`CrimeView`], plus what [`HeldLaw`] keeps;
+//!   ([`CrimeSentences`], `LW15a`) and who fights for the law's sake ([`CrimePursuits`]) of each player in [`CrimeView`], plus what [`HeldLaw`] keeps;
 //!   `None` when all of it is empty (no section).
 //! - [`crime_load`] (full replace): the overlay applies to each loaded base or waits for its cell;
 //!   each player present in [`CrimeView`] gets its stolen ledger, crime ledgers, reports and
@@ -59,6 +59,14 @@ pub fn crime_save(world: &World) -> Option<CrimeSave> {
                 players.entry(k).or_default().sentence = Some(serving.sentence.clone());
             }
         }
+        if let Some(pursuits) = world.get_resource::<CrimePursuits>() {
+            for p in &view.players {
+                let fights: Vec<_> = pursuits.fighters(p.id).collect();
+                if !fights.is_empty() {
+                    players.entry(p.key).or_default().fights = fights;
+                }
+            }
+        }
     }
     players.retain(|_, law| !law.is_empty());
     let objects = world.get_resource::<ObjectLaws>().map(ObjectLaws::overlay).unwrap_or_default();
@@ -77,6 +85,7 @@ pub fn crime_load(world: &mut World, save: CrimeSave) {
     let mut law = CrimeLaw::default();
     let mut sentences = CrimeSentences::default();
     let mut held = BTreeMap::new();
+    world.get_resource_or_init::<CrimePursuits>().loaded();
     for (key, mut saved) in save.players {
         if let Some(id) = keys.get(&key) {
             ledgers.insert(*id, std::mem::take(&mut saved.stolen));
@@ -84,6 +93,7 @@ pub fn crime_load(world: &mut World, save: CrimeSave) {
             if let Some(sentence) = saved.sentence.take() {
                 sentences.resume(*id, sentence);
             }
+            world.resource_mut::<CrimePursuits>().restore(*id, std::mem::take(&mut saved.fights));
         }
         if !saved.is_empty() {
             held.insert(key, saved);
@@ -96,13 +106,12 @@ pub fn crime_load(world: &mut World, save: CrimeSave) {
     // An arrest of the game before is over: its talk closes with the load, which must not read as a refusal here (BG-573).
     world.insert_resource(crate::arrest::CrimeArrests::default());
     world.insert_resource(CrimeReportWalks::loaded());
-    world.get_resource_or_init::<CrimePursuits>().loaded();
     // The loaded day is a new start: no decay for the days between the running game and the save.
     world.insert_resource(crate::decay::CrimeDecayClock::default());
     world.get_resource_or_init::<ObjectLaws>().restore(save.objects);
 }
 
-/// Hands a held player's stolen ledger, crime ledgers and reports to it once it is in
+/// Hands a held player's stolen ledger, crime ledgers, reports, sentence and fights to it once it is in
 /// [`CrimeView`] (a co-op player joining after the load).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn adopt_held_law(
@@ -112,6 +121,7 @@ pub fn adopt_held_law(
     mut ledgers: ResMut<StolenLedgers>,
     mut law: ResMut<CrimeLaw>,
     mut sentences: ResMut<CrimeSentences>,
+    mut pursuits: ResMut<CrimePursuits>,
 ) {
     if held.0.is_empty() {
         return;
@@ -129,6 +139,9 @@ pub fn adopt_held_law(
             && let Some(sentence) = saved.sentence.take()
         {
             sentences.resume(p.id, sentence);
+        }
+        if !saved.fights.is_empty() {
+            pursuits.restore(p.id, std::mem::take(&mut saved.fights));
         }
         if saved.is_empty() {
             held.0.remove(&p.key);

@@ -1,6 +1,6 @@
 # What people and foes shout in a fight and on a search
 
-Status 2026-12-25: slice 1 built, headless; slices 2 to 4 open. Switch `ai.callouts.enabled` (off). Who said it, which words and how many at once is there already:
+Status 2026-12-25: slices 1 to 4 built, headless, seen and heard by nobody yet. Switch `ai.callouts.enabled` (off, in Morrowind too; on in the sample). Who said it, which words and how many at once is there already:
 [dialogue-rules.md](dialogue-rules.md) "Barks". This spec adds **when**.
 
 ## Goal
@@ -35,8 +35,8 @@ kotaku.com, so nothing is claimed from them.
 - No crate and no Bevy part does this.
 
 ## Owner
-2026-12-25, the row's text in `NEXT.md`, whose direction the owner approved the same morning ("cram as many features (even the after v1) as possible"). How talkative people are nobody had asked:
-`docs/reviews/sheet-call-outs-2026-12-25.html`, no answer yet. The numbers are data, so every option is the same code.
+2026-12-25, the row's text in `NEXT.md`, whose direction the owner approved the same morning ("cram as many features (even the after v1) as possible"). The page
+`docs/reviews/sheet-call-outs-2026-12-25.html`, answered 2026-12-25 from 18:00: **C (talkative)**; lines without a voice as subtitles: **yes**. The numbers are data, so every option is the same code.
 
 ## Design
 **The record** `sf.ai.callout` (`sf_ai::callout::CalloutDef`): `on`, `say` (a concept; the rules pick the words), `urgency`, `after_s` (the state must last this long), `again_s` (the
@@ -61,9 +61,19 @@ sends `BarkCue`s, chance from actor, record and tick, never a global die. Presen
 
 ## Slices
 1. The record, the rule, the system, the switch; headless.
-2. The wall in the queue, with its tunable.
-3. The sample runs the queue and shows the words over the head (a small engine part in `sf_ui_bevy`); two brutes in a yard with a wall, level `callouts`.
-4. Morrowind: a file that gives `Hurt` its `bark.hit` and `Finds` its `bark.attack` with the voices it has; the queue's wall. For the rest it has no voice (see the page).
+2. **Built.** The wall in the queue: `BarkHost::muffled`, `barks.occluded_mul` (0.5; Morrowind's base mod says 1 until it was heard). `BarkSettings` and `bind_barks` are every game's (`sf_ui_screens::talk_host`).
+3. **Built.** Words over a head: `sf_ui_bevy::over_heads` (`WordsOverHead`, styled as `#sf-words-over-head`, no clock of its own; the nodes are made in `Update`, else the sheet meets a node
+   it has not read). The sample's host `sf_sample/src/shouts.rs` stamps each cue with its own tick, hears from head to head, shows a line as long as one reads it (`LinePacing`) and forgets all on a load.
+   `records/callouts.ron`: option C, as in Morrowind below, plus an own word for a bad wound (`below`), more urgent than the cry at any blow; `FoeDown`, not in the option, at `chance: 0.0`. A record that no rule answers stops the start. `barks.speaker_gap_s` is 2 there: a search lasts a few seconds, and at 4 the one who
+   lost you could not say it found you. Another body of the same one (a load) starts a new watch. Level `callouts`.
+4. **Built.** Morrowind. The kind is registered and read with the other rows of what a fighter does by its record (`register_concern_kinds`, `load_concern_feeds`), so every host that
+   loads those has it, live reload included. `base/records/callouts.ron`: `Hurt` says `bark.hit` and `Finds` `bark.attack`, Morrowind's own voices. `Suspects`, `Loses`, `GivesUp` and `FriendDown` have
+   none: two lines each in `base/dialogue/callouts.ron`, NPCs only, shown as subtitles. "Again after 8 s" holds per person; `barks.speaker_gap_s` (4) and `barks.concept_gap_s` (6) stay above it.
+
+## Open
+A cry at any blow (`Hurt` without `below`) silences the more urgent word for a bad wound, a friend's fall or a find for `barks.speaker_gap_s`: the queue's gap and a line being
+said do not look at the urgency (`BarkQueue::gates`, `sf_rpg/src/barks/mod.rs`). Seen in the sample on 2026-12-25, where "Ow!" left "That hurt badly!" out. Wanted: a more urgent cue cuts its own
+speaker's lesser line. It changes every bark of every game, so it needs its own slice and tests.
 
 ## Not in it
 Answers between fighters, calls that change what others do (a cry for help the AI hears), music.

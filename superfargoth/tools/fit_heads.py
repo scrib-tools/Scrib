@@ -4,10 +4,11 @@ NEVER RUN YET: written from google/GNM 69a73d4 (gnm/prediction/examples/fit_gnm_
 Needs Python 3.12 and `pip install -e ".[predict-all]"` in a checkout of github.com/google/gnm. The models (about 3.6 GB) are fetched once; nothing
 is uploaded.
 
-    python fit_heads.py <folder with <head>.front.png> [--steps 500] [--only <part of a name>]
+    python fit_heads.py <folder with <head>.front.png> --body <gnm_body.npz> [--steps 500] [--only <part of a name>]
 
 A head that has its file is left out, so it can be stopped and started again at any time; delete a file to have that head fitted again.
-The file holds the person at rest (no expression, no turn): the vertices of the head model in its own order.
+The file holds the person at rest (no expression, no turn): the vertices of the head model in the order of the
+body model's group `head` (`head_order.py`), which is what `sf_human` counts by.
 """
 
 import argparse
@@ -16,6 +17,7 @@ import os
 import pathlib
 import time
 
+import head_order
 import numpy as np
 from gnm.prediction import gnm_loader
 from gnm.prediction.fitter import collection, first_order_fitter, forward, parameters, sample_data_loader
@@ -35,6 +37,7 @@ END = ".front.png"
 def main() -> None:
     ask = argparse.ArgumentParser(description="Fits Google's head model to pictures of old heads.")
     ask.add_argument("folder", type=pathlib.Path)
+    ask.add_argument("--body", type=pathlib.Path, required=True, help="the body model's file, gnm_body.npz: its order of the vertices")
     ask.add_argument("--steps", type=int, default=500, help="rounds of the fit; Google's own number is 2000")
     ask.add_argument("--only", default="", help="only heads with this in their name")
     args = ask.parse_args()
@@ -46,6 +49,7 @@ def main() -> None:
         return
 
     model = gnm_loader.load_gnm_from_remote(gnm_numpy.GNM, **HEAD)
+    order = head_order.of_body(at_rest(model, np.zeros(model.identity_dim, np.float32)), args.body)
     model_jax = gnm_jax.GNM.from_gnm(model)
     points = landmarks.LandmarkModel.from_remote(**HEAD, preset=catalog.LandmarkModelPreset.VIT_LARGE)
     guess = gmr.GMRModel.from_remote(**HEAD, preset=catalog.GMRModelPreset.VIT_LARGE, signature="inference_with_camera_to_image")
@@ -84,7 +88,7 @@ def main() -> None:
             )
             _, found = steps.process(collection.Collection(), parameters.FittingParameters())
             identity = np.asarray(found.gnm.identity.value, dtype=np.float32).reshape(-1, model.identity_dim)[0]
-            write(target(picture), at_rest(model, identity))
+            write(target(picture), at_rest(model, identity)[order])
         except Exception as why:  # One bad head must not end a night's run.
             failed.append(picture.name)
             print(f"{count}/{len(todo)} {picture.name}: FAILED {type(why).__name__}: {why}", flush=True)

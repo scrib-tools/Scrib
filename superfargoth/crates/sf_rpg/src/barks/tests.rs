@@ -14,6 +14,7 @@ const HZ: f32 = 10.0;
 fn params() -> BarkParams {
     BarkParams {
         range_m: 40.0,
+        occluded_mul: 0.5,
         max_concurrent: 3,
         speaker_gap_ticks: 40,
         concept_gap_ticks: 60,
@@ -69,6 +70,9 @@ fn mem() -> DialogueMemory {
 #[derive(Default)]
 struct World {
     actors: BTreeMap<ActorKey, [f32; 3]>,
+    /// A wall just before the player: everyone is behind it.
+    wall: bool,
+    asked: std::cell::Cell<u32>,
 }
 
 impl World {
@@ -87,6 +91,10 @@ impl BarkHost for World {
     }
     fn nearest_player(&self, pos: [f32; 3]) -> Option<(PlayerId, f32)> {
         Some((PlayerId::HOST, dist(pos, [0.0; 3])))
+    }
+    fn muffled(&self, _: [f32; 3]) -> bool {
+        self.asked.set(self.asked.get() + 1);
+        self.wall
     }
 }
 
@@ -128,6 +136,22 @@ impl Rig {
 
 fn speakers(t: &BarkTick) -> Vec<u128> {
     t.lines.iter().map(|l| l.speaker.0).collect()
+}
+
+/// Through a wall a bark carries half as far; the host is asked only between the two distances.
+#[test]
+fn a_wall_shortens_how_far_a_bark_carries() {
+    let said = |wall: bool, mul: f32, x: f32| {
+        let mut rig = Rig::new(BarkParams { occluded_mul: mul, ..params() }, World { wall, ..World::default() }.with(1, x));
+        rig.q.push(cue(1, "bark.thief", BarkUrgency::Reaction, 0));
+        (rig.run(0, 8).lines.len(), rig.world.asked.get())
+    };
+    assert_eq!(said(true, 0.5, 19.0), (1, 0));
+    assert_eq!(said(true, 0.5, 21.0), (0, 1));
+    assert_eq!(said(false, 0.5, 21.0), (1, 1));
+    assert_eq!(said(true, 0.0, 1.0), (0, 1));
+    assert_eq!(said(true, 1.0, 39.0), (1, 0), "walls change nothing, nobody looks for one");
+    assert_eq!(said(false, 0.5, 41.0), (0, 0));
 }
 
 /// 20 witnesses of one theft, 5-24 m from the player: the nearest speaks, everyone within 15 m
