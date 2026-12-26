@@ -174,7 +174,7 @@ pub struct ExteriorOptions {
 }
 
 #[derive(Resource)]
-struct Start {
+pub(crate) struct Start {
     worldspace: sf_world::WorldspaceId,
     eye: DVec3,
     target: DVec3,
@@ -509,6 +509,9 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     }
     // App phases (menus.md "App phases"): the world's sets run only while `WorldAlive`.
     crate::phase::add(&mut app, options.start_in_main_menu);
+    if options.start_in_main_menu {
+        crate::start_times::add(&mut app);
+    }
     // Which executor runs each main-loop schedule (`app.executor.single.*`, perf pass 2026-12-06).
     app.add_plugins(sf_app_bevy::ScheduleExecutorPlugin);
     app
@@ -1367,22 +1370,7 @@ fn setup(
             camera.insert(sf_atmos_bevy::CloudCamera);
         }
     }
-    if start.prepass {
-        camera.insert(sf_sky_bevy::ViewPrepassBase { depth: true, motion_vectors: true, ..Default::default() });
-        camera.insert((DepthPrepass, MotionVectorPrepass, OcclusionCulling));
-    }
-    if start.lamp_hw_filter {
-        camera.insert(bevy::pbr::PointSpotShadowsHardware2x2);
-    }
-    // The shadow filter, contact shadows (weather.md "Shadow bias and contact shadows", shadows F1) and
-    // GTAO (ROADMAP 1.5) from their tunables (`sf_sky_bevy::quality`, live through `ViewQualityCamera`):
-    // contact shadows and GTAO ray-march the depth prepass, with motion vectors so it applies the LOD
-    // dither (see the note above); the prepasses and MSAA follow what needs them live
-    // (`sf_sky_bevy::quality::prepasses_follow_consumers`; `--prepass` keeps its own: `ViewPrepassBase`).
-    camera.insert(sf_sky_bevy::ViewQualityCamera);
-    if let Some(quality) = view_quality.wanted() {
-        quality.insert_into(&mut camera);
-    }
+    dress_view(&mut camera, &start, &view_quality);
     // Bloom (screen-space-effects research 4.11): Bevy's post-process bloom runs after DLSS/TAA
     // (`Core3dSystems::PostProcess` vs `EarlyPostProcess`), at output resolution; `render.bloom` and
     // its intensity put it on this camera live (`mw_environment_bevy::quality_tunables::BloomPlugin`).
@@ -1436,6 +1424,67 @@ fn setup(
         RenderLayers::layer(exterior_layer),
         DespawnOnExit(WorldAlive),
     ));
+}
+
+/// What the game's camera draws with, whatever it looks at: every part that decides which pipelines a mesh needs, apart
+/// from what a place adds (the sky's, the terrain's: the view looks, `catalog_warm.rs`).
+fn dress_view(camera: &mut EntityCommands, start: &Start, view_quality: &sf_sky_bevy::ViewQualityParam) {
+    if start.prepass {
+        camera.insert(sf_sky_bevy::ViewPrepassBase { depth: true, motion_vectors: true, ..Default::default() });
+        camera.insert((DepthPrepass, MotionVectorPrepass, OcclusionCulling));
+    }
+    if start.lamp_hw_filter {
+        camera.insert(bevy::pbr::PointSpotShadowsHardware2x2);
+    }
+    // The shadow filter, contact shadows (weather.md "Shadow bias and contact shadows", shadows F1) and
+    // GTAO (ROADMAP 1.5) from their tunables (`sf_sky_bevy::quality`, live through `ViewQualityCamera`):
+    // contact shadows and GTAO ray-march the depth prepass, with motion vectors so it applies the LOD
+    // dither (see the note in `setup`); the prepasses and MSAA follow what needs them live
+    // (`sf_sky_bevy::quality::prepasses_follow_consumers`; `--prepass` keeps its own: `ViewPrepassBase`).
+    camera.insert(sf_sky_bevy::ViewQualityCamera);
+    if let Some(quality) = view_quality.wanted() {
+        quality.insert_into(camera);
+    }
+}
+
+/// The camera that stands for the game's before there is one, so that the shaders prepared ahead are the ones the game
+/// will draw with (`catalog_warm.rs`, MS-1). It draws nothing (a layer nothing is on) into a small image nobody sees.
+#[derive(Component)]
+pub(crate) struct AheadView;
+
+/// Side of [`AheadView`]'s image: enough for an upscaler to run on.
+const AHEAD_VIEW_PX: u32 = 256; // tunables: const (an image nobody sees)
+
+/// Spawns [`AheadView`] unless it stands. Its place adds nothing (no sky, no terrain): the view looks cover both.
+pub(crate) fn spawn_ahead_view(
+    mut commands: Commands,
+    start: Option<Res<Start>>,
+    off: Option<Res<Off>>,
+    images: Option<ResMut<Assets<Image>>>,
+    view_quality: sf_sky_bevy::ViewQualityParam,
+    standing: Query<(), With<AheadView>>,
+) {
+    let (Some(start), Some(mut images)) = (start, images) else { return };
+    if !standing.is_empty() {
+        return;
+    }
+    let image = images.add(Image::new_target_texture(AHEAD_VIEW_PX, AHEAD_VIEW_PX, bevy::render::render_resource::TextureFormat::Bgra8UnormSrgb, None));
+    let mut camera = commands.spawn((
+        Name::new("ahead view"),
+        AheadView,
+        sf_view_bevy::Offscreen,
+        Camera3d::default(),
+        Camera { order: -1, ..Camera::default() },
+        bevy::camera::RenderTarget::Image(image.into()),
+        bevy::camera::Hdr,
+        Projection::Perspective(PerspectiveProjection::default()),
+        RenderLayers::none(),
+    ));
+    // The sky's camera brings it to the game's (the temporal resolve and the ray-traced path act on it).
+    if !off.is_some_and(|off| off.has(Part::Sky)) {
+        camera.insert(sf_sky_bevy::RenderPathCamera);
+    }
+    dress_view(&mut camera, &start, &view_quality);
 }
 
 /// The sea scaffold follows the camera, and the clouds the floating origin (as a texture phase: they never move on shifts).

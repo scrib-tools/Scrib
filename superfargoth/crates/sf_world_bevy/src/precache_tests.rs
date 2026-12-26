@@ -844,6 +844,8 @@ fn precache_limit_full_pool_half_with_a_draw_one_in_play() {
     // W7: the play budget is the tunable's, never more than the async threads.
     assert_eq!(crate::precache_limit(4, false, 2), PrecacheLimit::uniform(2));
     assert_eq!(crate::precache_limit(4, false, 9), PrecacheLimit::uniform(4));
+    assert_eq!(crate::ahead_limit(14, 0.5), PrecacheLimit { idle: 7, draw_waiting: 3 });
+    assert_eq!(crate::ahead_limit(4, 0.0), PrecacheLimit { idle: 1, draw_waiting: 1 });
     // In play the render world submits one pipeline at a time, draw or not.
     let (mut world, mut state, _) = limited_world(3, Some(crate::precache_limit(4, false, 1)));
     precache_specimens_with(&mut world, &mut state, fake_in_progress);
@@ -1053,6 +1055,14 @@ fn view_looks_expand_every_camera_key_into_each_look() {
 
     // No looks: unchanged (stock behaviour).
     assert_eq!(indoor.with_looks(&crate::ViewLooks::default()), indoor);
+
+    // MS-1: a door keeps the views' number, another setting changes it.
+    assert_eq!(indoor.base(&looks), outdoor.base(&looks), "the looks' own bits do not count");
+    let mut without_depth = indoor.clone();
+    for key in &mut without_depth.main {
+        key.toggle(MeshPipelineKey::DEPTH_PREPASS);
+    }
+    assert_ne!(indoor.base(&looks), without_depth.base(&looks));
 
     // The main-world registration reaches the render world's precache at the next sync.
     let link = Precache::default();

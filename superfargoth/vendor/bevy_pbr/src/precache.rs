@@ -432,6 +432,21 @@ impl PrecacheViewKeys {
         out
     }
 
+    // superfargoth patch (own, W3) MS-1.
+    /// The camera keys as one number, in any order, without the bits `looks` plans both ways (a view that
+    /// only changes its look keeps its number).
+    #[must_use]
+    pub fn base(&self, looks: &ViewLooks) -> u64 {
+        let mut main: Vec<MeshPipelineKey> = self.main.iter().map(|&key| key - looks.mask).collect();
+        let mut prepass: Vec<PrepassViewKey> =
+            self.prepass.iter().map(|view| PrepassViewKey { key: view.key - looks.mask, ..*view }).collect();
+        main.sort_unstable_by_key(|key| key.bits());
+        main.dedup();
+        prepass.sort_unstable_by_key(|view| FixedHasher.hash_one(view));
+        prepass.dedup();
+        FixedHasher.hash_one((main, prepass))
+    }
+
     pub fn insert_main(&mut self, key: MeshPipelineKey) {
         if !self.main.contains(&key) {
             self.main.push(key);
@@ -640,6 +655,9 @@ pub struct PipelinePrecache {
     looks: ViewLooks,
     /// Foreground specimens already queued under [`OTHER_LOOKS_TAG`].
     looks_queued: HashSet<Specimen>,
+    // superfargoth patch (own, W3) MS-1: what the live views' keys come to.
+    /// [`PrecacheViewKeys::base`] of the live camera views, as last seen.
+    view_base: Option<u64>,
 }
 
 fn material_key_hash(key: &ErasedMaterialKey) -> u64 {
@@ -741,6 +759,14 @@ impl PipelinePrecache {
     #[must_use]
     pub fn view_looks(&self) -> &ViewLooks {
         &self.looks
+    }
+
+    /// The live camera views' keys without the looks' own bits, as one number (`None`: no camera view seen yet).
+    /// It changes when a settings change gives the views other keys: specimens resolved before are then
+    /// planned for the old ones, and a client that wants them for the new ones requests them again.
+    #[must_use]
+    pub fn view_base(&self) -> Option<u64> {
+        self.view_base
     }
 
     /// Distinct pipelines the precache has submitted so far (every tag, every look).
@@ -1127,6 +1153,7 @@ pub fn precache_specimens_with(
     };
     background.insert(OTHER_LOOKS_TAG);
     let all_views: PrecacheViewKeys;
+    let mut view_base = None;
     // W4b3: every other tag's specimens first, then the background tags' (request order within
     // each); paused background specimens are not planned.
     let order: Vec<usize> = (0..waiting.len())
@@ -1172,6 +1199,7 @@ pub fn precache_specimens_with(
             }
         }
         if !live.main.is_empty() {
+            view_base = Some(live.base(&looks));
             views.main = live.main;
             views.prepass = live.prepass;
         }
@@ -1310,6 +1338,9 @@ pub fn precache_specimens_with(
     waiting.extend(follow_ups);
 
     let mut precache = world.resource_mut::<PipelinePrecache>();
+    if view_base.is_some() {
+        precache.view_base = view_base;
+    }
     // Submitted pipelines count as predicted at once, before their specimen completes.
     precache.precached.extend(submitted);
     for (class, key) in predicted {

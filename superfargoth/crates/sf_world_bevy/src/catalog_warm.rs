@@ -31,6 +31,11 @@
 //! that starts indoors). They count in [`CatalogWarmup::pending`] (so a precompiling hold waits for
 //! them) and in the line (`, V view pipelines (<source> <n>, ...)`). A builtin whose pipelines are
 //! view pipelines is [`BuiltinOutcome::Covered`].
+//! MS-1 (`docs/specs/menu-scene.md` section 7): a client may start it **ahead** ([`CatalogWarmup::start_ahead`], a main
+//! menu: nothing is played, no reveal holds), on a share of the compile threads (`stream.warmup.ahead_share`). It
+//! needs a camera view then, as always: the client keeps one with the game view's settings. The loading screen that
+//! follows takes over what is left and starts nothing again; only when the views' keys are others than the ones the
+//! specimens were planned for ([`Precache::view_base`]: a setting changed meanwhile) are they requested once more.
 //! Industry: UE5 PSO precaching at load (bundled PSO cache), Unity `ShaderVariantCollection.WarmUp`.
 
 use std::collections::HashMap;
@@ -129,6 +134,7 @@ pub struct CatalogWarmup {
     pub loader: Option<RepresentativeLoader>,
     catalog: Option<Catalog>,
     start: bool,
+    ahead: bool,
     run: Option<Run>,
 }
 
@@ -139,6 +145,7 @@ enum Slot {
     Done,
 }
 
+#[expect(clippy::struct_excessive_bools, reason = "one flag per milestone of the run")]
 struct Run {
     started: Instant,
     slots: Vec<Slot>,
@@ -157,11 +164,53 @@ struct Run {
     held: bool,
     /// When the first hold the warm-up saw ended (the catalog then runs in the background).
     revealed: Option<Instant>,
+    /// It ran while nothing was played ([`CatalogWarmup::start_ahead`]).
+    ahead: bool,
+    view: PlannedFor,
 }
+
+/// Which views' keys ([`Precache::view_base`]) the specimens were planned for.
+#[derive(Default)]
+struct PlannedFor {
+    base: Option<u64>,
+    /// The views' keys as last seen, and for how many frames.
+    seen: (Option<u64>, u32),
+    /// A precompiling hold sees other keys than [`Self::base`], not yet long enough.
+    unsettled: bool,
+}
+
+/// Frames the views' keys must stand before they count: a camera gets its effects over its first frames.
+const VIEW_SETTLE_FRAMES: u32 = 4; // tunables: const (a debounce over a camera's first frames, not a feel or a budget)
 
 impl Run {
     fn loading(&self) -> usize {
         self.slots.iter().filter(|s| !matches!(s, Slot::Done)).count()
+    }
+
+}
+
+impl PlannedFor {
+    /// Follows the views' keys. True once, when a precompiling hold finds that they are, and stay, others than the
+    /// specimens were planned for.
+    fn changed(&mut self, base: Option<u64>, precompiling: bool) -> bool {
+        self.seen = if self.seen.0 == base { (base, self.seen.1.saturating_add(1)) } else { (base, 1) };
+        self.unsettled = false;
+        if base.is_none() || self.base == base {
+            return false;
+        }
+        let stands = self.seen.1 >= VIEW_SETTLE_FRAMES;
+        if self.base.is_none() {
+            if stands {
+                self.base = base;
+            }
+            return false;
+        }
+        self.unsettled = precompiling && !stands;
+        if !(precompiling && stands) {
+            return false;
+        }
+        self.base = base;
+        true
     }
 }
 
@@ -184,6 +233,24 @@ impl CatalogWarmup {
     /// Starts the warm-up on the next frame (a reveal hold starts it too).
     pub fn start(&mut self) {
         self.start = true;
+    }
+
+    /// Starts the warm-up while nothing is played (a main menu): until [`Self::end_ahead`] it gets the share
+    /// `stream.warmup.ahead_share` of the compile threads. The client keeps a camera view alive meanwhile.
+    pub fn start_ahead(&mut self) {
+        self.start = true;
+        self.ahead = true;
+    }
+
+    /// Something is about to be played or loaded: from now on the reveal, or play's own limit, rules the compiles.
+    pub fn end_ahead(&mut self) {
+        self.ahead = false;
+    }
+
+    /// It has work and nothing is played ([`Self::start_ahead`]).
+    #[must_use]
+    pub fn runs_ahead(&self) -> bool {
+        self.ahead && self.catalog.is_some() && !self.is_resolved()
     }
 
     #[must_use]
@@ -221,15 +288,15 @@ impl CatalogWarmup {
             let s = p.status(CATALOG_TAG);
             (s.pending_assets + s.queued + s.compiling + p.view_pipelines().pending) as usize
         });
-        run.loading() + tag
+        run.loading() + tag + usize::from(run.view.unsettled)
     }
 
     /// Work left this frame (the system's run condition).
-    fn busy(&self, holding: bool) -> bool {
+    fn busy(&self, holding: bool, precompiling: bool) -> bool {
         match (&self.catalog, &self.run) {
             (None, _) => false,
             (Some(_), None) => self.start || holding,
-            (Some(_), Some(run)) => !run.reported || run.loading() > 0 || (holding && !run.builtins.is_empty()),
+            (Some(_), Some(run)) => !run.reported || run.loading() > 0 || precompiling || (holding && !run.builtins.is_empty()),
         }
     }
 }
@@ -243,12 +310,13 @@ pub fn entry_flags(entry: &CatalogEntry) -> SpecimenFlags {
 }
 
 pub(crate) fn warmup_busy(warmup: Option<Res<CatalogWarmup>>, gate: Option<Res<RevealGate>>) -> bool {
-    warmup.is_some_and(|w| w.busy(gate.is_some_and(|g| g.is_holding())))
+    let (holding, precompiling) = gate.map_or((false, false), |g| (g.is_holding(), g.precompiling().is_some()));
+    warmup.is_some_and(|w| w.busy(holding, precompiling))
 }
 
 /// One frame of the warm-up (exclusive: loads, materials, builtins).
 pub(crate) fn drive_catalog_warmup(world: &mut World) {
-    let holding = world.get_resource::<RevealGate>().is_some_and(RevealGate::is_holding);
+    let (holding, precompiling) = world.get_resource::<RevealGate>().map_or((false, false), |g| (g.is_holding(), g.precompiling().is_some()));
     world.resource_scope(|world, mut warmup: Mut<CatalogWarmup>| {
         let warmup = &mut *warmup;
         let Some(catalog) = &warmup.catalog else { return };
@@ -282,6 +350,16 @@ pub(crate) fn drive_catalog_warmup(world: &mut World) {
                 precache.request(ready.iter().map(WarmSpecimen::specimen), CATALOG_TAG);
             }
             run.kept.extend(ready);
+        }
+        run.ahead |= warmup.ahead;
+        if let Some(precache) = &precache
+            && run.view.changed(precache.view_base(), precompiling)
+        {
+            // What is compiled already is a hash hit; only the keys that are new cost anything.
+            precache.release(CATALOG_TAG);
+            precache.request(run.kept.iter().map(WarmSpecimen::specimen), CATALOG_TAG);
+            run.reported = false;
+            log::info!("warmup: catalog planned again: the view's settings changed since it was planned");
         }
         report(run, catalog, precache.as_ref());
     });
@@ -324,6 +402,8 @@ fn begin(world: &World, catalog: &Catalog, loader: Option<&RepresentativeLoader>
         reported: false,
         held: false,
         revealed: None,
+        ahead: false,
+        view: PlannedFor::default(),
     }
 }
 
@@ -530,7 +610,9 @@ fn report(run: &mut Run, catalog: &Catalog, precache: Option<&Precache>) {
     run.reported = true;
     let when = match (run.held, run.revealed) {
         (_, Some(at)) => format!(" (+{:.2} s after the reveal)", at.elapsed().as_secs_f32()),
+        (true, None) if run.ahead => " (begun ahead, done behind the loading screen)".to_owned(),
         (true, None) => " (before the reveal)".to_owned(),
+        (false, None) if run.ahead => " (ahead, before anything loads)".to_owned(),
         (false, None) => String::new(),
     };
     log::info!(

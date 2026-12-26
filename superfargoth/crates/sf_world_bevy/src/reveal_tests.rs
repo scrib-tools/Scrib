@@ -390,6 +390,22 @@ fn warmup_tunable_overrides_reach_the_gate_and_the_play_limit() {
     // Never more than the async compute threads there are: a 4-core CI runner has one.
     let threads = bevy::tasks::AsyncComputeTaskPool::get().thread_num();
     assert_eq!(limit(&app), Some(crate::precache_limit(threads, false, 2).idle), "the override reaches the precache");
+
+    // The catalog ahead of any play (a main menu): its share of the threads, and play's limit once that ends.
+    app.init_asset::<Image>().init_asset::<sf_model_bevy::CookedModelAsset>();
+    crate::catalog_warm_tests::set_pending_catalog(&mut app);
+    app.world_mut().resource_mut::<CatalogWarmup>().start_ahead();
+    app.update();
+    assert!(app.world().resource::<CatalogWarmup>().runs_ahead());
+    assert_eq!(limit(&app), Some(crate::ahead_limit(threads, 0.5).idle), "half of the threads by default");
+    let share = app.world().resource::<Tunables>().id_of(&sf_world::warmup::AHEAD_SHARE).expect("registered").untyped();
+    app.world_mut().resource_mut::<Tunables>().set(share, 1.0_f32.to_value()).expect("in range");
+    app.update();
+    app.update();
+    assert_eq!(limit(&app), Some(threads), "the override reaches the precache");
+    app.world_mut().resource_mut::<CatalogWarmup>().end_ahead();
+    app.update();
+    assert_eq!(limit(&app), Some(crate::precache_limit(threads, false, 2).idle), "play's own limit again");
 }
 
 /// A 0 precompile cap means "do not wait for the catalog" and nothing else: a hold that does not

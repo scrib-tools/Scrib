@@ -1,6 +1,6 @@
 # Menu scene: the player's character in a small prepared place behind the main menu
 
-Status: design, 2026-12-26, nothing built. Part of [menus.md](menus.md) (phases, backdrop, the menu itself).
+Status: 2026-12-26, MS-1 being built. Part of [menus.md](menus.md) (phases, backdrop, the menu itself).
 Research: [games](../research/main-menu-character-games-2026-12-26.md), [techniques](../research/main-menu-character-techniques-2026-12-26.md).
 Uses: [test-levels.md](test-levels.md) (the level file), [pipeline-warmup.md](pipeline-warmup.md), [save.md](save.md).
 
@@ -21,7 +21,8 @@ really fast, hence the idea of simple scenes, not the whole world."
 "A menu over the live world is not a main menu: Morrowind shows a title image or video, not the game." So: a composed picture, the name large,
 the character placed in it, a camera chosen for it.
 
-**Open, asked 2026-12-26:** the first picture (section 5) and what stands on the screen after Continue (section 6).
+Asked after the page, answered 2026-12-26: the first picture is "a still picture with a fade" (section 5); after Continue a "loading picture I
+guess (with the "tips")" (section 6). On the shaders: "shouldn't we cook them when loading the game (and not when loading the save)?" Yes (section 7).
 
 ## Goal
 
@@ -128,29 +129,25 @@ Missing words in the format, added generic: `land.heights: "<file>"` (a height g
 - **Pace:** at most `menu.max_fps` 60, and `menu.idle_fps` 30 after `menu.idle_after_s` 60 without input. There is no frame limit today.
 - Nobody dangerous can appear: a scene has no people but the hero.
 
-### 5. The first picture (open)
+### 5. The first picture
 
-The owner chose "the picture of the last save, then it comes to life". That answer was given for the save's own place. In a prepared place the two
-pictures differ: the save's shows the back of the character somewhere else. Three ways:
+The scene's own still picture from the same camera, taken once when the scene is cooked, for four hours and two kinds of sky, without the
+character. The live scene fades in over it, the same place from the same spot, and the character comes with it. (Not taken: the save's own picture,
+which shows the character's back somewhere else; the last picture the menu showed.)
 
-- **A, suggested:** the scene's own picture from the same camera, taken once when the scene is cooked, for four hours and two kinds of sky, without the
-  character. The live scene replaces it without a jump; the character fades in.
-- B: the save's picture, then a fade into the other place. Needs `save.thumbnail.on` and 1024 pixels instead of 256.
-- C: the last thing this menu showed, kept as a file. Right only if nothing was played since.
+### 6. After Continue
 
-### 6. After Continue (open)
-
-What still loads: the save applied, the cells around it, the shaders not yet done. Until then:
-
-- **A, suggested:** the menu's words leave, its last frame stays as a still picture with the thin progress bar, then the game fades in. The frame is
-  copied before the scene is removed.
-- B: a loading picture of the game, as today.
+What still loads: the save applied, the cells around it, the shaders not yet done. Until then a loading picture of the game, as today, with a **tip**
+on it. The tips are a content file: one more is one line, a mod adds its own. `LoadingModel` (`sf_ui_screens/src/loading.rs`) has a line for
+it; whether a list of tips exists is not checked (MS-5).
 
 ### 7. Prepared while the menu stands
 
 1. The scene's own shaders first (tag `menu_scene`); the scene waits for those only, never for the catalog.
-2. Then the catalog, started in `Frontend`, on half the compile threads so that the menu stays smooth; `Loading` takes over what is left with all
-   threads and does not start again. Terrain and water need a live sample to be planned (`catalog builtin "terrain" not yet`): the scene gives one,
+2. The catalog starts with the first frame of the game, behind the intro and the menu, on half the compile threads
+   (`stream.warmup.ahead_share`); `Loading` takes over what is left with all threads and does not start again. A pipeline is planned for a view, and
+   a menu has no 3D camera: a small one with the game camera's settings stands in until the catalog is through. If a graphics setting changed
+   meanwhile, the loading screen plans the catalog once more for the new view. Terrain and water need a live sample to be planned (`catalog builtin "terrain" not yet`): the scene gives one,
    a scene without water gets one off camera.
 3. Not ahead in the first version: the save applied, cells loaded. Reason: a second world in memory beside the scene. Looked at again with MS-1's numbers.
 
@@ -163,15 +160,16 @@ Each is one commit-sized piece with its test. None starts before the coordinator
 
 | | What | Done when |
 |---|---|---|
-| MS-1 | The catalog starts in the menu; one log line with the times of the table above | headless: started in `Frontend`, not again in `Loading`; the next real start shows Continue's new time. Useful without any scene |
+| MS-1 | The catalog starts with the game, in the background; one log line with the times of the table above | headless: started before `Loading`, not again in it; the next real start shows Continue's new time. Useful without any scene |
+| MS-1b | Our own translation of the shaders is kept on disk, so that a warm start does not repeat it (perf ledger 2026-12-15, BG-300: 42.7 s of translation against 5.2 s of driver work, summed over threads, one run) | measured again first; design in [pipeline-warmup.md](pipeline-warmup.md) (W5, W8) |
 | MS-2 | `MenuStage`, `SceneDrawn`, the record, the host, the frame limit, on a synthetic level `menu-scene-lab` with a stand-in body | headless: the two rounds leave nothing behind; a broken scene falls back. **Owner's first look** (rough) |
 | MS-3 | The choice by the save's words, hour, weather, the real character | headless with made-up saves: town, region, indoors, no match, missing item. Real install: each word of a real save resolves |
 | MS-4 | `level.cut`, height file, Balmora | the cut file opens as a level. **Owner's look at Balmora** |
-| MS-5 | First picture and Continue's picture, after the owner's two answers | headless: the order of pictures; nothing black in between |
+| MS-5 | First picture, and Continue's picture with a tip | headless: the order of pictures; nothing black in between |
 | MS-6 | Scene for a new player, Vivec, Seyda Neen, then one per region; Load Game shows the save one rests on for 0.5 s | files only, apart from Load Game |
 | MS-7 | The window before the data: it opens with the first picture while records load | the log line: window within 1 s. Own diagnosis first; touches the whole start |
 
-Order: MS-1, MS-2, MS-3, MS-4, MS-5, MS-6. MS-7 can go at any time and is worth more to "really fast" than any part of the scene.
+Order: MS-1, MS-1b, MS-2, MS-3, MS-4, MS-5, MS-6. MS-7 can go at any time and is worth more to "really fast" than any part of the scene.
 
 ## Risks
 

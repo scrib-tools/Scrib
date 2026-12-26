@@ -9,6 +9,9 @@
 //! (vendored `bevy_render` patch `own, W2b`); in play they stay on the 4 async threads, so a late
 //! compile never competes with the frame's own workers. UE5 does the same with its PSO precache tasks
 //! (background workers, all cores during loading screens).
+//!
+//! While the catalog runs ahead of any play ([`CatalogWarmup::runs_ahead`], a main menu; MS-1) it uses the
+//! same pool at a share of its threads (`stream.warmup.ahead_share`), so the menu keeps its frames.
 
 use bevy_app::{App, Last, Plugin};
 use bevy_ecs::prelude::*;
@@ -16,7 +19,7 @@ use bevy_render::render_resource::{install_pipeline_compile_pool, pipeline_compi
 use bevy_tasks::TaskPoolBuilder;
 use sf_tunables_bevy::TunablesAppExt;
 
-use crate::{Precache, PrecacheLimit, RevealGate};
+use crate::{CatalogWarmup, Precache, PrecacheLimit, RevealGate};
 
 /// Installs the compile pool and boosts pipeline tasks onto it while the reveal gate holds.
 /// `WorldStreamingPlugin` adds it with [`crate::StreamingConfig::pipeline_compile_threads`].
@@ -36,7 +39,13 @@ pub fn compile_pool_threads(available: usize) -> usize {
 impl Plugin for PipelineCompilePoolPlugin {
     fn build(&self, app: &mut App) {
         let threads = self.threads.unwrap_or_else(|| compile_pool_threads(bevy_tasks::available_parallelism()));
-        app.insert_resource(PipelineCompileThreads { pool: threads, play_in_flight: usize::try_from(sf_world::warmup::PLAY_IN_FLIGHT.default_value()).unwrap_or(1) }).add_systems(Last, limit_precache);
+        app.insert_resource(PipelineCompileThreads {
+            pool: threads,
+            play_in_flight: usize::try_from(sf_world::warmup::PLAY_IN_FLIGHT.default_value()).unwrap_or(1),
+            ahead_share: sf_world::warmup::AHEAD_SHARE.default_value(),
+        })
+        .add_systems(Last, limit_precache);
+        let _bound = app.add_tunable(&sf_world::warmup::AHEAD_SHARE).bind_resource(|t: &mut PipelineCompileThreads, v| t.ahead_share = v);
         let _bound = app
             .add_tunable(&sf_world::warmup::PLAY_IN_FLIGHT)
             .bind_resource(|t: &mut PipelineCompileThreads, v| t.play_in_flight = usize::try_from(v).unwrap_or(1));
@@ -51,24 +60,36 @@ impl Plugin for PipelineCompilePoolPlugin {
                 log::info!("sf_world_bevy: pipeline compile pool {threads} threads while a reveal holds");
             }
         }
-        app.add_systems(Last, boost_while_holding);
+        app.add_systems(Last, boost_the_pool);
     }
 }
 
 /// The compile threads a reveal's pipelines get: the pool's (0: no pool, Bevy's async-compute threads).
-#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct PipelineCompileThreads {
     pub pool: usize,
     /// Precache (catalog) compiles in flight during play (W7; tunable `stream.warmup.play_in_flight`).
     pub play_in_flight: usize,
+    /// The catalog's share of the threads while it runs ahead of any play (tunable `stream.warmup.ahead_share`).
+    pub ahead_share: f32,
 }
 
 impl PipelineCompileThreads {
-    /// Threads pipeline tasks run on now: the pool while a reveal holds, else `async_threads`.
+    /// Threads pipeline tasks run on now: the pool while a reveal holds or the catalog runs ahead (`boosted`),
+    /// else `async_threads`.
     #[must_use]
-    pub fn now(&self, holding: bool, async_threads: usize) -> usize {
-        if holding && self.pool > 0 { self.pool } else { async_threads }
+    pub fn now(&self, boosted: bool, async_threads: usize) -> usize {
+        if boosted && self.pool > 0 { self.pool } else { async_threads }
     }
+}
+
+/// The precache's limit while the catalog runs ahead of any play: `share` of the threads, at least one; half of
+/// that while a draw's own pipeline waits, so what the menu shows comes first.
+#[must_use]
+pub fn ahead_limit(threads: usize, share: f32) -> PrecacheLimit {
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few dozen threads
+    let idle = ((threads as f32 * share.clamp(0.0, 1.0)).round() as usize).max(1);
+    PrecacheLimit { idle, draw_waiting: (idle / 2).max(1) }
 }
 
 /// The precache's limits (W4b1-throughput; UE5 compiles precache PSOs at low priority, never ahead
@@ -88,18 +109,20 @@ pub fn precache_limit(threads: usize, holding: bool, play_in_flight: usize) -> P
 }
 
 /// Sends the limits to the precache each frame (`Last`, after the clients stepped the gate).
-fn limit_precache(gate: Option<Res<RevealGate>>, threads: Res<PipelineCompileThreads>, precache: Option<Res<Precache>>) {
+fn limit_precache(gate: Option<Res<RevealGate>>, warmup: Option<Res<CatalogWarmup>>, threads: Res<PipelineCompileThreads>, precache: Option<Res<Precache>>) {
     let Some(precache) = precache else { return };
     let holding = gate.is_some_and(|g| g.is_holding());
+    let ahead = !holding && warmup.is_some_and(|w| w.runs_ahead());
     let async_threads = bevy_tasks::AsyncComputeTaskPool::try_get().map_or(4, |pool| pool.thread_num());
-    precache.set_limits(Some(precache_limit(threads.now(holding, async_threads), holding, threads.play_in_flight)));
+    let now = threads.now(holding || ahead, async_threads);
+    precache.set_limits(Some(if ahead { ahead_limit(now, threads.ahead_share) } else { precache_limit(now, holding, threads.play_in_flight) }));
 }
 
-/// Pipeline tasks spawned while a reveal holds go to the compile pool.
-fn boost_while_holding(gate: Res<RevealGate>, mut boosted: Local<bool>) {
-    let holding = gate.is_holding();
-    if holding != *boosted {
-        set_pipeline_compile_boost(holding);
-        *boosted = holding;
+/// Pipeline tasks spawned while a reveal holds, or while the catalog runs ahead of any play, go to the compile pool.
+fn boost_the_pool(gate: Res<RevealGate>, warmup: Option<Res<CatalogWarmup>>, mut boosted: Local<bool>) {
+    let boost = gate.is_holding() || warmup.is_some_and(|w| w.runs_ahead());
+    if boost != *boosted {
+        set_pipeline_compile_boost(boost);
+        *boosted = boost;
     }
 }

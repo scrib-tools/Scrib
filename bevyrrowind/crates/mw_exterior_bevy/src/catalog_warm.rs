@@ -1,9 +1,12 @@
 //! Pipeline warm-up W4b1, W4b3 (`superfargoth/docs/specs/pipeline-warmup.md` §5.3 rows 2-3, §9): the game's
 //! side of `sf_world_bevy::CatalogWarmup`.
 //!
-//! - Entering `Loading` loads the profile's `pipeline.catalog` from the bake store (once per
-//!   session) and starts the warm-up; the framework requests every representative in the
-//!   background (W4b3: it no longer holds a reveal; `warmup: catalog ...` line when it resolves).
+//! - **Ahead** (MS-1, `superfargoth/docs/specs/menu-scene.md` section 7; owner 2026-12-26: when the game starts, not when a
+//!   save loads): a start with a main menu loads the profile's `pipeline.catalog` from the bake store (once per session)
+//!   and starts the warm-up with the first frame, behind the intro and the menu, on a share of the compile threads. A
+//!   small camera stands for the game's meanwhile (`exterior::AheadView`), since a pipeline is planned for a view.
+//! - Entering `Loading` takes over what is left, with all threads, and starts it when nothing did (a start without a
+//!   menu); `warmup: catalog ...` line when it resolves.
 //! - The reveal's shown set (W4b3, `sf_world_bevy::ResidentWarmup`) also scans the terrain, water
 //!   and precipitation entities near the focus (`StandardMaterial` is the framework's default).
 //! - Skinned representatives (`mesh.rig` creature bodies, body parts) map their materials like the
@@ -31,6 +34,7 @@ use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::pbr::{Lightmap, Material, MeshMaterial3d};
 use bevy::prelude::*;
+use crate::exterior::{AheadView, spawn_ahead_view};
 use sf_app_bevy::AppPhase;
 use sf_bake::{Manifest, Store};
 use mw_devtools_bevy::perf::{Off, Part};
@@ -54,23 +58,54 @@ pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>, vfs: Arc<sf_vfs
             .register("sky", |_| BuiltinOutcome::Covered("view pipelines (atmosphere, night sky, clouds, fog): planned by the precache's view pipeline plan".to_owned()));
     }
     add_view_looks(app);
-    app.add_systems(OnEnter(AppPhase::Loading), move |warmup: Option<ResMut<CatalogWarmup>>| {
-        let Some(mut warmup) = warmup else { return };
-        if !warmup.has_catalog() {
-            if let Some(catalog) = sf_model::catalog::load_catalog(&store, &manifest) {
-                info!(
-                    "warmup: catalog loaded: {} specimens ({} skinned), {} builtins",
-                    catalog.entries.len(),
-                    catalog.skinned(),
-                    catalog.builtins.len()
-                );
-                warmup.set_catalog(catalog);
-            } else {
-                info!("warmup: no pipeline.catalog in the bake (run `bevyrrowind bake`): no catalog warm-up");
-            }
+    add_start(app, Arc::new(move || sf_model::catalog::load_catalog(&store, &manifest)));
+}
+
+type LoadCatalog = Arc<dyn Fn() -> Option<sf_model::catalog::Catalog> + Send + Sync>;
+
+/// When the warm-up starts, and the ahead view's life.
+fn add_start(app: &mut App, load: LoadCatalog) {
+    let has_catalog = move |warmup: &mut CatalogWarmup| {
+        if warmup.has_catalog() {
+            return true;
         }
-        warmup.start();
-    });
+        if let Some(catalog) = load() {
+            info!("warmup: catalog loaded: {} specimens ({} skinned), {} builtins", catalog.entries.len(), catalog.skinned(), catalog.builtins.len());
+            return warmup.set_catalog(catalog);
+        }
+        info!("warmup: no pipeline.catalog in the bake (run `bevyrrowind bake`): no catalog warm-up");
+        false
+    };
+    let for_menu = has_catalog.clone();
+    let ahead = move |warmup: Option<ResMut<CatalogWarmup>>| {
+        let Some(mut warmup) = warmup else { return };
+        // Also back from a game that was left before the catalog was through.
+        if !warmup.is_resolved() && for_menu(&mut warmup) {
+            warmup.start_ahead();
+        }
+    };
+    app.add_systems(PostStartup, (ahead.clone().run_if(resource_exists::<crate::main_menu::FrontEnd>), spawn_ahead_view.run_if(runs_ahead)).chain())
+        .add_systems(OnEnter(AppPhase::Frontend), (ahead, spawn_ahead_view.run_if(runs_ahead)).chain())
+        .add_systems(Update, remove_ahead_view.run_if(any_with_component::<AheadView>.and_then(not(runs_ahead))))
+        .add_systems(
+            OnEnter(AppPhase::Loading),
+            (remove_ahead_view, move |warmup: Option<ResMut<CatalogWarmup>>| {
+                let Some(mut warmup) = warmup else { return };
+                warmup.end_ahead();
+                has_catalog(&mut warmup);
+                warmup.start();
+            }),
+        );
+}
+
+fn runs_ahead(warmup: Option<Res<CatalogWarmup>>) -> bool {
+    warmup.is_some_and(|w| w.runs_ahead())
+}
+
+fn remove_ahead_view(mut commands: Commands, views: Query<Entity, With<AheadView>>) {
+    for view in &views {
+        commands.entity(view).despawn();
+    }
 }
 
 /// The exterior look's view-key bits over the interior's, from the parts this run has on: the sky
@@ -161,6 +196,68 @@ fn live<M: Material>(world: &mut World) -> BuiltinOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass, NormalPrepass};
+    use sf_app_bevy::bevy_state::prelude::NextState;
+
+    /// What of a camera decides which pipelines it draws with.
+    type Parts = (
+        Has<bevy::camera::Hdr>,
+        Has<sf_sky_bevy::ViewQualityCamera>,
+        (Has<DepthPrepass>, Has<NormalPrepass>, Has<MotionVectorPrepass>),
+        Has<bevy::pbr::ContactShadows>,
+        Has<bevy::pbr::ScreenSpaceAmbientOcclusion>,
+        Option<&'static bevy::light::ShadowFilteringMethod>,
+        Option<&'static Msaa>,
+    );
+
+    /// MS-1: a start with a main menu begins the catalog before anything loads, with one camera standing for the game's
+    /// that draws with the same parts as the world's; `Loading` reads and starts nothing again, and the camera is gone.
+    #[test]
+    fn the_catalog_starts_with_the_game_and_not_again_when_it_loads() {
+        use crate::exterior::test_world_setup;
+        use std::sync::atomic::{AtomicU32, Ordering};
+
+        let loads = Arc::new(AtomicU32::new(0));
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<Image>()
+            .insert_resource(sf_world_bevy::Streaming::new(sf_world_bevy::StreamingConfig::default()))
+            .init_resource::<sf_world_bevy::WorldspaceRegistry>()
+            .init_resource::<sf_world_bevy::FadeTransition>()
+            .init_resource::<sf_world_bevy::ActiveWorldspace>()
+            .init_resource::<CatalogWarmup>()
+            .insert_resource(crate::main_menu::FrontEnd)
+            .add_plugins(sf_sky_bevy::ShadowQualityPlugin);
+        crate::phase::add(&mut app, true);
+        test_world_setup(&mut app);
+        let counted = loads.clone();
+        add_start(&mut app, Arc::new(move || {
+            counted.fetch_add(1, Ordering::Relaxed);
+            Some(sf_model::catalog::Catalog::default())
+        }));
+        let views = |app: &mut App| app.world_mut().query_filtered::<Entity, With<AheadView>>().iter(app.world()).count();
+
+        let parts = |app: &mut App, view: Entity| format!("{:?}", app.world_mut().query::<Parts>().get(app.world(), view).expect("a camera"));
+
+        app.update();
+        app.update();
+        assert!(app.world().resource::<CatalogWarmup>().runs_ahead(), "with the first frames, before anything loads");
+        assert_eq!((loads.load(Ordering::Relaxed), views(&mut app)), (1, 1));
+        let ahead = app.world_mut().query_filtered::<Entity, With<AheadView>>().single(app.world()).expect("one");
+        let ahead = parts(&mut app, ahead);
+
+        app.world_mut().resource_mut::<NextState<AppPhase>>().set(AppPhase::Loading);
+        app.update();
+        app.update();
+        let warmup = app.world().resource::<CatalogWarmup>();
+        assert!(warmup.has_catalog() && !warmup.runs_ahead(), "the loading screen takes over");
+        assert_eq!((loads.load(Ordering::Relaxed), views(&mut app)), (1, 0), "the catalog is read once");
+        let world = app.world_mut().query_filtered::<Entity, With<mw_game_core::exterior::ExteriorCamera>>().single(app.world()).expect("the world's camera");
+        assert_eq!(parts(&mut app, world), ahead, "the shaders prepared ahead are the ones the world draws with");
+    }
+
     use sf_terrain_bevy::{TERRAIN_BLEND_VIEW_BITS, TerrainSettings};
 
     fn app(off: Off, blend: bool) -> (App, Precache) {
