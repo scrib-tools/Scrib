@@ -195,4 +195,16 @@
     value: "off",
     source: "decision: the followed quest's line on the HUD waits for the owner's look (DJ-17, 2026-12-22; framework default always)",
   )),
+  define(kind: "sf.tunable", id: "audio.step.enabled", value: (
+    value: "true",
+    source: "owner: 2026-12-25: the sounds listened to and approved (\"all the sounds seem very good\"); steps by ground and pace, landings, strokes (framework default off)",
+  )),
+  define(kind: "sf.tunable", id: "audio.event.enabled", value: (
+    value: "true",
+    source: "owner: 2026-12-25: the sounds listened to and approved (\"all the sounds seem very good\"); locks, traps, chests, raised skills (framework default off)",
+  )),
+  define(kind: "sf.tunable", id: "audio.impact.enabled", value: (
+    value: "true",
+    source: "owner: 2026-12-25: the sounds listened to and approved (\"all the sounds seem very good\"); things that hit and slide (framework default off)",
+  )),
 ]

@@ -11,6 +11,7 @@ use sf_ai_bevy::{
 };
 use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
+use sf_crime::CrimeEffect;
 use sf_ids::{ActorKey, PlayerKey};
 use sf_records::RecordId;
 use sf_tunables_bevy::{SetBy, SetTunable};
@@ -161,4 +162,32 @@ fn a_guard_in_reach_stands_before_the_player_and_speaks_once_it_faces_them() {
     app.update();
     run(&mut app, 2);
     assert!(talks(&app), "any way it looks will do");
+}
+
+/// BG-484: a guard who fights for the law when the game is saved calms at a pardon after the load, too; who fought in the
+/// game that was left is not taken for one who does in the loaded one.
+#[test]
+fn a_pardon_after_a_load_ends_the_fight_the_law_had_begun() {
+    let pardon = || LawEffect(CrimeEffect::Pardon(sf_crime::Pardon { player: P, jurisdiction: jur("a"), through: sf_crime::CrimeId(0), tick: 0 }));
+    let fighting = |app: &App| app.world().resource::<AiHostilities>().hostile(GUARD, WANTED);
+    let mut old = watch(None, false);
+    old.world_mut().write_message(LawEffect(CrimeEffect::GuardFights { guard: GUARD, player: P }));
+    run(&mut old, 1);
+    assert!(fighting(&old));
+    let law = crime_save(old.world()).expect("a fight for the law is saved");
+    let fights = old.world().resource::<AiHostilities>().clone();
+
+    // The law's section alone, then the fight itself, which the AI's section holds.
+    let mut app = watch(None, false);
+    crime_load(app.world_mut(), law);
+    app.insert_resource(fights);
+    run(&mut app, 1);
+    assert!(fighting(&app), "it goes on after the load");
+    app.world_mut().resource_mut::<CrimeView>().bounties.clear();
+    app.world_mut().write_message(pardon());
+    run(&mut app, 1);
+    assert!(!fighting(&app), "paid");
+
+    crime_load(old.world_mut(), sf_crime::CrimeSave::default());
+    assert!(!old.world().resource::<CrimePursuits>().fights(GUARD, P), "the last game's");
 }

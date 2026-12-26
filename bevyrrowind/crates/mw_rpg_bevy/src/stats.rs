@@ -26,6 +26,7 @@
 //!   piece, worn included; NPCs carry 0 until their inventories weigh). `combatant` is kept by the combat vitals glue
 //!   (`mw_player_bevy::vitals`, S5): set while a `Combatant` links the sheet.
 
+use std::collections::HashMap;
 use std::sync::{Arc, PoisonError};
 
 use bevy_app::prelude::*;
@@ -41,7 +42,7 @@ use sf_stats_bevy::sf_stats::{
 };
 use sf_effects_bevy::sf_effects::EffectsSave;
 use sf_effects_bevy::{EffectSystems, Effects};
-use sf_stats_bevy::{SfStatsPlugin, StatRules, StatSystems, StatTableRes, StatTick, Stats};
+use sf_stats_bevy::{SfStatsPlugin, StatCommand, StatRules, StatSystems, StatTableRes, StatTick, Stats};
 use sf_world::{IndexedPlacement, PlacementOverlay};
 use sf_world_bevy::{ActivateCx, PlacementSpawner, SpawnCx, WorldOverlay};
 use tes3::esp::{Birthsign, Class, Creature, Npc, Race, Spell};
@@ -417,7 +418,8 @@ fn write_sheet(overlay: &mut PlacementOverlay, table: &StatTableRes, placement: 
 
 /// Saving (save.md "One path for unload and save"): every resident actor's changed sheet and
 /// its effects into `overlay` (the snapshot's copy), as its deactivation would, without removing
-/// anything.
+/// anything. What a sheet was asked for and no fixed tick carried out (it stands while a screen is open: a taunt's new will
+/// to fight) is in it: a loaded actor may not be there yet to take a command.
 pub fn persist_actor_stats(world: &World, overlay: &mut PlacementOverlay) {
     let Some(table) = world.get_resource::<StatTableRes>() else { return };
     let tick = world.get_resource::<StatTick>().map_or(0, |t| t.0);
@@ -427,8 +429,23 @@ pub fn persist_actor_stats(world: &World, overlay: &mut PlacementOverlay) {
     else {
         return;
     };
+    let rules = world.get_resource::<StatRules>();
+    let mut waiting: HashMap<StatOwner, Vec<StatCommand>> = HashMap::new();
+    for c in StatCommand::waiting(world) {
+        waiting.entry(c.owner).or_default().push(c);
+    }
     for (placement, stats, effects) in q.iter(world) {
-        write_sheet(overlay, table, placement, stats);
+        match (waiting.get(&stats.owner), rules) {
+            (Some(asked), Some(rules)) => {
+                let mut stats = stats.clone();
+                for c in asked {
+                    let cause = Cause { kind: c.cause, source: c.source, tick };
+                    stats.apply(&table.0, &rules.0, &c.ops, cause, &mut Vec::new());
+                }
+                write_sheet(overlay, table, placement, &stats);
+            }
+            _ => write_sheet(overlay, table, placement, stats),
+        }
         if let Some(effects) = effects {
             crate::effects::write_effects(overlay, placement, effects, tick);
         }

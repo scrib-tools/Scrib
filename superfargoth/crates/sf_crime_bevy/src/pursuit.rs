@@ -202,9 +202,11 @@ pub struct CrimePursuits {
 
 impl CrimePursuits {
     /// After a load: nobody chases yet, and what the loaded stacks still hold of a chase is dropped on the next tick.
+    /// Who fights for the law is the save's ([`Self::restore`]), no longer the last game's.
     pub(crate) fn loaded(&mut self) {
         self.chases.clear();
         self.not_before.clear();
+        self.fights.clear();
         self.loaded = true;
     }
 
@@ -221,6 +223,16 @@ impl CrimePursuits {
     #[must_use]
     pub fn fights(&self, actor: ActorKey, player: PlayerId) -> bool {
         self.fights.contains(&(actor, player))
+    }
+
+    /// Who fights `player` for the law's sake, in key order (saved).
+    pub(crate) fn fighters(&self, player: PlayerId) -> impl Iterator<Item = ActorKey> + '_ {
+        self.fights.iter().filter(move |(_, who)| *who == player).map(|(actor, _)| *actor)
+    }
+
+    /// What [`Self::fighters`] saved: a pardon ends these fights too.
+    pub(crate) fn restore(&mut self, player: PlayerId, fighters: Vec<ActorKey>) {
+        self.fights.extend(fighters.into_iter().map(|actor| (actor, player)));
     }
 
     fn start(&mut self, guard: ActorKey, player: PlayerId, now: u64) {

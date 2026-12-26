@@ -969,6 +969,8 @@ spell-frost-dart = Frost Dart
 spell-on-fire = On Fire
 # Putting a spell together from words.
 spellwords-title = Make a spell
+spellwords-open = Make a spell
+spellwords-about = Put a spell of your own together from words. Making it is free.
 spellwords-words = Words you know
 spellwords-no-words = You know no words yet.
 spellwords-group-travels = How it travels

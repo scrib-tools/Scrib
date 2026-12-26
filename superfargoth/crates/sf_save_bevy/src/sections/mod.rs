@@ -396,13 +396,14 @@ pub fn ai_memory(
 /// state per player key and the sparse overlay of changed locks, traps and ownership. `get` returns
 /// `None` when there is nothing, so such a world writes no section and a save without one loads as
 /// content state with no stolen goods. The check refuses an unordered overlay or a jurisdiction
-/// listed twice, before anything applies.
+/// listed twice, before anything applies. A v1 section loads with nobody known to fight for the law.
 pub fn crime(
     get: impl Fn(&World) -> Option<sf_crime::CrimeSave> + Send + Sync + 'static,
     set: impl Fn(&mut World, sf_crime::CrimeSave) + Send + Sync + 'static,
 ) -> SaveSection {
     SaveSection::value(key(CRIME), CRIME_VERSION, get, set)
         .check(|_: &World, v: &sf_crime::CrimeSave| v.check().map_err(|e| e.to_string()))
+        .typed_step(1, sf_crime::save::legacy::v1::CrimeSave::migrate)
         .order(order::CRIME)
 }
 
