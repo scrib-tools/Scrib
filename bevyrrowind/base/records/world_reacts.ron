@@ -22,7 +22,7 @@
 
   // --- The states. ---
   define(kind: "sf.effects.state", id: "burning", value: (tag: "state.burning", lasts_s: 12.0, leaves: Some("burnt"),
-    gives_off: Some((tags: ["spread.fire"], reach_m: 0.8, after_s: 3.0, every_s: 1.0)), fx: Some("campfire"), fx_m: 0.6, fx_up: 1.0,
+    gives_off: Some((tags: ["spread.fire"], reach_m: 0.8, after_s: 5.0, every_s: 1.0)), fx: Some("campfire"), fx_m: 0.6, fx_up: 1.0,
     // Only what can break feels it (`destructible` of its def); as it falls apart it lights what is near.
     harms: Some((amount: 4.0, every_s: 1.0, kind: "fire")), spills: Some((tags: ["spread.fire"], reach_m: 1.0)))),
   // A body burns shorter and does not light its neighbours.

@@ -14,6 +14,22 @@
     value: "1",
     source: "decision: at any bounty a guard comes, stops and speaks at once, no warning first (owner 2026-12-26; framework default 40). Morrowind: a guard who saw the crime does so at any bounty (OpenMW 067accb58 mechanicsmanagerimp.cpp 1415), one who only sees the player from iCrimeThreshold 1000 on (actors.cpp 1201)",
   )),
+  define(kind: "sf.tunable", id: "shadow.sun.anchor", value: (
+    value: "true",
+    source: "owner: 2026-12-26: SH-53, \"they don't jump from step to step, it's better\" (BG-522; framework default off)",
+  )),
+  define(kind: "sf.tunable", id: "shadow.sun.step_deg", value: (
+    value: "0",
+    source: "owner: 2026-12-26: SH-53, the sun turns smoothly with the grid at the camera (framework default 0.1)",
+  )),
+  define(kind: "sf.tunable", id: "audio.mouth.enabled", value: (
+    value: "true",
+    source: "owner: 2026-12-26: AU-12, \"mouths move correctly\" (framework default off)",
+  )),
+  define(kind: "sf.tunable", id: "fx.coronet.size", value: (
+    value: "0.6",
+    source: "owner: 2026-12-26: FX-4, smaller splashes (framework default 1)",
+  )),
   define(kind: "sf.tunable", id: "fx.leaves.seasons", value: (
     value: "false",
     source: "decision: seasons are a choice in this game, off by default (owner 2026-12-25; framework default on)",

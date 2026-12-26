@@ -158,6 +158,7 @@ The player can: loot, sell, buy gear, train, level up, and feel it in the next f
   Merged with batch 9, off until the owner's look: spells as sentences of words (`magic.words.enabled`, CB-WORDS), soul trap and recharging (`magic.souls.enabled`): `superfargoth/docs/specs/magic.md`.
 - [~] 2.2c **Inventory** (step 15): INV-3 waits; left: P1c prebaked pictures, BG-308 worn armour protects. Reading books and scrolls built 2026-12-22 (plain page; skill books teach since 2026-12-23; page sounds left).
   `superfargoth/docs/specs/inventory.md`. [p] later: a tired or hurt idle in the Character view (owner 2026-12-16).
+- [p] **Magic and weapon interface** (owner 2026-12-26: a lane of its own, later, research first): a better way to pick spells and weapons than going through a list one by one, icons for spells, a cast bar, a spell maker that looks like a game (BG-648, BG-650); spell effects that differ and show on who is struck (BG-614, 615, 649).
 - [~] 2.7 **Services and rules** (step 16): barter, training, travel built (owner: PUI-SV3, PUI-SV4, TV-1, HD-2). Repair and spell sellers merged 2026-12-23.
   Merged 2026-12-23, off: A6 (worn, cast on use, on strike), alchemy (AL-1), spellmaking, gear wear (WR-1),
   repair by the player (SR-1). Merchants sell their levelled lists. Left: owned chests and shelf wares (BG-504); travel's followers and save section. `superfargoth/docs/specs/services.md`, `crafting.md`.
