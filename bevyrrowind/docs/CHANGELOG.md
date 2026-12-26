@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-26 Enemies that lie after a knockdown or are getting up can be struck by blade, fist, shot and area, with Morrowind's x1.5; the player stays protected (`combat.down.struck`, `combat.down.struck_player`). Headless; not played.
 - 2026-12-26 The game prepares its shaders from the first frame, behind the intro and the menu, instead of after Continue (MS-1, `stream.warmup.ahead_share`); one log line tells what a start waits for. Not measured in a real start.
 - 2026-12-26 Punching a lock or door with bare hands can take the last health and kill, as a fall does; it stopped at 1 before (owner). Headless; not played.
 - 2026-12-26 Mouths move with the voice, by a switch (`audio.mouth.enabled`, off; scene `level-talk-lab`, check AU-12). Not seen.
