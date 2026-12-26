@@ -241,11 +241,30 @@ seam, shore last (owner). Swimming is built. MWSE-water-volumes is one of the re
 - [~] GI probe volumes (verification pending, `superfargoth/docs/specs/gi.md`). [~] Albedo de-lighting at bake (TX-delight waits). [ ] Light
   rules L-E, L-F. Bloom and foliage light built (RO-14, RO-15 wait).
 
+### Picked from the papers (owner 2026-12-26)
+
+"Add to the todolist right now". What each is and its sources: `superfargoth/docs/research/papers-*-2026-12-26.md`. Not picked: rapids, sound behind walls, hands in a talk, camera and thin posts.
+
+- [ ] PA-1 **Mouths move with the voice**: loudness is known (`LipSync.level`), nobody hands it to `Talking`. Small.
+- [ ] PA-2 **Enemies who wait circle you**, take places and change sides (`superfargoth/docs/specs/ai-combat.md`, ring). Medium.
+- [ ] PA-3 **Dark room and bright window both readable**: local exposure (`superfargoth/docs/specs/exposure-tonemap.md`). Medium.
+- [~] PA-4 **Rain seen beside a lamp** (BG-612): in the fire and rain session.
+- [ ] PA-5 **Storm sea**: foam that spreads and softens, rough short waves, spray off the crests; part of the storm plan. Medium.
+- [ ] PA-6 **Legs follow the walking direction**: orientation warping is built, no character uses it. Small; look at BG-640 first.
+- [ ] PA-7 **Less glitter** on wet stone and metal (specular antialiasing for every material). Small.
+- [ ] PA-8 **New faces**: light through ears and hair, shade in the eyes; first one look at the faces scene. Small.
+- [ ] PA-11 **Bounced light keeps up with a carried torch**, no leaks at walls (`superfargoth/docs/specs/gi.md`). Medium.
+- [ ] PA-13 **Cloth with a soft edge**. [ ] PA-14 **Moonlight that feels like night**: by a switch, watch the reds. Both small.
+- [ ] PA-16 **People mind walls when they step aside**. Small.
+- [ ] PA-17 **No lamp glow through walls in fog**. [ ] PA-18 **Wet ground mirrors wall and lamp**: cost measured before anyone decides. Both medium.
+
 ### Characters and the living world
 
 - [~] 3.1 **Traversal**: vault hiccup, run and Ctrl slide (AL-11 waits). `superfargoth/docs/specs/action.md`.
 - [~] 3.2, 3.2b, 3.2c **Delirium, the body-reaction system**: next D5-D13; knockout rule; BG-35. `specs/delirium-reactions.md`.
 - [~] 3.3 **Physics follow-ups**: PH-11, PH-18 wait; slice 13. `specs/physics-fix-plan.md`.
+- [ ] PH-20 **Simple proxy shapes for collision** (owner 2026-12-26: "later"): a static without a collision mesh of its own collides with every triangle
+  of its model; loose items have hulls already. First measure what the full meshes cost in time and memory. Wiki `physics.md`.
 - [~] 3.4 **Character checks**: CH-1, CH-3, SB-5, AL-9, PL-3 wait; player IK P-IK3, P-IK4, P-IK6 after 3.4c.
 - [~] 3.8 **Clip factory**: no generation for now (owner: logic before more clips). `docs/roadmaps/anim.md`.
 - [~] 3.11 **World interactivity**: IN0 core. `superfargoth/docs/specs/interaction.md`. **Priority (owner 2026-12-23): a weapon breaks a crate**
