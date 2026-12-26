@@ -20,13 +20,11 @@ renet.workspace = true
 renet_netcode.workspace = true
 sf_action.workspace = true
 sf_action_bevy.workspace = true
+sf_controller.workspace = true
 sf_coords.workspace = true
 sf_net.workspace = true
 sf_tunables_bevy.workspace = true
 workspace-hack.workspace = true
-
-[dev-dependencies]
-sf_controller.workspace = true
 
 [lints]
 workspace = true

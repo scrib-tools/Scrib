@@ -292,8 +292,7 @@ fn look(new: On<Add<Person>>, people: Query<&Person>, feel: Res<Feel>, mut comma
 /// On a guest the host's poses move the others' legs.
 fn walk(mut shown: Query<(&Shown, &mut Gait)>) {
     for (Shown(seen), mut gait) in &mut shown {
-        // A pose does not say who swims: in deep water they fall (BG-586).
-        gait.set_if_neq(Gait { velocity: seen.velocity, yaw: seen.yaw, air: !seen.grounded, swims: false });
+        gait.set_if_neq(Gait { velocity: seen.velocity, yaw: seen.yaw, air: !seen.swims && !seen.grounded, swims: seen.swims });
     }
 }
 

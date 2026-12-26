@@ -3,6 +3,7 @@
 use sf_action_bevy::ActionCharacter;
 use sf_anim_bevy::Animator;
 use sf_combat_bevy::Combatant;
+use sf_controller::MoverMode;
 use sf_net::{MAX_PLAYERS, PlayerKey};
 use sf_net_bevy::{Person, Session};
 use sf_sample::net::{Meeting, Together, key};
@@ -158,12 +159,11 @@ fn legs_follow(walker: &mut Run, watcher: &mut Run) {
     assert!(swing < 0.05 && speed < 0.05, "at rest again: {swing} m, {speed} m/s");
 }
 
-/// On the host the other's body moves them, on the guest the host's poses do.
-#[test]
-fn each_sees_the_other_walk_jump_and_stand_as_a_body() {
+/// A host and a guest in `level`, each wearing a body that the other sees.
+fn dressed(level: &str) -> (Run, Run) {
     let port = free_port();
     let open = |meeting, name: &str, key| {
-        let content = Content::load("together").expect("the level loads");
+        let content = Content::load(level).expect("the level loads");
         let together = Together::new(&content, meeting, name, PlayerKey(key)).expect("a level");
         Run::built(content, None, false, |app| {
             bodies::drawn(app);
@@ -179,6 +179,38 @@ fn each_sees_the_other_walk_jump_and_stand_as_a_body() {
         both(&mut ann, &mut ben, 1);
     }
     both(&mut ann, &mut ben, 90);
+    (ann, ben)
+}
+
+/// `walker` goes into the deep water; `watcher` sees them swim there, not fall.
+fn seen_swimming(walker: &mut Run, watcher: &mut Run) {
+    let model = watcher.their_model().expect("dressed");
+    assert_eq!(watcher.graph_state(model), "ground");
+    walker.key(KeyCode::KeyW, true);
+    let deep = (0..600).any(|_| {
+        both(walker, watcher, 1);
+        matches!(walker.body().loco.mode, MoverMode::Swim { .. }) && walker.feet().z < 6.0
+    });
+    walker.key(KeyCode::KeyW, false);
+    assert!(deep, "no water at {}", walker.feet());
+    both(walker, watcher, 60);
+    for _ in 0..60 {
+        both(walker, watcher, 1);
+        assert_eq!((watcher.graph_state(model).as_str(), watcher.graph_number(model, "air")), ("water", 0.0));
+    }
+}
+
+#[test]
+fn each_sees_the_other_swim() {
+    let (mut ann, mut ben) = dressed("pool");
+    seen_swimming(&mut ann, &mut ben);
+    seen_swimming(&mut ben, &mut ann);
+}
+
+/// On the host the other's body moves them, on the guest the host's poses do.
+#[test]
+fn each_sees_the_other_walk_jump_and_stand_as_a_body() {
+    let (mut ann, mut ben) = dressed("together");
     legs_follow(&mut ben, &mut ann);
     legs_follow(&mut ann, &mut ben);
 
