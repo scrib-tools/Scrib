@@ -137,3 +137,28 @@ fn a_chase_saved_on_the_way_leaves_the_guard_after_a_load_and_a_running_one_stay
     run(&mut old, 1);
     assert_eq!(of(&old, pursuit::ORIGIN).len(), 1);
 }
+
+/// BG-624: in reach the guard stops before the player and speaks once it faces them; how far they may step back and how
+/// well it must face them follow the tunables.
+#[test]
+fn a_guard_in_reach_stands_before_the_player_and_speaks_once_it_faces_them() {
+    let mut app = watch(None, true);
+    let guard = app.world_mut().query_filtered::<Entity, With<LawEnforcer>>().single(app.world()).expect("the guard");
+    let put = |app: &mut App, x: f32| {
+        app.world_mut().get_mut::<Mover>(guard).expect("its mover").loco.position = WorldPos::ORIGIN.offset(glam::Vec3::X * x);
+        run(app, 1);
+        app.world().get::<sf_ai_bevy::body::AiStandBefore>(guard).map(|s| s.0)
+    };
+    let talks = |app: &App| app.world().resource::<CrimeArrests>().session(P).is_some();
+    assert_eq!(put(&mut app, 2.5), None, "out of reach: it walks");
+    assert_eq!(put(&mut app, 1.5), Some(WorldPos::ORIGIN));
+    assert!(put(&mut app, 2.5).is_some() && !talks(&app), "a step back is not a way off; it looks past the player");
+    app.world_mut().write_message(SetTunable::new("crime.pursuit.slack_m", "0", SetBy::Console));
+    app.update();
+    assert_eq!(put(&mut app, 2.5), None, "no slack: it follows");
+    assert!(put(&mut app, 1.5).is_some());
+    app.world_mut().write_message(SetTunable::new("crime.pursuit.face_deg", "180", SetBy::Console));
+    app.update();
+    run(&mut app, 2);
+    assert!(talks(&app), "any way it looks will do");
+}

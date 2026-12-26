@@ -11,6 +11,7 @@
 //!   Farther than [`TRAVEL_MAX_RANGE_M`] it is not walked, except a schedule's. A failed walk tries again after
 //!   [`TRAVEL_RETRY_S`].
 //! - **`Investigate(location)`**: walked as a `GoTo` in the same worldspace, then it stands there until the `Limit`.
+//!   With an [`AiStandBefore`](sf_ai_bevy::body::AiStandBefore) it stands where it is and turns to that point.
 //! - **An empty stack**: the person stands where it is ([`DirectiveDrive::stands`]).
 //! - **A `GoTo` into another worldspace**: routed over the [`NavWorldGraph`] with the doors as this person finds them
 //!   ([`Routines::door`]); the first leg runs as `MoveTo(depart)`, `Traverse`. It holds at the door while a player's view has
@@ -464,6 +465,8 @@ struct GoTo {
     ranged: bool,
     /// What arriving does.
     on_arrival: OnArrival,
+    /// The yaw it stands at before whom it came up to (`AiStandBefore`).
+    facing: Option<f32>,
 }
 
 /// What a walk does at its place.
@@ -515,6 +518,11 @@ impl DirectiveDrive {
     pub fn restart_walk(&mut self) {
         self.goto = None;
         self.follow = None;
+    }
+
+    /// The yaw it stands at before whom it came up to.
+    pub fn faces(&self) -> Option<f32> {
+        self.goto.as_ref().and_then(|g| g.facing)
     }
 
     /// The follow being served.
@@ -630,7 +638,7 @@ pub fn drive_directives<R: Routines>(
             (Has<AiCombat>, Option<&NpcEngage>, Option<&AiFlight>, Has<AiWalks>, Option<&mut NavBody>),
         ),
         (
-            (Option<&R::Reaction>, &mut WalkerBody, Option<&sf_ai_bevy::body::AiHurry>),
+            (Option<&R::Reaction>, &mut WalkerBody, Option<&sf_ai_bevy::body::AiHurry>, Option<&sf_ai_bevy::body::AiStandBefore>),
             Option<&mut R::Walker>,
             Option<&mut NavCorridor>,
             &mut MoveIntent,
@@ -661,7 +669,7 @@ pub fn drive_directives<R: Routines>(
     }));
     for (
         ((entity, actor, whose, space, mut drive, mut extras, dormant), (logical, scripted, lent), (fighting, engage, flight, walks, nav_body)),
-        ((reaction, mut body, hurry), mut walker, mut nav, mut intent, mut avoider),
+        ((reaction, mut body, hurry, before), mut walker, mut nav, mut intent, mut avoider),
     ) in &mut actors
     {
         if logical {
@@ -814,6 +822,7 @@ pub fn drive_directives<R: Routines>(
                     held: false,
                     ranged,
                     on_arrival,
+                    facing: None,
                 });
             }
             let g = drive.goto.as_mut().expect("set above");
@@ -833,6 +842,15 @@ pub fn drive_directives<R: Routines>(
                 continue;
             }
             let nav = nav.as_deref_mut().expect("a walkable go_to has a corridor");
+            g.facing = None;
+            if let Some(before) = before.filter(|_| g.on_arrival == OnArrival::Stand) {
+                g.running = false;
+                g.near_s = 0.0;
+                let to = sf_ai::yaw_toward(pos, before.0).unwrap_or(yaw);
+                g.facing = Some(to);
+                stand(nav, &mut intent, to, queries.as_deref_mut());
+                continue;
+            }
             if let Some((_, DirectiveKind::Escort { who, to })) = &serving {
                 let me = (&Location::new(space.0.clone(), pos), 0.5 * params.height);
                 let led = leaders.find(*who, R::player(&world, *who), active.as_ref());

@@ -10,6 +10,10 @@
     value: "golden",
     source: "decision: the look of every screen (docs/specs/ui-golden.md; owner 2026-12-25), also shown when the player's theme is gone; quiet and the old look are choices in Options",
   )),
+  define(kind: "sf.tunable", id: "crime.law.arrest_from", value: (
+    value: "1",
+    source: "decision: at any bounty a guard comes, stops and speaks at once, no warning first (owner 2026-12-26; framework default 40). Morrowind: a guard who saw the crime does so at any bounty (OpenMW 067accb58 mechanicsmanagerimp.cpp 1415), one who only sees the player from iCrimeThreshold 1000 on (actors.cpp 1201)",
+  )),
   define(kind: "sf.tunable", id: "fx.leaves.seasons", value: (
     value: "false",
     source: "decision: seasons are a choice in this game, off by default (owner 2026-12-25; framework default on)",

@@ -348,6 +348,8 @@ change of `CrimeView::current` (the game fills it from its `at`, with the bounti
 - **Notice on sight** is a perception event in the AI lane (AI29), never a scan; crime supplies the stance.
   A guard looks for whom its own law wants (Warn and up): `seek_wanted` lists them in the AI's `AiSeeks` (ai.md), so it
   notices them twice as fast as a stranger would be, and the innocent as before (BG-378).
+- **Arrival** (BG-624, 2026-12-26): within `crime.pursuit.reach_m` the guard stops, turns to the player and speaks once he
+  faces them; a player who walks off is followed (`crime.pursuit.slack_m`). OpenMW's `AiPursue` turns within 100 units too.
 - **Words** (as built 2026-12-22): each witness whose `Response::say` names a concept sends one `BarkCue` at `Reaction`
   (`sf_crime_bevy::say`), `event.offence` = the kind. The bark queue's gaps and dedupe keep a crowd from speaking at once.
 - **Arrest** is a host-owned `ArrestSession { player, guard, jurisdiction, bounty }`, opened when a guard at `Arrest`,

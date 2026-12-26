@@ -190,7 +190,7 @@ Witnesses with crime id `<= paidCrimeId` calm down (pursuit, combat, Alarmed, Fi
 
 **Jurisdiction**: per authority in Modern, one in Classic ("Jurisdictions"). Classic ladder: `Ignore` below
 `iCrimeThreshold`, `Arrest` from it, `Attack` from `iCrimeThreshold x iCrimeThresholdMultiplier` with no murder test
-(ACT 1177-1198), no decay. Modern: the framework ladder and `crime.law.*` defaults, decay with the murder floor, heat.
+(ACT 1177-1198), no decay. Modern: the framework ladder without its warning (`crime.law.arrest_from` 1, owner 2026-12-26), decay with the murder floor, heat.
 
 **Arrest** (`aipursue.cpp` 30-79; each bounty below is the session's jurisdiction's): pursuit stops at bounty 0 or a
 dead or hidden target; the guard paths to the player (tolerance 100 units) and with LOS opens the arrest greeting. Ours opens the framework `ArrestSession`; its

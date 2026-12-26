@@ -55,6 +55,9 @@
 //! flees, no reaction has the body, so the talk's hold does ([`crate::greeting`]). Afterwards they walk back to the anchor,
 //! or search on if they still want to.
 //!
+//! **An order that is itself a reaction** (a guard's chase, a witness's walk to the law: `DirectiveSource::Reaction`) goes
+//! before the walk back (BG-624): the Return waits in the same way and goes on from where the order ends.
+//!
 //! Off the navmesh (fliers, swimmers, the pathgrid fallback, no resident tile) there is no reaction
 //! (its moves need the corridor): a running one is dropped and the routine keeps the actor.
 
@@ -67,8 +70,8 @@ use sf_ai::{
     ExecConfig, ExecContext, ExecGait, ExecOutput, FaceTarget, MoveOperatorIds, NavCommand,
     OperatorKind, ReactConfig, ReactGoal, ReactInput, ReactState,
 };
-use sf_ai::{CombatConfig, CombatMethod, Pin};
-use sf_ai_bevy::{AiActor, AiAwareness, AiFlight, AiFlightConfig, AiCombat, AiCombatConfig, AiEffectivePerception, AiExecSettings, AiPerceptionSettings, AiPin, AiWalks};
+use sf_ai::{CombatConfig, CombatMethod, DirectiveSource, Pin};
+use sf_ai_bevy::{AiActor, AiAwareness, AiFlight, AiFlightConfig, AiCombat, AiCombatConfig, AiDirectives, AiEffectivePerception, AiExecSettings, AiPerceptionSettings, AiPin, AiWalks};
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Avoider, ControllerSystems, Dormant, MoveIntent, Mover, MoverMode};
 use sf_coords::WorldPos;
@@ -219,7 +222,7 @@ impl Reaction {
         ]);
     }
 
-    /// Lets go of the body for a talk; the phase and the anchor stay for [`Self::resume`].
+    /// Lets go of the body for a talk or an order; the phase and the anchor stay for [`Self::resume`].
     fn pause(&mut self) {
         self.paused = true;
         self.held = None;
@@ -395,7 +398,7 @@ fn react(
     time: Res<Time>,
     exec_settings: Option<Res<AiExecSettings>>,
     perception: Option<Res<AiPerceptionSettings>>,
-    (combat_cfg, flight_cfg): (Option<Res<AiCombatConfig>>, Option<Res<AiFlightConfig>>),
+    (combat_cfg, flight_cfg, orders): (Option<Res<AiCombatConfig>>, Option<Res<AiFlightConfig>>, Option<Res<AiDirectives>>),
     meshes: Option<Res<NavMeshes>>,
     mut queries: Option<ResMut<NavQueries>>,
     (search_world, mut stepped): (SearchWorld, ResMut<ReactionsStepped>),
@@ -453,6 +456,17 @@ fn react(
             ReactGoal::None
         };
         let reacts = react_goal != ReactGoal::None;
+        if reaction.phase == Phase::Return
+            && !(wants || reacts || fight.is_some() || flight.is_some())
+            && orders.as_ref().and_then(|o| o.get(key)?.serving()).is_some_and(|d| d.spec.source == DirectiveSource::Reaction)
+        {
+            if !reaction.paused {
+                clear_corridor_goal(&mut nav, queries.as_deref_mut());
+                reaction.pause();
+                body.set(Part::Reaction, None);
+            }
+            continue;
+        }
         // Fast path: nothing to react to and nothing running (no navmesh query).
         let fleeing = flight.filter(|f| !f.over);
         let on_navmesh = (wants || reacts || fight.is_some() || flight.is_some() || reaction.owns())

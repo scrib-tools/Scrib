@@ -409,7 +409,9 @@ Witnesses in the game (`mw_crime_bevy/src/witness.rs`; switch `crime.witness.ena
 NPCs and `LawEnforcer` on guards; `file_violence` files one assault per fight from `AiDamaged` (none when the NPC was hostile
 first) and a murder at `Dead`; `assess_offences` (`AiWitnesses` + `mw_assess`) writes `OffenceAssessed` and a `crime: assessed`
 line; `tell_bounty` toasts. The framework acts on it (`sf_crime_bevy/src/pursuit.rs`): `Fight` = an `AiHostilities` entry
-(`Host`), `Pursue` or a wanted player in sight = a guard's chase (`Investigate` directive of origin `crime.pursuit`, `AiHurry` pace; not saved: a load drops the directive and the guard notices again), in reach `Warn` or
+(`Host`), `Pursue` or a wanted player in sight = a guard's chase (`Investigate` directive of origin `crime.pursuit`, `AiHurry` pace; not saved: a load drops the directive and the guard notices again). Within
+`crime.pursuit.reach_m` (2) he stops and turns to the player (`AiStandBefore`, carried out by `sf_people_bevy` `directive_drive.rs`; followed again after `crime.pursuit.slack_m` 1 more), and once he
+looks within `crime.pursuit.face_deg` (45) of them `Warn` or
 `ArrestRequest::Confront` (it can notice whom its own law wants sooner: `seek_wanted` writes the AI's `AiSeeks`, BG-378; `ai.awareness.sought_alertness`, 1 in the game until its look, which also leaves nobody marked); a resisted arrest or kill on sight = the guards fight. A `Pardon`, and an arrest
 for as long as it is open, calm everyone the crime made fight (BG-383); a dead player leaves `CrimeView`, so nobody charges or
 arrests it and an open arrest is dismissed. A non-guard's
@@ -439,7 +441,7 @@ AI's marker (`AiConcerning`) on `PlayerBody`; log `crime: concern ... on/off`.
 Arrest (`sf_crime_bevy/src/arrest.rs`, LW14a): `CrimeHostSystems::Arrest` after the reports. `LawQuery::stance(player,
 guard, jurisdiction, wanted_known)` is AI29's read: the ladder over the guard's own jurisdiction's bounty (a record in
 `CrimeJurisdictions`, else the default from `crime.law.*`), kill on sight only with a murder on that ledger, then the guard's
-warning (`crime.law.warn_window_s`, then `Arrest`). `ArrestRequest::{Warn, Confront, Surrender, Choose, Dismiss}` drive one
+warning (`crime.law.warn_window_s`, then `Arrest`). The game has no warning step: `crime.law.arrest_from` is 1 in `base/records/tunables.ron` (engine 40, BG-624). `ArrestRequest::{Warn, Confront, Surrender, Choose, Dismiss}` drive one
 session per player, and a session claims its guard (another player's request to it is `Busy`, LW-COOP); `ArrestEvent` reports each step, and a settled option's effects (gold, bounty 0, confiscation, pardon,
 holster, heat, the guard's fight, the sentence) go out as `LawEffect`. In Bevyrrowind (`mw_crime_bevy/src/arrest.rs`, LW14b)
 the jurisdictions are Morrowind's records, the guards' `PayFine` / `PayFineThief` / `GoToJail` (`MwCrimeScriptCall`) settle
