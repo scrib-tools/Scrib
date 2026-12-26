@@ -95,6 +95,7 @@ pub enum Refusal {
 ///
 /// # Errors
 /// What the effect format has no word for.
+#[allow(clippy::too_many_lines)] // a line for each word of the format
 pub fn convert(system: &ParticleSystem, material: &StandardMaterial, picture: Option<String>, terms: Option<Terms>, max_distance_m: f32) -> Result<StandingFx, Refusal> {
     if !system.emits_throughout() {
         return Err(Refusal::Window);
@@ -189,6 +190,8 @@ pub fn convert(system: &ParticleSystem, material: &StandardMaterial, picture: Op
         in_water: false,
         erode: None,
         flipbook: None,
+        volume: None,
+        coronet: None,
         core: None,
         cover: None,
         soft_m: 0.0,

@@ -1270,6 +1270,16 @@
             checks: ["FX-2"],
         ),
         (
+            name: "level-rain-lands",
+            level: "fire-lab",
+            spec: "superfargoth/docs/specs/particles.md",
+            hour: 21.0,
+            description: "Rain that strikes the ground after dark, among torches: every drop's splash and the falling drops take their light; a roof on posts and a pool (cameras: torches, front, roof; Insert kit panel: weather, splashes, their size, lamp light on the drops)",
+            look_for: "a crown of water where a drop lands, along the ground, warm by a torch and dark away from it; none under the roof",
+            flags: ["--weather", "rain", "--set", "fx.enabled=true", "--set", "weather.precip.landing=true", "--set", "weather.precip.lamps=true", "--set", "fx.flame.volume=true", "--set", "mw.particles.gpu=true"],
+            checks: ["FX-4"],
+        ),
+        (
             name: "level-wade",
             level: "wade",
             hour: 12.0,

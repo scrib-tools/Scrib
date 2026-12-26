@@ -20,6 +20,7 @@ LOOSE
     let half_way = clamp((through - s.color_t0.w) / max(s.color_t1.x - s.color_t0.w, 1e-5), 0.0, 1.0);
     let first = mix(mix(mix(s.color_0, s.color_1, hue.x), s.color_2, hue.y), s.color_3, hue.z);
     particle.hdr_color = mix(mix(mix(mix(first, s.color_4, half_way), s.color_5, late.x), s.color_6, late.y), s.color_7, late.z);
+LAMPS
 WATER
     if (s.pull.w > 0.5) {
         particle.position += to - particle.f32x4_2.xyz;

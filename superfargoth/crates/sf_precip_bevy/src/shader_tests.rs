@@ -101,9 +101,9 @@ fn precipitation_shader_compiles_and_exposes_its_colour() {
     for defs in [&[][..], &sky[..]] {
         let wgsl = compile(defs).unwrap_or_else(|e| panic!("{e}"));
         // The colour is nits (`PrecipParams::color`): the one place it is read as a colour, times the exposure.
-        assert!(wgsl.contains("color.rgb * ") && wgsl.contains("exposure, alpha)"), "{defs:?}: the linked colour");
+        assert!(wgsl.contains("light * ") && wgsl.contains("exposure, alpha)"), "{defs:?}: the linked colour");
     }
     let src = include_str!("shaders/precip.wesl");
     assert_eq!(src.matches("precip.color.rgb").count(), 1);
-    assert!(src.contains("vec4<f32>(precip.color.rgb * view.exposure, alpha)"));
+    assert!(src.contains("vec4<f32>(in.light * view.exposure, alpha)"));
 }

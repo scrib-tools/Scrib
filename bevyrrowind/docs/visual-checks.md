@@ -366,6 +366,8 @@ CB-26 | awaiting owner | [combat](visual-checks/combat.md) | Bow, crossbow, thro
 CB-28 | awaiting owner | [combat](visual-checks/combat.md) | An enemy who shoots: seeing the draw in time, its aim, its body, what it does close by (scene level-archer, 2026-12-22)
 UP-1 | awaiting owner | [rendering](visual-checks/rendering.md) | FSR for every graphics card next to DLSS and TAA: fences, wires, leaves, a runner, particles (scene level-upscale, 2026-12-25)
 FX-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Every particle effect from the files on its own stand: what it reads as, size, light, how it ends (scene level-particles, 2026-12-22)
+FX-4 | passed 2026-12-26 (splash size 0.6 wanted; BG-643) | [rendering](visual-checks/rendering.md) | Rain that strikes the ground: a crown of water for each drop, splashes and falling drops lit by the lamps beside them (scene level-rain-lands, 2026-12-26)
+FX-3 | look passed 2026-12-26, cost not measured | [rendering](visual-checks/rendering.md) | Flames with depth: torch, camp fire, candle, by a switch on the panel (scene level-fire, 2026-12-26)
 FX-2 | not passed 2026-12-26, BG-608 to 612 | [rendering](visual-checks/rendering.md) | Torches, a fire, chimney smoke: the old way and on the graphics card, by a switch (scene level-fire, 2026-12-24)
 CLO-1 | movement and pushing passed 2026-12-26; light through cloth not, BG-634 | [rendering](visual-checks/rendering.md) | Cloth in the wind: flag, banner, tent wall, sail, lamp behind cloth, a sheltered flag (scene level-cloth-lab, 2026-12-24)
 ENV-CLOUDS-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Clouds in the light and reflections from the sky: metal, water and white blocks, switch on the panel (scene level-env-clouds, 2026-12-25)

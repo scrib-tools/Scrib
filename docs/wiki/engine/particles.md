@@ -33,6 +33,12 @@ used objects ask too, each **off** by a switch of its own.
   (`height_m` in `gpu_particles.rs`) and names a record's effect, played as high as the emitter was (`StandingFx::size`), or `none`. It also takes emitters the format
   has no word for, but none born along nodes or moving in the model. Shipped: only the made-up models of `level-fire`. Which pictures the real models have:
   `cargo test -p mw_assets --test emitters_install every_emitter_of_the_models -- --ignored --nocapture` with an install.
+- **Flames with depth** (`volume`, off: `fx.flame.volume`; `Volume` and `EffectDef::with_depth` in `superfargoth/crates/sf_fx/src/def.rs`, `superfargoth/crates/sf_fx_bevy/src/shaders/fragment_volume.wgsl`): what stands is drawn as one flame that stays, looked through step by step. An effect asked for once draws its sheet. Spec: particles.md "Flames with depth".
+- **A drop's splash** (`coronet`; `Coronet` in `superfargoth/crates/sf_fx/src/def.rs`, `superfargoth/crates/sf_fx_bevy/src/shaders/fragment_coronet.wgsl`): a crown of water on a round foot, along the way the particle leaves,
+  worked out for each pixel on one card. Size and clearness live: `fx.coronet.size`, `fx.coronet.opacity`. Used by `rain_splash.ron`. Spec: particles.md "A drop's splash".
+- **Lamps on what lands** (`Lamps` in `superfargoth/crates/sf_fx_bevy/src/effects.rs`, `Lights::round` in `pool.rs`): each particle of a `Lit` `Landing` emitter takes the light of the eight lamps
+  strongest at the eye by its own distance; every other emitter is lit as one. No shadows. The falling drops likewise (`PrecipLamps` in `superfargoth/crates/sf_precip_bevy/src/lib.rs`,
+  `weather.precip.lamps`, off); both use `superfargoth/crates/sf_render_order_bevy/src/lamp_light.wesl`.
 - **A sheet of frames** (`flipbook`; `Flipbook` in `superfargoth/crates/sf_fx/src/def.rs`, `superfargoth/crates/sf_fx_bevy/src/shaders/fragment_book.wgsl`): light, cover and the way to the next frame as
   numbers, so 30 frames a second look like more; with `lit` a second page says how much light gets through from each side, and `Lights::key` (`pool.rs`) from where it comes.
   Its smaller copies for far flames are made as it arrives (`superfargoth/crates/sf_fx_bevy/src/levels.rs`).
@@ -43,7 +49,7 @@ used objects ask too, each **off** by a switch of its own.
   body's rigid parts, loose items, debris (`bevyrrowind/crates/mw_exterior_bevy/src/shelter_casters.rs`). Not for `StandingFx`.
   Who plays them: `superfargoth/crates/sf_weather_bevy/src/landing.rs`, what the falling kinds name in `PrecipKind.effects` (effect, from, full), around the eye,
   once per effect with the kinds' intensities added up. Asked after `PrecipSystems` (silent under water and where nothing falls), again when the eye, its topmost
-  parent, the weather records or `fx.enabled` change; a steady rain asks for nothing. Switches: `weather.precip.landing` (off) and `fx.enabled` (on). Rain's five
+  parent, the weather records or `fx.enabled` change; a steady rain asks for nothing. Switches: `weather.precip.landing` (off) and `fx.enabled` (on). Scene `level-rain-lands`. Rain's five
   files are `bevyrrowind/base/records/fx/rain_*.ron`, named in `bevyrrowind/base/weather/extra-presets.ron`. Limits: what the budget cuts stays away until asked
   again; no flat rings on water; drip splashes do not wait for their drop.
 - **Soft edges** (`soft_m` in a file, metres; 0 = cut hard): the card fades before what is solid or water. hanabi binds no depth, so

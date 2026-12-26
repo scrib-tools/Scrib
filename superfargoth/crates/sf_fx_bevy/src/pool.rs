@@ -18,13 +18,13 @@ use bevy_time::Time;
 use bevy_transform::components::{GlobalTransform, Transform};
 use sf_coords::WorldPos;
 use sf_fx::{Budget, EffectDef, Emission, EmitterDef, Facing, Light, Load, Shape, Spawn};
-use sf_render_order_bevy::{DrawBand, EyeMedium, Lamp, Landing, LightItem, SceneDepth, SkyIrradiance, TranslucentFog, lamp_light, light_of, light_pairs, view_ambient};
+use sf_render_order_bevy::{DrawBand, EyeMedium, Lamp, Landing, LightItem, SceneDepth, SkyIrradiance, TranslucentFog, lamp_light, light_of, light_pairs, strongest, view_ambient};
 use sf_view_bevy::{GameView, Offscreen};
 use sf_wind_bevy::{WindField, WindOrigin};
 use sf_world_bevy::big_space::grid::cell::CellCoord;
 use sf_world_bevy::{WorldPosOf, WorldspaceRoot, to_grid};
 
-use crate::effects::{Key, Lands, Numbers, Variant};
+use crate::effects::{Key, LAMPS, Lamps, Lands, Numbers, Variant};
 use crate::ready::Compiling;
 use crate::{FxKey, FxLibrary, FxPlace, FxRequest, FxSettings, PlayFx};
 
@@ -184,13 +184,15 @@ pub(crate) fn around(def: &EmitterDef, size: f32, born_m: f32, wind: Vec3, from:
     let falls = Vec3::new(0.0, -def.falls_m(), 0.0);
     // An upright one stands on its place, leaning any way.
     let card = def.widest_m() * if matches!(def.facing, Facing::Upright | Facing::Tumble) { def.tall + 0.5 } else { 1.0 };
+    let card = def.coronet.map_or(card, |c| def.widest_m() * (1.0 + 1.5 * c.tall * (1.0 + c.flare)));
     let around = Vec3::splat(born_m + (def.flies_m() + card) * size + streak);
     Aabb::from_min_max(from + carried.min(Vec3::ZERO) + falls.min(Vec3::ZERO) - around, to + carried.max(Vec3::ZERO) + falls.max(Vec3::ZERO) + around)
 }
 
 /// Whether the picture it needs is there; `None`: it cannot be read.
 pub(crate) fn picture(skin: &Skin, server: Option<&AssetServer>) -> Option<bool> {
-    let (Some(card), Some(server)) = (&skin.card, server) else { return Some(true) };
+    // The noise is made here, no file.
+    let (Some(card), Some(server), false) = (&skin.card, server, skin.variant.volume) else { return Some(true) };
     (!server.load_state(card).is_failed()).then(|| server.is_loaded(card))
 }
 
@@ -211,6 +213,8 @@ pub(crate) struct Pool {
     idle: Vec<(Skin, Entity)>,
     assets: HashMap<Variant, Handle<EffectAsset>>,
     cards: HashMap<String, Handle<Image>>,
+    /// What flames with depth are made of ([`crate::noise`]).
+    pub(crate) noise: Handle<Image>,
     /// Those of `cards` that are sheets of frames, and how they are divided.
     pub(crate) sheets: HashMap<AssetId<Image>, crate::levels::Grid>,
     /// Shaders that have drawn.
@@ -294,6 +298,10 @@ impl Pool {
     }
 
     pub(crate) fn skin(&mut self, def: &EmitterDef, server: Option<&AssetServer>) -> Skin {
+        let variant = Variant::of(def);
+        if variant.volume {
+            return Skin { variant, card: Some(self.noise.clone()) };
+        }
         let card = def.texture.as_ref().zip(server).map(|(path, server)| self.cards.entry(path.clone()).or_insert_with(|| {
             // A sheet holds numbers, not colours.
             let numbers = def.flipbook.is_some();
@@ -302,7 +310,7 @@ impl Pool {
         if let (Some(card), Some(book)) = (&card, &def.flipbook) {
             self.sheets.entry(card.id()).or_insert_with(|| crate::levels::Grid::of(book));
         }
-        Skin { variant: Variant { textured: card.is_some(), ..Variant::of(def) }, card }
+        Skin { variant: Variant { textured: card.is_some(), ..variant }, card }
     }
 
     /// The emitters `which` of `effect`, asked for as `asked`, at `place`; without an instance yet.
@@ -614,6 +622,18 @@ impl Lights {
         light_of(&self.pairs, &[], self.ambient, self.sky_fill, to_eye) + lamp_light(&self.lamps, at, spread_m, to_eye)
     }
 
+    /// For what is spread wide round `place`, from `anchor`: the far light, and the lamps that light its middle most.
+    pub(crate) fn round(&self, anchor: WorldPos, place: WorldPos, from: WorldPos) -> Lamps {
+        let middle = from.delta_f32(place);
+        let eye = anchor.delta_f32(from);
+        let mut round = Lamps { far: light_of(&self.pairs, &[], self.ambient, self.sky_fill, (-middle).normalize_or(Vec3::Y)), eye, ..Lamps::default() };
+        for (i, lamp) in strongest(&self.lamps, middle, LAMPS).into_iter().enumerate() {
+            round.at[i] = (eye + lamp.at).extend(lamp.range_m);
+            round.candela[i] = lamp.candela;
+        }
+        round
+    }
+
     /// What of `all` ([`Self::on`]) comes from one side: lights that stand together count together, those that face each other cancel.
     pub(crate) fn key(&self, def: &EmitterDef, all: Vec3, place: WorldPos, spread_m: f32, from: WorldPos) -> Key {
         if !Variant::of(def).lit_book() {
@@ -738,14 +758,16 @@ pub(crate) fn show(
         run.remember(dt);
 
         let def = run.def();
-        let lit = lights.on(def, run.place, 0.5 * run.reach_m(), from);
+        let each = run.skin.variant.lamps;
+        let lit = if each { Vec3::ONE } else { lights.on(def, run.place, 0.5 * run.reach_m(), from) };
+        let lamps = if each { lights.round(run.anchor, run.place, from) } else { Lamps::default() };
         let key = lights.key(def, lit, run.place, 0.5 * run.reach_m(), from);
         let wind = weather.wind(def, run.place);
         let ground = run.asked.ground.and_then(|(at, up)| Some((run.anchor.delta_f32(at), up.try_normalize()?)));
         let told = Numbers {
             last: run.anchor.delta_f32(run.last),
             place: run.anchor.delta_f32(run.place),
-            ..run.numbers.lit(lit).keyed(key).in_wind(def, wind).over(def, ground).seen_through(weather.medium.as_deref(), run.anchor.delta_f32(from), weather.fog.params)
+            ..run.numbers.lit(lit).among_lamps(lamps).splashing(def, settings.coronet).keyed(key).in_wind(def, wind).over(def, ground).seen_through(weather.medium.as_deref(), run.anchor.delta_f32(from), weather.fog.params)
         };
         told.write(properties.reborrow());
         if let Some(Some(lands)) = lands {

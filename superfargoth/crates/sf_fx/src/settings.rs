@@ -94,6 +94,45 @@ pub const FX_SHARE_M: Def<f32> = def!(float "fx.share_m" = 12.0)
     .source(Source::Guess)
     .group(Group::Effects);
 
+// spec: superfargoth/docs/specs/particles.md
+/// `fx.flame.volume`.
+pub const FX_FLAME_VOLUME: Def<bool> = def!(bool "fx.flame.volume" = false)
+    .help("Standing flames with depth: each looked through step by step, no two alike (off: the sheet of pictures; off until the owner passed their look and their cost)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `fx.flame.steps`.
+pub const FX_FLAME_STEPS: Def<f32> = def!(float "fx.flame.steps" = 1.0)
+    .range(0.1, 2.0)
+    .unit(Unit::Ratio)
+    .help("Flames with depth: in how many steps a pixel looks through one, times what each file says (fewer: cheaper, grainier)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `fx.flame.bright`.
+pub const FX_FLAME_BRIGHT: Def<f32> = def!(float "fx.flame.bright" = 1.0)
+    .range(0.0, 8.0)
+    .unit(Unit::Ratio)
+    .help("Flames with depth: how bright, times what each file says")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `fx.coronet.size`.
+pub const FX_CORONET_SIZE: Def<f32> = def!(float "fx.coronet.size" = 1.0)
+    .range(0.1, 5.0)
+    .unit(Unit::Ratio)
+    .help("Splashes of single drops: how large their crowns of water are, times what each file says")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `fx.coronet.opacity`.
+pub const FX_CORONET_OPACITY: Def<f32> = def!(float "fx.coronet.opacity" = 1.0)
+    .range(0.0, 2.0)
+    .unit(Unit::Ratio)
+    .help("Splashes of single drops: how clearly their crowns of water show, times what each file says")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
 // spec: superfargoth/docs/specs/fall-leaves.md
 /// `fx.leaves.enabled`.
 pub const FX_LEAVES: Def<bool> = def!(bool "fx.leaves.enabled" = false)
@@ -140,4 +179,4 @@ pub const FX_LEAVES_MAX: Def<i64> = def!(int "fx.leaves.max" = 1500)
     .group(Group::Effects);
 
 /// This crate's tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&FX_ENABLED, &FX_HITS, &FX_SPELLS, &FX_WATER, &FX_WADING, &FX_USES, &FX_LEAVES, &FX_LEAVES_SEASONS, &FX_LEAVES_AMOUNT, &FX_LEAVES_REACH_M, &FX_LEAVES_MAX_CROWNS, &FX_LEAVES_MAX, &FX_AMOUNT, &FX_DISTANCE_SCALE, &FX_MAX_INSTANCES, &FX_MAX_PARTICLES, &FX_ANCHOR_REACH_M, &FX_SKY_FILL, &FX_SHARE_M];
+pub const TUNABLES: &[&dyn AnyDef] = &[&FX_ENABLED, &FX_HITS, &FX_SPELLS, &FX_WATER, &FX_WADING, &FX_USES, &FX_LEAVES, &FX_LEAVES_SEASONS, &FX_LEAVES_AMOUNT, &FX_LEAVES_REACH_M, &FX_LEAVES_MAX_CROWNS, &FX_LEAVES_MAX, &FX_AMOUNT, &FX_DISTANCE_SCALE, &FX_MAX_INSTANCES, &FX_MAX_PARTICLES, &FX_ANCHOR_REACH_M, &FX_SKY_FILL, &FX_SHARE_M, &FX_FLAME_VOLUME, &FX_FLAME_STEPS, &FX_FLAME_BRIGHT, &FX_CORONET_SIZE, &FX_CORONET_OPACITY];

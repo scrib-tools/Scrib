@@ -2,18 +2,26 @@
 Kit(
   title: "Fire and smoke",
   sections: [
+    // Rain on the same ground: a roof to walk under and a pool (camera "roof"). Each weather by its name (`mw_weather/<name>`).
+    ( name: "Rain", rows: [
+      Choice( id: "weather", label: "Weather", action: "weather", options: ["Clear", "Drizzle", "Rain", "Thunderstorm"] ),
+      Toggle( id: "landing", label: "Splashes, drips and mist where the rain lands", tunable: "weather.precip.landing" ),
+      Slider( id: "splash-size", label: "How large a drop's splash is", tunable: "fx.coronet.size", min: 0.3, max: 4, step: 0.1 ),
+      Slider( id: "splash-clear", label: "How clearly it shows", tunable: "fx.coronet.opacity", min: 0, max: 2, step: 0.1 ),
+      Toggle( id: "drop-lamps", label: "Falling rain takes the light of torches and lamps", tunable: "weather.precip.lamps" ),
+      Toggle( id: "effects", label: "New effects at all (off: no splashes, no new flames or smoke)", tunable: "fx.enabled" ),
+    ]),
+    ( name: "Flames with depth", rows: [
+      Toggle( id: "deep", label: "Flames with depth (off: the pictures)", tunable: "fx.flame.volume" ),
+      Slider( id: "deep-bright", label: "How bright", tunable: "fx.flame.bright", min: 0, max: 4, step: 0.1 ),
+      Slider( id: "deep-steps", label: "How finely looked through", tunable: "fx.flame.steps", min: 0.2, max: 2, step: 0.1 ),
+    ]),
     ( name: "Fire and smoke", rows: [
       Toggle( id: "gpu", label: "On the graphics card (off: the old way)", tunable: "mw.particles.gpu" ),
       Toggle( id: "stand-ins", label: "New flames and smoke in place of the old", tunable: "mw.particles.stand_ins" ),
       Toggle( id: "haze", label: "Hot air over the new flames", tunable: "heat.enabled" ),
       Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
       Readout( id: "load", label: "On the graphics card", action: "burning-load" ),
-    ]),
-    // Rain on the same ground: a roof to walk under and a pool (camera "roof"). Each weather by its name (`mw_weather/<name>`).
-    ( name: "Rain", rows: [
-      Choice( id: "weather", label: "Weather", action: "weather", options: ["Clear", "Drizzle", "Rain", "Thunderstorm"] ),
-      Toggle( id: "landing", label: "Splashes, drips and mist where the rain lands", tunable: "weather.precip.landing" ),
-      Toggle( id: "effects", label: "New effects at all (off: no splashes, no new flames or smoke)", tunable: "fx.enabled" ),
     ]),
     ( name: "Limits", rows: [
       Slider( id: "far", label: "How far they are seen", tunable: "mw.particles.gpu_distance_m", min: 10, max: 400, step: 10, unit: "m" ),
@@ -22,6 +30,18 @@ Kit(
     ]),
   ],
   checks: [
+    ( id: "FX-4", look_for: "the ground a few steps ahead, weather Rain, then Thunderstorm; splashes on and off; crouch, look straight down, go to a torch and away", questions: [
+      "Does a drop's impact read as water thrown up, not as a circle?",
+      "Are the splashes the right size, and are there enough or too many?",
+      "By a torch: do the splashes near it take its light, and those far away not?",
+      "Straight from above, and at the edge of the roof: does it still look right?",
+    ]),
+    ( id: "FX-3", look_for: "cameras torches, front, hundred; the switch 'Flames with depth' on and off; walk round a torch and look at it from above", questions: [
+      "With depth on: does it look like fire, near and far?",
+      "Is it bright enough, and is the middle right: white-hot, or should it be more orange?",
+      "Does the camp fire read as a fire of logs, or as one big torch?",
+      "Are the torches different enough from each other, and does any flame vanish or jump while you walk and turn?",
+    ]),
     ( id: "FX-2", look_for: "cameras front, torches, chimney, hundred; at each, switch 'On the graphics card' off and on: the fires begin anew and should look the same", questions: [
       "Do torches, fire and smoke look the same both ways: size, height, colour, how thick?",
       "Is the smoke as bright both ways? (the new one takes no light from the lamps yet)",

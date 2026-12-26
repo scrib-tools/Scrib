@@ -488,6 +488,25 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - Log: `level: <n> particle effects on stands`, no `particle effects:` warning or error. Cost: console, camera still: `ab fx.enabled false,true`.
 - Reachable (headless): `mw_exterior_bevy` `level/effects_tests.rs`. Not proven: the look. Status: awaiting owner.
 
+### FX-4: Rain that strikes the ground (2026-12-26)
+- Kind: test scene. Run: `bevyrrowind scene level-rain-lands` (21:00, rain, among the torches; the scene turns splashes, lamp light on the drops and flames with depth on, they
+  stay off in the game). Rough.
+- Do: Insert, first section "Rain": Weather "Drizzle", "Rain", "Thunderstorm"; "Falling rain takes the light" on and off. Look at the ground two or three steps ahead; crouch; look straight down; go close to a torch and away from it. Splashes
+  on and off; "How large a drop's splash is"; "How clearly it shows".
+- Questions: (1) Does a drop's impact read as water thrown up, not as a circle? (2) Right size and number? (3) By a torch: do the splashes and the falling drops near it take its light, those far away not?
+  (4) From right above and on the roof's edge: still right?
+- Known: the same splash on dry stone, mud and water film; lamps behind a wall count too. Log: no `particle effects:` error. Cost: `ab weather.precip.landing false,true`, `ab weather.precip.lamps false,true`, camera still.
+- Reachable (on the card): `sf_fx_bevy` `coronet_tests.rs`, `landing_tests.rs`; `sf_precip_bevy` `the_drops_know_the_lamps_near_the_eye`. Not proven: the look, the cost. Status: awaiting owner.
+
+### FX-3: Flames with depth (2026-12-26)
+- Kind: test scene. Run: `bevyrrowind scene level-fire` (19:00, clear, camera `torches`, then `front`, `hundred`), with `mw.particles.stand_ins=true` for the hundred. Rough.
+- Do: Insert, first section: "Flames with depth" on and off; "How bright"; walk round a torch, look at it from above, turn away and back.
+- Questions: (1) Does it look like fire, near and far? (2) Bright enough; white-hot, or more orange? (3) Does the camp fire read as a fire of logs or as one big torch?
+  (4) Are the torches different enough; does any vanish or jump?
+- Known: smoke, splashes and the lamps' flicker are as before (slices 2 to 4). Log: no `particle effects:` error. Cost: `ab fx.flame.volume false,true`, camera still.
+- Reachable (headless and on the card): `sf_fx_bevy` `flame_tests.rs`, `mw_exterior_bevy` `level::burning`. Status: the owner, 2026-12-26: (1) "yes", (2) "looks alright", (3) "like a fire of log I think",
+  (4) "yeah". Look passed; the cost is not measured, so off in the game.
+
 ### FX-2: Fire and smoke, the old way and on the graphics card (2026-12-24)
 - Kind: test scene. Run: `bevyrrowind scene level-fire` (19:00, clear, camera `front`; the scene turns `mw.particles.gpu` on, it stays off in
   the game). Made-up emitters of the kind models have: two torches, one at a wall, a fire, a chimney, a hundred torches behind. New smoke

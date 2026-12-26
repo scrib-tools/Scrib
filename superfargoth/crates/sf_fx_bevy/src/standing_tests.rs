@@ -7,28 +7,28 @@ use super::*;
 use crate::{FxSource, StandingFx, StandingStats};
 
 /// A flame that is there from its first frame: 20 alive on average, 1 s each.
-fn torch() -> EmitterDef {
+pub(super) fn torch() -> EmitterDef {
     EmitterDef { speed: (0.2, 0.4), size_m: vec![(0.0, 0.2)], capacity: 20, ..card(Spawn::Rate(20.0), GREEN, 1.0) }
 }
 
-fn effect(emitter: EmitterDef) -> Arc<EffectDef> {
+pub(super) fn effect(emitter: EmitterDef) -> Arc<EffectDef> {
     let def = EffectDef { max_distance_m: 60.0, emitters: vec![emitter] };
     def.check().unwrap();
     Arc::new(def)
 }
 
 impl Stage {
-    fn stand(&mut self, effect: &Arc<EffectDef>, at: DVec3) -> Entity {
+    pub(super) fn stand(&mut self, effect: &Arc<EffectDef>, at: DVec3) -> Entity {
         let fx = StandingFx { effect: FxSource::Made(effect.clone()), offset: Vec3::ZERO, turn: Quat::IDENTITY, size: 1.0 };
         self.app.world_mut().spawn((fx, to_grid(WorldPos::from_f64(EYE + at)), Visibility::Inherited, ChildOf(self.root))).id()
     }
 
-    fn standing(&self) -> StandingStats {
+    pub(super) fn standing(&self) -> StandingStats {
         *self.app.world().resource::<StandingStats>()
     }
 
     /// Until nothing changes any more: compiled, seated, born.
-    fn settle(&mut self) {
+    pub(super) fn settle(&mut self) {
         let begin = Instant::now();
         let mut calm = 0;
         while calm < 20 {

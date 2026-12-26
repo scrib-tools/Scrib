@@ -16,6 +16,7 @@
         texture: "framework/fx/campfire.png", flipbook: (columns: 8, rows: 8, per_s: 30, motion: 0.0953),
         core: (1.0, 0.79, 0.26),
         cover: 0.6,
+        volume: (steps: 32, rise_per_s: 5.2, calm: 1.15, fat: 1.6, thick: 0.55, nits: 40, on_screen: 6.0),
         light: Glow(nits: 115.2, on_screen: 0.25),
         soft_m: 0.1,
         capacity: 64,

@@ -53,7 +53,7 @@ fn roof(right: f32, near: f32) -> Option<f32> {
 }
 
 /// A stage where things fall on `heights`, water at `floor` metres.
-fn stage(effects: Vec<(String, EmitterDef)>, heights: impl Fn(f32, f32) -> Option<f32>, floor: Option<f32>) -> Stage {
+pub(super) fn stage(effects: Vec<(String, EmitterDef)>, heights: impl Fn(f32, f32) -> Option<f32>, floor: Option<f32>) -> Stage {
     let mut stage = Stage::new(effects);
     stage.app.insert_resource(WindOrigin(origin()));
     let world = stage.app.world_mut();
@@ -68,7 +68,7 @@ fn stage(effects: Vec<(String, EmitterDef)>, heights: impl Fn(f32, f32) -> Optio
 }
 
 /// Still small cards born within 5 m: 5 to 15 m from the eye, so a height shows from twice to two thirds as far from the middle.
-fn lands(on: On, color: [f32; 4]) -> EmitterDef {
+pub(super) fn lands(on: On, color: [f32; 4]) -> EmitterDef {
     EmitterDef { shape: Shape::Landing { half_m: 5.0, on, angle_deg: 0.0 }, size_m: vec![(0.0, 0.1)], capacity: 512, ..card(Spawn::Rate(400.0), color, 1.0) }
 }
 

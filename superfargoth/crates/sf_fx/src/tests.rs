@@ -409,3 +409,58 @@ fn what_is_in_water_is_lit_and_plain() {
         assert!(of(vec![wrong]).check().unwrap_err().contains(says), "{says}");
     }
 }
+
+/// A flame with depth: what is refused; and what stands is one that stays, in the shape it has half way through its life, only while the
+/// switch is on.
+#[test]
+#[allow(clippy::float_cmp)] // taken over as written
+fn a_volume_stays_where_it_stands() {
+    let volume = Volume { steps: 32.0, rise_per_s: 5.0, calm: 1.0, fat: 1.0, thick: 0.5, nits: 40.0, on_screen: 6.0 };
+    let of = |e: EmitterDef| EffectDef { max_distance_m: 1.0, emitters: vec![e] }.check();
+    let fire = EmitterDef { volume: Some(volume), size_m: vec![(0.0, 1.0), (1.0, 3.0)], color: vec![(0.0, [1.0, 0.5, 0.0, 0.0]), (0.4, [1.0, 0.5, 0.0, 1.0]), (0.6, [1.0, 0.7, 0.0, 1.0])], ..emitter(Spawn::Rate(2.0)) };
+    assert_eq!(of(fire.clone()), Ok(()));
+    let noise = Some(Erode { cell_m: 0.1, rise_m_s: 1.0, bend: 0.1, feather: 0.1 });
+    for (wrong, says) in [
+        (EmitterDef { volume: Some(Volume { steps: 0.0, ..volume }), ..fire.clone() }, "steps"),
+        (EmitterDef { volume: Some(Volume { thick: f32::NAN, ..volume }), ..fire.clone() }, "thick"),
+        (EmitterDef { volume: Some(Volume { fat: 0.0, ..volume }), ..fire.clone() }, "fat"),
+        (EmitterDef { erode: noise, ..fire.clone() }, "takes one"),
+    ] {
+        let told = of(wrong).unwrap_err();
+        assert!(told.contains(says), "{told}");
+    }
+    let sparks = emitter(Spawn::Rate(5.0));
+    let effect = EffectDef { max_distance_m: 60.0, emitters: vec![fire, sparks.clone()] };
+    let on = FlameSettings { volume: true, steps: 0.5, bright: 2.0 };
+    assert_eq!(effect.with_depth(&FlameSettings { volume: false, ..on }), None);
+    assert_eq!(EffectDef { emitters: vec![sparks.clone()], ..effect.clone() }.with_depth(&on), None);
+    let drawn = effect.with_depth(&on).unwrap();
+    assert_eq!(drawn.check(), Ok(()));
+    let one = &drawn.emitters[0];
+    assert_eq!((one.spawn, one.most(), one.steady(), one.facing), (Spawn::Stays, 1, 0.0, Facing::Upright));
+    assert_eq!((one.size_m[0].1, one.color.len(), one.color[0].1[3], one.volume.unwrap().steps), (2.0, 1, 1.0, 16.0));
+    assert_eq!(one.light, Light::Glow { nits: 80.0, on_screen: 12.0 });
+    assert_eq!(drawn.emitters[1], sparks);
+    // No file can ask for one that never ends.
+    assert!(!read(&[&EXAMPLE.replace("Burst(40)", "Stays")]).1.is_empty());
+}
+
+#[test]
+fn a_coronet_stands_alone() {
+    let coronet = Coronet { tall: 0.7, flare: 0.4, teeth: 9, film: 0.15 };
+    let splash = EmitterDef { coronet: Some(coronet), facing: Facing::Camera, ..emitter(Spawn::Rate(2.0)) };
+    let said = |e: EmitterDef| EffectDef { max_distance_m: 10.0, emitters: vec![e] }.check();
+    assert_eq!(said(splash.clone()), Ok(()));
+    for (bad, what) in [
+        (EmitterDef { coronet: Some(Coronet { tall: 0.0, ..coronet }), ..splash.clone() }, "tall"),
+        (EmitterDef { coronet: Some(Coronet { flare: f32::NAN, ..coronet }), ..splash.clone() }, "flare"),
+        (EmitterDef { coronet: Some(Coronet { teeth: 0, ..coronet }), ..splash.clone() }, "teeth"),
+        (EmitterDef { coronet: Some(Coronet { film: 1.5, ..coronet }), ..splash.clone() }, "film"),
+        (EmitterDef { texture: Some("fx/puff.png".into()), ..splash.clone() }, "texture"),
+        (EmitterDef { facing: Facing::Velocity, ..splash.clone() }, "facing"),
+        (EmitterDef { soft_m: 0.1, ..splash }, "soft_m"),
+    ] {
+        let told = said(bad).unwrap_err();
+        assert!(told.contains(what), "{what}: {told}");
+    }
+}
