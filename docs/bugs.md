@@ -468,6 +468,9 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-481 | gone, read in code 2026-12-24, not seen: `promote` asks `Moveset::of` for the sheet of what they hold, `bring_out` draws it for a fight. Was: | Every person promoted to a fighter gets the one-hand sword's sheet whatever they hold, and nothing sets `CharacterReadiness` on them, so weapon and stance may stay sheathed in a fight. | `npc_fighters.rs` `promote` | combat lane
 - BG-482 | open, read in code 2026-12-23 (merge of #24) | Sight takes the player's chest and head from the standing height, so a sneaking player behind a low wall may still be seen. | `mw_walkers_bevy/src/sight.rs` `perceive_player` | -
 - BG-483 | open, seen in headless tests 2026-12-23 (merge of #26) | A mover on a path that ends short rocks about its end (0.24 m); a walker stuck at an outer corner when the navmesh class radius equals its body's; without baked `nav.tiles` a level's `nav.draw` layers use the wrong origin. | `mw_walkers_bevy/src/nav.rs` `add` | -
+- BG-662 | open, owner 2026-12-26 (`scene level-wildlife`, WILD-1, WILD-2, 10:30 build): "all the animals of a pack walk exactly at the same time, warn me at the same time etc. clones. that's not natural" | Wanted: each its own delay, pace and pauses; one or two warn, the others look up later or not at all. A future item. | - | B
+- BG-663 | open, owner 2026-12-26 (same look): "they also move in a certain direction before having turned correctly towards that direction" | Wanted: a body goes where it faces: turn first, or walk a curve. A future item. | - | B
+- BG-664 | open, owner 2026-12-26 (same look): "the warning is clear but it shouldn't be done repeatedly like it is now" | Wanted: warn once, then watch, charge or calm down. A future item. | - | C
 
 ## Crime, law, stealth, locks and traps
 
