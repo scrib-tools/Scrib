@@ -51,6 +51,10 @@
 //! ended starts the Return, then React (any phase but Search; it pre-empts Routine and Return), then
 //! the Return steps. The routines only read the [`WalkerBody`].
 //!
+//! **A talk pauses it** (BG-625): while the player talks to somebody (their `AiPin(Pin::Dialogue)`) who neither fights nor
+//! flees, no reaction has the body, so the talk's hold does ([`crate::greeting`]). Afterwards they walk back to the anchor,
+//! or search on if they still want to.
+//!
 //! Off the navmesh (fliers, swimmers, the pathgrid fallback, no resident tile) there is no reaction
 //! (its moves need the corridor): a running one is dropped and the routine keeps the actor.
 
@@ -63,8 +67,8 @@ use sf_ai::{
     ExecConfig, ExecContext, ExecGait, ExecOutput, FaceTarget, MoveOperatorIds, NavCommand,
     OperatorKind, ReactConfig, ReactGoal, ReactInput, ReactState,
 };
-use sf_ai::{CombatConfig, CombatMethod};
-use sf_ai_bevy::{AiActor, AiAwareness, AiFlight, AiFlightConfig, AiCombat, AiCombatConfig, AiEffectivePerception, AiExecSettings, AiPerceptionSettings, AiWalks};
+use sf_ai::{CombatConfig, CombatMethod, Pin};
+use sf_ai_bevy::{AiActor, AiAwareness, AiFlight, AiFlightConfig, AiCombat, AiCombatConfig, AiEffectivePerception, AiExecSettings, AiPerceptionSettings, AiPin, AiWalks};
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Avoider, ControllerSystems, Dormant, MoveIntent, Mover, MoverMode};
 use sf_coords::WorldPos;
@@ -156,6 +160,8 @@ pub struct Reaction {
     /// `AI8j`: [`react`] lent this actor an [`Avoider`] for the reaction's walks (it had none: a
     /// stationary NPC, a scripted level actor); taken back when the routine gets the actor back.
     lent_avoider: bool,
+    /// The player talks to it: the reaction waits (module docs).
+    paused: bool,
     pub stats: ReactionStats,
 }
 
@@ -211,6 +217,22 @@ impl Reaction {
             }),
             Some(OperatorKind::Face { target: FaceTarget::Yaw(yaw), tolerance_rad: cfg.face_tolerance_rad }),
         ]);
+    }
+
+    /// Lets go of the body for a talk; the phase and the anchor stay for [`Self::resume`].
+    fn pause(&mut self) {
+        self.paused = true;
+        self.held = None;
+        self.runner = OpRunner::default();
+        self.react_rev = None;
+        self.chase = None;
+    }
+
+    /// The talk is over: back to the anchor from here, unless [`react`] finds something to react to on the same tick.
+    fn resume(&mut self, location: &Location, speed: f32, cfg: &ExecConfig) {
+        if std::mem::take(&mut self.paused) && self.owns() {
+            self.start_return(location, speed, cfg);
+        }
     }
 
     /// Gives the actor back to its routine.
@@ -363,7 +385,7 @@ fn rests(reaction: &Reaction, body: &WalkerBody, searcher: &Searcher, awareness:
         Some(aw) => reaction.react.is_idle() && aw.0.strongest().is_none_or(|s| s.band == sf_ai::AwarenessBand::Unaware),
         None => reaction.react == ReactState::new(),
     };
-    settled && !reaction.owns() && !reaction.lent_avoider && body.asked(Part::Reaction).is_none() && searcher.is_idle()
+    settled && !reaction.owns() && !reaction.paused && !reaction.lent_avoider && body.asked(Part::Reaction).is_none() && searcher.is_idle()
 }
 
 /// Steps every awake reacting actor (module docs): arbitrates the search from its awareness,
@@ -382,7 +404,7 @@ fn react(
         (
             (Entity, &Mover, &ActorSpace, Option<&AiActor>),
             (&mut MoveIntent, &mut NavCorridor, (&mut Reaction, &mut WalkerBody), &mut Searcher),
-            (Option<&mut AiAwareness>, Option<&AiEffectivePerception>, Option<&mut Walker>, Option<&mut Avoider>, Option<&AiCombat>, Option<&AiFlight>),
+            (Option<&mut AiAwareness>, Option<&AiEffectivePerception>, Option<&mut Walker>, Option<&mut Avoider>, Option<&AiCombat>, Option<&AiFlight>, Option<&AiPin>),
         ),
         Without<Dormant>,
     >,
@@ -395,13 +417,24 @@ fn react(
     for (
         (entity, mover, space, actor),
         (mut intent, mut nav, (mut reaction, mut body), mut searcher),
-        (mut awareness, eff, mut walker, avoider, fight, flight),
+        (mut awareness, eff, mut walker, avoider, fight, flight, pin),
     ) in &mut actors
     {
         if fight.is_none() && flight.is_none() && rests(&reaction, &body, &searcher, awareness.as_deref(), search_world.perceives()) {
             continue;
         }
         stepped.0 += 1;
+        if fight.is_none() && flight.is_none() && pin.is_some_and(|p| p.0 == Pin::Dialogue) {
+            if !reaction.paused {
+                searcher.abort();
+                if reaction.owns() {
+                    clear_corridor_goal(&mut nav, queries.as_deref_mut());
+                }
+                reaction.pause();
+                body.set(Part::Reaction, None);
+            }
+            continue;
+        }
         let key = actor.map_or(ActorKey(u128::from(entity.to_bits())), |a| a.0);
         let setup = search_world.setup(key, eff);
         let wants = awareness.as_deref().is_some_and(|aw| {
@@ -433,6 +466,7 @@ fn react(
                 .or_else(|| walker.as_ref().map(|w| w.driver.walk_speed))
                 .unwrap_or(nav.follower.speed);
             let ctx = ExecContext { location: loc.clone(), yaw, dt, nav: nav_move_state(&nav), decide: true };
+            reaction.resume(&loc, speed, &exec_cfg);
             if let Some(flight) = fleeing {
                 searcher.abort();
                 out = Some(reaction.step_flee(flight, combat_cfg.reposition_wait_s, &nav, &ctx, speed * hurry, dt));
@@ -516,6 +550,7 @@ fn react(
                 resume_wander(walker.as_deref_mut(), yaw);
             }
         }
+        reaction.paused = false;
         if flight.is_some_and(|f| f.over) {
             commands.entity(entity).try_remove::<AiFlight>();
         }

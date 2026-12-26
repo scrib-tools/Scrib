@@ -74,8 +74,8 @@
 //!
 //! **A talk holds the partner** (BG-152): the time does not stop in a talk here, so while the player talks to someone (their
 //! `AiPin(Pin::Dialogue)`, set by the dialogue host) they stand and face the player with the greeting's own hold, on every
-//! tick, and count as greeted afterwards. No voice, no `idle2`. A fight or a reaction still wins, and a busy body keeps its
-//! pose.
+//! tick, and count as greeted afterwards. No voice, no `idle2`. Only a fight or a flight goes before it: any other reaction
+//! waits for the end of the talk ([`crate::reaction`], BG-625). A busy body keeps its pose.
 //!
 //! Named gaps: only the host player is greeted; level path actors (`mw_exterior_bevy` level
 //! drives, after the reactions' stands) are not ordered against Hold; Dormant actors (outside the
