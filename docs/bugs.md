@@ -209,6 +209,8 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-416 | repaired, read in code 2026-12-24 (`hit_feel.rs` `creature_material`; test `blood_type_changes_only_the_effect`); was: open, read in code 2026-12-22 (particle lane) | Skeletons and metal constructs bleed (with `fx.enabled`): creatures carry no material. | `mw_player_bevy/src/hit_feel.rs` `dress_materials` |
 - BG-417 | fixed 2026-12-23 (batch 6), headless; read in code 2026-12-22, not reproduced (particle lane) | An NPC with its record's own weapon guards as if bare-handed. | `mw_player_bevy` `defense::held_weapon` |
 - BG-657 | open, owner 2026-12-26 (`scene level-raised-water`, 10:30 build): "the camera clips through the character when we're running in the stairs" | Third person taken for granted, not asked; cause not looked for. A future item. | - | C
+- BG-660 | open, owner 2026-12-26 (`scene level-ride`, RIDE-1, NOT PASSED, 10:30 build): "too slow to start. the mounts are also very very slow"; "we should be able to dismount faster" (moved "Time to get on or off" from 0.6 to 0.2 s); "jumping works but doesn't go far enough to reach the other end" | Speeds, start and jump are data (`base/records/mounts.ron`), all guesses. A future item. | `base/records/mounts.ron`, `mounts.*` tunables | C
+- BG-661 | open, owner 2026-12-26 (same look): "the character is still doing it's walk animation when we press forward... yet another half baked feature really"; "the "climbing up the animal" animation isn't done at all obviously" | A rider needs a sitting pose that beats the walk, and a clip for getting on and off. Passed: no jerk, the whistle, nobody is pushed. A future item. | - | B
 
 ## Animation
 
