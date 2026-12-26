@@ -7,7 +7,7 @@ use sf_damage::Broken;
 use sf_records::{RecordDb, RecordFormat, apply_record_file};
 
 use crate::faces::{Marks, register_face_kinds};
-use crate::fit::{Wardrobe, Worn, bind, wear};
+use crate::fit::{GarmentFile, Paint, Wardrobe, Worn, bind, wear};
 use crate::measures::{Book, HUMAN_RECORDS, Ruler, Shaping, Sliders, Start, fit, register_kinds};
 use crate::races::{RACE_RECORDS, Race, register_race_kinds};
 use crate::rig_tests::game;
@@ -93,6 +93,28 @@ fn a_wardrobe(bytes: &[u8]) -> Result<(), String> {
         on.push(Arc::new(bind(&m, &Arc::new(garment), &wardrobe.fit).map_err(|e| e.to_string())?));
     }
     let worn = wear(&m, &person, &on, &wardrobe.fit).map_err(|e| e.to_string())?;
+    assert!(worn.garments.iter().flat_map(|g| g.positions.iter().chain(&g.normals)).flatten().all(|c| c.is_finite()), "clothes with places that are no numbers");
+    figure_wearing(&m, &person, &HumanLook::framework().unwrap(), &worn).map(drop).map_err(|e| e.to_string())
+}
+
+/// A garment with a picture, a plate and all else a file can hold.
+fn garment() -> GarmentFile {
+    let mut m = sample::made_up();
+    m.add_parts(&Parts::framework().unwrap());
+    let mut g = Wardrobe::framework().unwrap().garment(&m, "cuirass").unwrap().unwrap();
+    g.paints.push(Paint { picture: "cloth/quux.dds".to_owned(), ..Paint::default() });
+    g.painted = (0..g.triangles.len()).map(|i| (i % 2 == 0).then_some(0)).collect();
+    GarmentFile::new(&m, g)
+}
+
+fn a_garment(bytes: &[u8]) -> Result<(), String> {
+    let file = GarmentFile::from_bytes(bytes).map_err(|e| e.to_string())?;
+    let mut m = sample::made_up();
+    m.add_parts(&Parts::framework().unwrap());
+    let fit = Wardrobe::framework().unwrap().fit;
+    let person = evaluate(&m, &HumanShape::default());
+    let bound = Arc::new(bind(&m, &Arc::new(file.garment), &fit).map_err(|e| e.to_string())?);
+    let worn = wear(&m, &person, &[bound], &fit).map_err(|e| e.to_string())?;
     assert!(worn.garments.iter().flat_map(|g| g.positions.iter().chain(&g.normals)).flatten().all(|c| c.is_finite()), "clothes with places that are no numbers");
     figure_wearing(&m, &person, &HumanLook::framework().unwrap(), &worn).map(drop).map_err(|e| e.to_string())
 }
@@ -202,6 +224,11 @@ fn run_records(times: u64, seed: u64) {
 #[test]
 fn a_broken_model_is_an_error() {
     run_model(600, 1);
+}
+
+#[test]
+fn a_broken_garment_is_an_error() {
+    broken("sf_human garment", 150, 1).bytes(&garment().to_bytes().unwrap(), a_garment);
 }
 
 #[test]

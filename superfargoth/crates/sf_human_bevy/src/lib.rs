@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bevy_app::{App, Plugin, PostUpdate};
-use bevy_asset::{Assets, Handle};
+use bevy_asset::{AssetServer, Assets, Handle};
 use bevy_camera::visibility::{DynamicSkinnedMeshBounds, RenderLayers, Visibility, VisibilitySystems};
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
@@ -28,6 +28,7 @@ use bevy_math::Vec3;
 use bevy_mesh::morph::MeshMorphWeights;
 use bevy_mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy_mesh::{Mesh, Mesh3d};
+use bevy_material::AlphaMode;
 use bevy_pbr::{MeshMaterial3d, StandardMaterial};
 use bevy_tasks::{AsyncComputeTaskPool, Task};
 use bevy_transform::TransformSystems;
@@ -56,7 +57,7 @@ mod tests;
 pub use library::{HumanLibrary, MADE_UP};
 pub use sf_human;
 
-use make::{Bones, Hung, Made, Wish, make};
+use make::{Bones, Hung, Made, MadePart, Wish, make};
 
 /// A person at this entity: feet on it, facing its +Z.
 #[derive(Component, Clone, Debug, PartialEq)]
@@ -203,32 +204,71 @@ pub struct HumanStats {
     pub last_ms: f32,
 }
 
-/// A surface's name; with the bits of its colour where that is a person's own.
-type SurfaceKey = (String, Option<[u32; 3]>);
+/// Makes the material of a garment's picture. A game sets its own mapping of models' materials, so that clothes find their pictures as
+/// everything else does; the default loads the path as it stands.
+#[derive(Resource, Clone)]
+pub struct HumanMaterials(pub Arc<MaterialMaker>);
 
-/// One material for each surface, for all people, and one more for each colour of skin.
+/// [`HumanMaterials`]' mapping.
+pub type MaterialMaker = dyn Fn(&sf_model::Material, &AssetServer) -> StandardMaterial + Send + Sync;
+
+impl Default for HumanMaterials {
+    fn default() -> Self {
+        Self(Arc::new(|m, assets| {
+            let [r, g, b, a] = m.base_color;
+            StandardMaterial {
+                base_color: Color::linear_rgba(r, g, b, a),
+                base_color_texture: m.base_color_texture.as_ref().map(|p| assets.load(p.clone())),
+                alpha_mode: match m.alpha {
+                    sf_model::AlphaMode::Opaque => AlphaMode::Opaque,
+                    sf_model::AlphaMode::Mask(cutoff) => AlphaMode::Mask(cutoff),
+                    sf_model::AlphaMode::Blend => AlphaMode::Blend,
+                },
+                double_sided: m.double_sided,
+                cull_mode: if m.double_sided { None } else { StandardMaterial::default().cull_mode },
+                ..StandardMaterial::default()
+            }
+        }))
+    }
+}
+
+/// A surface's name; the bits of its colour where that is a person's own; the number of its picture.
+type SurfaceKey = (String, Option<[u32; 3]>, Option<usize>);
+
+/// One material for each surface and for each picture of a garment, for all people, and one more for each colour of skin.
 #[derive(Resource, Default)]
-struct SurfaceMaterials(HashMap<SurfaceKey, (SurfaceLook, Handle<StandardMaterial>)>);
+struct SurfaceMaterials(HashMap<SurfaceKey, Surface>);
+
+struct Surface {
+    look: SurfaceLook,
+    painted: Option<sf_model::Material>,
+    handle: Handle<StandardMaterial>,
+}
 
 impl SurfaceMaterials {
-    fn get(&mut self, name: &str, look: &SurfaceLook, own: bool, materials: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
-        let [r, g, b] = look.color;
-        let (color, roughness) = (Color::linear_rgb(r, g, b), look.roughness);
-        let key = (name.to_owned(), own.then(|| look.color.map(f32::to_bits)));
-        if let Some((known, handle)) = self.0.get_mut(&key) {
-            if known != look
-                && let Some(mut material) = materials.get_mut(&*handle)
+    fn get(&mut self, part: &MadePart, materials: &mut Assets<StandardMaterial>, mapping: &HumanMaterials, assets: &AssetServer) -> Handle<StandardMaterial> {
+        let look = &part.look;
+        let painted = part.painted.as_ref().map(|(_, m)| m);
+        let new = || {
+            let [r, g, b] = look.color;
+            let made = painted.map_or_else(|| StandardMaterial { base_color: Color::linear_rgb(r, g, b), ..StandardMaterial::default() }, |m| (mapping.0)(m, assets));
+            StandardMaterial { perceptual_roughness: look.roughness, ..made }
+        };
+        let key = (part.surface.clone(), part.own.then(|| look.color.map(f32::to_bits)), part.painted.as_ref().map(|(i, _)| *i));
+        if let Some(known) = self.0.get_mut(&key) {
+            if (&known.look != look || known.painted.as_ref() != painted)
+                && let Some(mut material) = materials.get_mut(&known.handle)
             {
-                material.base_color = color;
-                material.perceptual_roughness = roughness;
-                known.clone_from(look);
+                *material = new();
+                known.look.clone_from(look);
+                known.painted = painted.cloned();
             }
-            return handle.clone();
+            return known.handle.clone();
         }
         // The colours of people who are gone go too.
-        self.0.retain(|(_, own), (_, handle)| own.is_none() || matches!(handle, Handle::Strong(held) if Arc::strong_count(held) > 1));
-        let handle = materials.add(StandardMaterial { base_color: color, perceptual_roughness: roughness, ..StandardMaterial::default() });
-        self.0.insert(key, (look.clone(), handle.clone()));
+        self.0.retain(|(_, own, _), known| own.is_none() || matches!(&known.handle, Handle::Strong(held) if Arc::strong_count(held) > 1));
+        let handle = materials.add(new());
+        self.0.insert(key, Surface { look: look.clone(), painted: painted.cloned(), handle: handle.clone() });
         handle
     }
 }
@@ -248,6 +288,7 @@ impl Plugin for HumanPlugin {
             .init_resource::<HumanLibrary>()
             .init_resource::<HumanStats>()
             .init_resource::<SurfaceMaterials>()
+            .init_resource::<HumanMaterials>()
             .add_observer(leave)
             .add_systems(
                 PostUpdate,
@@ -289,7 +330,7 @@ fn build(
     mut meshes: ResMut<Assets<Mesh>>,
     mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut surfaces: ResMut<SurfaceMaterials>,
+    (mut surfaces, make_material, assets): (ResMut<SurfaceMaterials>, Res<HumanMaterials>, Res<AssetServer>),
     mut stats: ResMut<HumanStats>,
     mut frame: Local<u32>,
     mut told: Local<HashSet<String>>,
@@ -316,8 +357,8 @@ fn build(
                         }
                     }
                     let parts = made.parts.into_iter().map(|p| ReadyPart {
+                        material: surfaces.get(&p, &mut materials, &make_material, &assets),
                         mesh: meshes.add(p.mesh),
-                        material: surfaces.get(&p.surface, &p.look, p.own, &mut materials),
                         light: p.look.light,
                         live: p.live,
                     }).collect();

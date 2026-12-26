@@ -71,7 +71,7 @@ fn laid(model: &HumanModel, name: &str, stiff: bool) -> (Garment, Garment, Wardr
     let wardrobe = Wardrobe::framework().unwrap();
     let want = wardrobe.garment(model, name).unwrap().unwrap();
     let skin = bind(model, &Arc::new(want.clone()), &wardrobe.fit).unwrap().skin;
-    let piece = OldPiece { part: old_part(model, &want.positions, &skin, want.triangles.clone()), stiff };
+    let piece = OldPiece { part: old_part(model, &want.positions, &skin, want.triangles.clone()), stiff, paint: None };
     let made = Garment { name: name.to_owned(), over: want.over.clone(), layer: want.layer, ..Garment::default() };
     let got = lay(model, &map(), &Parts::framework().unwrap(), &old_body(model), &[piece], made, &wardrobe.lay).unwrap();
     (got, want, wardrobe)
@@ -118,7 +118,7 @@ fn seams_edges_and_strangers() {
         triangles: vec![[0, 1, 2]],
         ..OldPart::default()
     };
-    let cloth = [OldPiece { part: sheet("left_leg", 0.1), stiff: true }, OldPiece { part: sheet("left_knee", -0.1), stiff: false }];
+    let cloth = [OldPiece { part: sheet("left_leg", 0.1), stiff: true, paint: Some(Paint { picture: "cloth/a.dds".to_owned(), ..Paint::default() }) }, OldPiece { part: sheet("left_knee", -0.1), stiff: false, paint: None }];
     let wardrobe = Wardrobe::framework().unwrap();
     let parts = Parts::framework().unwrap();
     let made = || Garment { name: "breeches".to_owned(), ..Garment::default() };
@@ -126,6 +126,7 @@ fn seams_edges_and_strangers() {
     assert_eq!(got.positions[..2], got.positions[3..5]);
     assert_eq!(got.plates, [vec![0, 1, 2]]);
     assert_eq!(got.uvs.len(), 6);
+    assert_eq!((got.paints.len(), &got.painted[..]), (1, &[Some(0), None][..]));
     let mut strange = body.clone();
     strange.joints.iter_mut().for_each(|j| j.bone = None);
     assert!(lay(&model, &map(), &parts, &strange, &cloth, made(), &wardrobe.lay).is_err());

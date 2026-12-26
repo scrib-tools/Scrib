@@ -2,6 +2,7 @@
 //! once, [`wear`] puts bound garments on one person. One made for another body is first laid onto the template ([`lay`](lay())). Off the frame, both.
 
 mod bind;
+mod file;
 mod lay;
 mod plates;
 mod shell;
@@ -11,21 +12,24 @@ mod wear;
 
 #[cfg(test)]
 mod edge_tests;
+mod file_tests;
 #[cfg(test)]
 mod tests;
 
 pub use bind::{BoundGarment, bind};
+pub use file::{GARMENT_MAGIC, GARMENT_VERSION, GarmentFile, GarmentFileError};
 pub use lay::{LaySettings, OldPiece, lay};
 pub use shell::Shell;
 pub use wardrobe::{GarmentRow, Wardrobe, WardrobeError};
 pub use wear::{Worn, WornGarment, wear};
 
 use serde::{Deserialize, Serialize};
+use sf_model::AlphaMode;
 
 use crate::SurfaceLook;
 
 /// A garment as it sits on the model's template (every weight at 0), in the model's space.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Garment {
     pub name: String,
     pub positions: Vec<[f32; 3]>,
@@ -46,6 +50,19 @@ pub struct Garment {
     pub flattens: Vec<String>,
     /// Pieces that stay stiff, each a list of vertices.
     pub plates: Vec<Vec<u32>>,
+    /// Its pictures. Where one lies, the colour of `look` is laid over it.
+    pub paints: Vec<Paint>,
+    /// For each triangle the number of its paint, none for one of plain colour. Empty: all are plain.
+    pub painted: Vec<Option<u16>>,
+}
+
+/// A picture on a garment, as a model's [`Material`](sf_model::Material) names it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Paint {
+    /// VFS path: a mod's picture of that path takes its place.
+    pub picture: String,
+    pub alpha: AlphaMode,
+    pub double_sided: bool,
 }
 
 /// Lengths in metres. The values are in the wardrobe's file.

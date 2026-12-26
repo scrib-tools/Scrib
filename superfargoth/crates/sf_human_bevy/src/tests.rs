@@ -8,12 +8,13 @@ use bevy::mesh::morph::MeshMorphWeights;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 use sf_character_bevy::{OnStage, SfCharacterPlugin, StageCopy, ViewCopy};
+use sf_human::fit::Paint;
 use sf_human::races::{Race, RaceMember, Races, SkinTones};
 use sf_human::{Deltas, HumanLook, HumanShape, Shape, ShapeKind, evaluate, sample};
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_view_bevy::stage_layers;
 
-use crate::{Human, HumanBody, HumanLibrary, HumanPlugin, HumanStats, MADE_UP};
+use crate::{Human, HumanBody, HumanLibrary, HumanMaterials, HumanPlugin, HumanStats, MADE_UP};
 
 pub(crate) fn app(enabled: bool) -> App {
     let mut app = App::new();
@@ -315,6 +316,27 @@ fn a_person_puts_clothes_on_and_takes_them_off() {
     human.shape = shape.clone();
     shown(&mut app, who, &shape);
     assert_eq!(body(&app, who).meshes().count(), naked);
+}
+
+/// The game's own mapping makes the material of a picture; the garment's roughness and the skin's material stay the look's.
+#[test]
+fn a_garments_picture_goes_through_the_hosts_materials() {
+    let mut app = app(true);
+    app.insert_resource(HumanMaterials(std::sync::Arc::new(|m, _| {
+        assert_eq!(m.base_color_texture.as_deref(), Some("cloth/quux.dds"));
+        StandardMaterial { metallic: 0.75, ..default() }
+    })));
+    let mut library = app.world_mut().resource_mut::<HumanLibrary>();
+    let mut shirt = library.wardrobe().garment(&library.model(MADE_UP).model, "shirt").unwrap().unwrap();
+    shirt.paints.push(Paint { picture: "cloth/quux.dds".to_owned(), ..Paint::default() });
+    shirt.painted = vec![Some(0); shirt.triangles.len()];
+    let roughness = shirt.look.roughness;
+    library.insert_garment(shirt);
+    let who = person(&mut app, Human { worn: vec!["shirt".to_owned()], ..Human::default() });
+    let materials = app.world().resource::<Assets<StandardMaterial>>();
+    let of = body(&app, who).meshes().map(|m| materials.get(&app.world().get::<MeshMaterial3d<StandardMaterial>>(m).unwrap().0).unwrap());
+    let mapped: Vec<_> = of.filter(|m| (m.metallic - 0.75).abs() < 1e-6).map(|m| m.perceptual_roughness).collect();
+    assert_eq!(mapped, [roughness]);
 }
 
 /// Skin and hair say what they are, also after a change; a hidden surface is not there.

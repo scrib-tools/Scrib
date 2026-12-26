@@ -75,6 +75,8 @@ pub(crate) struct MadePart {
     pub mesh: Mesh,
     pub surface: String,
     pub look: SurfaceLook,
+    /// It has a picture: the number of its paint, and what the host makes a material of.
+    pub painted: Option<(usize, sf_model::Material)>,
     /// Its colour is this person's, not the file's.
     pub own: bool,
     /// The live expressions it carries, in the order of the mesh's morph targets.
@@ -159,7 +161,9 @@ pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
         .outfit
         .meshes()
         .map(|m| {
-            let mut look = bound.iter().find(|b| b.garment.name == m.material.name).map_or_else(|| library.look().surface(&m.material.name), |b| b.garment.look.clone());
+            let garment = bound.iter().map(|b| &b.garment).find(|g| g.name == m.material.name);
+            let paint = garment.and_then(|g| g.paints.iter().position(|p| Some(&p.picture) == m.material.base_color_texture.as_ref() && p.alpha == m.material.alpha && p.double_sided == m.material.double_sided));
+            let mut look = garment.map_or_else(|| library.look().surface(&m.material.name), |g| g.look.clone());
             let own = skin.filter(|_| look.toned);
             look.color = own.unwrap_or(look.color);
             Ok(MadePart {
@@ -167,6 +171,7 @@ pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
                 look,
                 mesh: assembled_mesh_to_mesh(m, figure.outfit.has_colors, RenderAssetUsages::RENDER_WORLD, true).map_err(|e| e.to_string())?,
                 surface: m.material.name.clone(),
+                painted: paint.map(|p| (p, m.material.clone())),
                 live: m.morph_targets.iter().map(|t| t.name.clone()).collect(),
             })
         })
