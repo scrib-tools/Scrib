@@ -50,7 +50,7 @@ pub struct Pivot {
 /// undershoot stops at its zero crossing; the vertical (flying, swimming)
 /// springs on its own. A snap half-life (0) stops at once: zero offset.
 pub fn stop_offset(state: &MotionState, springs: &SpringParams) -> Vec3 {
-    if springs.turn.is_none() {
+    if springs.curves().is_none() {
         let h = springs.halflife_for(state.velocity.length(), 0.0);
         return travel(state.velocity, state.acceleration, h);
     }
@@ -68,7 +68,7 @@ pub fn stop_offset(state: &MotionState, springs: &SpringParams) -> Vec3 {
 /// below or for a snap). In the rate-capped mode the horizontal speed and the
 /// vertical each fall below `rest_speed` by then.
 pub fn stop_time(state: &MotionState, springs: &SpringParams, rest_speed: f32) -> f32 {
-    if springs.turn.is_none() {
+    if springs.curves().is_none() {
         let h = springs.halflife_for(state.velocity.length(), 0.0);
         if h <= 0.0 {
             return 0.0;
@@ -111,7 +111,7 @@ pub fn stop_time(state: &MotionState, springs: &SpringParams, rest_speed: f32) -
 /// only) the switch is not followed past the brake phase. A snap reverses at
 /// once (a pivot here and now when the goal points back).
 pub fn pivot(state: &MotionState, v_goal: Vec3, springs: &SpringParams) -> Option<Pivot> {
-    if springs.turn.is_some() {
+    if springs.curves().is_some() {
         return None;
     }
     let (v, a) = (state.velocity, state.acceleration);

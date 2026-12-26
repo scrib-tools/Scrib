@@ -1,14 +1,17 @@
 # First person: an eye of its own
 
-Status: **proposed 2026-12-26, no code; waits for the owner's answers** to `docs/reviews/sheet-first-person-2026-12-26.html`. Once chosen it
-replaces "Design" point 2 and the "One rhythm" / "Calmer" parts of [first-person-eye.md](first-person-eye.md); sneaking height,
+Status: **chosen by the owner 2026-12-26** (`docs/reviews/sheet-first-person-2026-12-26.html`); slice 1 built behind `camera.fp.own_eye`, off in the game until
+its look (FP-6). It replaces "Design" point 2 and the "One rhythm" / "Calmer" parts of [first-person-eye.md](first-person-eye.md); sneaking height,
 screen edges and the first-person arms there stay. Bug: BG-529. Research: `../research/first-person-feel-2026-12-26.md`.
 
 ## Owner
 
 2026-12-23: "terrible, very wobbly". 2026-12-26, walking in Balmora: "really jarring. vomit inducing, it feels like we're on an elastic band or
 something", "I suppose it's because we try to make the transition with 3rd pov and get the two systems working together". Earlier: "nailing
-first pov feel is extremely important". Page: `docs/reviews/sheet-first-person-2026-12-26.html`. Answers: open.
+first pov feel is extremely important". Page: `docs/reviews/sheet-first-person-2026-12-26.html`.
+
+Answers, 2026-12-26: "good audit, that's exactly what I observed. the slider is what I meant, it should be in the middle by default. first person only for
+changing direction. yes we see the legs like now. wider view around 10-15%. we should have a FOV slider too in the options."
 
 Owner 2026-12-26 on the first page: "Really the current issue with the 1st pov is the parasitic movements", "First audit properly", and "ideally I would offer something like a
 slider between 2 and 4 with 3 in between" (2 still eye, 3 still eye with living hands, 4 Quake III's step).
@@ -61,14 +64,21 @@ traced from commercial games: ideas only, no code or numbers. Quake III: numbers
    the eye's wall probe is not needed there.
 2. **Moves that own the body** (climb, seat, knocked down, swim: those with an `eye_follow`) keep the head joint, blended over
    `camera.fp.follow_s`, as today.
-3. **Steering.** With `turn_with_view`, the mover springs the velocity as a vector (no `TurnRates` on the heading; half-lives 0.07 and 0.05 s stay), the
-   body's yaw keeps its rate. The choice is already in the command, so co-op agrees. Third person, lock-on and NPCs are untouched.
+3. **Steering.** With `Command::straight` (a bit beside `turn_with_view`, set with the new eye), the mover springs the velocity as a vector (`SpringParams::straight`:
+   no `TurnRates` on the heading; half-lives 0.07 and 0.05 s stay), the body's yaw keeps its rate. It is in the command, so co-op agrees. Third person, lock-on and NPCs are untouched.
    Speed, jump, collision and hits stay shared.
 4. **One slider** (`Guess` values, on the panel and in the settings). 0: nothing is added, the view does what the mouse and the feet do (stairs stay rounded). Middle: the step's sway, the
    trail behind the look and a share of the landing in the hands; the view gets a step of 6 mm and a landing dip of 0.1. Full: Quake III's step in the view (28 mm, 0.44 degrees, a lean of 1.1
-   degrees into a strafe, dip 0.2). The sprint's wider view is a switch of its own (8 % suggested). Empty hands show in a sprint only.
-5. **Own body** (if the owner wants legs): for the own camera alone the drawn body is moved back along the look until its neck is behind the eye;
+   degrees into a strafe, dip 0.2). The sprint's wider view is a number of its own (12 %, owner). Empty hands show in a sprint only.
+5. **Own body** (the owner wants the legs as now): for the own camera alone the drawn body is moved back along the look until its neck is behind the eye;
    shadow, mirrors and other players keep the real place.
+
+## As built
+
+- Slice 1: `EyeRig::own` (`sf_camera/src/eye.rs`), `update_rig` (`sf_camera_bevy/src/lib.rs`), `FeelParams::still`, `tune` (`mw_player_bevy/src/camera_tune.rs`). The body
+  is left out of these eyes unless a move with an `eye_follow` has them on the head; the arms do not slide onto its shoulders looking down (`fp_arms::closed`).
+  `an_eye_of_its_own_adds_nothing` (`tests_fp_ride.rs`): 13 movements, eye 0.000 cm over the feet, view 0.0000 degrees over the look, reversals 0.000 cm off
+  their line. Not in it: stairs, slopes, sneaking, fights.
 
 ## Slices
 

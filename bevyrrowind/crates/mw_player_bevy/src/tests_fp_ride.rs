@@ -73,7 +73,9 @@ impl Ride {
         let mut t = app.world_mut().resource_mut::<Tunables>();
         for (name, v) in set {
             let id = t.0.id(name).unwrap_or_else(|| panic!("{name} is registered"));
-            t.0.set(id, Value::Float(*v)).expect("a number");
+            if t.0.set(id, Value::Float(*v)).is_err() {
+                t.0.set(id, Value::Bool(*v > 0.0)).expect("a number or a switch");
+            }
         }
         let animator = app.world_mut().spawn((Animator::new(asset), AnimLod::forced(AnimTier::A0), Transform::default(), ChildOf(player))).id();
         let mut feed = PlayerFeed::default();
@@ -372,7 +374,9 @@ fn until(t: f32, end: f32, stick: Vec2) -> Ask {
     Ask::go(if t < end { stick } else { Vec2::ZERO })
 }
 
-const ASKS: [(&str, f32, fn(f32) -> Ask); 13] = [
+/// A movement: its name, how long, and what is asked at each second.
+type Case = (&'static str, f32, fn(f32) -> Ask);
+const ASKS: [Case; 13] = [
     ("stand", 10.0, |_| Ask::default()),
     ("look 20", 3.5, |t| Ask::look(20.0 * begun(t, 0.15), 0.0)),
     ("look 50", 3.5, |t| Ask::look(50.0 * begun(t, 0.2), 0.0)),
@@ -393,8 +397,9 @@ const GAME: [(&str, f64); 2] = [("camera.fp.ahead_least_m", 0.25), ("camera.fp.f
 
 /// One source of motion off at a time: numbers, then switches turned off.
 type Arm = (&'static str, &'static [(&'static str, f64)], &'static [&'static str]);
-const SOURCES: [Arm; 7] = [
+const SOURCES: [Arm; 8] = [
     ("game", &[], &[]),
+    ("own eye", &[("camera.fp.own_eye", 1.0)], &[]),
     ("no body lean", &[], &["anim.body.lean"]),
     ("no feel layers", &[("camera.fp.feel.strength", 0.0)], &[]),
     ("body never turns", &[("move.view.turn_limit_deg", 180.0)], &[]),
@@ -402,6 +407,45 @@ const SOURCES: [Arm; 7] = [
     ("no steadying", &[("camera.fp.follow", 1.0)], &[]),
     ("no lean layers or turn", &[("camera.fp.feel.strength", 0.0), ("move.view.turn_limit_deg", 180.0)], &["anim.body.lean"]),
 ];
+
+/// The eye of its own (first-person-steady-eye.md): whatever is asked, it stays over the feet at one height and turns as the look
+/// does, and the feet keep to the line asked for.
+#[test]
+fn an_eye_of_its_own_adds_nothing() {
+    let set: Vec<(&str, f64)> = GAME.iter().copied().chain([("camera.fp.own_eye", 1.0)]).collect();
+    for (case, secs, asked) in ASKS {
+        let Some(mut ride) = Ride::new(&floor(""), &set) else { return };
+        ride.on_the_players_springs();
+        ride.go(Vec2::ZERO, false, 0.5);
+        let at_start = ride.seen();
+        let (mut moved, mut turned, mut off_line) = (0.0f32, 0.0f32, 0.0f32);
+        let mut last = Ask::default();
+        ride.drive(
+            secs,
+            |ride, t, _| {
+                last = asked(t);
+                ride.look(last.yaw.to_radians(), last.pitch);
+                (last.stick, last.sprint)
+            },
+            |ride| {
+                let s = ride.seen();
+                moved = moved.max(s.eye_at.distance(at_start.eye_at));
+                turned = turned.max(s.pitch.abs()).max(s.roll.abs());
+                assert!(s.in_body, "{case}: it does not draw the body it stands in");
+                let gone = s.root - at_start.root;
+                off_line = off_line.max(match case {
+                    "right left right" => gone.z.abs(),
+                    "ahead back" => gone.x.abs(),
+                    _ => 0.0,
+                });
+            },
+        );
+        println!("{case:19} eye {:.3} cm, view {:.4} deg, off the line {:.3} cm", moved * 100.0, turned.to_degrees(), off_line * 100.0);
+        assert!(moved < 0.001, "{case}: the eye moves over the feet by {moved} m");
+        assert!(turned < 1e-4, "{case}: the view turns by itself, {turned} rad");
+        assert!(off_line < 0.01, "{case}: the feet leave the line by {off_line} m");
+    }
+}
 
 /// Every movement the view has that nobody asked for (BG-529): the drawn feet and the look are what the player asked for, all else
 /// is on top. The whole of it per frame goes to the CSV that `SCRIB_FP_CSV` names (metres, degrees).

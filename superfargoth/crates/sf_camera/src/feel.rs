@@ -229,6 +229,15 @@ impl FeelParams {
     }
 }
 
+impl FeelParams {
+    /// These with nothing left that moves the view or the hands but the sprint's wider view.
+    #[must_use]
+    pub fn still(self) -> Self {
+        let none = 0.0;
+        Self { dip: none, roll_turn: none, roll_strafe: none, lean_pitch: none, push: none, start: none, step: none, step_angle: none, widen_run: none, arms: none, arms_dip: none, ..self }
+    }
+}
+
 /// What happened to the body since the last frame (the host collects it from the simulation's
 /// events and the drawn pose).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

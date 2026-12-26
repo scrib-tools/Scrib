@@ -51,6 +51,14 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - Owner on the first half, 2026-12-17: sneaking height right; landing "okay", the arm clipped from very high; wider view "good but it's taking too long to start".
 - Status: awaiting owner.
 
+### FP-6: First person, a still eye (`bevyrrowind scene level-first-person`, noon, clear; superfargoth first-person-steady-eye.md)
+- Kind: test scene, player mode. You start in first person with the new view on; Insert = panel, its first row switches today's view and the new one live.
+- Look for: walk, run, sprint and stop on the open floor; quick looks round standing still; left to right and back; stairs; sneak; drops of 1, 2, 4 and 8 m.
+- Questions: (1) is the elastic band gone: stopping, starting, looking round, does the view stay where you put it? (2) does a change of direction go straight there? (3) is the wider view in a sprint right (12 %)?
+- Known: this first step has no step and no landing in the view, and no legs looking down: both are the next slices.
+- Reach: `an_eye_of_its_own_adds_nothing`, `the_first_person_panel_binds_the_game`.
+- Status: awaiting owner. Replaces what is left of FP-5.
+
 ### FR-1: Screen edges: sprint, hurt, hidden (`bevyrrowind scene level-screen-edges`, noon, clear; first-person-eye.md "Screen edges")
 - Kind: test scene, player mode. F11 drops the player, Tab = first person, Insert = panel (four blows, health nearly dead / full, the three strengths, the hour).
 - Look for: sprint in first person (soft blur at the edges, none in third); the four blows (dark red on that side, under a second); health nearly dead (a faint ring that stays); sneak up behind the guard (darker, greyer edges), walk round into his sight (they lift), hide behind the wall (they come back as he loses you); the hour at 23, sneak again.

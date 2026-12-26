@@ -77,13 +77,16 @@ pub struct SpringParams {
     /// so a reversal turns at speed instead of braking through zero.
     /// `None` is Holden's 2D velocity spring and facing spring.
     pub turn: Option<TurnRates>,
+    /// With [`Self::turn`]: the rates turn the facing alone, the velocity is Holden's 2D spring: a change of direction leaves the
+    /// old line and joins the new one without a curve between. For a view that looks along its own way (first person).
+    pub straight: bool,
 }
 
 impl Default for SpringParams {
     /// Holden's defaults (0.27 s both, no brake half-life, springs only);
     /// adapters tune per character.
     fn default() -> Self {
-        Self { halflife_velocity: 0.27, halflife_facing: 0.27, halflife_brake: None, turn: None }
+        Self { halflife_velocity: 0.27, halflife_facing: 0.27, halflife_brake: None, turn: None, straight: false } // tunables: const (a mode each tick's command sets, not a value)
     }
 }
 
@@ -94,6 +97,11 @@ impl SpringParams {
             Some(brake) if goal_speed < speed => brake,
             _ => self.halflife_velocity,
         }
+    }
+
+    /// The turn rates, where they bend the travel too and not the facing alone.
+    pub(crate) fn curves(&self) -> Option<TurnRates> {
+        self.turn.filter(|_| !self.straight)
     }
 
     /// Whether one closed-form step over any `dt` equals many small ones
@@ -184,14 +192,26 @@ impl MotionState {
     /// Advances the springs by `dt` at `gait` (it picks the turn rate);
     /// returns the displacement (horizontal on the ground).
     pub fn advance(&mut self, v_goal: Vec3, yaw_goal: f32, gait: Gait, springs: &SpringParams, dt: f32) -> Vec3 {
-        if let Some(rates) = springs.turn {
+        if let Some(rates) = springs.curves() {
             return self.advance_capped(v_goal, yaw_goal, rates.get(gait), springs, dt);
         }
         let mut x = Vec3::ZERO;
         let halflife = springs.halflife_for(self.velocity.length(), v_goal.length());
         spring_character(&mut x, &mut self.velocity, &mut self.acceleration, v_goal, halflife, dt);
-        spring_yaw(&mut self.yaw, &mut self.angular_velocity, yaw_goal, springs.halflife_facing, dt);
+        match springs.turn {
+            Some(rates) => self.turn_capped(yaw_goal, rates.get(gait) * dt, dt),
+            None => spring_yaw(&mut self.yaw, &mut self.angular_velocity, yaw_goal, springs.halflife_facing, dt),
+        }
         x
+    }
+
+    /// The facing toward `goal` by at most `max` radians in `dt`.
+    fn turn_capped(&mut self, goal: f32, max: f32, dt: f32) {
+        if dt > 0.0 {
+            let yaw = turn_toward(self.yaw, goal, max);
+            self.angular_velocity = wrap_angle(yaw - self.yaw) / dt;
+            self.yaw = yaw;
+        }
     }
 
     /// Rate-capped steering ([`SpringParams::turn`]): the facing turns
@@ -206,8 +226,7 @@ impl MotionState {
         }
         let max = rate * dt;
         let yaw0 = self.yaw;
-        self.yaw = turn_toward(yaw0, yaw_goal, max);
-        self.angular_velocity = wrap_angle(self.yaw - yaw0) / dt;
+        self.turn_capped(yaw_goal, max, dt);
 
         let flat = Vec3::new(self.velocity.x, 0.0, self.velocity.z);
         let goal = Vec3::new(v_goal.x, 0.0, v_goal.z);
