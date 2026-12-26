@@ -18,9 +18,10 @@ Research: [menus-settings-industry-2026-11-11](../research/menus-settings-indust
 
 ## Goal
 
-- The main menu is a **front end**, not an overlay on the live world (owner 2026-10-30, MM-1 rejected): title
-  art or a looping video behind it, chosen by the content pack and overridable by mods; the world is built only
-  when the player starts, continues or loads.
+- The main menu is a **front end**, not an overlay on the live world (owner 2026-10-30, MM-1 rejected). Behind it (owner 2026-12-26):
+  the player's character in a **small prepared scene**, one per town or region, chosen by the newest save, with its hour and weather:
+  [menu-scene.md](menu-scene.md) (design, not built). It loads fast because it is never the world, which is built only when the player
+  starts, continues or loads. Without a scene, as today: title art or a looping video, chosen by the content pack and overridable by mods.
 - **One options screen** for main and pause menus, data-driven from setting records, that a PC player of 2026
   expects: graphics preset with derived "Custom", display settings with a keep-or-revert countdown, mouse, key
   and pad operation, descriptions, reset, restart badges.
@@ -66,7 +67,7 @@ options screen layout, the backdrop resolver. BSN files have not shipped: screen
 | Phase | What runs | Enters on |
 |---|---|---|
 | `Boot` | profile, mods and records load; machine settings applied before the first presented frame; intro videos | start |
-| `Frontend` | main menu over the backdrop; options; save list (Load). **No world**: no streaming, player, sky, physics | Boot done, or "Main menu" from game |
+| `Frontend` | main menu over the backdrop; options; save list (Load). **No world**: no streaming, player, sky, physics (with [menu-scene.md](menu-scene.md): a small scene is drawn, still no world) | Boot done, or "Main menu" from game |
 | `Loading` | loading screen (splash + progress); the world builds at the start or save location | New game, Continue, Load |
 | `InGame` | the game; pause menu and other screens over it | streaming reports the start area resident (`Ready`) |
 
