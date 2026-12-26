@@ -340,7 +340,7 @@ AI-CLIMB | passed 2026-12-26, BG-665 | [ai](visual-checks/ai.md) | people climb 
 AI-22 | FAIL 2026-12-01 (BG-158, BG-128) | [ai](visual-checks/ai.md) | AI lab: the lamplighter lights the six lamps at dusk and puts them out at dawn (scene level-ai, AI27g, 2026-12-01)
 AI-3 | awaiting owner | [ai](visual-checks/ai.md) | perception gizmos (cones, bands, LKP, light, noise rings) + NPCs noticing and searching, Seyda Neen noon and 23:00 (2026-11-25)
 AI-1 | awaiting owner | [ai](visual-checks/ai.md) | AI debug overlay (`ai.select`, `ai.trace`, plan gizmos) on a synthetic trace, example `ai_overlay` (2026-11-09)
-NV-1 | confirmed by owner 2026-11-18 (Balmora: `nav.stats` good, `nav.draw tiles` streams and follows terrain after detail-mesh + terrain-origin fixes) | [ai](visual-checks/ai.md) | Baked navmesh tiles over Seyda Neen (`nav.draw tiles`, `nav.stats`), slice NV4c (2026-11-17)
+NV-1 | night passed 2026-12-26 at 0.6, lamp light not (BG-674) | [ai](visual-checks/ai.md) | Baked navmesh tiles over Seyda Neen (`nav.draw tiles`, `nav.stats`), slice NV4c (2026-11-17)
 NV-2 | confirmed by owner 2026-11-18 (Balmora) | [ai](visual-checks/ai.md) | NPCs walk smoothly on the fixed tick at low and high fps; wake, knockdown, ball hits without pops, slice NV7a (2026-11-17)
 AI-2 | confirmed by owner 2026-11-18 (Balmora: no one frozen, follow drawn paths, log OK) | [ai](visual-checks/ai.md) | Balmora wanderers plan HTN wander/idle and walk navmesh paths, pathgrid only as fallback, slice MA3 (2026-11-18)
 RG-1 | awaiting owner | [streaming](visual-checks/streaming.md) | Nothing pops in after a door fade or the loading screen lifts (reveal gate W1; `reveal:` lines)
