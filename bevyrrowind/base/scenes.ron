@@ -2023,10 +2023,10 @@
             name: "level-first-person",
             level: "first-person",
             hour: 12.0,
-            description: "First-person look: open floor, a hill, stairs, a corridor with a corner, a vault wall and a mantle block, drops of 1, 2 and 4 m; noon, clear. You start on the ground in first person (Tab switches the view). Insert opens the panel, whose first row switches today's and the new view",
-            look_for: "the view stays where you put it at a start, a stop and a quick look round; a change of direction goes straight there; no body part or cut-open surface in view",
-            flags: ["--weather", "clear", "--set", "camera.fp.own_eye=true"],
-            checks: ["FP-6"],
+            description: "First-person look: open floor, a hill, stairs, a corridor with a corner, a vault wall and a mantle block, drops of 1, 2 and 4 m; noon, clear. You start on the ground in first person (Tab switches the view). Insert opens the panel, whose first row is the slider for how much the view moves",
+            look_for: "with the slider in the middle a landing is felt and walking stays calm; at 0 nothing moves the view",
+            flags: ["--weather", "clear"],
+            checks: ["FP-7"],
         ),
         // ---- Screen edges (levels/screen-edges.ron; controls levels/screen-edges.kit.ron; FR-1) ----
         (

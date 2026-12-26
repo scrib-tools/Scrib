@@ -14,7 +14,7 @@ use sf_level::Level;
 
 use super::*;
 use crate::avatar::PlayerFeed;
-use crate::tests::{Statics, action, app_on, hold_key, mock, root};
+use crate::tests::{Statics, action, app_on, hold_key, mock, root, unmock};
 
 /// An open floor, and what `objects` puts on it.
 pub(crate) fn floor(objects: &str) -> Level {
@@ -91,7 +91,10 @@ impl Ride {
     /// The mover the game spawns its player with (`crate::spawn_body`); the harness's own has the NPCs' springs, which take 1.7 m to
     /// stop from a run.
     fn on_the_players_springs(&mut self) {
-        self.app.world_mut().get_mut::<ActionBody>(self.player).expect("a body").params = feel::mover_params();
+        let params = feel::mover_params();
+        // The speed of its jump goes by the same gravity, as `spawn_body` has it.
+        self.app.world_mut().get_mut::<ActionCharacter>(self.player).expect("a character").params.gravity = params.gravity;
+        self.app.world_mut().get_mut::<ActionBody>(self.player).expect("a body").params = params;
     }
 
     pub fn look(&mut self, yaw: f32, pitch_deg: f32) {
@@ -412,7 +415,7 @@ const SOURCES: [Arm; 8] = [
 /// does, and the feet keep to the line asked for.
 #[test]
 fn an_eye_of_its_own_adds_nothing() {
-    let set: Vec<(&str, f64)> = GAME.iter().copied().chain([("camera.fp.own_eye", 1.0)]).collect();
+    let set: Vec<(&str, f64)> = GAME.iter().copied().chain([("camera.fp.own_eye", 1.0), ("camera.fp.motion", 0.0)]).collect();
     for (case, secs, asked) in ASKS {
         let Some(mut ride) = Ride::new(&floor(""), &set) else { return };
         ride.on_the_players_springs();
@@ -445,6 +448,40 @@ fn an_eye_of_its_own_adds_nothing() {
         assert!(turned < 1e-4, "{case}: the view turns by itself, {turned} rad");
         assert!(off_line < 0.01, "{case}: the feet leave the line by {off_line} m");
     }
+}
+
+/// A jump on the spot, by the player's slider: nothing in the view at 0, a landing one feels in the middle (owner 2026-12-26: "No
+/// feedback when I land from a jump"), a deeper one at the end.
+#[test]
+fn a_landing_is_felt_as_the_slider_says() {
+    let mut dips = Vec::new();
+    for motion in [0.0, 0.5, 1.0] {
+        let set: Vec<(&str, f64)> = GAME.iter().copied().chain([("camera.fp.own_eye", 1.0), ("camera.fp.motion", motion)]).collect();
+        let Some(mut ride) = Ride::new(&floor(""), &set) else { return };
+        ride.on_the_players_springs();
+        ride.go(Vec2::ZERO, false, 0.5);
+        let before = ride.seen();
+        let jump = action(&mut ride.app, PlayerAction::Button(ActionClass::Jump));
+        let (mut dip, mut high) = (0.0f32, 0.0f32);
+        ride.drive(
+            2.0,
+            |ride, t, _| {
+                if t < 0.1 { mock(&mut ride.app, jump, true) } else { unmock(&mut ride.app, jump) }
+                (Vec2::ZERO, false)
+            },
+            |ride| {
+                let s = ride.seen();
+                dip = dip.max(before.eye_at.y - s.eye_at.y);
+                high = high.max(s.root.y - before.root.y);
+            },
+        );
+        let after = (ride.seen().eye_at.y - before.eye_at.y).abs();
+        println!("slider {motion}: jumped {:.1} cm, the eye dips {:.2} cm, {:.3} cm off after", high * 100.0, dip * 100.0, after * 100.0);
+        assert!(high > 0.8, "the player's own jump: {high}");
+        assert!(after < 0.001, "and comes back: {after}");
+        dips.push(dip);
+    }
+    assert!(dips[0] < 0.001 && dips[1] > 0.03 && dips[2] > dips[1], "{dips:?}");
 }
 
 /// Every movement the view has that nobody asked for (BG-529): the drawn feet and the look are what the player asked for, all else

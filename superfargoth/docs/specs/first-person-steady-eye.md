@@ -1,7 +1,7 @@
 # First person: an eye of its own
 
-Status: **chosen by the owner 2026-12-26** (`docs/reviews/sheet-first-person-2026-12-26.html`); slice 1 built behind `camera.fp.own_eye`, off in the game until
-its look (FP-6). It replaces "Design" point 2 and the "One rhythm" / "Calmer" parts of [first-person-eye.md](first-person-eye.md); sneaking height,
+Status: **chosen by the owner 2026-12-26** (`docs/reviews/sheet-first-person-2026-12-26.html`); slices 1 and 2 built; the eye (`camera.fp.own_eye`) passed
+its look (FP-6, 2026-12-26) and is on in the game, the slider waits for FP-7. It replaces "Design" point 2 and the "One rhythm" / "Calmer" parts of [first-person-eye.md](first-person-eye.md); sneaking height,
 screen edges and the first-person arms there stay. Bug: BG-529. Research: `../research/first-person-feel-2026-12-26.md`.
 
 ## Owner
@@ -12,6 +12,10 @@ first pov feel is extremely important". Page: `docs/reviews/sheet-first-person-2
 
 Answers, 2026-12-26: "good audit, that's exactly what I observed. the slider is what I meant, it should be in the middle by default. first person only for
 changing direction. yes we see the legs like now. wider view around 10-15%. we should have a FOV slider too in the options."
+
+FP-6, 2026-12-26: "yes, much better. I should have the slider to tweak the movement though. No feedback when I land from a jump too. The arms that pop up when we run are still
+atrocious. Paradoxically, the animation from the third person view body is better, but we see the shoulder etc. In tight alleys we can see the shoulders when the hands reach for the
+wall to brace." Straight changes of direction: yes. Wider view in a sprint: "yes at 0.15".
 
 Owner 2026-12-26 on the first page: "Really the current issue with the 1st pov is the parasitic movements", "First audit properly", and "ideally I would offer something like a
 slider between 2 and 4 with 3 in between" (2 still eye, 3 still eye with living hands, 4 Quake III's step).
@@ -68,8 +72,8 @@ traced from commercial games: ideas only, no code or numbers. Quake III: numbers
    no `TurnRates` on the heading; half-lives 0.07 and 0.05 s stay), the body's yaw keeps its rate. It is in the command, so co-op agrees. Third person, lock-on and NPCs are untouched.
    Speed, jump, collision and hits stay shared.
 4. **One slider** (`Guess` values, on the panel and in the settings). 0: nothing is added, the view does what the mouse and the feet do (stairs stay rounded). Middle: the step's sway, the
-   trail behind the look and a share of the landing in the hands; the view gets a step of 6 mm and a landing dip of 0.1. Full: Quake III's step in the view (28 mm, 0.44 degrees, a lean of 1.1
-   degrees into a strafe, dip 0.2). The sprint's wider view is a number of its own (12 %, owner). Empty hands show in a sprint only.
+   trail behind the look and a share of the landing in the hands; the view gets a step of 6 mm and a landing dip of 0.24 m for the hardest fall, 6 cm for a plain jump. Full: Quake III's step in the view (28 mm, 0.44 degrees, a lean of 1.1
+   degrees into a strafe, dip 0.48, 12 cm for a jump). The dips were 0.1 and 0.2 before FP-6: a quarter of that is 2.5 cm for a jump. The sprint's wider view is a number of its own (15 %, owner). Empty hands show in a sprint only.
 5. **Own body** (the owner wants the legs as now): for the own camera alone the drawn body is moved back along the look until its neck is behind the eye;
    shadow, mirrors and other players keep the real place.
 
@@ -79,6 +83,25 @@ traced from commercial games: ideas only, no code or numbers. Quake III: numbers
   is left out of these eyes unless a move with an `eye_follow` has them on the head; the arms do not slide onto its shoulders looking down (`fp_arms::closed`).
   `an_eye_of_its_own_adds_nothing` (`tests_fp_ride.rs`): 13 movements, eye 0.000 cm over the feet, view 0.0000 degrees over the look, reversals 0.000 cm off
   their line. Not in it: stairs, slopes, sneaking, fights.
+- Slice 2: `camera.fp.motion` (0 to 1, middle by default, `Scope::Player`), `FeelParams::own_eye` (`sf_camera/src/feel.rs`), the hands' sway `FeelRig::hands` into
+  `ArmsTrail.offset` (`mw_player_bevy/src/fp_feel.rs` `lag_arms`). Tests: `the_motion_slider_goes_from_a_still_eye_to_a_full_step`, `a_landing_is_felt_as_the_slider_says`.
+
+## Slice 3: the own body for these eyes, legs and arms together (plan, no code; BG-644)
+
+Why the shoulders show: the eye stands over the feet, a running body leans its head about 31 cm ahead of them, and whenever a hand is on a wall the arms take the body's pose where the
+body stands (`first-person.ron` `body_while`, `view_arms.rs` `carry_pose`). Their open upper ends are then before the eye.
+
+1. **One second rig, whole from the neck down.** `ViewArms` gets the outfit's meshes of role Body beside its arms and held items, on `OWN_VIEW_LAYER`; the real body goes to
+   `RoleLayers::without_body` as today. No open shoulder is left: the sleeve meets the torso.
+2. **Moved back along the look**, level, by what the drawn neck stands ahead of the eye, each frame, exact, no spring: the eye does not move, only this copy. The real body, its shadow,
+   hits and what others see stay.
+3. **The body's own arm animation.** The sprint's own strides for empty hands go from `first-person.ron`; the clips paired with attacks, draws and blocks stay. Free hands keep the slider's sway.
+4. **A hand on a wall stays on it.** After the move back, two-bone IK takes the copy's hand to the same target; what the arm lacks in length is taken off the move back, so the neck
+   comes forward only while the look is away from it.
+5. One live switch `camera.fp.own_body`, on the panel: today's arms alone / the own body.
+
+Known: looking down in a turn on the spot the feet slide over the ground, since the copy goes round the eye. To tell the owner.
+Done when, headless over the 13 movements and a brace on a wall at the side and ahead: no upper arm or neck joint before the near plane at a level look, the bracing hand within 1 cm of its target.
 
 ## Slices
 
@@ -86,5 +109,5 @@ traced from commercial games: ideas only, no code or numbers. Quake III: numbers
 |---|---|---|
 | 1 | Points 1-3, own body not drawn, behind one live choice on the panel of `level-first-person`: today / still (slider at 0) | `measure_what_the_view_adds`: every case adds 0 but the stairs; a standing look moves the eye 0; a stop takes nothing back; a reversal stays within 1 cm of its line; third person's ticks are identical. Then the owner's look |
 | 2 | Point 4 | the owner's look |
-| 3 | Point 5 | the chest never in front of the near plane, headless; the owner's look |
+| 3 | Point 5 and the arms (BG-644), as planned above | as above; the owner's look |
 | 4 | The head rig's springs (`steady_s`, `stride_s`, `soft_s`, `back_s`, `ahead_least_m`, `lag_max_m`) go, tagged | after the owner passed 1 and 2 |

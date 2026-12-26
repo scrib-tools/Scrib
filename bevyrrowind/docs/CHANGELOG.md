@@ -5,6 +5,7 @@ One line per finished session, newest first (moved verbatim from the ROADMAP "Re
 - 2026-12-26 Enemies that lie after a knockdown or are getting up can be struck by blade, fist, shot and area, with Morrowind's x1.5; the player stays protected (`combat.down.struck`, `combat.down.struck_player`). Headless; not played.
 - 2026-12-26 The game prepares its shaders from the first frame, behind the intro and the menu, instead of after Continue (MS-1, `stream.warmup.ahead_share`); one log line tells what a start waits for. Not measured in a real start.
 - 2026-12-26 Punching a lock or door with bare hands can take the last health and kill, as a fall does; it stopped at 1 before (owner). Headless; not played.
+- 2026-12-26 First person: the still eye is on in the game (FP-6 passed), a slider "Head bob" says how much steps and landings move the view, middle by default; 15 % wider in a sprint. The slider is not seen yet (FP-7).
 - 2026-12-26 First person: an eye that stands still over the feet, and straight changes of direction, by a switch (`camera.fp.own_eye`, off; scene `level-first-person`, check FP-6). Not seen.
 - 2026-12-26 Mouths move with the voice, by a switch (`audio.mouth.enabled`, off; scene `level-talk-lab`, check AU-12). Not seen.
 - 2026-12-26 Spells, potions, enchantments and worn things meet the target's own resistances (they never did), and a weakness has no upper limit, as in Morrowind (BG-636). Headless; not played.

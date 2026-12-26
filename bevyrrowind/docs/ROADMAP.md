@@ -177,7 +177,7 @@ The player can: two hours without a crash, a dead end or the console, 60 fps on 
 
 - [~] CHAIN-6 **Gamepad parity** (step 19): ready weapon, zoom, journal, scrolling and every stock screen work by pad, headless (KM-2 to KM-6 awaiting owner); left: cast, rest, the live check (BG-46).
 - [~] 2.6 **Sound**: AU-3..5 wait; battle and death music (AU-7), script voices (AU-8) merged 2026-12-23, off; left: UI sounds, voice line of sight and barks, modern beds.
-- [~] 3.4b **First person** (step 5): camera feel and arms; FP-1, FP-1b, FP-2 wait, FP-5 failed; a still eye of its own (`first-person-steady-eye.md`, slice 1 built, FP-6 waits), then its slider and the legs.
+- [~] 3.4b **First person** (step 5): camera feel and arms; FP-1, FP-1b, FP-2 wait, FP-5 failed; a still eye of its own (`first-person-steady-eye.md`, FP-6 passed) with its slider (FP-7 waits), then legs and arms of the own body (BG-644).
   `superfargoth/docs/specs/first-person.md`.
 - [~] 3.4c **Locomotion rebuild** (step 4; waits on clips): gait set A3 built (WALK-0, LOCO-2 wait); then starts, stops, pivots, turns.
   Full row; wiki `locomotion-and-action.md`.

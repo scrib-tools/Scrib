@@ -91,7 +91,7 @@ pub(crate) fn tune(
     let rig = read(store, &RIG);
     let own = read(store, &OWN_EYE);
     let eye = rig.then(|| EyeParams { own, ..EyeParams::from_values(number) });
-    let feel = rig.then(|| FeelParams::from_values(number)).map(|f| if own { f.still() } else { f });
+    let feel = rig.then(|| if own { FeelParams::own_eye(number) } else { FeelParams::from_values(number) });
     let aim = AimParams::from_values(number);
     let talk = TalkParams::from_values(read(store, &sf_camera::talk::ON), number);
     let (fov, rate, tap) = (crate::player_view::fov_deg(store), number(&ZOOM_STICK_RATE), number(&ZOOM_TAP_S));

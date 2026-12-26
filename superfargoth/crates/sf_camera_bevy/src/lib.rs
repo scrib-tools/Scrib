@@ -528,6 +528,11 @@ impl PlayerCamera {
         self.feel.dipped()
     }
 
+    /// Where the stride has the hands, metres, left and up ([`FeelRig::hands`]).
+    pub fn feel_hands(&self) -> Vec2 {
+        self.feel.hands()
+    }
+
     /// The last pose written (`None` before the first frame).
     pub fn pose(&self) -> Option<&CameraPose> {
         self.pose.as_ref()

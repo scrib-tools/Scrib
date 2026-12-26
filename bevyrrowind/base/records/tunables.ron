@@ -168,8 +168,12 @@
     source: "guess: about a third of the steps, leans and nods of walking and running (owner 2026-12-23: very wobbly, BG-529; framework default 1). Waits for the owner's look: the panel's row has both",
   )),
   define(kind: "sf.tunable", id: "camera.fp.feel.fov_widen", value: (
-    value: "0.12",
-    source: "owner: 2026-12-26: wider view in a sprint, 10 to 15 % (framework default 0.19)",
+    value: "0.15",
+    source: "owner: 2026-12-26: wider view in a sprint, \"yes at 0.15\" (FP-6; framework default 0.19)",
+  )),
+  define(kind: "sf.tunable", id: "camera.fp.own_eye", value: (
+    value: "true",
+    source: "owner: 2026-12-26: \"yes, much better\" (FP-6; framework default off)",
   )),
   define(kind: "sf.tunable", id: "quests.hud.tracked_line", value: (
     value: "off",

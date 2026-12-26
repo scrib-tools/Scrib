@@ -82,10 +82,11 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `near_plane`, and `CameraSystems::Fov` in `sf_camera_bevy`; `PostUpdate`: `lag_arms` (after `AnimSystems::Evaluate`, before `Apply`), `fp_eye::anchor` and
   `fp_feel::foot_plants` (after `Apply`), then `CameraSystems::Rig` `update_rig` (layers added to the eye, then the wall probe,
   roll into the rotation). Spec `superfargoth/docs/specs/first-person-eye.md`; look level `level-first-person` (FP-4).
-- **First-person eye of its own** (`camera.fp.own_eye`, off in the game until its look; spec `superfargoth/docs/specs/first-person-steady-eye.md`): `EyeRig::own` stands
+- **First-person eye of its own** (`camera.fp.own_eye`, on in the game; spec `superfargoth/docs/specs/first-person-steady-eye.md`): `EyeRig::own` stands
   straight above the drawn root at the upright body's head height; only sneaking, landings, the ground and a move with an `eye_follow` (climb, seat: over to the head)
   move it. These eyes do not draw their own body. With it `face_view` sets `Command::straight`: `SpringParams::straight` springs the velocity as a vector, the turn
-  rates are for the facing alone, so a reversal stays on its line. Third person and NPCs never set it.
+  rates are for the facing alone, so a reversal stays on its line. Third person and NPCs never set it. How much steps and landings move the view and the hands is the player's
+  slider `camera.fp.motion` (`FeelParams::own_eye`): 0 nothing, 0.5 the hands and a little of the view, 1 a full step.
 - **Projectiles** (C8a): core `sf_combat/src/projectile.rs` (one swept segment a tick, one end per launch token; a world hit tells
   its surface and whether that can move, the record's `impact` says what is left of it there: vanish, break, drop, stick, bounce: `sf_combat/src/stuck.rs` `Flung`, the item then starts with that velocity and spin in its `physics` blob, `sf_shots_bevy/src/stick.rs`; only surfaces with a name, so test levels so far), shell
   `sf_combat_bevy/src/projectile.rs` (`SfProjectilePlugin<G>`, after `CombatSystems::Step`: `Launch`, `Targets`, `Delivery`). The game's

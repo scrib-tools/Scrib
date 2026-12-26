@@ -1,10 +1,14 @@
-// The controls of the first-person look (scene `level-first-person`; superfargoth first-person-steady-eye.md, check FP-6). No keys:
-// Insert (pad L3+R3) opens the panel. The first row is the one that matters: today's view against the new one, live, same place.
+// The controls of the first-person look (scene `level-first-person`; superfargoth first-person-steady-eye.md, check FP-7). No keys:
+// Insert (pad L3+R3) opens the panel. The first row is the one that matters: the player's own slider, live.
 Kit(
   title: "First person",
   sections: [
+    ( name: "Movement", rows: [
+      Slider( id: "motion", label: "How much steps and landings move the view (0: nothing)", tunable: "camera.fp.motion", min: 0, max: 1, step: 0.05, unit: "" ),
+      Slider( id: "dip", label: "Landing in the middle of the slider, hardest fall (a jump takes a quarter)", tunable: "camera.fp.feel.motion_dip_m", min: 0, max: 0.6, step: 0.02, unit: "m" ),
+    ]),
     ( name: "Which view", rows: [
-      Ab( id: "own-eye", label: "First-person view", tunable: "camera.fp.own_eye", a: ( value: "false", label: "today: the eye on the moving head" ), b: ( value: "true", label: "new: the eye stands still over the feet, turns of direction are straight" ) ),
+      Ab( id: "own-eye", label: "First-person view", tunable: "camera.fp.own_eye", a: ( value: "false", label: "before: the eye on the moving head" ), b: ( value: "true", label: "new: the eye stands still over the feet, turns of direction are straight" ) ),
     ]),
     ( name: "Sprint and sneaking", rows: [
       Slider( id: "widen", label: "Wider view in a sprint", tunable: "camera.fp.feel.fov_widen", min: 0, max: 0.4, step: 0.01, unit: "" ),
@@ -15,10 +19,10 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "FP-6", look_for: "Walk, run, sprint and stop on the open floor; look round quickly standing still; change from left to right; the stairs; sneak; drop from 1, 2, 4 and 8 m. Flip the first row at the same spot", questions: [
-      "Is the elastic band gone: stopping, starting and looking round, does the view stay where you put it?",
-      "Changing direction, does it go straight there?",
-      "Is the wider view in a sprint right (12 %)?",
+    ( id: "FP-7", look_for: "Walk, run and jump on the open floor with the slider at 0, in the middle and at the end; drop from 1, 2, 4 and 8 m", questions: [
+      "In the middle, do you feel the landing of a plain jump?",
+      "Is the middle right for walking and running?",
+      "Is the end of the slider strong enough?",
     ] ),
   ],
 )

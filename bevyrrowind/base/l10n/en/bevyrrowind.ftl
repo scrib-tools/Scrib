@@ -182,6 +182,8 @@ set-invert-y = Invert Y-axis
 set-invert-y-desc = Moving the mouse or the stick up looks down.
 set-fov = Field of view
 set-fov-desc = How much you see at once, in degrees from top to bottom.
+set-head-bob = Head bob
+set-head-bob-desc = How much your steps and landings move the view in first person. 0 % keeps it still.
 
 ## Automatic saves (base/ui/options.ron; tunables `save.*`).
 set-autosave-interval = Autosave every (minutes)

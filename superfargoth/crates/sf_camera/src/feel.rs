@@ -17,7 +17,7 @@
 
 use std::f32::consts::{E, FRAC_PI_2, FRAC_PI_4, LN_2, PI};
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use sf_controller::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 
 use crate::eye::knob;
@@ -90,7 +90,27 @@ knob!(/// [`FeelParams::arms_halflife`].
 knob!(/// [`FeelParams::arms_dip`].
     ARMS_DIP, "camera.fp.feel.arms_dip" = 0.25, 0.0..1.5, Ratio, "Share of the landing's dip that the arms take (0: none)");
 
-/// The feel layers' live tunables (`camera.fp.feel.*`).
+/// `camera.fp.motion`: the player's one slider over an eye of its own ([`FeelParams::own_eye`]).
+pub const MOTION: Def<f32> = def!(float "camera.fp.motion" = 0.5)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("First person: how much steps and landings move the view and the hands (0: nothing; 0.5: the hands and a little of the view; 1: a full step)")
+    .source(Source::Owner("2026-12-26"))
+    .scope(Scope::Player)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+knob!(/// The step's lift with the slider in the middle; [`STEP_M`] at its end.
+    MOTION_STEP_M, "camera.fp.feel.motion_step_m" = 0.006, 0.0..0.12, Meters, "Eye of its own: how far a stride lifts it at a run, slider in the middle (at the end: camera.fp.feel.step_m)");
+knob!(/// The dip of the hardest landing with the slider in the middle.
+    MOTION_DIP_M, "camera.fp.feel.motion_dip_m" = 0.24, 0.0..1.2, Meters, "Eye of its own: dip on the hardest landing, slider in the middle (a plain jump takes a quarter)");
+knob!(/// The dip of the hardest landing with the slider at its end.
+    MOTION_DIP_FULL_M, "camera.fp.feel.motion_dip_full_m" = 0.48, 0.0..1.2, Meters, "Eye of its own: dip on the hardest landing, slider at its end (a plain jump takes a quarter)");
+knob!(/// [`FeelParams::dip_from`] of an eye of its own.
+    MOTION_DIP_FROM_MPS, "camera.fp.feel.motion_dip_from_mps" = 4.0, 0.0..30.0, None, "Eye of its own: fall speed (m/s) from which a landing dips it (a jump onto ground half a metre higher lands at 4.2, a stair of 25 cm at 3)");
+knob!(/// [`FeelParams::hands_step`] from the middle of the slider on.
+    MOTION_HANDS_M, "camera.fp.feel.motion_hands_m" = 0.008, 0.0..0.05, Meters, "Eye of its own: how far a stride sways the hands at a run, from the middle of the slider on (0: none)");
+
+/// The feel layers' live tunables (`camera.fp.feel.*`) and the slider over them.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &STRENGTH,
     &TRAVEL,
@@ -124,6 +144,12 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &ARMS_DEG,
     &ARMS_S,
     &ARMS_DIP,
+    &MOTION,
+    &MOTION_STEP_M,
+    &MOTION_DIP_M,
+    &MOTION_DIP_FULL_M,
+    &MOTION_DIP_FROM_MPS,
+    &MOTION_HANDS_M,
 ];
 
 /// Shortest spring time, seconds.
@@ -187,6 +213,8 @@ pub struct FeelParams {
     pub arms_halflife: f32,
     /// Share of the landing's dip that the arms take.
     pub arms_dip: f32,
+    /// How far a stride sways the hands at a run, metres: over to the planted foot, up between two ([`FeelRig::hands`]).
+    pub hands_step: f32,
 }
 
 impl FeelParams {
@@ -225,16 +253,37 @@ impl FeelParams {
             arms: read(&ARMS_DEG).to_radians(),
             arms_halflife: read(&ARMS_S),
             arms_dip: read(&ARMS_DIP),
+            // The eye on the head has the hands swaying with it.
+            hands_step: 0.0,
         }
     }
 }
 
 impl FeelParams {
-    /// These with nothing left that moves the view or the hands but the sprint's wider view.
-    #[must_use]
-    pub fn still(self) -> Self {
+    /// The numbers for an eye of its own ([`crate::eye::OWN_EYE`]), by the player's slider [`MOTION`]: at 0 nothing moves the view or
+    /// the hands but the sprint's wider view; up to the middle the hands come in whole, and a little of the step and of the landing
+    /// in the view; from there to 1 the view's step and landing grow to their full size, with the step's angles and the lean into a strafe.
+    pub fn own_eye(read: impl Fn(&Def<f32>) -> f32) -> Self {
+        let all = read(&STRENGTH);
+        let motion = read(&MOTION).clamp(0.0, 1.0);
+        let (first, second) = ((2.0 * motion).min(1.0), (2.0 * motion - 1.0).max(0.0));
+        let level = |middle: f32, full: f32| all * (middle * first + (full - middle) * second);
         let none = 0.0;
-        Self { dip: none, roll_turn: none, roll_strafe: none, lean_pitch: none, push: none, start: none, step: none, step_angle: none, widen_run: none, arms: none, arms_dip: none, ..self }
+        Self {
+            dip: level(read(&MOTION_DIP_M), read(&MOTION_DIP_FULL_M)),
+            dip_from: read(&MOTION_DIP_FROM_MPS),
+            step: level(read(&MOTION_STEP_M), read(&STEP_M)),
+            step_angle: level(none, read(&STEP_DEG).to_radians()),
+            roll_strafe: level(none, read(&ROLL_STRAFE_DEG).to_radians()),
+            roll_turn: none,
+            lean_pitch: none,
+            push: none,
+            start: none,
+            widen_run: none,
+            arms: first * read(&ARMS_DEG).to_radians(),
+            hands_step: first * read(&MOTION_HANDS_M),
+            ..Self::from_values(&read)
+        }
     }
 }
 
@@ -399,6 +448,8 @@ pub struct FeelRig {
     dip: Dip,
     /// How far the last landing has the eye down now, metres.
     dipped: f32,
+    /// The hands' sway with the step ([`Self::hands`]).
+    hands: Vec2,
     nod: Nod,
     /// The step's beat, and the sizes of its lift and of its angles, as shares at a run.
     clock: StrideClock,
@@ -437,6 +488,11 @@ impl FeelRig {
         self.dipped
     }
 
+    /// Where the stride has the hands now, metres: `x` to the left (over to the planted foot), `y` up.
+    pub fn hands(&self) -> Vec2 {
+        self.hands
+    }
+
     /// Seconds the body takes for both steps, while it is drawn striding ([`crate::EyeRig::striding`]).
     pub fn stride_period(&self) -> Option<f32> {
         self.striding.then(|| self.clock.period()).flatten()
@@ -467,6 +523,7 @@ impl FeelRig {
         }
         let side = (PI * self.clock.at()).sin();
         let arc = side * side;
+        self.hands = p.hands_step * lift * Vec2::new(side, arc);
 
         // The eye stays behind what the body gains along the look, and runs on past what it loses.
         let gained = (velocity - self.velocity.replace(velocity).unwrap_or(velocity)).dot(ahead);

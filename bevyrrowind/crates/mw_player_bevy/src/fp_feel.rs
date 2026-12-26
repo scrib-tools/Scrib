@@ -86,9 +86,9 @@ fn lag_arms(
 ) {
     let found = cameras.iter().find_map(|cam| {
         let p = cam.params.feel.filter(|_| cam.view() == ViewChoice::FirstPerson)?;
-        Some((cam.look(), p, cam.feel_dip(), bodies.get(cam.follow).ok()?))
+        Some((cam.look(), p, (cam.feel_dip(), cam.feel_hands()), bodies.get(cam.follow).ok()?))
     });
-    let Some((look, p, dip, (root, feed, character, held, using))) = found else {
+    let Some((look, p, (dip, sway), (root, feed, character, held, using))) = found else {
         for mut trail in &mut own {
             trail.set_if_neq(ArmsTrail::default());
         }
@@ -103,9 +103,9 @@ fn lag_arms(
     let reaching = [HAND_IK_L, HAND_IK_R].iter().any(|name| animator.param(name).is_some_and(|id| animator.instance.params.get(id)[0] > 0.0));
     let free = matches!(owner, Some(Owner::Sim)) && !held.is_some_and(HeldHost::busy) && !using && !reaching;
     let behind = lag.update(look, free, &p, time.delta_secs());
-    // Last frame's dip: the rig runs after the bones are written.
-    let lower = dip * p.arms_dip * lag.free();
-    let still = behind == Look::default() && lower <= 0.0;
+    // Last frame's dip and step: the rig runs after the bones are written.
+    let moved = (Vec3::Y * (sway.y - dip * p.arms_dip) - look.right() * sway.x) * lag.free();
+    let still = behind == Look::default() && moved == Vec3::ZERO;
     if still || !animator.posed() {
         for mut trail in own.iter_mut().filter(|_| still) {
             trail.set_if_neq(ArmsTrail::default());
@@ -119,7 +119,7 @@ fn lag_arms(
     // Arms of their own trail alone: the body, its shadow and what others see keep their pose.
     if let Ok(mut trail) = own.single_mut() {
         let roots = [HAND_L, HAND_R].iter().filter_map(|slot| upper_arm(a, slot)).collect();
-        trail.set_if_neq(ArmsTrail { turn, offset: body.inverse() * Vec3::NEG_Y * lower, roots });
+        trail.set_if_neq(ArmsTrail { turn, offset: body.inverse() * moved, roots });
         return;
     }
     for slot in [HAND_L, HAND_R] {
@@ -128,7 +128,7 @@ fn lag_arms(
         let local = a.output.pose.get(joint).rotation;
         a.output.pose.set_rotation(joint, turned(parent, local, turn));
         let at = a.output.pose.get(joint).translation;
-        a.output.pose.set_translation(joint, at + parent.inverse() * body.inverse() * Vec3::NEG_Y * lower);
+        a.output.pose.set_translation(joint, at + parent.inverse() * body.inverse() * moved);
     }
 }
 

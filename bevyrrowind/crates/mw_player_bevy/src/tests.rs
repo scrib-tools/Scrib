@@ -106,7 +106,7 @@ pub(crate) fn mock<T: Into<ActionValue>>(app: &mut App, e: Entity, value: T) {
     app.world_mut().entity_mut(e).insert(ActionMock::new(TriggerState::Fired, value, MockSpan::Manual));
 }
 
-fn unmock(app: &mut App, e: Entity) {
+pub(crate) fn unmock(app: &mut App, e: Entity) {
     app.world_mut().entity_mut(e).remove::<ActionMock>();
 }
 

@@ -57,7 +57,15 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - Questions: (1) is the elastic band gone: stopping, starting, looking round, does the view stay where you put it? (2) does a change of direction go straight there? (3) is the wider view in a sprint right (12 %)?
 - Known: this first step has no step and no landing in the view, and no legs looking down: both are the next slices.
 - Reach: `an_eye_of_its_own_adds_nothing`, `the_first_person_panel_binds_the_game`.
-- Status: awaiting owner. Replaces what is left of FP-5.
+- Status: passed 2026-12-26: "1- yes, much better. I should have the slider to tweak the movement though. No feedback when I land from a jump too." 2 yes, 3 "yes at 0.15". Arms: BG-644.
+
+### FP-7: First person, how much the view moves (`bevyrrowind scene level-first-person`, noon, clear; first-person-steady-eye.md slice 2)
+- Kind: test scene, player mode, in first person. Insert = panel, its first row is the slider, live; in the game: Options, Graphics, Screen, "Head bob".
+- Look for: walk, run and jump on the open floor with the slider at 0, in the middle and at the end; the drops of 1, 2, 4 and 8 m.
+- Questions: (1) in the middle, do you feel the landing of a plain jump? (2) is the middle right for walking and running? (3) is the end of the slider strong enough?
+- Known: the arms in a sprint and the shoulders are as before (BG-644), no legs looking down; both come with the next slice.
+- Reach: `a_landing_is_felt_as_the_slider_says`, `the_first_person_panel_binds_the_game`.
+- Status: awaiting owner.
 
 ### FR-1: Screen edges: sprint, hurt, hidden (`bevyrrowind scene level-screen-edges`, noon, clear; first-person-eye.md "Screen edges")
 - Kind: test scene, player mode. F11 drops the player, Tab = first person, Insert = panel (four blows, health nearly dead / full, the three strengths, the hour).
