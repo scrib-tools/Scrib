@@ -214,6 +214,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-666 | open, owner 2026-12-26 (`scene level-archery`, CB-26, 10:30 build): where a shot lands: "on the blocks, always. on the character, sometimes i aim at the head and the arrow fly on its right side systematically. weird." | Cause not looked for. A future item. | - | B
 - BG-667 | open, owner 2026-12-26 (same look): "the knives don't land on the pointy end but stick on the handle !" | The knife sticks the wrong way round. A future item. | - | C
 - BG-668 | open, owner 2026-12-26 (same look): the camera when aiming "should be a little bit higher, it's too close to the ground now" | One number of the aiming camera. A future item. | - | C
+- BG-669 | open, owner 2026-12-26 (`scene level-archer`, CB-28): which skill decides an enemy's aim: "the marksmanship of course" | Read: it does not. The aim comes from one fighting skill of the tactics file, or `combat.npc.skill.default` 0.5 (`sf_combat/src/npc_react.rs:234`, `sf_combat_bevy/src/npc.rs:567`); nothing reads the person's Marksman. Wanted: the adapter hands in the person's own skill with the weapon they hold (Marksman for bows). A future item. | `mw_*` adapter, `sf_combat_bevy` | B
 
 ## Animation
 
