@@ -211,6 +211,9 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-657 | open, owner 2026-12-26 (`scene level-raised-water`, 10:30 build): "the camera clips through the character when we're running in the stairs" | Third person taken for granted, not asked; cause not looked for. A future item. | - | C
 - BG-660 | open, owner 2026-12-26 (`scene level-ride`, RIDE-1, NOT PASSED, 10:30 build): "too slow to start. the mounts are also very very slow"; "we should be able to dismount faster" (moved "Time to get on or off" from 0.6 to 0.2 s); "jumping works but doesn't go far enough to reach the other end" | Speeds, start and jump are data, all guesses. A future item. | `superfargoth/base/framework/mounts/mounts.toml` | C
 - BG-661 | open, owner 2026-12-26 (same look): "the character is still doing it's walk animation when we press forward... yet another half baked feature really"; "the "climbing up the animal" animation isn't done at all obviously" | A rider needs a sitting pose that beats the walk, and a clip for getting on and off. Passed: no jerk, the whistle, nobody is pushed. A future item. | - | B
+- BG-666 | open, owner 2026-12-26 (`scene level-archery`, CB-26, 10:30 build): where a shot lands: "on the blocks, always. on the character, sometimes i aim at the head and the arrow fly on its right side systematically. weird." | Cause not looked for. A future item. | - | B
+- BG-667 | open, owner 2026-12-26 (same look): "the knives don't land on the pointy end but stick on the handle !" | The knife sticks the wrong way round. A future item. | - | C
+- BG-668 | open, owner 2026-12-26 (same look): the camera when aiming "should be a little bit higher, it's too close to the ground now" | One number of the aiming camera. A future item. | - | C
 
 ## Animation
 

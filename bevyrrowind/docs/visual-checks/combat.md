@@ -292,7 +292,7 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
   switch off). `real_install_the_gear_goes_on_worn_out` needs an install and has not run yet.
 - Not seen by the builder: no window and no Morrowind data on that machine. Status: awaiting owner.
 
-### CB-26: Bow, crossbow and throwing knives (C8b)
+### CB-26: Bow, crossbow and throwing knives (C8b) (looked at 2026-12-26: passed but for BG-666 to 668)
 
 - First `bevyrrowind bake` (each weapon's draw, hold and loose are new clip sections). Then `bevyrrowind scene level-archery` (12:00, clear, camera
   `range`; the scene turns `combat.ranged.enabled` and `magic.bolt.enabled` on, both stay off in the game). A bow and 200 arrows are equipped, a crossbow,
