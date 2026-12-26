@@ -446,3 +446,54 @@ fn graph_walk(lib: &Lib) {
         }
     }
 }
+
+/// The male humanoid set of the real install; `None` without one.
+fn male_set() -> Option<AnimSet> {
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("skipped: no Morrowind install");
+        return None;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let read = |path: &str| vfs.read(&VfsPath::new(path).ok()?).ok();
+    let hs = &HUMANOID_SETS[0];
+    let skeleton = rig::skeleton(&mw_nif::load(&read(hs.skeleton)?).unwrap()).unwrap();
+    let anims = hs.animations.iter().filter_map(|a| Some(((*a).to_owned(), Animation::from_file(a, &read(a)?).unwrap()))).collect();
+    Some(AnimSet::new(hs.name, skeleton, anims).with_humanoid_rig())
+}
+
+/// Mean pelvis yaw of `reference` over its loop (the whole clip without one) as `Match` draws it: in the root's frame,
+/// degrees, + to the left. And the way the clip travels there.
+fn drawn(set: &mut AnimSet, reference: &str) -> (f32, Vec3) {
+    let clip = set.cooked(reference).unwrap();
+    let body = Body::new(&set.skeleton, set.rig.as_ref().unwrap());
+    let (a, b) = clip.loop_range.unwrap_or((0.0, clip.duration));
+    let yaws: Vec<f32> = times(a, b, 60.0).iter().map(|&t| body.pelvis(&sample(&set.skeleton, &clip, t))).collect();
+    (circ(&yaws).0, clip.meta.average_velocity)
+}
+
+/// BG-640: the first frame of a readied walk is the guard pose, side-on; the loop behind it walks straight, and so is it drawn.
+#[test]
+#[ignore = "BG-640 is open: fails at -57 (hh) and -30 (2c) degrees until the cook is repaired"]
+fn a_readied_walk_is_drawn_the_way_it_travels() {
+    let Some(mut set) = male_set() else { return };
+    let mut off = Vec::new();
+    for gait in ["WalkForward", "RunForward"] {
+        for stance in ["", "1h", "2w", "2c", "hh"] {
+            let clip = format!("{gait}{stance}");
+            let (pelvis, travel) = drawn(&mut set, &clip);
+            println!("{clip}: pelvis {pelvis:.1} deg, travel {:.1} deg at {:.2} m/s", yaw(travel), travel.length());
+            if wrap(pelvis - yaw(travel)).abs() > 5.0 {
+                off.push((clip, pelvis));
+            }
+        }
+    }
+    for clip in ["WalkBackhh", "WalkLefthh", "WalkRighthh", "RunLefthh", "RunRighthh", "WalkLeft", "RunLeft", "SneakLeft", "SneakRight", "WalkLeft2c", "WalkForward1h@head", "WalkForward2c@head", "WalkForward2w@tail"] {
+        let (pelvis, travel) = drawn(&mut set, clip);
+        println!("{clip}: pelvis {pelvis:.1} deg, travel {:.1} deg", yaw(travel));
+    }
+    // The guard itself stands side-on, as it was made.
+    let (guard, _) = drawn(&mut set, "Idlehh");
+    println!("Idlehh: pelvis {guard:.1} deg");
+    assert!((guard + 57.0).abs() < 2.0, "the guard stands {guard:.1} degrees off");
+    assert!(off.is_empty(), "drawn off their travel: {off:?}");
+}
