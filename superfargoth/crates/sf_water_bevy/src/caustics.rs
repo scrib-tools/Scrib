@@ -50,7 +50,7 @@ use bevy_render::texture::GpuImage;
 use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderStartup, RenderSystems};
 use bevy_shader::Shader;
 use sf_tunables::{def, Cost, Def, Effect, FeatureSwitch, Group, Lifetime, Scope, Source, Unit};
-use sf_water::caustics::{flat_refracted, key_light, mip_max_lod, plane_depths, sun_share, CausticsSettings, MIN_DESCENT};
+use sf_water::caustics::{flat_refracted, key_light, mip_max_lod, plane_depths, sun_disc_radius, sun_share, CausticsSettings, MAX_DISC_TEXELS, MIN_DESCENT};
 use sf_water::underwater::WATER_IOR;
 
 /// Every water term that reads the lights goes through this (U3-T).
@@ -317,6 +317,8 @@ pub struct CausticsFrame {
     pub every_plane: bool,
     /// The one-plane mode builds its lower mips ([`WaterCausticsSettings::mip_downsample`]).
     pub mip_downsample: bool,
+    /// The sun's angular diameter, degrees (`sf_water::caustics::SUN_DISC_DEG`; 0 = a point).
+    pub sun_disc_deg: f32,
     /// This frame's tick (the [`CausticsGuard`]: one raster per tick).
     pub tick: u64,
 }
@@ -354,6 +356,7 @@ impl CausticsFrame {
             land_once: settings.land_once,
             every_plane: settings.every_plane,
             mip_downsample: settings.mip_downsample,
+            sun_disc_deg: settings.look.sun_disc_deg,
             tick,
         })
     }
@@ -522,6 +525,8 @@ pub struct CausticsUniform {
     pub tile: Vec4,
     /// Plane depths, m (plane `k` = `depths[k/4][k%4]`).
     pub depths: [Vec4; 2],
+    /// x: the sun disc's radius on the plane this uniform resolves, texels (0 = a point sun); yzw 0.
+    pub disc: Vec4,
 }
 
 impl CausticsUniform {
@@ -539,7 +544,15 @@ impl CausticsUniform {
             grid: UVec4::new(n, m, n + 2 * m, layer),
             tile: Vec4::new(size, h, 0.5 * h * h, frame.max_ratio),
             depths: [Vec4::new(d[0], d[1], d[2], d[3]), Vec4::new(d[4], d[5], d[6], d[7])],
+            disc: Vec4::ZERO,
         }
+    }
+
+    /// This uniform for resolving a plane `depth` metres down under a sun `disc_deg` wide.
+    #[must_use]
+    pub fn with_disc(self, disc_deg: f32, depth: f32) -> Self {
+        let texels = sun_disc_radius(disc_deg, depth, self.flat.truncate()) / self.tile.y.max(f32::MIN_POSITIVE);
+        Self { disc: Vec4::new(texels.min(MAX_DISC_TEXELS), 0.0, 0.0, 0.0), ..self }
     }
 }
 
@@ -749,7 +762,8 @@ struct CausticsDraw {
     raster: BindGroup,
     /// `Some` on the land-once path: the landing pass's group (the plain raster layout).
     landing: Option<BindGroup>,
-    resolve: BindGroup,
+    /// Per plane: its own sun disc ([`CausticsUniform::with_disc`]).
+    resolve: Vec<BindGroup>,
     /// Vertices per plane.
     vertices: u32,
     /// The planes drawn this frame, a bit each ([`CausticsFrame::planes_drawn`]).
@@ -890,7 +904,15 @@ pub(crate) fn prepare(
     } else {
         (plain, None)
     };
-    let resolve = device.create_bind_group("water_caustics_resolve", &cache.get_bind_group_layout(&p.resolve), &BindGroupEntries::with_indices(((0, binding), (3, &targets.margin))));
+    let layout = cache.get_bind_group_layout(&p.resolve);
+    let resolve: Vec<BindGroup> = frame.depths[..targets.layers.len()]
+        .iter()
+        .filter_map(|&z| {
+            let mut buffer = UniformBuffer::from(uniform.with_disc(frame.sun_disc_deg, z));
+            buffer.write_buffer(&device, &queue);
+            Some(device.create_bind_group("water_caustics_resolve", &layout, &BindGroupEntries::with_indices(((0, buffer.binding()?), (3, &targets.margin)))))
+        })
+        .collect();
     let n = frame.dims.grid;
     gpu.draw = Some(CausticsDraw { raster, landing, resolve, vertices: 6 * n * n, planes: frame.planes_drawn(fresh) });
 }
@@ -947,7 +969,7 @@ pub(crate) fn caustics_pass(
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
     }
-    for (k, layer) in targets.layers.iter().enumerate().filter(|(k, _)| draw.planes & (1 << k) != 0) {
+    for (k, (layer, resolve)) in targets.layers.iter().zip(&draw.resolve).enumerate().filter(|(k, _)| draw.planes & (1 << k) != 0) {
         let mut pass = ctx.command_encoder().begin_render_pass(&RenderPassDescriptor {
             label: Some("water_caustics_raster"),
             color_attachments: &attachment(&targets.margin),
@@ -971,7 +993,7 @@ pub(crate) fn caustics_pass(
             multiview_mask: None,
         });
         pass.set_pipeline(resolve_pipeline);
-        pass.set_bind_group(0, &draw.resolve, &[]);
+        pass.set_bind_group(0, resolve, &[]);
         pass.draw(0..3, 0..1);
     }
     // The one-plane mode's mips, finest first (empty with planes); skipped while the pipeline compiles.

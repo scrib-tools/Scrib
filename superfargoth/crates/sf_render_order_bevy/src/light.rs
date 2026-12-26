@@ -110,6 +110,23 @@ pub fn lamp_light(lamps: &[Lamp], at: Vec3, spread_m: f32, to_eye: Vec3) -> Vec3
     lamps.iter().filter(|l| l.at.distance_squared(at) < l.range_m * l.range_m).map(sent).sum()
 }
 
+/// The `most` of `lamps` that light `at` most, strongest first.
+#[must_use]
+pub fn strongest(lamps: &[Lamp], at: Vec3, most: usize) -> Vec<Lamp> {
+    /// Nearer than this a lamp counts as from here, metres.
+    const NEAR_M: f32 = 2.0; // tunables: const (maths: keeps the order steady beside a lamp)
+    let mut by: Vec<(f32, Lamp)> = lamps.iter().map(|l| (l.candela.element_sum() / l.at.distance_squared(at).max(NEAR_M * NEAR_M), *l)).collect();
+    by.sort_by(|a, b| b.0.total_cmp(&a.0));
+    by.into_iter().take(most).map(|(_, l)| l).collect()
+}
+
+/// `lamp_on(lamp, candela, at, to_eye)` for shaders put together from text: [`lamp_light`] of one lamp, its range in `lamp.w`. The same
+/// as the module `sf_render_order_bevy::lamp_light`.
+#[must_use]
+pub fn lamp_light_text() -> &'static str {
+    include_str!("lamp_light.wesl")
+}
+
 /// What a white cloud of small bodies (drops, dust) sends to the eye (`to_eye`: unit, from the cloud), before exposure: each light
 /// scattered all round, with a forward lobe (the sun behind it makes it shine), and the sky's light. `lights`: [`light_pairs`];
 /// `shares`: what the land lets through of each (missing = all); the sky's light comes from all round and stays.
@@ -147,6 +164,14 @@ mod lamp_tests {
         // Colour stays, two are twice one.
         assert!((within.x / within.y - 2.0).abs() < 1e-3);
         assert_eq!(lamp_light(&[LAMP, LAMP], LAMP.at, 0.5, Vec3::Y), within * 2.0);
+    }
+
+    #[test]
+    fn the_strongest_are_those_that_light_a_place() {
+        let far = Lamp { at: LAMP.at + Vec3::X * 20.0, candela: LAMP.candela * 2.0, ..LAMP };
+        let dim = Lamp { candela: LAMP.candela * 0.1, ..LAMP };
+        assert_eq!(strongest(&[dim, far, LAMP], LAMP.at, 2), [LAMP, dim]);
+        assert_eq!(strongest(&[dim], LAMP.at, 2), [dim]);
     }
 
     #[test]

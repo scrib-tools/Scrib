@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sun and lamps through cloth: three ways</title>
+<style>
+:root{--bg:#15130f;--panel:#1e1b16;--ink:#ece4d6;--dim:#ab9f8b;--line:#38322a;--hot:#ffa64d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Georgia,"Iowan Old Style",serif;color-scheme:dark}
+main{max-width:980px;margin:0 auto;padding:44px 24px 80px}h1{font-size:38px;line-height:1.12;margin:0 0 14px;font-weight:500}h2{font-size:26px;font-weight:500;margin:46px 0 8px}
+p,ul{max-width:68ch;margin:8px 0 12px}a{color:var(--hot)}canvas{width:100%;display:block;border:1px solid var(--line);cursor:grab;touch-action:none;margin-top:18px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;font:15px "Segoe UI",system-ui,sans-serif}.row span{color:var(--dim);align-self:center;min-width:4.5em}
+button{font:inherit;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:3px;padding:10px 14px;cursor:pointer}button[aria-pressed=true]{background:var(--hot);color:#1b1206;border-color:var(--hot);font-weight:600}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:640px;font:15px/1.45 "Segoe UI",system-ui,sans-serif;margin-top:14px}
+th,td{text-align:left;vertical-align:top;padding:11px 16px 11px 0;border-top:1px solid var(--line)}thead th{color:var(--dim);font-weight:400}tbody th{font-weight:600}.note{color:var(--dim);font-size:15px}
+</style></head><body><main>
+<h1>Sun and lamps through cloth: three ways</h1>
+<p>Today our cloth glows evenly when it is lit from behind. It never asks whether you look toward the light, so the sun leaves no bright spot. I suggest <strong>B</strong>: a glow and the sun's disc, as much of each as the fabric lets through.</p>
+<canvas id="c" width="480" height="250" aria-label="Sketch: a cloth in front of the sun. Drag to move the sun."></canvas>
+<div class="row" id="way"><span>Way</span></div><div class="row" id="cloth"><span>Cloth</span></div>
+<p class="note">Drag the sun behind the cloth. This sketch explains the idea and uses the real formulas with guessed fabrics; the sun is drawn four times too large. It does not show how the game will look: that you judge in the cloth test scene.</p>
+<h2>What light does in cloth</h2>
+<ul><li>Some goes straight through the gaps between the threads. You see the sun itself, small and sharp.</li><li>Some is bent a little by the threads. You see a soft glow around the sun. It is wide: up close it is a patch on the cloth, and a small flag far away lights up as a whole when it passes the sun.</li><li>The rest spreads evenly. This is all we have today.</li></ul>
+<h2>The three ways</h2>
+<div class="scroll"><table><thead><tr><th></th><th>What you see</th><th>Good</th><th>Bad</th><th>Work</th></tr></thead><tbody>
+<tr><th>A. Glow only</th><td>A soft bright patch where the light stands</td><td>Used by Google's Filament and by a Skyrim lighting mod</td><td>No sun disc, which is what you asked for</td><td>Small</td></tr>
+<tr><th>B. Glow and disc</th><td>The patch, and in thin cloth the sun's disc in it. A lamp gives a small bright spot</td><td>One method from thin flag to heavy canvas. Cloth stays solid, so nothing else in the picture changes</td><td>You still do not see trees or people through it. I found no game that documents the disc part</td><td>Small to medium</td></tr>
+<tr><th>C. Really see-through</th><td>Everything behind the cloth, faintly</td><td>Right for gauze and veils</td><td>Can flicker or smear in motion, and layers can be drawn in the wrong order</td><td>Large</td></tr>
+</tbody></table></div>
+<p>A and B add a little arithmetic for each light on the pixels of the cloth. I expect that to be small, but nothing is measured yet. All three stay off in the game until you have passed the look and the cost is known.</p>
+<h2>What each cloth would get in B</h2>
+<ul><li><strong>Flag:</strong> a clear disc and a strong glow.</li><li><strong>Sail:</strong> a fainter disc and a soft glow.</li><li><strong>Wool banner:</strong> a disc through the loose weave, little glow.</li><li><strong>Heavy canvas:</strong> no disc, hardly any glow.</li></ul>
+<p>These are my guesses. I found no measurements of how wide the glow is in real fabrics. Each cloth has the values in its own file, and the test scene gets sliders for them.</p>
+<h2>Your pick</h2>
+<p>A, B or C? Answer in the chat. With B, C can still be added later for gauze.</p>
+<p class="note">Main sources: <a href="https://sites.cs.ucsb.edu/~lingqi/publications/paper_sig23cloth.pdf">Zhu and others, a realistic cloth model, 2023</a> · <a href="https://github.com/google/filament/blob/e617d5e7de692885c60b940c521f4a9c4eb25e39/shaders/src/surface_shading_model_subsurface.fs">Filament</a> · <a href="https://github.com/doodlum/skyrim-community-shaders">Skyrim Community Shaders</a> · <a href="https://github.com/NREL/EnergyPlus/blob/37a55e095704cdb4fd862b398e85e983e35a2764/src/EnergyPlus/WindowEquivalentLayer.cc">EnergyPlus, window shades</a></p>
+</main><script>
+{
+const c=document.getElementById('c'),x=c.getContext('2d'),W=c.width,H=c.height,im=x.createImageData(W,H),R=Math.PI/180,PX=4.5; // pixels per degree
+const ways=['Today','A. Glow only','B. Glow and disc','C. See-through'],cl=[['Flag',.08,.25,25,.5],['Sail',.005,.2,30,.4],['Wool banner',.02,.1,35,.3],['Heavy canvas',0,.04,45,.1]];
+let way=2,k=0,sx=W*.5,sy=H*.42;
+const hill=i=>H*.8-14*Math.sin(i/47)-7*Math.sin(i/19);
+function draw(){
+  const [,o,t,h,w]=cl[k],kp=Math.LN2/(1-Math.cos(h*R)),pk=kp/(2*Math.PI*(1-Math.exp(-2*kp))),d=im.data;
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+    const a=Math.hypot(i-sx,j-sy)/PX,q=a<1.2; // the disc is drawn 4 times its size, or a small sketch would not show it
+    let s=j>hill(i)?[.05,.06,.04]:[.55+.9*Math.exp(-a/5),.62+.7*Math.exp(-a/5),.8+.4*Math.exp(-a/6)];
+    if(q&&j<=hill(i))s=[40,38,32];
+    let L=s;
+    const e=8*Math.sin(j/34);
+    if(i>W*.22+e*.3&&i<W*.78+e&&j>H*.1&&j<H*.9){
+      const fold=.86+.14*Math.sin(i/13+j/60),tint=[1,.42,.3],up=j<=1e9&&sy<hill(sx);
+      let even=t/Math.PI,halo=0,core=0;
+      if(way){even*=1-w;halo=t*w*pk*Math.exp(kp*(Math.cos(a*R)-1))}
+      if(way>1&&q)core=o*500;
+      if(!up)even=halo=core=0;
+      L=tint.map(v=>.05*v+5*fold*v*(even+halo)+core);
+      if(way===3){const g=Math.min(.6,o*3+.06);L=L.map((v,n)=>v*(1-g)+s[n]*g)}
+    }
+    const p=(j*W+i)*4;for(let n=0;n<3;n++)d[p+n]=255*Math.pow(1-Math.exp(-L[n]*1.15),1/1.5);d[p+3]=255}
+  x.putImageData(im,0,0)}
+function row(id,names,get,set){const r=document.getElementById(id);names.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{set(i);[...r.querySelectorAll('button')].forEach((e,m)=>e.setAttribute('aria-pressed',m===i));draw()};b.setAttribute('aria-pressed',i===get());r.append(b)})}
+row('way',ways,()=>way,i=>way=i);row('cloth',cl.map(e=>e[0]),()=>k,i=>k=i);
+const mv=e=>{const b=c.getBoundingClientRect();sx=(e.clientX-b.left)*W/b.width;sy=(e.clientY-b.top)*H/b.height;draw()};
+c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);mv(e)};c.onpointermove=e=>{if(e.buttons)mv(e)};
+draw()}
+</script></body></html>

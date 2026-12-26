@@ -119,6 +119,36 @@ brighter in auto, schedule and fixed; it moves the reference, not the expected r
 acts only in auto and only through the eye's share). Kit rows: `levels/sky-light.kit.ron` "Look" tab, scenes `level-sky-light` and
 `balmora-sky-light` (check LOOK-1).
 
+### Night vision (PA-14, 2026-12-26; built, off, awaiting the look)
+
+In little light the rods of the eye, which see no colour, answer beside the cones, and the brain takes their answer for a blue-grey light
+(the Purkinje shift). So a moonlit night turns bluer, and a red thing stands dark beside the rest.
+
+**Method.** In the tone-mapping pass, before the curve: `q = cones and rods of (light / unit)`, `light += shift / sqrt(1 + q) * rod * unit * amount`
+(`vendor/bevy_core_pipeline/src/tonemapping/night_vision.wesl`). `light / view.exposure` is the scene's light in cd/m2 in every exposure mode. A
+value, not a shader def: nothing to compile when the switch turns.
+
+**When.** The model falls off only with the square root of the light, so alone it would turn a lamp-lit room blue. `amount = strength * (1 -
+smoothstep(full_ev, none_ev, EV the eye is set for))`, with the eye's EV from the view's and the grade's exposure. Our night is set for EV 4.5, rooms for 7.
+
+**What it does to the look** (computed, share of the colour's own light added at 1 cd/m2, red / green / blue): white 0.19 / 0.75 / 1.42, orange 0.08 / 0.53 / 1.04,
+red 0.01 / 0.24 / 0.41. So the night gets brighter, by up to about a stop, and blue. Nothing gets darker in itself; reds look darker beside the rest. The
+check says so (lit look before correctness).
+
+**Path.** `render.night_vision.{enabled, strength, unit_nits, full_ev, none_ev}` (`mw_environment_bevy/src/look.rs`, `enabled` false) ->
+`ColorGradingGlobal::night_vision` -> the view uniform. Off is zero: Bevy's own picture. Only for views with an HDR target (the pass); a view tone mapped in the
+material's shader has none. Bloom, sharpening and the interface are untouched.
+
+**Compared.** [Ghost of Tsushima](https://advances.realtimerendering.com/s2021/jpatry_advances2021.pdf) pp. 160-172: the same place in the frame and the same model
+(Kirk and O'Brien 2011), shipped. [OpenGothic](https://github.com/Try/OpenGothic) `shader/lighting/purkinje_shift.glsl` @ 4e8de8717019: the same model, numbers taken from
+it. Velia `v2/render/purkinje.js`: gates it by night, as we do by the eye's EV. Not opened: Kirk 2011 and Cao 2008 themselves.
+
+**Reuse.** Bevy has nothing for it and no crate was found. The two matrices are OpenGothic's (MIT, `THIRD_PARTY_NOTICES.md`); two other sets that were found
+add 30 times the blue in the dark when read in cd/m2.
+
+**Proof.** CPU twin and a drawn picture against it (`sf_sky_bevy/src/view_patch_tests.rs`), every tunable reaches the view (`look.rs`). Scene
+`level-night-colour`, check NV-1.
+
 ### Content as data
 
 Curve points, per-place reference EV and look defaults are records or tunable overrides in the base mod. The Image options page is a
@@ -332,6 +362,11 @@ values.
 **2e, storms** (2026-12-09): they metered brighter than Overcast because of their fog, lit as if from every side. `sky.fog_light` (weather data) is the share
 of the day's fill the fog scatters; the night keeps all of it. Held by `a_storm_is_darker_than_overcast_through_its_fog`. Blizzard stays brighter than
 Overcast. To read again in the game: the storms at noon; Rain and Foggy still meter brighter than Overcast.
+
+## Owner
+
+- The goal and the look: "Goal" above, with their dates. The page of answers for the look: LOOK-1.
+- Night vision: Owner, 2026-12-26, choosing from the page `docs/reviews/papers-2026-12-26.html`: "to add to the todolist right now". Off in the game until its look (NV-1) and its cost passed.
 
 ## Risks
 

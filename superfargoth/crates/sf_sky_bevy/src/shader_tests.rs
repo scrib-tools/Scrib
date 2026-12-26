@@ -199,6 +199,40 @@ fn lit_shaders_compile_with_the_ambient_diffuse_only_gate() {
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
+/// Patches PA-14 (night vision), PA-7 (specular anti-aliasing) and PA-13 (sheen): the shaders that carry them link and validate
+/// in every shape they are drawn in, and what must be without them is.
+#[test]
+fn night_vision_specular_aa_and_sheen_compile_where_they_belong() {
+    let with = |more: &[&'static str]| -> Vec<&str> { BASE.iter().chain(HIGH).chain(more).copied().collect() };
+    let through = &["STANDARD_MATERIAL_SHEEN", "STANDARD_MATERIAL_DIFFUSE_TRANSMISSION", "STANDARD_MATERIAL_DIFFUSE_OR_SPECULAR_TRANSMISSION"];
+    let all = &["STANDARD_MATERIAL_SHEEN", "STANDARD_MATERIAL_CLEARCOAT", "STANDARD_MATERIAL_ANISOTROPY", "VERTEX_TANGENTS", "GI_PROBES", "AREA_LIGHT_LUTS"];
+    let pbr = "bevy_pbr::render::pbr";
+    // Module, defs, night vision, the normal's derivative, sheen.
+    let jobs: [(&str, Vec<&str>, [bool; 3]); 8] = [
+        ("bevy_core_pipeline::tonemapping::tonemapping_frag", vec!["TONEMAP_METHOD_TONY_MC_MAPFACE", "DEBAND_DITHER"], [true, false, false]),
+        (pbr, BASE.to_vec(), [false, true, false]),
+        (pbr, with(&[]), [false, true, false]),
+        (pbr, with(through), [false, true, true]),
+        (pbr, with(all), [false, true, true]),
+        (pbr, with(&["STANDARD_MATERIAL_SHEEN", "BINDLESS"]), [false, true, true]),
+        (pbr, with(&["OWN_SPECULAR_AA"]), [false, false, false]),
+        ("bevy_pbr::deferred::deferred_lighting", with(&["DEFERRED_PREPASS", "DEFERRED_LIGHTING_PIPELINE"]), [false, false, false]),
+    ];
+    let mut failures = Vec::new();
+    for (module, defs, expected) in jobs {
+        match compile(module, &defs) {
+            Ok(wgsl) => {
+                let has = ["rod_light", "dndu", "sheen_lobe"].map(|name| wgsl.contains(name));
+                if has != expected {
+                    failures.push(format!("{module} {defs:?}: night vision, specular aa, sheen are {has:?}, not {expected:?}"));
+                }
+            }
+            Err(e) => failures.push(e),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
 /// The patch's Rust flag (`AmbientLightFlags::DIFFUSE_ONLY`, set by `prepare_lights` from
 /// `AmbientLightSpecular(false)`) and the WGSL constant are the same bit.
 #[test]

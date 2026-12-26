@@ -10,7 +10,7 @@
 //! [`WetTiles::exterior`] gives the four strips around it. Rectangles are field-relative metres
 //! (`0, 0` = the field's corner, `origin - texel / 2`), so the host adds its own render offset.
 
-use glam::DVec2;
+use glam::{DVec2, Vec2};
 
 use crate::ShoreField;
 
@@ -123,6 +123,23 @@ impl WetTiles {
             }
         }
         true
+    }
+
+    /// From `p` (field-relative metres) to the nearest wet rectangle or the open sea around the field; 0 inside one.
+    #[must_use]
+    pub fn nearest(&self, p: Vec2) -> Option<f32> {
+        let [w, h] = self.extent;
+        let mut best = p.x.min(p.y).min(w - p.x).min(h - p.y).max(0.0);
+        let far = |r: &Rect| p.distance(p.clamp(Vec2::new(r[0], r[1]), Vec2::new(r[2], r[3])));
+        let mut stack: Vec<u32> = self.root.into_iter().collect();
+        while let Some(i) = stack.pop() {
+            match &self.nodes[i as usize] {
+                Node::Full(r) => best = best.min(far(r)),
+                Node::Partial(r, children) if far(r) < best => stack.extend(children.iter().copied()),
+                Node::Partial(..) => {}
+            }
+        }
+        best.is_finite().then_some(best)
     }
 
     /// The open sea around the field, out to `reach` metres: four strips (left, right, below, above).

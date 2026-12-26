@@ -1069,7 +1069,12 @@ fn caustics_pass_matches_its_rust_side() {
         "out.ratio = min(caustics.tile.z / max(abs(area), 1e-12), caustics.tile.w);",
         // The fold: the margin target's aliases modulo N, clamped.
         "let q = p + vec2(a, b) * n;",
-        "return vec4(min(sum, caustics.tile.w), 0.0, 0.0, 1.0);",
+        "return vec4(min(folded(texel), caustics.tile.w), 0.0, 0.0, 1.0);",
+        // The sun disc (twin `soften`, `disc_weight`): the same rings, weights and wrap.
+        "let rings = i32(ceil(radius + 0.5)) - 1;",
+        "let w = clamp(radius + 0.5 - length(vec2(f32(a), f32(b))), 0.0, 1.0);",
+        "sum += w * folded((texel + vec2(a, b) + vec2(n)) % vec2(n));",
+        "return vec4(min(sum / total, caustics.tile.w), 0.0, 0.0, 1.0);",
     ] {
         assert!(shader.contains(line), "water_caustics.wesl: {line}");
     }

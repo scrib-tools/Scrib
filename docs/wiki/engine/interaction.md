@@ -391,8 +391,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   offered. Game inputs (IN37c3) `mw_rpg_bevy/src/bash.rs`: `BashSettings` bound from the tunables, `InteractionBashRules`
   refilled on a change, `BashBlows` refreshed each frame (Update, before `BashSystems::Press`) from the player sheet's
   Strength, the avatar's `CharacterReadiness` and the `CarriedRight` loadout weapon (empty today: live blows are fists).
-  Applying (IN37c4) `apply_bashed` (FixedUpdate after `Land`, the host's blows only): `self_damage` off health (never
-  below 1), `weapon_wear` -> `wear_points` off the weapon's `mw.health` (unequipped at 0), fragile store pieces break by
+  Applying (IN37c4) `apply_bashed` (FixedUpdate after `Land`, the host's blows only): `self_damage` off health (the last
+  of it kills, cause `Rules` as a fall), `weapon_wear` -> `wear_points` off the weapon's `mw.health` (unequipped at 0), fragile store pieces break by
   `kept_count` with the blow's seed (`fragile_losses`). Defs (IN37c2, `mw_interaction_bevy/src/bash.rs`): `bash` in the code default (before data layers) of every non-organic door and container in R0: swing `door_def`, travel doors' `bash_def` (`DoorHook` non-swing branch, `TravelDoors`), census and breakable containers' defs, else `bash_def`; switch `mw.rules.interaction.bash` read at index time; sitting off keeps a container's `open` + `bash`. Offered only while `locked` (crime LW6 sets it; not built).
 
 - **Object use (OU0-OU3, 2026-12-03)**: an object is held *for a use*; grips, finger poses, keypoints, `keep` rules and

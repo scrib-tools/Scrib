@@ -528,6 +528,11 @@ impl PlayerCamera {
         self.feel.dipped()
     }
 
+    /// Where the stride has the hands, metres, left and up ([`FeelRig::hands`]).
+    pub fn feel_hands(&self) -> Vec2 {
+        self.feel.hands()
+    }
+
     /// The last pose written (`None` before the first frame).
     pub fn pose(&self) -> Option<&CameraPose> {
         self.pose.as_ref()
@@ -780,14 +785,25 @@ fn update_rig<G: GroundProbe + Resource>(
                     let parts = drawn.map_or(&[][..], |d| &d.parts);
                     cam.eye.striding(cam.feel.stride_period());
                     let on_head = cam.eye.update(head, cam.look, cam.eye_follow, &rig, dt);
-                    let mut offset = cam.eye.sneak(on_head, cam.look, sneaking, drawn.and_then(|d| d.standing), &rig, dt) + feel.eye;
-                    // A landing stops short of the arms it brings up.
-                    let (dip, arms) = (cam.feel.dipped(), drawn.map_or(&[][..], |d| &d.arms));
-                    offset.y += dip;
-                    offset.y -= clear_depth(offset, cam.look, dip, arms, NearDisc { near: rig.near_at(cam.look.pitch), radius: rig.near_radius });
+                    let standing = drawn.and_then(|d| d.standing);
+                    let own = standing.filter(|_| rig.own);
+                    // An eye of its own has no body round it: only a move that takes it to the head draws the body.
+                    let apart = own.is_some() && cam.eye.on_head() < 0.5;
+                    let mut offset = if let Some(standing) = own {
+                        cam.eye.own(on_head, sneaking, standing, &rig, dt) + feel.eye
+                    } else {
+                        let mut offset = cam.eye.sneak(on_head, cam.look, sneaking, standing, &rig, dt) + feel.eye;
+                        // A landing stops short of the arms it brings up.
+                        let (dip, arms) = (cam.feel.dipped(), drawn.map_or(&[][..], |d| &d.arms));
+                        offset.y += dip;
+                        offset.y -= clear_depth(offset, cam.look, dip, arms, NearDisc { near: rig.near_at(cam.look.pitch), radius: rig.near_radius });
+                        offset
+                    };
                     offset.y = offset.y.max(rig.ground_gap.min(on_head.y));
                     let low = offset.y;
-                    offset = clear_of_body(offset, cam.look, on_head.y, parts, rig.body_gap, rig.body_reach);
+                    if !apart {
+                        offset = clear_of_body(offset, cam.look, on_head.y, parts, rig.body_gap, rig.body_reach);
+                    }
                     let wish = offset;
                     if offset.y > low {
                         // It rose out of its body: no further than what is above it lets it.
@@ -806,7 +822,12 @@ fn update_rig<G: GroundProbe + Resource>(
                         probe.probe_one(whole).map_or(1.0, |hit| ((hit.distance - arm.length) / soon).clamp(0.0, 1.0))
                     });
                     // Held back into or behind its own body, these eyes do not draw it.
-                    cam.hidden = if enters_body(wish, root.delta_f32(arm.eye), parts, rig.body_gap) { rig.hide_time.max(f32::MIN_POSITIVE) } else { (cam.hidden - dt).max(0.0) };
+                    cam.hidden = if apart {
+                        f32::MIN_POSITIVE
+                    } else if enters_body(wish, root.delta_f32(arm.eye), parts, rig.body_gap) { rig.hide_time.max(f32::MIN_POSITIVE)
+                    } else {
+                        (cam.hidden - dt).max(0.0)
+                    };
                     (arm.eye, cam.look, 0.0, arm.blocked, 1.0)
                 } else {
                     let fp = p.first_person;

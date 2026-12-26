@@ -88,6 +88,10 @@
     label: "set-fov", description: "set-fov-desc", page: "gameplay", group: "view",
     kind: Float(default: 70.0, min: 30.0, max: 110.0, step: Some(1.0)),
   )),
+  define(kind: "ui.setting", id: "camera.fp.motion", value: (
+    label: "set-head-bob", description: "set-head-bob-desc", page: "gameplay", group: "view",
+    kind: Float(default: 0.5, min: 0.0, max: 1.0, step: Some(0.05)), format: percent,
+  )),
   define(kind: "ui.setting", id: "sky.sun_glow.enabled", value: (
     label: "set-sun-glare", description: "set-sun-glare-desc", page: "graphics", group: "details",
     kind: Bool(default: true),

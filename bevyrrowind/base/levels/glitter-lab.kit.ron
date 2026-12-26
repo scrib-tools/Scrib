@@ -1,0 +1,19 @@
+// The glitter level's controls (scene `level-glitter-lab`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Steady highlights",
+  sections: [
+    ( name: "Highlights", rows: [
+      Toggle( id: "on", label: "Small shiny things stop glittering", tunable: "render.specular_aa.enabled" ),
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+      Slider( id: "variance", label: "How wide the filter is", tunable: "render.specular_aa.variance", min: 0, max: 1, step: 0.01 ),
+      Slider( id: "threshold", label: "The most it may dull a surface", tunable: "render.specular_aa.threshold", min: 0, max: 1, step: 0.01 ),
+    ]),
+  ],
+  checks: [
+    ( id: "GLIT-1", look_for: "from camera all move slowly sideways and forward, with the switch off and on: off, the rods and small balls sparkle and break into dots; on, they are calm. The large ball stays as shiny as it was", questions: [
+      "Do the rods and small balls sparkle less with it on, near and far?",
+      "Do they still look like polished metal, not like grey plastic?",
+      "Is the large ball the same with it on and off?",
+    ]),
+  ],
+)

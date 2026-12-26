@@ -10,6 +10,11 @@
     flutter_deg: 6,
     billow: 0.05, // tight cloth only: how deep the wind can press it, share of its shorter side
     light_through: 0.3,
+    glow: 0.1, // thick: no gaps, so no disc, and hardly a glow
+    glow_deg: 45,
+    sheen: 0.3, // canvas
+    sheen_roughness: 0.4,
+    sheen_tint: 0.3,
     wind_height_m: 1.2,
   )),
 ]

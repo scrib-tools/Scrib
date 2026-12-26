@@ -402,21 +402,21 @@ WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 - Do: Insert, Go to camera `rapids`, `fall`, `riffle`, `mouth`, `under`; then dive in the pool under the fall and in the sea, look up.
 - Questions: (1) One water from spring to sea, no gap, step or seam? (2) Do the rapids look like water over stones? (3) Can you dive in both?
 - Reach: `source_sea_tests` (the water rests, one fall, the pool and the sea are deep enough). Status: awaiting owner.
-### WA-49: Water in any shape at any height, a dry room under water (V1, V4, V5, 2026-12-25)
+### WA-49: Water in any shape at any height, a dry room under water (V1, V4, V5, 2026-12-25; passed 2026-12-26, old foam there: BG-656)
 - Kind: test scene. Run: `bevyrrowind scene level-raised-water` (12:00, clear, camera `overview`). A pool 5 m up on a block, a chute from it into
   the basin, an orange room on the basin's floor with an open door.
 - Do: walk up the stairs into the pool, down the chute, dive to the room, walk in. Insert: on / off, Go to camera.
 - Questions: (1) Do you swim in the high pool, and does the chute carry you down? (2) In the room: do you stand, breathe and see clearly?
   (3) Does the water of pool and chute look like the basin's? Known: water outside the open door is not drawn as a wall (V3 and the spec).
 - Log: `level: 2 water volumes, 1 dry rooms`, no `water: volume` warning. Status: awaiting owner.
-### WA-51: A river foams round standing legs (`scene level-wade-river`; superfargoth wading.md, `water.reactive.foam_current`)
+### WA-51: A river foams round standing legs, not passed 2026-12-26 (BG-658, BG-659) (`scene level-wade-river`; superfargoth wading.md, `water.reactive.foam_current`)
 
 Status: awaiting owner (built 2026-12-25; headless only, off in the game).
 Built: a river, slow where wide and fast where narrow, one person standing in each; foam round who stands in a strong current. Runners' spray: `scene level-wade`.
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-wade-river`. Panel (Insert): the foam (0 = as it was), from which current, ripples, cameras.
 Questions: on the panel's check WA-51. Reachable: `mw_exterior_bevy` `level::wade_tests::the_fast_stretch_foams...`. Not proven: look, cost.
 
-### WA-48: Legs that wade splash (`scene level-wade`; particles.md "Who asks", `fx.wading.enabled`)
+### WA-48: Legs that wade splash, timing and place passed, the look not, 2026-12-26 (BG-659) (`scene level-wade`; particles.md "Who asks", `fx.wading.enabled`)
 
 Status: awaiting owner (built 2026-12-25; headless only, off in the game).
 Built: each foot that goes into shallow water or comes out throws a ring of drops, deeper legs throw water ahead of them, a wet foot drips.
@@ -590,6 +590,15 @@ Do: watch ~10 s, switch the first row, then walk downstream past the bridges; th
 Yes/no: the 4 questions in the kit (flows to the sea; even, no pulse or repeat; bridges and docks dry, banks without a gap; no
 visible edge at start and mouth). Reachable: `mw_environment_bevy` `shipped_rivers_fall_to_the_sea_and_flow` (the shipped file, 0.80 m/s
 half-way, a swimmer is carried), `the_river_panel_binds_the_flow`, `flow_tunables_bind_live`. Expect no foam: the Odai is too slow.
+
+### WA-52: Caustics under a sun with its real size (U5-S1; `scene wa-caustics`, `water-caustics.md` "The sun's size")
+
+Status: passed, the default since 2026-12-26 (owner: "yeah it fixes it. 0.53 works, but high values also work, they just produce softer results. hopefully it's not costly."). The speed (question 2) was not answered. Cost +0.014 ms on the GPU. For BG-297 (fine white noise) and BG-92 (too fast). Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-caustics` (WA-19's
+view: Seyda Neen docks, noon, clear, High). Panel (Insert), first row: "sun = a point (the old default)" or "sun has its real size (default)"; the slider under it goes
+past the real size. Starts on the real size. Do: watch the bed ~10 s, switch, watch again; then the same from 1 m under.
+Yes/no: noise gone? calmer or still too fast? still bright and sharp enough? keep as the default?
+Reachable: WA-19's `scenes::caustics_reach_tests`; `the_caustics_kit_binds_registered_tunables`, `caustics_switch_and_tunables_live` (the value reaches the
+drawn frame), `each_plane_resolves_with_its_own_sun_disc`. Cost: `ab water.caustics.sun_disc_deg 0,0.53` in the running game.
 
 ### WA-26: Caustics on one plane and its mips, Unity HDRP's form (U5-P2; `scene wa-caustics`, `superfargoth/docs/specs/water-caustics.md` "Depth modes")
 

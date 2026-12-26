@@ -165,6 +165,8 @@ struct Actor {
     assists: sf_combat::difficulty::Assists,
     /// Whom it fights, when no player.
     foe: Option<CharacterId>,
+    /// `Unit::lying`.
+    lying: Option<Vec<(Vec3, Vec3, f32)>>,
 }
 
 struct World {
@@ -243,6 +245,7 @@ impl World {
             player: false,
             assists: sf_combat::difficulty::Assists::default(),
             foe: None,
+            lying: None,
         });
         i
     }
@@ -316,7 +319,7 @@ impl World {
             .actors
             .iter_mut()
             .enumerate()
-            .map(|(i, a)| Unit { fighter: &mut a.fighter, fight: &mut a.fight, action: &mut a.state, output: &a.out, body: a.body, swing_pitch: cmds.get(i).and_then(|c| c.swing_pitch), player: a.player, assists: a.assists, foe: a.foe })
+            .map(|(i, a)| Unit { fighter: &mut a.fighter, fight: &mut a.fight, action: &mut a.state, output: &a.out, body: a.body, lying: a.lying.as_deref(), swing_pitch: cmds.get(i).and_then(|c| c.swing_pitch), player: a.player, assists: a.assists, foe: a.foe })
             .collect();
         let mut out = CombatOutput::default();
         sf_combat::step(&ctx, &mut units, &*self.combat, &mut out);
@@ -2464,10 +2467,11 @@ fn a_knockdown_compiles_to_a_physics_down_and_a_get_up_with_exact_windows() {
 }
 
 #[test]
-fn a_knockdown_holds_under_physics_invulnerable_until_the_hand_back_then_rolls_out() {
+fn a_players_knockdown_holds_under_physics_invulnerable_until_the_hand_back_then_rolls_out() {
     let mut w = World::with_sheet(Box::new(StandardRules::default()), &knockdown_sheet());
     w.spawn(Vec3::ZERO, 0.0);
     let d = w.spawn(Vec3::new(0.0, 0.0, 1.0), std::f32::consts::PI);
+    w.actors[d].player = true;
     w.settle();
     let (down, up) = (w.key("react.knockdown.front"), w.key("react.knockdown.front.get_up"));
     w.press(ActionClass::Heavy);
@@ -2519,6 +2523,55 @@ fn a_knockdown_holds_under_physics_invulnerable_until_the_hand_back_then_rolls_o
     }
     assert!(w.started(d, w.key("backstep")), "a neutral dodge out of the get-up is the backstep");
     assert_eq!(w.tick.0 - t0.0, 30);
+}
+
+/// One knocked down by a first thrust, who then takes a second one; `set` changes it in between. Landings, and the world.
+fn thrust_at_the_downed(health: f32, set: impl FnOnce(&mut World)) -> (Vec<Tier>, World) {
+    let mut w = World::with_sheet(Box::new(StandardRules::default()), &knockdown_sheet());
+    w.spawn(Vec3::ZERO, 0.0);
+    w.spawn(Vec3::new(0.0, 0.0, 1.0), std::f32::consts::PI);
+    w.settle();
+    w.press(ActionClass::Heavy);
+    w.until_loco(0, 200);
+    assert_eq!(w.actors[1].state.mov, w.key("react.knockdown.front"));
+    w.actors[1].fighter.vitals.health.cur = health;
+    w.log.clear();
+    set(&mut w);
+    w.press(ActionClass::Heavy);
+    for _ in 0..60 {
+        w.idle();
+    }
+    let tiers = w.log.iter().filter_map(|(_, e)| if let CombatEvent::HitLanded { tier, .. } = e { Some(*tier) } else { None }).collect();
+    (tiers, w)
+}
+
+#[test]
+fn one_that_lies_is_struck_without_a_reaction_and_can_die_of_it() {
+    let (tiers, w) = thrust_at_the_downed(90.0, |_| ());
+    assert_eq!(tiers, [Tier::Additive]);
+    assert!(w.actors[1].fighter.vitals.health.cur < 90.0 && w.actors[1].state.forced.is_none());
+    assert_eq!(w.actors[1].state.mov, w.key("react.knockdown.front"), "it still lies");
+    let (tiers, w) = thrust_at_the_downed(1.0, |_| ());
+    assert_eq!(tiers, [Tier::Death]);
+    assert!(w.actors[1].fighter.dead());
+    assert_eq!(w.actors[1].state.mov, w.key("react.knockdown.front"), "dead on the ground, under physics");
+}
+
+#[test]
+fn who_can_be_struck_while_down_is_tuned() {
+    assert!(thrust_at_the_downed(90.0, |w| w.movesets.down.others = false).0.is_empty());
+    assert!(thrust_at_the_downed(90.0, |w| w.actors[1].player = true).0.is_empty());
+    assert_eq!(thrust_at_the_downed(90.0, |w| { w.actors[1].player = true; w.movesets.down.players = true; }).0.len(), 1);
+}
+
+#[test]
+fn a_blade_meets_the_body_where_it_lies() {
+    let lie = |x: f32| move |w: &mut World| w.actors[1].lying = Some(vec![(Vec3::new(x, 1.0, 0.0), Vec3::new(x, 1.0, 1.0), 0.2)]);
+    assert_eq!(thrust_at_the_downed(90.0, lie(0.0)).0.len(), 1);
+    assert!(thrust_at_the_downed(90.0, lie(2.0)).0.is_empty(), "it slid 2 m aside");
+    let hurt = sf_combat::laid(&HurtShape::from_capsule(0.4, 1.8), &[(Vec3::new(0.0, 0.2, -0.8), Vec3::new(0.0, 0.2, 0.8), 0.15)]);
+    let fly = |y: f32| sf_combat::projectile::entry(&hurt, 0.0, Vec3::new(-2.0, y, 0.0), Vec3::new(2.0, y, 0.0), 0.03);
+    assert!(fly(0.25).is_some() && fly(1.0).is_none(), "an arrow over it goes on");
 }
 
 #[test]

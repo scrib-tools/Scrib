@@ -158,6 +158,33 @@ fn a_greeting_of_a_sitter_leaves_it_in_its_seat() {
     }
 }
 
+/// BG-625: somebody on the way to a seat is held by a talk where they are, and sits down after it.
+#[test]
+fn a_talk_holds_somebody_on_the_way_to_a_seat() {
+    let (mut app, _) = room("");
+    let npc = sitter(&mut app, NPC, Vec3::new(4.0, 0.0, 4.0));
+    let player = player_for(&mut app, npc);
+    let seat = DirectiveKind::UseNear { place: Location::new(nav_ws(), home()), radius: 10.0, want: SlotWant { all: vec!["seat".to_owned()] } };
+    push_from(&mut app, NPC, seat, DirectiveSource::Schedule);
+    let walks = |app: &App| app.world().get::<Mover>(npc).unwrap().loco.motion.velocity.with_y(0.0).length() > 0.5;
+    assert!(until(&mut app, 30, |app| walks(app) && body(app, npc).asked(Part::Slot).is_some()), "never on the way");
+    app.world_mut().entity_mut(npc).insert(sf_ai_bevy::AiPin(sf_ai::Pin::Dialogue));
+    let feet = |app: &App| app.world().get::<Mover>(npc).unwrap().loco.position;
+    let beside = feet(&app).offset(Vec3::X * BESIDE_M);
+    app.world_mut().get_mut::<ActionBody>(player).unwrap().loco.position = beside;
+    for _ in 0..2 * HZ {
+        app.update();
+    }
+    let at = feet(&app);
+    for tick in 0..10 * HZ {
+        app.update();
+        let moved = at.delta_f32(feet(&app)).length();
+        assert!(moved < 0.05, "tick {tick}: walked {moved} m in a talk");
+    }
+    app.world_mut().entity_mut(npc).remove::<sf_ai_bevy::AiPin>();
+    assert!(until(&mut app, 30, |app| using(app, npc).is_some() && !body(app, npc).lends(Channels::POSE)), "never sat after the talk");
+}
+
 /// An NPC that drinks greets with its voice only: the clip has the head, and the body stays as it is under the hand.
 #[test]
 fn a_greeting_of_a_drinker_leaves_it_to_its_cup() {

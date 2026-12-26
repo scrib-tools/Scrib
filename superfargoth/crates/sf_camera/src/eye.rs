@@ -31,6 +31,14 @@ pub const RIG: Def<bool> = def!(bool "camera.fp.rig" = true)
     .net(Net::Presentation)
     .lifetime(Lifetime::Live);
 
+/// `camera.fp.own_eye`: the eye on the drawn head, or one of its own, live.
+pub const OWN_EYE: Def<bool> = def!(bool "camera.fp.own_eye" = false)
+    .help("First person: an eye of its own, straight above the feet, that no clip moves (off: on the drawn head)")
+    .source(Source::Owner("2026-12-26"))
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
 /// `camera.fp.arms`: first person has arms of its own, live.
 pub const ARMS: Def<bool> = def!(bool "camera.fp.arms" = true)
     .help("First person: own arms and held items, seen by these eyes alone (off: the body's own arms)")
@@ -137,6 +145,7 @@ knob!(/// [`EyeParams::near_radius`].
 /// The eye's live tunables (`camera.fp.*`).
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &RIG,
+    &OWN_EYE,
     &ARMS,
     &ARMS_CLOSE_FROM_DEG,
     &ARMS_CLOSE_FULL_DEG,
@@ -182,6 +191,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
 /// The eye rig's numbers (angles in radians, positive down where they say so).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EyeParams {
+    /// The eye is its own ([`EyeRig::own`]), not the drawn head's ([`OWN_EYE`]).
+    pub own: bool,
     /// Eye above the head joint, and ahead of it along the look's yaw, metres.
     pub up: f32,
     pub forward: f32,
@@ -254,9 +265,10 @@ impl EyeParams {
 }
 
 impl EyeParams {
-    /// The numbers as `read` gives them (the live store, or each default).
+    /// The numbers as `read` gives them (the live store, or each default), on the drawn head.
     pub fn from_values(read: impl Fn(&Def<f32>) -> f32) -> Self {
         Self {
+            own: false,
             up: read(&UP_M),
             forward: read(&FORWARD_M),
             down_start: read(&DOWN_START_DEG).to_radians(),
@@ -368,6 +380,20 @@ impl EyeRig {
     pub fn striding(&mut self, period: Option<f32>) {
         self.striding = period.is_some();
         self.period = period.map(|s| s.clamp(SHORTEST_STRIDE, LONGEST_STRIDE)).or(self.period);
+    }
+
+    /// The eye of its own (`docs/specs/first-person-steady-eye.md`), from the root in world axes, before the wall probe: straight
+    /// above it at the upright body's head height, lower sneaking. No clip and no turn of the look moves it. A move that names an
+    /// amount to follow has the body, and the eye with it: there it goes over to `on_head`, this frame's [`Self::update`].
+    pub fn own(&mut self, on_head: Vec3, sneaking: bool, standing: f32, p: &EyeParams, dt: f32) -> Vec3 {
+        self.sneak += (f32::from(sneaking) - self.sneak) * ease_factor(p.sneak_time * std::f32::consts::LN_2, dt);
+        let share = 1.0 + (p.sneak_height - 1.0) * self.sneak;
+        (Vec3::Y * (standing + p.up) * share).lerp(on_head, self.named)
+    }
+
+    /// How far a move has the eye on the drawn head, 0..1 ([`Self::own`]).
+    pub fn on_head(&self) -> f32 {
+        self.named
     }
 
     /// [`Self::update`]'s eye lowered for sneaking. `standing`: the head joint's height in the

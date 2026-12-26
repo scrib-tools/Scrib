@@ -2,7 +2,7 @@
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use sf_fx::{Budget, FX_AMOUNT, FX_ANCHOR_REACH_M, FX_DISTANCE_SCALE, FX_ENABLED, FX_MAX_INSTANCES, FX_MAX_PARTICLES, FX_SHARE_M, FX_SKY_FILL};
+use sf_fx::{Budget, CoronetSettings, FlameSettings, FX_AMOUNT, FX_ANCHOR_REACH_M, FX_CORONET_OPACITY, FX_CORONET_SIZE, FX_DISTANCE_SCALE, FX_ENABLED, FX_FLAME_BRIGHT, FX_FLAME_STEPS, FX_FLAME_VOLUME, FX_MAX_INSTANCES, FX_MAX_PARTICLES, FX_SHARE_M, FX_SKY_FILL};
 use sf_tunables_bevy::TunablesAppExt;
 
 /// What the player and the budget set (bound from the tunables by the plugin).
@@ -15,6 +15,8 @@ pub struct FxSettings {
     pub anchor_reach_m: f32,
     pub sky_fill: f32,
     pub share_m: f32,
+    pub flame: FlameSettings,
+    pub coronet: CoronetSettings,
 }
 
 impl Default for FxSettings {
@@ -27,6 +29,8 @@ impl Default for FxSettings {
             anchor_reach_m: FX_ANCHOR_REACH_M.default_value(),
             sky_fill: FX_SKY_FILL.default_value(),
             share_m: FX_SHARE_M.default_value(),
+            flame: FlameSettings { volume: FX_FLAME_VOLUME.default_value(), steps: FX_FLAME_STEPS.default_value(), bright: FX_FLAME_BRIGHT.default_value() },
+            coronet: CoronetSettings { size: FX_CORONET_SIZE.default_value(), opacity: FX_CORONET_OPACITY.default_value() },
         }
     }
 }
@@ -50,4 +54,9 @@ pub(crate) fn bind(app: &mut App) {
     let _reach = app.add_tunable(&FX_ANCHOR_REACH_M).bind_resource(|s: &mut S, v| s.anchor_reach_m = v);
     let _sky = app.add_tunable(&FX_SKY_FILL).bind_resource(|s: &mut S, v| s.sky_fill = v);
     let _share = app.add_tunable(&FX_SHARE_M).bind_resource(|s: &mut S, v| s.share_m = v);
+    let _volume = app.add_tunable(&FX_FLAME_VOLUME).bind_resource(|s: &mut S, v| s.flame.volume = v);
+    let _steps = app.add_tunable(&FX_FLAME_STEPS).bind_resource(|s: &mut S, v| s.flame.steps = v);
+    let _bright = app.add_tunable(&FX_FLAME_BRIGHT).bind_resource(|s: &mut S, v| s.flame.bright = v);
+    let _coronet_size = app.add_tunable(&FX_CORONET_SIZE).bind_resource(|s: &mut S, v| s.coronet.size = v);
+    let _coronet_opacity = app.add_tunable(&FX_CORONET_OPACITY).bind_resource(|s: &mut S, v| s.coronet.opacity = v);
 }

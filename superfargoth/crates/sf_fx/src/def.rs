@@ -124,6 +124,13 @@ pub struct EmitterDef {
     /// `texture` is a sheet of frames that play on the card ([`Flipbook`]); takes the place of `erode`.
     #[serde(default)]
     pub flipbook: Option<Flipbook>,
+    /// A flame with depth, looked through step by step ([`Volume`]). Drawn for what stands ([`crate::StandingFx`]) while `fx.flame.volume`
+    /// is on; everywhere else the emitter is what its other words say.
+    #[serde(default)]
+    pub volume: Option<Volume>,
+    /// Each particle is one drop's splash that stands where it was born ([`Coronet`]) instead of a card. Alone with `size_m`, `color`, `light`.
+    #[serde(default)]
+    pub coronet: Option<Coronet>,
     /// The most particles alive at once.
     #[serde(default = "default_capacity")]
     pub capacity: u32,
@@ -143,6 +150,9 @@ pub enum Spawn {
     Rate(f32),
     /// So many a metre of its way, until it is stopped.
     PerMetre(f32),
+    /// One, there as long as its emitter stands ([`EffectDef::with_depth`]). No word of the files.
+    #[serde(skip)]
+    Stays,
 }
 
 /// Where particles are born, +Y being the direction the effect was asked for, and which way they leave.
@@ -250,6 +260,136 @@ pub struct Flipbook {
     /// lamps then light the card from where they stand.
     #[serde(default)]
     pub lit: bool,
+}
+
+/// One flame of moving noise in a box that stands on the emitter's place, `size_m` wide (as it is half way through a life) and `tall`
+/// times as high; its tip goes with the wind (`lean`). `color` is its cool edge, `core` its hot middle. Each has noise of its own, by its place.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Volume {
+    /// In how many steps a pixel looks through it: finer, and dearer ([`FlameSettings::steps`]).
+    pub steps: f32,
+    /// How fast its noise climbs, in heights of the flame a second.
+    pub rise_per_s: f32,
+    /// How much it tears and sways: a candle hardly, a fire of logs more than 1.
+    #[serde(default = "one")]
+    pub calm: f32,
+    /// How wide it is in its box; about 1.6 fills it.
+    #[serde(default = "one")]
+    pub fat: f32,
+    /// How much it hides what is behind it.
+    pub thick: f32,
+    /// Its light where it is hottest, in place of `light` ([`Light::Glow`]); 1 on screen is white before the tone curve.
+    pub nits: f32,
+    #[serde(default)]
+    pub on_screen: f32,
+}
+
+/// The crown of water a drop throws up: a thin wall on a round foot `size_m` wide, along the way the particle leaves (on the ground: along
+/// its normal), that opens, tears into jets and falls back within its life. Seen from every side, its far wall through its near one.
+/// No two are alike.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Coronet {
+    /// How high its jets get, in widths of its foot.
+    pub tall: f32,
+    /// How far its wall leans outward: 0 straight up, 1 by 45 degrees.
+    pub flare: f32,
+    /// How many jets its rim breaks into.
+    pub teeth: u32,
+    /// How much the thin wall hides seen from its front, 0 to 1; its rim, its jets and its sides hide more.
+    pub film: f32,
+}
+
+/// The most jets a [`Coronet`] has.
+const MAX_TEETH: u32 = 64; // tunables: const (safety capacity of the format)
+
+/// What the player's settings make of a [`Coronet`]: shares of what each file says.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CoronetSettings {
+    pub size: f32,
+    pub opacity: f32,
+}
+
+impl Coronet {
+    fn wrong(&self, on: &EmitterDef) -> Vec<String> {
+        let mut wrong = Vec::new();
+        if !(self.tall.is_finite() && self.tall > 0.0) {
+            wrong.push(format!("coronet tall {} must be above 0", self.tall));
+        }
+        if !(self.flare.is_finite() && self.flare >= 0.0) {
+            wrong.push(format!("coronet flare {} must be 0 or more", self.flare));
+        }
+        if !(1..=MAX_TEETH).contains(&self.teeth) {
+            wrong.push(format!("coronet teeth {} must be 1 to {MAX_TEETH}", self.teeth));
+        }
+        if !(0.0..=1.0).contains(&self.film) {
+            wrong.push(format!("coronet film {} must be 0 to 1", self.film));
+        }
+        let others = [
+            ("texture", on.texture.is_some()),
+            ("erode", on.erode.is_some()),
+            ("core", on.core.is_some()),
+            ("cover", on.cover.is_some()),
+            ("flipbook", on.flipbook.is_some()),
+            ("volume", on.volume.is_some()),
+            ("sway", on.sway.is_some()),
+            ("soft_m", on.soft_m > 0.0),
+            ("lies_s", on.lies_s.1 > 0.0),
+            ("in_water", on.in_water),
+            ("facing", on.facing != Facing::Camera),
+        ];
+        wrong.extend(others.into_iter().filter(|(_, said)| *said).map(|(name, _)| format!("coronet and {name} are both said, it takes one")));
+        wrong
+    }
+}
+
+/// The fewest and the most steps through a [`Volume`].
+pub const VOLUME_STEPS: (f32, f32) = (4.0, 64.0); // tunables: const (safety capacity of the format)
+
+/// What the player's settings make of a [`Volume`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FlameSettings {
+    /// They are drawn with depth at all.
+    pub volume: bool,
+    /// Shares of what each file says.
+    pub steps: f32,
+    pub bright: f32,
+}
+
+impl Volume {
+    fn wrong(&self, on: &EmitterDef) -> Vec<String> {
+        let mut wrong = Vec::new();
+        for (name, v) in [("rise_per_s", self.rise_per_s), ("calm", self.calm), ("thick", self.thick), ("nits", self.nits), ("on_screen", self.on_screen)] {
+            if !(v.is_finite() && v >= 0.0) {
+                wrong.push(format!("volume {name} {v} must be 0 or more"));
+            }
+        }
+        if !(self.fat.is_finite() && self.fat > 0.0) {
+            wrong.push(format!("volume fat {} must be above 0", self.fat));
+        }
+        if !(VOLUME_STEPS.0..=VOLUME_STEPS.1).contains(&self.steps) {
+            wrong.push(format!("volume steps {} must be {} to {}", self.steps, VOLUME_STEPS.0, VOLUME_STEPS.1));
+        }
+        if on.erode.is_some() {
+            wrong.push("volume and erode are both said, it takes one".to_owned());
+        }
+        if on.in_water {
+            wrong.push("volume and in_water are both said, it takes one".to_owned());
+        }
+        wrong
+    }
+}
+
+/// What keys over a life are half way through it.
+fn half_way<const N: usize>(keys: &[(f32, [f32; N])]) -> [f32; N] {
+    const HALF: f32 = 0.5; // tunables: const (maths)
+    let after = keys.partition_point(|k| k.0 <= HALF);
+    let (Some(last), Some(next)) = (after.checked_sub(1).and_then(|i| keys.get(i)), keys.get(after)) else {
+        return keys.get(after).or(keys.last()).map_or([0.0; N], |k| k.1);
+    };
+    let way = (HALF - last.0) / (next.0 - last.0);
+    std::array::from_fn(|i| last.1[i] + (next.1[i] - last.1[i]) * way)
 }
 
 /// A swing aside ([`EmitterDef::sway`]), each particle its own way and in its own time.
@@ -379,6 +519,14 @@ impl EffectDef {
         self.emitters.iter().all(|e| e.spawn.is_burst())
     }
 
+    /// This one as it is drawn where it stands, if `flame` makes anything else of it: every emitter with a [`Volume`] is one flame with
+    /// depth that stays, instead of a stream of cards.
+    #[must_use]
+    pub fn with_depth(&self, flame: &FlameSettings) -> Option<Self> {
+        let any = flame.volume && self.emitters.iter().any(|e| e.volume.is_some());
+        any.then(|| Self { emitters: self.emitters.iter().map(|e| e.with_depth(flame)).collect(), ..self.clone() })
+    }
+
     /// All of it lives under water ([`EmitterDef::in_water`]): with the eye over it there is nothing to see.
     #[must_use]
     pub fn below(&self) -> bool {
@@ -409,6 +557,39 @@ impl Flipbook {
 }
 
 impl EmitterDef {
+    /// See [`EffectDef::with_depth`].
+    fn with_depth(&self, flame: &FlameSettings) -> Self {
+        /// Seconds: for ever.
+        const EVER_S: f32 = 1e9; // tunables: const (format: no end)
+        let Some(volume) = self.volume else { return self.clone() };
+        let sizes: Vec<_> = self.size_m.iter().map(|k| (k.0, [k.1])).collect();
+        Self {
+            spawn: Spawn::Stays,
+            shape: Shape::Point,
+            life_s: (EVER_S, EVER_S),
+            size_m: vec![(0.0, half_way(&sizes)[0])],
+            color: vec![(0.0, half_way(&self.color))],
+            clings: true,
+            facing: Facing::Upright,
+            light: Light::Glow { nits: volume.nits * flame.bright.max(0.0), on_screen: volume.on_screen * flame.bright.max(0.0) },
+            volume: Some(Volume { steps: (volume.steps * flame.steps).clamp(VOLUME_STEPS.0, VOLUME_STEPS.1), ..volume }),
+            core: Some(self.core.unwrap_or_else(|| half_way(&self.color)[..3].try_into().unwrap_or_default())),
+            speed: (0.0, 0.0),
+            gravity: 0.0,
+            pull: [0.0; 3],
+            drag: 0.0,
+            wind: 0.0,
+            grow_s: 0.0,
+            fade_s: 0.0,
+            soft_m: 0.0,
+            sway: None,
+            lies_s: (0.0, 0.0),
+            texture: None,
+            flipbook: None,
+            ..self.clone()
+        }
+    }
+
     fn wrong(&self) -> Vec<String> {
         let mut wrong = Vec::new();
         let mut at_least_0 = |name: &str, v: f32| {
@@ -444,7 +625,7 @@ impl EmitterDef {
         match self.spawn {
             Spawn::Burst(0) => wrong.push("spawn: a burst of 0".to_owned()),
             Spawn::Burst(n) if n > self.capacity => wrong.push(format!("spawn: a burst of {n} does not fit capacity {}", self.capacity)),
-            Spawn::Burst(_) => {}
+            Spawn::Burst(_) | Spawn::Stays => {}
             Spawn::Rate(v) | Spawn::PerMetre(v) => {
                 if !(v.is_finite() && v > 0.0) {
                     wrong.push(format!("spawn {v} must be above 0"));
@@ -487,7 +668,7 @@ impl EmitterDef {
         }
         wrong.extend(self.erode.iter().flat_map(Erode::wrong));
         wrong.extend(self.sway.iter().flat_map(Sway::wrong));
-        wrong.extend(self.flipbook.iter().flat_map(|f| f.wrong(self)));
+        wrong.extend(self.flipbook.iter().flat_map(|f| f.wrong(self)).chain(self.volume.iter().flat_map(|v| v.wrong(self))).chain(self.coronet.iter().flat_map(|c| c.wrong(self))));
         if self.lies_s.1 > 0.0 && self.clings {
             wrong.push("lies_s and clings are both said: what lies stays, it does not go with who asked".to_owned());
         }
@@ -521,6 +702,7 @@ impl EmitterDef {
             Spawn::Rate(per_s) => (per_s * self.longest_s()).ceil() as u32,
             // Its speed is not known here.
             Spawn::PerMetre(_) => self.capacity,
+            Spawn::Stays => 1,
         };
         wanted.min(self.capacity)
     }
@@ -530,7 +712,7 @@ impl EmitterDef {
     pub fn steady(&self) -> f32 {
         match self.spawn {
             Spawn::Rate(per_s) => (per_s * self.mean_s()).min(f32::from(u16::try_from(self.capacity).unwrap_or(u16::MAX))),
-            Spawn::Burst(_) | Spawn::PerMetre(_) => 0.0,
+            Spawn::Burst(_) | Spawn::PerMetre(_) | Spawn::Stays => 0.0,
         }
     }
 

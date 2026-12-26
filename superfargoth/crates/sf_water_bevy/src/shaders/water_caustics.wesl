@@ -17,7 +17,9 @@
 // 18 per cell and plane).
 //
 // Resolve (`resolve`, under `RESOLVE`): one array layer, each texel the sum of its aliases in the
-// margin target (modulo N, at most 9 while m ≤ N), clamped at `max_ratio`.
+// margin target (modulo N, at most 9 while m ≤ N), clamped at `max_ratio`. With a sun disc
+// (`disc.x` > 0.5 texel, `water.caustics.sun_disc_deg`) the texel is the mean of the folded texels the
+// disc covers: light from a sun with a size (twin `sf_water::caustics::soften`).
 //
 // Downsample (`downsample`, under `DOWNSAMPLE`; the one-plane mode, `water.caustics.depth_mode = mip`):
 // a fullscreen triangle over mip k of the one layer, each texel the mean of its 2×2 texels in mip
@@ -37,6 +39,8 @@ struct Caustics {
     tile: vec4<f32>,
     // Plane depths below the mean level, m (plane k = depths[k / 4][k % 4]).
     depths: array<vec4<f32>, 2>,
+    // x: the sun disc's radius on this plane, texels (resolve only; 0 = a point sun).
+    disc: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> caustics: Caustics;
@@ -139,13 +143,12 @@ fn raster_fragment(in: Landed) -> @location(0) vec4<f32> {
     return vec4(in.ratio, 0.0, 0.0, 1.0);
 }
 
+// Tile texel `t` (0 ≤ t < N): the sum of its aliases in the margin target.
 @if(RESOLVE)
-@fragment
-fn resolve(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+fn folded(t: vec2<i32>) -> f32 {
     let n = i32(caustics.grid.x);
-    let m = i32(caustics.grid.y);
     let side = i32(caustics.grid.z);
-    let p = vec2<i32>(in.position.xy) + vec2(m);
+    let p = t + vec2(i32(caustics.grid.y));
     var sum = 0.0;
     for (var a = -1; a <= 1; a++) {
         for (var b = -1; b <= 1; b++) {
@@ -155,7 +158,31 @@ fn resolve(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
             }
         }
     }
-    return vec4(min(sum, caustics.tile.w), 0.0, 0.0, 1.0);
+    return sum;
+}
+
+@if(RESOLVE)
+@fragment
+fn resolve(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let texel = vec2<i32>(in.position.xy);
+    let radius = caustics.disc.x;
+    if radius <= 0.5 {
+        return vec4(min(folded(texel), caustics.tile.w), 0.0, 0.0, 1.0);
+    }
+    let n = i32(caustics.grid.x);
+    let rings = i32(ceil(radius + 0.5)) - 1;
+    var sum = 0.0;
+    var total = 0.0;
+    for (var b = -rings; b <= rings; b++) {
+        for (var a = -rings; a <= rings; a++) {
+            let w = clamp(radius + 0.5 - length(vec2(f32(a), f32(b))), 0.0, 1.0);
+            if w > 0.0 {
+                sum += w * folded((texel + vec2(a, b) + vec2(n)) % vec2(n));
+                total += w;
+            }
+        }
+    }
+    return vec4(min(sum / total, caustics.tile.w), 0.0, 0.0, 1.0);
 }
 
 @if(DOWNSAMPLE)

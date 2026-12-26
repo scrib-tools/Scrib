@@ -2,6 +2,22 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-26 A near fire covers the fires behind it: each particle effect is drawn by its own distance, not by that of the first of its kind (BG-643, bevy_hanabi vendored with a small patch). Headless; not looked at.
+- 2026-12-26 The sun has its real size in the light lines on the bed, so their fine white noise is gone (`water.caustics.sun_disc_deg` 0.53, BG-297, WA-52 passed; +0.014 ms).
+- 2026-12-26 The water's mirror no longer snaps as one walks up to a river that lies over the sea's level: the sea counts only where it shows, and between two waters the mirrored level slides (BG-623, `water.reflection.blend`). Headless; not seen in the game.
+- 2026-12-26 A blow's push no longer throws a fighter down by itself: only the poise gauge knocks down, so aim dot and target bar go to the body that lies (BG-645); the poise strip is yellow; the sparring partner stands until the panel lets it fight. Headless; not played.
+- 2026-12-26 Passed by the owner and on in the game: shadows glide as the sun turns (`shadow.sun.anchor`, step 0, BG-522), mouths move with the voice (`audio.mouth.enabled`), smaller rain splashes (0.6). Fire on crates spreads after 5 s instead of 3.
+- 2026-12-26 Enemies that lie after a knockdown or are getting up can be struck by blade, fist, shot and area, with Morrowind's x1.5; the player stays protected (`combat.down.struck`, `combat.down.struck_player`). Headless; not played.
+- 2026-12-26 Punching a lock or door with bare hands can take the last health and kill, as a fall does; it stopped at 1 before (owner). Headless; not played.
+- 2026-12-26 Spells, potions, enchantments and worn things meet the target's own resistances (they never did), and a weakness has no upper limit, as in Morrowind (BG-636). Headless; not played.
+- 2026-12-26 The game prepares its shaders from the first frame, behind the intro and the menu, instead of after Continue (MS-1, `stream.warmup.ahead_share`); one log line tells what a start waits for. Not measured in a real start.
+- 2026-12-26 First person: the still eye is on in the game (FP-6 passed), a slider "Head bob" says how much steps and landings move the view, middle by default; 15 % wider in a sprint. The slider is not seen yet (FP-7).
+- 2026-12-26 First person: an eye that stands still over the feet, and straight changes of direction, by a switch (`camera.fp.own_eye`, off; scene `level-first-person`, check FP-6). Not seen.
+- 2026-12-26 Lights behind cloth show in it (BG-634): the sun's disc and a glow, a lamp a glow only; each kind of cloth its own in its file (`cloth.through.enabled`, off in the game, scene `level-cloth-lab`, CLO-3). Lightning no longer has a sun's disc. Not seen, not measured.
+- 2026-12-26 Three small looks, each by a switch, off in the game: moonlight that feels like night (`render.night_vision.enabled`, scene `level-night-colour`, NV-1), cloth with a soft edge (`cloth.sheen.enabled`, `level-cloth-lab`, CLO-2), small shiny things that stop glittering (`render.specular_aa.enabled`, `level-glitter-lab`, GLIT-1). Not seen, not measured.
+- 2026-12-26 Mouths move with the voice, by a switch (`audio.mouth.enabled`, off; scene `level-talk-lab`, check AU-12). Not seen.
+- 2026-12-26 A drop of rain throws up a crown of water where it lands, along the surface and lit by the lamps beside it, in place of a round card (`weather.precip.landing`, off); the falling drops take that light too (`weather.precip.lamps`, off). Scene `level-rain-lands`, check FX-4. Not seen, not measured.
+- 2026-12-26 Flames with depth: torches, camp fires and candles as one flame each, no two alike, by a switch (`fx.flame.volume`, off; scene `level-fire`, check FX-3). Not seen, not measured.
 - 2026-12-25 Moss has its look (`weather/surface-looks.ron`, drawn from noise) and a scene, `level-moss`; off in the game (`surface.moss.enabled`); a climate drawing can say how wide its borders are (`border_m`)
 - 2026-12-25 Relay: the golden look's window frames are our own drawing now, picked by the owner ("Redrawn", also in black and white; Options, Interface, Frames; Original stays in the list). Not seen in the game yet.
 - 2026-12-25 Relay: scripts of things, people and the world throw dice and read and give spells at last; the calls never reached the game (BG-593). How far a script's walk goes is the game's setting (BG-582). Headless.

@@ -203,7 +203,7 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 - Q2: after dawn, does the lamplighter walk the row again and put all six lamps out one by one? (expected yes)
 - Status: **FAIL 2026-12-01** (owner, exe main 7406906a, scene level-ai): Dusk not pressable (panel, BG-128); time set to 19:00 by hand, the lamplighter did nothing (BG-158); dawn: nothing either.
 
-### AI-CLIMB: people climb onto ledges and drop off, a creature goes round or gives up (NV9, 2026-12-23)
+### AI-CLIMB (passed 2026-12-26 but for a climber frozen on the yellow top, BG-665): people climb onto ledges and drop off, a creature goes round or gives up (NV9, 2026-12-23)
 - Kind: game test scene, dev build. `owner_launch.sh scene level-climb` (level `climb-lab`, camera `overview`, 10:00, clear). Opens on the
   free camera; F11 puts the player under it. Insert opens the panel, no keys. Green 1 m and red 5 m have no ramp, yellow 2 m and orange
   3 m have one behind.

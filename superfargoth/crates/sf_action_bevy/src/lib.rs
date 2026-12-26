@@ -718,6 +718,9 @@ fn move_bodies<G: GroundProbe + Resource>(
     // In `FixedUpdate` the generic clock is the fixed one.
     let dt = time.delta_secs();
     let mut bodies: Vec<_> = characters.iter_mut().collect();
+    for (c, body, _) in &mut bodies {
+        body.params.springs.straight = c.output.straight;
+    }
     // The low bodies' own measures: they outlive the mover's inputs.
     let low: Vec<Option<MoverParams>> = bodies.iter().map(|(c, body, _)| c.output.body_height.map(|h| low_params(&body.params, h))).collect();
     let mut items: Vec<MoveInput<'_>> = Vec::with_capacity(bodies.len());

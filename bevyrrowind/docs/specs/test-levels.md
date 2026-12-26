@@ -813,6 +813,12 @@ Scene `level-looks` (`levels/looks.ron` + `.kit.ron`): skin, an ear, eyes and ha
 Scene `level-fall-leaves` (`levels/fall-leaves.ron` + `.kit.ron`): a glade on a wooded slope; `sheds` of a `scatter` species names a `sf.fx.shed` record. Panel: on / off,
 how many, reach, ceilings, wind, season (`level/season.rs`, any kit's row with the action `season`). Proof: `level/fall_leaves_tests.rs`.
 
+## Night colours and glitter levels (2026-12-26; awaiting owner, NV-1, GLIT-1)
+
+Scene `level-night-colour` (`levels/night-colour.ron` + `.kit.ron`): seven coloured blocks before a wall at 1:00 under two full moons (`--day 168`), three of them again beside a
+lamp; `render.night_vision.enabled` on. Scene `level-glitter-lab` (`levels/glitter-lab.ron` + `.kit.ron`): rods and small balls of metal, 2 to 11 pixels wide, at 4, 10 and 25 m and one
+ball of 2.4 m, the low sun of 19:00; `render.specular_aa.enabled` on. It needs `Rod` and `Ball`: on the flat-shaded `Cylinder` the filter shows nothing. Proof: `level/look_labs_tests.rs`.
+
 ## Sun glare level (2026-12-25; GLARE-1 dropped, the owner kept today's look)
 
 Scene `level-sun-glare` (`levels/sun-glare.ron` + `.kit.ron`): the sun of 19:00 behind a bare tree, on a roof's ridge, between pillars, behind a

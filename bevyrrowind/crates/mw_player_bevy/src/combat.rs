@@ -790,7 +790,8 @@ pub fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
 /// Frame rate, before the fixed loop: the followed body's commands face the view while its camera
 /// is in first person (`Command::face_view`: attacks square up to the view and soft-aim around
 /// it, no hard lock-on; camera.md "First person"; `Command::swing_pitch`: up and down too), and while it walks and stands too with the new
-/// eye on (`camera.fp.rig`; `Command::turn_with_view`, first-person-eye.md FE2). The view choice
+/// eye on (`camera.fp.rig`; `Command::turn_with_view`, first-person-eye.md FE2); with an eye of its own their changes of direction are
+/// straight (`Command::straight`, first-person-steady-eye.md). The view choice
 /// reaches gameplay only as these input bits, as the look does through `Command::view`.
 pub(crate) fn face_view(cameras: Query<&PlayerCamera>, mut players: Query<&mut PlayerInput>, mut view: ResMut<PlayerView>) {
     for cam in &cameras {
@@ -799,6 +800,7 @@ pub(crate) fn face_view(cameras: Query<&PlayerCamera>, mut players: Query<&mut P
             input.sampler.set_face_view(first_person);
             input.sampler.set_swing_by_view(first_person);
             input.sampler.set_turn_with_view(first_person && cam.params.eye.is_some());
+            input.sampler.set_straight(first_person && cam.params.eye.is_some_and(|e| e.own));
             view.set_if_neq(PlayerView { first_person });
         }
     }

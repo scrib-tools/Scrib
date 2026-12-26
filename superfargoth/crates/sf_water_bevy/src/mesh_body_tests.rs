@@ -236,8 +236,8 @@ fn tiles_of_a_sloping_water_share_a_plane_and_rest_unseen() {
     assert!(p.mirror.x == 0.0 && p.reflection.y > 0.0);
 }
 
-/// Level water keeps the rule it had before there were sloping ones: the plane is [`sf_water::reflection_plane`]'s to the bit, only a
-/// surface at that level reads its image, and all of it. The sea beside a lake and a pool, then a room's water alone (no sea); each
+/// Level water keeps the rule it had before there were sloping ones: the plane is [`sf_water::reflection_plane`]'s to the bit, a
+/// surface at that level reads all of its image, another level what slips unseen (`mirror.y`). The sea beside a lake and a pool, then a room's water alone (no sea); each
 /// also with a river in the world that is farther off.
 #[test]
 fn level_water_keeps_the_exact_rule() {
@@ -276,8 +276,9 @@ fn level_water_keeps_the_exact_rule() {
                 for (body, own) in &level {
                     let handle = world.get::<MeshMaterial3d<WaterMaterial>>(*body).expect("drawn").0.clone();
                     let p = world.resource::<Assets<WaterMaterial>>().get(&handle).expect("asset").extension.params;
-                    assert_eq!(p.mirror, bevy_math::Vec4::ZERO, "no share for each pixel");
-                    let reads = plane.filter(|l| l == own).map_or([0.0; 2], |l| [1.0, l]);
+                    let off = plane.is_some_and(|l| l != *own);
+                    assert_eq!(p.mirror, bevy_math::Vec4::Y * if off { crate::WATER_REFLECTION_SLIP.default_value() } else { 0.0 }, "whole in its own plane");
+                    let reads = plane.map_or([0.0; 2], |l| [1.0, l]);
                     assert_eq!([f32::from(u8::from(p.reflection.y > 0.0)), p.reflection.z], reads, "{own} at {eye}");
                 }
                 seen.push(plane);
@@ -285,6 +286,39 @@ fn level_water_keeps_the_exact_rule() {
         }
         println!("sea {sea}, river {river}: {seen:?}");
     }
+}
+
+/// BG-623: a river half a metre over a sea whose bed goes on under it. From 30 m the picture mirrors in the river, not in the
+/// sea below; without the river, in the sea. `water.reflection.blend` arrives.
+#[test]
+fn a_river_over_the_sea_is_mirrored_from_afar() {
+    use bevy_math::DVec2;
+    use sf_water::{LevelPoint, ShoreField, ShoreSettings, WaterLevels, WetMask};
+    let (mut world, mut schedule) = world();
+    let mask = WetMask::from_ground(DVec2::splat(-300.0), DVec2::splat(300.0), 4.0, 0.0, |p| Some(if p.y.abs() < 8.0 || p.x > 200.0 { -2.0 } else { 3.0 }));
+    world.insert_resource(WaterShoreInput { field: Some(std::sync::Arc::new(ShoreField::bake(&mask, ShoreSettings::default()))) });
+    world.insert_resource(WaterFrame { enabled: true, level: 0.0, ..WaterFrame::default() });
+    // As in the game: the gate off.
+    world.resource_mut::<WaterGateSettings>().enabled = false;
+    let sea = world.spawn((OceanSurface, bevy_camera::visibility::Visibility::Inherited, InheritedVisibility::VISIBLE)).id();
+    let eye = Vec3::new(0.0, 4.7, 38.0);
+    world.spawn((WaterCamera, GlobalTransform::from(Transform::from_translation(eye).looking_to(Vec3::new(0.0, -0.1, -1.0), Vec3::Y)), frustum(eye, Vec3::NEG_Z)));
+    schedule.run(&mut world);
+    assert_eq!(world.resource::<render::WaterRender>().sspr.map(|s| s.level), Some(0.0), "the sea alone");
+    let levels = std::sync::Arc::new(WaterLevels::gather((-75..75_i16).flat_map(|x| (-4..4_i16).map(move |z| LevelPoint { at: Vec3::new(2.0 * f32::from(x) + 1.0, 0.5, 2.0 * f32::from(z) + 1.0), area: 4.0 })), 2.0));
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(ribbon(300.0, 16.0, 0.5, 0.5));
+    let at = Transform::default();
+    world.spawn((WaterMeshSurface::sloping(mesh, WaterLook::default(), levels), at, GlobalTransform::from(at), InheritedVisibility::VISIBLE));
+    schedule.run(&mut world);
+    schedule.run(&mut world);
+    let level = |world: &World| world.resource::<render::WaterRender>().sspr.expect("mirrors").level;
+    assert!((level(&world) - 0.5).abs() < 1e-3, "{}", level(&world));
+    let handle = world.get::<MeshMaterial3d<WaterMaterial>>(sea).expect("drawn").0.clone();
+    let p = world.resource::<Assets<WaterMaterial>>().get(&handle).expect("asset").extension.params;
+    assert!(p.reflection.y > 0.0 && p.mirror.y == crate::WATER_REFLECTION_SLIP.default_value(), "the sea keeps what slips unseen");
+    world.resource_mut::<WaterReflections>().blend = 20.0;
+    schedule.run(&mut world);
+    assert!(level(&world) < 0.45, "a wide blend takes the sea in: {}", level(&world));
 }
 
 /// A falling sheet mirrors nothing, as before the tiles; the sheets of a look share a material, not the river's.

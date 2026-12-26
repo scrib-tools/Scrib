@@ -87,6 +87,7 @@ fn a_skipped_day_shows_no_frame_of_the_other_hours_rain() {
         occ_params: Vec4::ZERO,
         occ_map: Handle::default(),
         fog_medium: Handle::default(),
+        lamps: PrecipLamps::default(),
     };
     let material = materials.add(blank);
     let rain = PrecipSlot { intensity: 1.0, ..PrecipSlot::default() };
@@ -400,6 +401,7 @@ fn switched_off_nothing_of_it_runs() {
         occ_params: Vec4::ZERO,
         occ_map: Handle::default(),
         fog_medium: Handle::default(),
+        lamps: PrecipLamps::default(),
     });
     let rain = PrecipSlot { intensity: 1.0, ..PrecipSlot::default() };
     app.add_plugins(TunablesPlugin)
@@ -456,4 +458,34 @@ fn switched_off_nothing_of_it_runs() {
     let again = look(&app);
     assert_eq!((again.0, again.2, again.3), (Visibility::Inherited, 1.0, 3), "a new map");
     assert_ne!(again.4, off.4);
+}
+
+/// With the switch on, the boxes know the lamps near the eye, strongest first and counted from it; without it, or while nothing falls, none.
+#[test]
+fn the_drops_know_the_lamps_near_the_eye() {
+    use bevy_app::Update;
+    use bevy_camera::Camera;
+    use bevy_light::PointLight;
+    use bevy_transform::components::GlobalTransform;
+
+    let mut app = App::new();
+    let rain = PrecipSlot { intensity: 1.0, ..PrecipSlot::default() };
+    app.insert_resource(Precip { slots: [Some(rain), None], ..Precip::default() }).insert_resource(ByLamps(true)).init_resource::<PrecipLamps>().add_systems(Update, find_lamps);
+    app.world_mut().spawn((bevy_camera::Camera3d::default(), Camera::default(), GlobalTransform::from_translation(Vec3::X * 100.0)));
+    for (at, intensity) in [(130.0, 1000.0), (104.0, 1000.0), (103.0, 0.0)] {
+        app.world_mut().spawn((PointLight { intensity, range: 12.0, ..PointLight::default() }, GlobalTransform::from_translation(Vec3::X * at), InheritedVisibility::VISIBLE));
+    }
+    let known = |app: &mut App| {
+        app.update();
+        *app.world().resource::<PrecipLamps>()
+    };
+    let two = known(&mut app);
+    assert_eq!((two.tint.w, two.at[0], two.at[1]), (2.0, Vec4::new(4.0, 0.0, 0.0, 12.0), Vec4::new(30.0, 0.0, 0.0, 12.0)));
+    assert!(two.candela[0].x > 0.0 && two.candela[2] == Vec4::ZERO);
+    app.insert_resource(ByLamps(false));
+    assert_eq!(known(&mut app), PrecipLamps::default());
+    app.insert_resource(ByLamps(true));
+    assert_eq!(known(&mut app), two);
+    app.insert_resource(Precip::default());
+    assert_eq!(known(&mut app), PrecipLamps::default());
 }

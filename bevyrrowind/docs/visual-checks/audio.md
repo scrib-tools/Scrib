@@ -21,6 +21,12 @@ synthetic and app tests cover selection, timing and routing (`mw_audio` voice te
   player (wanted). Status: partial (range too short, no stop/turn).
 
 
+### AU-12: Mouths move with the voice (PA-1; `scene level-talk-lab`, with `--sound`)
+- Awaiting owner (built 2026-12-26). Kind: test scene. Off at the start; panel (Insert) rows "Mouths move with the voice" and "How wide they open".
+- Do: switch it on, walk (F11) up to the guard, the trader and the scout until each greets you; then off and once more.
+- Yes/no: moves while the voice is heard and closes after? fits, or flaps and gapes? on in the game?
+- Reachable: `mouths_tests` (switch and slider reach the face), `voices` tests (a greeting puts its loudness on the speaker). Spec: `voice-mouths.md`.
+
 ### AU-5: Swinging-door sounds (`cargo dev view "Seyda Neen, Census and Excise Office"`, any inner door)
 - Activate a non-load door: its open sound at the door; again: its close sound. The door itself does not move
   yet (the swing is a doors.rs follow-up), so the open/close order is the only state.

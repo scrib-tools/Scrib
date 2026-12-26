@@ -101,6 +101,8 @@ fn card(spawn: Spawn, color: [f32; 4], life: f32) -> EmitterDef {
         texture: None,
         erode: None,
         flipbook: None,
+        volume: None,
+        coronet: None,
         core: None,
         cover: None,
         capacity: 64,
@@ -587,6 +589,11 @@ fn the_sky_lights_lit_particles_without_a_sun() {
 
 #[path = "landing_tests.rs"]
 mod landing_tests;
+
+#[path = "flame_tests.rs"]
+mod flame_tests;
+#[path = "coronet_tests.rs"]
+mod coronet_tests;
 
 #[path = "book_tests.rs"]
 mod book_tests;

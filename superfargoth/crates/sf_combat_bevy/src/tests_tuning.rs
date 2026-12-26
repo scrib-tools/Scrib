@@ -37,6 +37,8 @@ fn each_tuned_resource_follows_the_store_in_the_same_frame() {
     app.update();
     for (name, value) in [
         ("combat.npc.duelist.strafe", "0.9"),
+        ("combat.down.struck", "false"),
+        ("combat.down.struck_player", "true"),
         ("combat.lean.enabled", "true"),
         ("combat.lean.rate_deg_s", "90"),
         ("combat.flinch.enabled", "true"),
@@ -61,6 +63,7 @@ fn each_tuned_resource_follows_the_store_in_the_same_frame() {
     assert!(near(npc.strafe, 0.9) && npc.seed == 7, "the world's seed is no tunable: {npc:?}");
     let lean = world.resource::<CombatData>().lean;
     assert!(lean.to_target && near(lean.rate, 90f32.to_radians()), "{lean:?}");
+    assert_eq!(world.resource::<CombatData>().movesets.down, sf_combat::DownTuning { others: false, players: true });
     let read = |d: &sf_combat::sf_tunables::Def<f32>| match d.name() {
         "combat.flinch.strength" => 0.3,
         "combat.feel.thud.s" => 0.05,

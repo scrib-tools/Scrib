@@ -5,6 +5,7 @@ import bevy_render::{
 import package::{
     fullscreen_vertex_shader::FullscreenVertexOutput,
     tonemapping::{tone_mapping, screen_space_dither},
+    tonemapping::night_vision::night_vision, // superfargoth patch (own, PA-14: night vision)
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -16,7 +17,15 @@ import package::{
 
 @fragment
 fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    let hdr_color = textureSample(hdr_texture, hdr_sampler, in.uv);
+    var hdr_color = textureSample(hdr_texture, hdr_sampler, in.uv);
+
+    // superfargoth patch (own, PA-14: night vision). A value, not a def: no pipeline to compile when it turns on.
+    if (view.color_grading.night_vision.x > 0.0) {
+        hdr_color = vec4(
+            night_vision(hdr_color.rgb, view.exposure, view.color_grading.exposure, view.color_grading.night_vision),
+            hdr_color.a,
+        );
+    }
 
     var output_rgb = tone_mapping(hdr_color, view.color_grading).rgb;
 

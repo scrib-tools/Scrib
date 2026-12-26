@@ -6,7 +6,9 @@
 //!   would run stands; `Pursue` starts a chase.
 //! - **Chase** ([`pursue`]): a [`LawEnforcer`] that sees (Alerted) a player its own jurisdiction wants, or was told to
 //!   pursue, walks to it with an `Investigate` directive (origin [`ORIGIN`]), re-planned when the player moved
-//!   `crime.pursuit.replan_m`, at `crime.pursuit.hurry` times its walk ([`AiHurry`]). In reach it warns or writes [`ArrestRequest::Confront`]. It
+//!   `crime.pursuit.replan_m`, at `crime.pursuit.hurry` times its walk ([`AiHurry`]). Within `crime.pursuit.reach_m`
+//!   it stops and turns to the player ([`AiStandBefore`]); once it faces them (`crime.pursuit.face_deg`) it warns or writes
+//!   [`ArrestRequest::Confront`]. A player who walks off is followed again after `crime.pursuit.slack_m` more. It
 //!   gives up after `crime.pursuit.give_up_s` without sight, and waits `crime.pursuit.retry_s` before asking again. At
 //!   kill on sight, or while another enforcer of that jurisdiction fights the player, it fights instead.
 //! - **Looking for the wanted** ([`seek_wanted`]): the players its own jurisdiction wants (Warn and up) are whom an
@@ -25,6 +27,7 @@
 //!   drops the directives they left on the saved stacks, and a guard notices again.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::f32::consts::TAU;
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
@@ -34,7 +37,7 @@ use sf_ai_bevy::{
     AiActor, AiAwareness, AiCannotReport, AiCombatConfig, AiDirectives, AiFleeRequest, AiFlightConfig, AiHostilities, AiPerceptClock,
     AiPerceptionSettings, AiSeeks, AttackAnswers,
 };
-use sf_ai_bevy::body::AiHurry;
+use sf_ai_bevy::body::{AiHurry, AiStandBefore};
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldPos;
 use sf_crime::{CrimeEffect, JurisdictionId, LawStance, Reaction, ReportEvent, ReportTarget};
@@ -63,6 +66,14 @@ pub const REACH_M: Def<f32> = gp(def!(float "crime.pursuit.reach_m" = 2.0)
     .range(1.0, 6.0)
     .unit(Unit::Meters)
     .help("A guard this close to a wanted player confronts them (OpenMW's AiPursue: 100 units, 1.4 m)"));
+pub const SLACK_M: Def<f32> = gp(def!(float "crime.pursuit.slack_m" = 1.0)
+    .range(0.0, 5.0)
+    .unit(Unit::Meters)
+    .help("A guard who stopped before a wanted player follows again once they are this much farther than its reach"));
+pub const FACE_DEG: Def<f32> = gp(def!(float "crime.pursuit.face_deg" = 45.0)
+    .range(5.0, 180.0)
+    .unit(Unit::Degrees)
+    .help("A guard who stopped before a wanted player speaks once it looks within this angle of them"));
 pub const REPLAN_M: Def<f32> = gp(def!(float "crime.pursuit.replan_m" = 1.5)
     .range(0.5, 10.0)
     .unit(Unit::Meters)
@@ -88,13 +99,15 @@ pub const LOOK_M: Def<f32> = gp(def!(float "crime.recognition.look_m" = 8.0)
     .help("A guard who sees a player this close knows them from a description; the described crimes are charged then. 0: never"));
 
 /// The tunables of this module, bound by [`crate::CrimeHostPlugin`].
-pub const PURSUIT_TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &REACH_M, &REPLAN_M, &GIVE_UP_S, &RETRY_S, &HURRY, &REPORT_ARRIVE_S, &LOOK_M];
+pub const PURSUIT_TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &REACH_M, &SLACK_M, &FACE_DEG, &REPLAN_M, &GIVE_UP_S, &RETRY_S, &HURRY, &REPORT_ARRIVE_S, &LOOK_M];
 
 /// The values of [`PURSUIT_TUNABLES`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct CrimePursuitSettings {
     pub enabled: bool,
     pub reach_m: f32,
+    pub slack_m: f32,
+    pub face_deg: f32,
     pub replan_m: f32,
     pub give_up_s: f32,
     pub retry_s: f32,
@@ -108,6 +121,8 @@ impl Default for CrimePursuitSettings {
         Self {
             enabled: ENABLED.default_value(),
             reach_m: REACH_M.default_value(),
+            slack_m: SLACK_M.default_value(),
+            face_deg: FACE_DEG.default_value(),
             replan_m: REPLAN_M.default_value(),
             give_up_s: GIVE_UP_S.default_value(),
             retry_s: RETRY_S.default_value(),
@@ -146,6 +161,8 @@ pub(crate) fn add(app: &mut App) {
         );
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut P, v| s.enabled = v);
     let _ = app.add_tunable(&REACH_M).bind_resource(|s: &mut P, v| s.reach_m = v);
+    let _ = app.add_tunable(&SLACK_M).bind_resource(|s: &mut P, v| s.slack_m = v);
+    let _ = app.add_tunable(&FACE_DEG).bind_resource(|s: &mut P, v| s.face_deg = v);
     let _ = app.add_tunable(&REPLAN_M).bind_resource(|s: &mut P, v| s.replan_m = v);
     let _ = app.add_tunable(&GIVE_UP_S).bind_resource(|s: &mut P, v| s.give_up_s = v);
     let _ = app.add_tunable(&RETRY_S).bind_resource(|s: &mut P, v| s.retry_s = v);
@@ -169,6 +186,8 @@ struct Chase {
     started: u64,
     seen: u64,
     walk: Option<(DirectiveId, WorldPos)>,
+    /// It stopped before the player.
+    stands: bool,
 }
 
 /// Guards on their way, and whom crime made hostile (module docs).
@@ -205,7 +224,7 @@ impl CrimePursuits {
     }
 
     fn start(&mut self, guard: ActorKey, player: PlayerId, now: u64) {
-        self.chases.entry(guard).or_insert(Chase { player, started: now, seen: now, walk: None });
+        self.chases.entry(guard).or_insert(Chase { player, started: now, seen: now, walk: None, stands: false });
     }
 }
 
@@ -359,11 +378,11 @@ pub fn seek_wanted(
 }
 
 /// Notice, walk up, confront (module docs).
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments, clippy::too_many_lines)] // system parameters
 pub fn pursue(
     q: PursuitIn,
     mut commands: Commands,
-    guards: Query<(Entity, &AiActor, &LawEnforcer, &Mover, &AiAwareness, Has<AiHurry>), (Without<Dormant>, Without<AiCannotReport>)>,
+    guards: Query<(Entity, &AiActor, &LawEnforcer, &Mover, &AiAwareness, Has<AiHurry>, Option<&AiStandBefore>), (Without<Dormant>, Without<AiCannotReport>)>,
     enforcers: Query<(&AiActor, &LawEnforcer), (Without<Dormant>, Without<AiCannotReport>)>,
     mut pursuits: ResMut<CrimePursuits>,
     mut fights: Fights,
@@ -392,8 +411,9 @@ pub fn pursue(
         .filter(|((a, _), p)| fights.book.hostile(a.0, PerceptTarget::Player(p.key)))
         .map(|((_, law), p)| (law.0.clone(), p.id))
         .collect();
-    for (entity, actor, law, mover, meter, hurried) in &guards {
+    for (entity, actor, law, mover, meter, hurried, before) in &guards {
         let guard = actor.0;
+        let mut stand = None;
         for p in q.view.players.iter().filter(|_| q.settings.enabled) {
             let target = PerceptTarget::Player(p.key);
             if fights.book.hostile(guard, target) {
@@ -424,7 +444,14 @@ pub fn pursue(
             if !free || innocent || now > chase.seen + ticks(q.settings.give_up_s) {
                 continue;
             }
-            if off <= q.settings.reach_m && sees && wanted {
+            let reach = q.settings.reach_m + if chase.stands { q.settings.slack_m } else { 0.0 };
+            chase.stands = wanted && off <= reach && (sees || (chase.stands && band >= AwarenessBand::Searching));
+            let faces = sf_ai::yaw_toward(mover.loco.position, p.place.pos)
+                .is_none_or(|to| {
+                    let off = (to - mover.loco.motion.yaw).rem_euclid(TAU);
+                    off.min(TAU - off) <= q.settings.face_deg.to_radians()
+                });
+            if chase.stands && sees && faces {
                 let (player, jurisdiction) = (p.id, law.0.clone());
                 if stance != LawStance::Warn {
                     if asked.insert(player) {
@@ -438,6 +465,7 @@ pub fn pursue(
                 }
             }
             kept.insert(guard);
+            stand = stand.or_else(|| chase.stands.then_some(AiStandBefore(p.place.pos)));
             if !hurried {
                 commands.entity(entity).try_insert(AiHurry(q.settings.hurry));
             }
@@ -456,6 +484,15 @@ pub fn pursue(
                 let id = stack.push(DirectiveSpec::new(to, DirectiveSource::Reaction).origin(ORIGIN), clock, &ModernPolicy, &mut events);
                 chase.walk = Some((id, p.place.pos));
             }
+        }
+        match stand {
+            Some(at) if before != Some(&at) => {
+                commands.entity(entity).try_insert(at);
+            }
+            None if before.is_some() => {
+                commands.entity(entity).try_remove::<AiStandBefore>();
+            }
+            _ => {}
         }
         if hurried && !kept.contains(&guard) {
             commands.entity(entity).try_remove::<AiHurry>();

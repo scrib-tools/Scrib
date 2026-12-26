@@ -24,7 +24,7 @@ use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules};
 use sf_anim_bevy::{AnimAsset, Animator};
 use sf_anim_graph::{MontageClip, MontageStatus, SlotId};
 use sf_camera::ViewChoice;
-use sf_camera::eye::{ARMS, ARMS_AHEAD_M, ARMS_BLEND_S, ARMS_CATCH_UP, ARMS_CLOSE_FROM_DEG, ARMS_CLOSE_FULL_DEG, ARMS_RUN_SWING, ARMS_SPRINT_RAISE, ARMS_SPRINT_SWING, ARMS_UP_M};
+use sf_camera::eye::{ARMS, ARMS_AHEAD_M, ARMS_BLEND_S, ARMS_CATCH_UP, ARMS_CLOSE_FROM_DEG, ARMS_CLOSE_FULL_DEG, ARMS_RUN_SWING, ARMS_SPRINT_RAISE, ARMS_SPRINT_SWING, ARMS_UP_M, OWN_EYE};
 use sf_camera_bevy::{CameraSystems, PlayerCamera};
 use sf_character::Hand;
 use sf_character_bevy::{ArmChain, ArmsBody, ArmsClips, ArmsPlay, ArmsReady, CharacterLayerSystems, CharacterSystems, HeldProps, OnStage, StridePose, ViewArms, ViewReach, ViewArmsSystems, camera_layers};
@@ -51,8 +51,11 @@ pub(crate) fn others() -> RenderLayers {
 }
 
 /// How far the arms are drawn as the world is, 0 to 1, at a look `pitch` (radians, down is
-/// negative): their own projection would open the shoulder in view.
+/// negative): their own projection would open the shoulder in view. An eye of its own draws no body for them to meet.
 pub(crate) fn closed(tunables: Option<&Tunables>, pitch: f32) -> f32 {
+    if tunables.and_then(|t| t.id_of(&OWN_EYE).ok().map(|id| t.read(id))).unwrap_or(OWN_EYE.default_value()) {
+        return 0.0;
+    }
     let read = |d: &Def<f32>| tunables.and_then(|t| t.id_of(d).ok().map(|id| t.read(id))).unwrap_or(d.default_value());
     let (from, full) = (read(&ARMS_CLOSE_FROM_DEG), read(&ARMS_CLOSE_FULL_DEG));
     let t = ((-pitch.to_degrees() - from) / (full - from).max(1e-3)).clamp(0.0, 1.0);

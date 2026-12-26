@@ -1390,6 +1390,10 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     // snapshot is pre-exposed, the environment term is not.
     if water.reflection.y > 0.0 && is_front && valid {
         var hit = sspr_sample(N, V, pbr.material.perceptual_roughness) * (1.0 - foam);
+        // Level water off the mirrored plane keeps the image as far as it slips unseen (BG-623); held map water has its own share below.
+        var held = 0.0;
+        @if(WATER_MAP_FLOW) held = (1.0 - ms.sea_share) * smoothstep(0.0, 1.0, ms.weight);
+        hit *= mix(mirror_share(water.clip.w - water.reflection.z, distance(in.world_position.xyz, view.world_position), water.mirror.y), 1.0, held);
         @if(WATER_MESH) hit *= mirror_share(in.world_position.y - water.reflection.z, distance(in.world_position.xyz, view.world_position), water.mirror.x);
         // Held map water (a river or lake's rest body, sea share 0) mirrors in the plane `mirror_plane` chose for it
         // (J5) and keeps the environment map far from it; the sea and the shore window keep all of the SSPR.

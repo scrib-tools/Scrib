@@ -28,7 +28,7 @@ impl Emission {
                 self.burst = true;
                 (n as f32 * amount).round()
             }
-            Spawn::Burst(_) => 0.0,
+            Spawn::Burst(_) | Spawn::Stays => 0.0,
             Spawn::Rate(per_s) => per_s * amount * dt.max(0.0),
             Spawn::PerMetre(per_m) => per_m * amount * moved_m.max(0.0),
         };

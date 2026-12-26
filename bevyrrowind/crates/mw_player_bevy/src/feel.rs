@@ -49,6 +49,7 @@ pub fn springs() -> SpringParams {
             sprint: TURN_SPRINT_DEG.to_radians(),
             sneak: TURN_SNEAK_DEG.to_radians(),
         }),
+        straight: false,
     }
 }
 

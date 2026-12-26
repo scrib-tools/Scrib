@@ -146,6 +146,39 @@ fn changes_show_on_what_hangs() {
     let base = app.world().resource::<Assets<ClothMaterial>>().get(&before.1).unwrap().base.clone();
     assert_eq!((base.perceptual_roughness, base.thickness), (0.4, 0.1));
 
+    // The soft edge: the kind has it, the switch shows it, off is black: no shader for it.
+    let sheen = |app: &App| {
+        let base = &app.world().resource::<Assets<ClothMaterial>>().get(&before.1).unwrap().base;
+        (base.sheen_color.to_linear().to_vec3(), base.sheen_roughness)
+    };
+    fill(&mut app, &kinds(1.0, 0.12).replace("light_through: 0.3", "light_through: 0.3, sheen: 0.5, sheen_roughness: 0.3"));
+    app.update();
+    assert_eq!(sheen(&app).0, Vec3::ZERO, "off by default");
+    tune(&mut app, "cloth.sheen.enabled", "true");
+    assert_eq!(sheen(&app), (Vec3::splat(0.5), 0.3));
+    tune(&mut app, "cloth.sheen.strength", "3");
+    assert_eq!(sheen(&app).0, Vec3::ONE, "never more light than there is");
+    tune(&mut app, "cloth.sheen.enabled", "false");
+    assert_eq!(sheen(&app).0, Vec3::ZERO);
+
+    // The lights behind it: likewise. Never more straight on than comes through at all.
+    let through = |app: &App| {
+        let base = &app.world().resource::<Assets<ClothMaterial>>().get(&before.1).unwrap().base;
+        (base.through_gaps, base.through_glow, base.through_glow_angle.to_degrees().round())
+    };
+    fill(&mut app, &kinds(1.0, 0.12).replace("light_through: 0.3", "light_through: 0.3, gaps: 0.125, glow: 0.5, glow_deg: 20"));
+    app.update();
+    let off = through(&app);
+    assert_eq!((off.0, off.1), (0.0, 0.0), "off by default");
+    tune(&mut app, "cloth.through.enabled", "true");
+    assert_eq!(through(&app), (0.125, 0.5, 20.0));
+    tune(&mut app, "cloth.through.sun", "3");
+    tune(&mut app, "cloth.through.glow", "3");
+    tune(&mut app, "cloth.through.width", "2");
+    assert_eq!(through(&app), (0.3, 1.0, 40.0));
+    tune(&mut app, "cloth.through.enabled", "false");
+    assert_eq!((through(&app).0, through(&app).1), (0.0, 0.0));
+
     fill(&mut app, &kinds(2.0, 0.5).replace("cut_out", "new_one").replace("value: (held", "value: (size_m: (1, 1), held"));
     app.update();
     let after = drawn(&app, flag).unwrap();

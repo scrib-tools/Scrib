@@ -58,6 +58,19 @@ pub const EVENT_ENABLED: Def<bool> = def!(bool "audio.event.enabled" = false)
     .help("A locked door, a lock picked or not, a trap, an opened chest and a raised skill are heard (off until the owner passed it)")
     .source(Source::Guess);
 
+/// `audio.mouth.enabled`: the switch of the mouth that follows its voice.
+// spec: superfargoth/docs/specs/voice-mouths.md
+pub const MOUTH_ENABLED: Def<bool> = def!(bool "audio.mouth.enabled" = false)
+    .help("A speaker's mouth opens with the loudness of the voice line (off until the owner passed it: the mouth stays shut)")
+    .source(Source::Guess);
+
+/// `audio.mouth.gain`: how far the mouth opens for a loudness.
+pub const MOUTH_GAIN: Def<f32> = def!(float "audio.mouth.gain" = 1.0)
+    .range(0.0, 3.0)
+    .unit(Unit::Ratio)
+    .help("How wide the mouth opens with the voice (1: fully open at the loudest moment of the line)")
+    .source(Source::Guess);
+
 /// `audio.step.enabled`: the switch of the ground, the landings, the strokes and the loudness of steps.
 // spec: superfargoth/docs/specs/step-sounds.md
 pub const STEP_ENABLED: Def<bool> = def!(bool "audio.step.enabled" = false)
@@ -139,6 +152,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &SCRIPT_OVERTIME_S,
     &SCRIPT_LINE_MAX_S,
     &EVENT_ENABLED,
+    &MOUTH_ENABLED,
+    &MOUTH_GAIN,
     &IMPACT_ENABLED,
     &IMPACT_MIN_SPEED,
     &IMPACT_FULL_SPEED,

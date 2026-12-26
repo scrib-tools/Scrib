@@ -274,3 +274,18 @@ fn half_the_planes_round_robin_when_not_every_plane() {
         }
     }
 }
+
+/// `water.caustics.sun_disc_deg`: the real sun by default; 0 = a point (the resolve takes its plain path). Each plane's resolve
+/// gets its own disc, in texels: 1.2 of them on High's 5 m plane under the real sun, more on a deeper one, capped.
+#[test]
+fn each_plane_resolves_with_its_own_sun_disc() {
+    let s = WaterCausticsSettings::default();
+    let frame = CausticsFrame::of(&s, WaterQuality::High, &sky(0.93), 1).expect("noon");
+    assert_eq!(frame.sun_disc_deg, 0.53, "the real sun");
+    let uniform = CausticsUniform::new(&frame, 3, 4.0);
+    assert_eq!(uniform.with_disc(0.0, 5.0), uniform, "a point: the same uniform");
+    let texels = |z: f32| uniform.with_disc(frame.sun_disc_deg, z).disc.x;
+    assert!((1.1..1.3).contains(&texels(5.0)), "{}", texels(5.0));
+    assert!(texels(12.0) > 2.0 * texels(5.0));
+    assert_eq!(uniform.with_disc(2.0, 30.0).disc.x, sf_water::caustics::MAX_DISC_TEXELS);
+}

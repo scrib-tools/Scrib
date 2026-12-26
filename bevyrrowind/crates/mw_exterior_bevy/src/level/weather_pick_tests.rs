@@ -66,6 +66,18 @@ fn effects(asked: &[FxRequest]) -> Vec<&str> {
     asked.iter().filter_map(|r| if let FxRequest::Play(PlayFx { effect, .. }) = r { Some(effect.as_str()) } else { None }).collect()
 }
 
+/// FX-4 is reachable: its scene is this level, in rain, with what it asks about switched on; in the game it is off.
+#[test]
+fn the_rain_scene_switches_on_what_it_shows() {
+    let scenes = mw_base::GAME.text("scenes.ron");
+    let scene = &scenes[scenes.find("name: \"level-rain-lands\"").expect("the scene")..];
+    let scene = &scene[..scene.find("),").expect("its end")];
+    for said in ["level: \"fire-lab\"", "\"rain\"", "\"weather.precip.landing=true\"", "\"weather.precip.lamps=true\"", "\"FX-4\""] {
+        assert!(scene.contains(said), "{said}");
+    }
+    assert!(!sf_precip_bevy::PRECIP_LAMPS.default_value() && !sf_weather_bevy::PRECIP_LANDING.default_value());
+}
+
 #[test]
 fn it_rains_from_drizzle_to_storm_and_the_switch_reaches_the_effects() {
     let mut app = stand();

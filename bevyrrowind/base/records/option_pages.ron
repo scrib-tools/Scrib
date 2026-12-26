@@ -4,7 +4,7 @@
 [
   define(kind: "ui.option_page", id: "graphics", value: (order: 10, groups: [
     (id: "preset", rows: ["sf.graphics_preset"]),
-    (id: "screen", rows: ["sf.window_mode", "sf.monitor", "sf.resolution", "sf.vsync", "camera.fov_deg"]),
+    (id: "screen", rows: ["sf.window_mode", "sf.monitor", "sf.resolution", "sf.vsync", "camera.fov_deg", "camera.fp.motion"]),
     (id: "quality", rows: [
       "sg.view_distance", "sg.textures", "sg.shadows", "sg.lighting", "sg.effects", "sg.water", "sg.sky", "sg.post",
     ]),

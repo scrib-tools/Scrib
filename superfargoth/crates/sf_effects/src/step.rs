@@ -732,7 +732,7 @@ impl Step<'_> {
             let rolls = [roll(l.rolls, index, 0), roll(l.rolls, index, 1)];
             let mut magnitude = land.magnitude(&RollQuery { def, entry, rolls });
             if !l.flags.ignore_resist {
-                let mult = land.resist(&ResistQuery { def, entry, caster: l.caster, rolls, target: None });
+                let mult = land.resist(&ResistQuery { def, entry, caster: l.caster, rolls, target: env.sheet });
                 let resisted = if def.flags.no_magnitude { rolls[1] >= mult } else { mult <= 0.0 };
                 if resisted {
                     out.events.push(EffectEvent::Resisted { target, effect: entry.effect.clone(), caster: l.caster, tick });

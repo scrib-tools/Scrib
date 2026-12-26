@@ -165,7 +165,7 @@ so no weapon (below).
   Shield only, `creature.cpp` 565-569). Not Morrowind's `damage / (damage + AR)` (`omw/combat/common.lua` 167-171): it cuts
   small hits by up to 75 % and big ones little, so armour's worth depends on the hit; ER negation and Skyrim take a fixed
   share, and heavy armour's job against light hits is poise. Classic keeps OpenMW's.
-- **Resistances** (`1 − clamp(resist − weakness, −100, 100) / 100`, effects' modern resist, no roll): Resist/Weakness to
+- **Resistances** (`1 − min(resist − weakness, 100) / 100`, effects' modern resist, no roll, a weakness has no end): Resist/Weakness to
   Normal Weapons on `mw.physical` from a normal weapon (not Silver, Magical or enchanted: `isNormalWeapon`,
   `resistNormalWeapon`, `combat.cpp` 180-207); Resist/Weakness Fire, Frost, Shock, Poison, Magicka on typed entries.
   Silver on werewolves: `fWereWolfSilverWeaponDamageMult` (`combat.cpp` 209-222), both rule sets.

@@ -1,7 +1,7 @@
-//! Primitive meshes: flat-shaded, outward counter-clockwise triangles, UVs in
-//! meters along each face's own edges (a 1 m texture tile is a 1 m square).
+//! Primitive meshes: flat-shaded (`Rod` and `Ball`: round), outward counter-clockwise
+//! triangles, UVs in meters along each face's own edges (a 1 m texture tile is a 1 m square).
 
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 use glam::Vec3;
 
@@ -62,6 +62,24 @@ impl MeshData {
         }
     }
 
+    /// A patch of a round surface: point, normal and UV of its four corners, counter-clockwise from outside, the lower two
+    /// first. Where two of them meet (a ball's poles) it is one triangle.
+    fn curved(&mut self, corners: [(Vec3, Vec3, [f32; 2]); 4]) {
+        let base = self.base();
+        for (p, n, uv) in corners {
+            self.positions.push(p.to_array());
+            self.normals.push(n.to_array());
+            self.uvs.push(uv);
+        }
+        let [a, b, c, d] = corners.map(|(p, ..)| p);
+        if a.distance_squared(b) > 1e-12 {
+            self.indices.extend([base, base + 1, base + 2]);
+        }
+        if c.distance_squared(d) > 1e-12 {
+            self.indices.extend([base, base + 2, base + 3]);
+        }
+    }
+
     /// An axis-aligned box `lo..hi`; `skip` drops faces by outward normal.
     fn cuboid(&mut self, lo: Vec3, hi: Vec3, skip: &[Vec3]) {
         let c = |x: bool, y: bool, z: bool| Vec3::new(if x { hi.x } else { lo.x }, if y { hi.y } else { lo.y }, if z { hi.z } else { lo.z });
@@ -80,6 +98,9 @@ impl MeshData {
         }
     }
 }
+
+/// Sides of what is round.
+const ROUND: u32 = 48; // tunables: const (a test shape's mesh)
 
 pub(crate) fn build(shape: &Shape) -> MeshData {
     let mut m = MeshData::default();
@@ -141,6 +162,34 @@ pub(crate) fn build(shape: &Shape) -> MeshData {
                 m.face(&[a, b, b + up, a + up], mid);
                 m.face(&[Vec3::ZERO, a, b], Vec3::NEG_Y);
                 m.face(&[up, a + up, b + up], Vec3::Y);
+            }
+        }
+        #[allow(clippy::cast_precision_loss)]
+        Shape::Rod { radius, height } => {
+            let up = Vec3::Y * height;
+            for i in 0..ROUND {
+                let [a, b] = [i, i + 1].map(|i| TAU * i as f32 / ROUND as f32);
+                let [na, nb] = [a, b].map(|t| Vec3::new(t.cos(), 0.0, -t.sin()));
+                let (pa, pb) = (na * radius, nb * radius);
+                let (ua, ub) = (a * radius, b * radius);
+                m.curved([(pa, na, [ua, 0.0]), (pb, nb, [ub, 0.0]), (pb + up, nb, [ub, -height]), (pa + up, na, [ua, -height])]);
+                m.face(&[Vec3::ZERO, pa, pb], Vec3::NEG_Y);
+                m.face(&[up, pa + up, pb + up], Vec3::Y);
+            }
+        }
+        #[allow(clippy::cast_precision_loss)]
+        Shape::Ball { radius } => {
+            const ROWS: u32 = ROUND / 2;
+            // From the lower pole up, turned about +y.
+            let at = |turn: u32, row: u32| {
+                let (t, h) = (TAU * turn as f32 / ROUND as f32, PI * row as f32 / ROWS as f32);
+                let n = Vec3::new(t.cos() * h.sin(), -h.cos(), -t.sin() * h.sin());
+                (n * radius + Vec3::Y * radius, n, [t * radius, -h * radius])
+            };
+            for row in 0..ROWS {
+                for i in 0..ROUND {
+                    m.curved([at(i, row), at(i + 1, row), at(i + 1, row + 1), at(i, row + 1)]);
+                }
             }
         }
     }

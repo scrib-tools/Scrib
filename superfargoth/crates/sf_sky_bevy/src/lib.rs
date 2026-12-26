@@ -69,6 +69,8 @@ mod sun_gate_tests;
 #[cfg(test)]
 mod sun_view_gpu_tests;
 #[cfg(test)]
+mod view_patch_tests;
+#[cfg(test)]
 mod quality_tests;
 #[cfg(test)]
 mod fill_tests;

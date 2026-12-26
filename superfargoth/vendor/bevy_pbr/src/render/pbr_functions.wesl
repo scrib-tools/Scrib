@@ -31,6 +31,8 @@ import bevy_render::view::apply_hdr_ceiling; // superfargoth patch (bevyengine/b
 @if(SURFACE_WEATHER) import sf_surface_bevy::view::surface_sky_visibility; // superfargoth patch (own, SW)
 
 @if(GI_PROBES) import package::render::gi_probes;
+@if(STANDARD_MATERIAL_SHEEN) import package::render::pbr_sheen::{sheen_albedo, sheen_cover}; // superfargoth patch (own, PA-13: sheen)
+@if(STANDARD_MATERIAL_LIGHT_THROUGH) import package::render::pbr_through::{light_through, evenly_through}; // superfargoth patch (own, BG-634: light seen through)
 
 @if(MESHLET_MESH_MATERIAL_PASS) import package::meshlet::visibility_buffer_resolve::VertexOutput;
 @elif(PREPASS_PIPELINE) import package::prepass::io::VertexOutput;
@@ -402,6 +404,29 @@ fn calculate_contact_shadow(
     return 1.0 - max_occlusion * dist_fade * grazing_fade;
 }
 
+// superfargoth patch (own, PA-7: specular anti-aliasing)
+/// `perceptual_roughness`, wider where the shading normal turns within the pixel: Tokuyoshi and Kaplanyan 2021, "Stable
+/// Geometric Specular Antialiasing with Projected-Space NDF Filtering" (JCGT 10/2), Listing 5. As the view's
+/// `SpecularAntialiasing` has it; off (0) it is the material's own, bit for bit.
+///
+/// Not in the deferred lighting pass (one triangle over all: the neighbour pixel may be another thing), nor for a material
+/// that filters its own (`OWN_SPECULAR_AA`: water).
+@if(!PREPASS_FRAGMENT)
+fn specular_antialiased_roughness(perceptual_roughness: f32, N: vec3<f32>) -> f32 {
+@if(!DEFERRED_LIGHTING_PIPELINE && !OWN_SPECULAR_AA) {
+    let specular_aa = view_bindings::view.specular_aa;
+    if (specular_aa.x > 0.0) {
+        let dndu = dpdx(N);
+        let dndv = dpdy(N);
+        let kernel = 2.0 * specular_aa.x * (dot(dndu, dndu) + dot(dndv, dndv));
+        // Perceptual roughness to the fourth is alpha squared.
+        let square = perceptual_roughness * perceptual_roughness;
+        return pow(saturate(square * square + min(kernel, specular_aa.y)), 0.25);
+    }
+}
+    return perceptual_roughness;
+}
+
 @if(!PREPASS_FRAGMENT)
 fn apply_pbr_lighting(
     in: pbr_types::PbrInput,
@@ -412,7 +437,7 @@ fn apply_pbr_lighting(
 
     // calculate non-linear roughness from linear perceptualRoughness
     let metallic = in.material.metallic;
-    let perceptual_roughness = in.material.perceptual_roughness;
+    let perceptual_roughness = specular_antialiased_roughness(in.material.perceptual_roughness, in.N); // superfargoth patch (own, PA-7)
     let roughness = lighting::perceptualRoughnessToRoughness(perceptual_roughness);
     let ior = in.material.ior;
     let thickness = in.material.thickness;
@@ -444,7 +469,7 @@ fn apply_pbr_lighting(
     @if(STANDARD_MATERIAL_CLEARCOAT)
     let clearcoat_R = reflect(-in.V, clearcoat_N);
 
-    let diffuse_color = calculate_diffuse_color(
+    var diffuse_color = calculate_diffuse_color( // superfargoth patch (own, PA-13: sheen): `var`
         output_color.rgb,
         metallic,
         specular_transmission,
@@ -479,6 +504,9 @@ fn apply_pbr_lighting(
     lighting_input.F0_dielectric = calculate_F0_dielectric(reflectance);
     lighting_input.F0_metallic = output_color.rgb;
     lighting_input.F_ab = F_ab;
+    // superfargoth patch (own, PA-13: sheen)
+    @if(STANDARD_MATERIAL_SHEEN)
+    lighting_input.sheen = vec4(in.material.sheen_color * sheen_albedo(NdotV, in.material.sheen_roughness), in.material.sheen_roughness);
 @if(STANDARD_MATERIAL_CLEARCOAT) {
     lighting_input.layers[LAYER_CLEARCOAT].NdotV = clearcoat_NdotV;
     lighting_input.layers[LAYER_CLEARCOAT].N = clearcoat_N;
@@ -509,6 +537,22 @@ fn apply_pbr_lighting(
     transmissive_lighting_input.F0_dielectric = vec3(0.0);
     transmissive_lighting_input.F0_metallic = vec3(0.0);
     transmissive_lighting_input.F_ab = vec2(0.1);
+    // superfargoth patch (own, PA-13: sheen): none on the light that comes through.
+    @if(STANDARD_MATERIAL_SHEEN)
+    transmissive_lighting_input.sheen = vec4(0.0);
+    // superfargoth patch (own, BG-634: light seen through): a part of it straight on, a part in a glow. The light
+    // from all round comes out the same whatever way it took.
+@if(STANDARD_MATERIAL_LIGHT_THROUGH) {
+    transmissive_lighting_input.through = light_through(
+        output_color.rgb * (1.0 - metallic) * (1.0 - specular_transmission),
+        diffuse_transmission,
+        in.material.through_gaps,
+        in.material.through_glow,
+        in.material.through_sharpness,
+    );
+    transmissive_lighting_input.diffuse_color = diffuse_transmissive_color
+        * evenly_through(diffuse_transmission, in.material.through_gaps, in.material.through_glow);
+}
 @if(STANDARD_MATERIAL_CLEARCOAT) {
     transmissive_lighting_input.layers[LAYER_CLEARCOAT].NdotV = 0.0;
     transmissive_lighting_input.layers[LAYER_CLEARCOAT].N = vec3(0.0);
@@ -777,6 +821,10 @@ fn apply_pbr_lighting(
     }
 
 @if(AREA_LIGHT_LUTS) {
+    // superfargoth patch (own, BG-634: light seen through): no glow of these, all of it evenly.
+    @if(STANDARD_MATERIAL_DIFFUSE_TRANSMISSION && STANDARD_MATERIAL_LIGHT_THROUGH)
+    transmissive_lighting_input.diffuse_color = diffuse_transmissive_color;
+
     // Rect lights
     // This combines a clustered path if AVAILABLE_STORAGE_BUFFER_BINDINGS >= 3
     // and a non-clustered fallback for WebGL2.
@@ -803,6 +851,13 @@ fn apply_pbr_lighting(
         transmitted_light += transmitted_light_contrib;
     }
     }
+}
+
+    // superfargoth patch (own, PA-13: sheen): under the light from all round the fuzz is one more matt
+    // colour, over what it leaves of the cloth's. The lights above have had theirs, by its own lobe.
+@if(STANDARD_MATERIAL_SHEEN) {
+    diffuse_color = diffuse_color * (1.0 - sheen_cover(lighting_input.sheen.rgb)) + lighting_input.sheen.rgb;
+    lighting_input.diffuse_color = diffuse_color;
 }
 
     // superfargoth patch (own, SW): the share of the sky's light that reaches this point (sky
@@ -878,8 +933,9 @@ fn apply_pbr_lighting(
     // will accumulate the specular part (including the environment map fallback
     // if SSR misses).
     @if(SCREEN_SPACE_REFLECTIONS)
-    let use_ssr = perceptual_roughness <= view_bindings::ssr_settings.max_perceptual_roughness
-        && perceptual_roughness >= view_bindings::ssr_settings.min_perceptual_roughness;
+    // superfargoth patch (own, PA-7): the material's own roughness, as the reflection pass reads it.
+    let use_ssr = in.material.perceptual_roughness <= view_bindings::ssr_settings.max_perceptual_roughness
+        && in.material.perceptual_roughness >= view_bindings::ssr_settings.min_perceptual_roughness;
     @else   // SCREEN_SPACE_REFLECTIONS
     let use_ssr = false;
 

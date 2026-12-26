@@ -23,7 +23,7 @@ mod water;
 pub use budget::{Budget, Load};
 #[cfg(feature = "bevy")]
 pub use crowns::{Crown, SheddingCrowns};
-pub use def::{Blend, EffectDef, EmitterDef, Erode, Facing, Flipbook, KIND, Light, MAX_CAPACITY, MAX_COLOR_KEYS, MAX_KEYS, On, Shape, Spawn, Sway, register_kinds};
+pub use def::{Blend, Coronet, CoronetSettings, EffectDef, EmitterDef, Erode, Facing, FlameSettings, Flipbook, KIND, Light, MAX_CAPACITY, MAX_COLOR_KEYS, MAX_KEYS, On, Shape, Spawn, Sway, VOLUME_STEPS, Volume, register_kinds};
 pub use emission::Emission;
 pub use library::Library;
 #[cfg(feature = "bevy")]

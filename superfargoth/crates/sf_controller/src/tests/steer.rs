@@ -11,6 +11,7 @@ fn capped() -> SpringParams {
         halflife_facing: 0.08,
         halflife_brake: Some(0.05),
         turn: Some(TurnRates { walk: 12.0, run: 18.0, sprint: 8.0, sneak: 9.0 }),
+        ..SpringParams::default()
     }
 }
 
@@ -89,7 +90,7 @@ fn capped_steering_starts_along_the_facing_unless_it_strafes() {
 
 #[test]
 fn snap_settings_reach_the_goal_at_once_without_nans() {
-    let snap = SpringParams { halflife_velocity: 0.0, halflife_facing: 0.0, halflife_brake: Some(0.0), turn: Some(TurnRates::uniform(f32::INFINITY)) };
+    let snap = SpringParams { halflife_velocity: 0.0, halflife_facing: 0.0, halflife_brake: Some(0.0), turn: Some(TurnRates::uniform(f32::INFINITY)), ..SpringParams::default() };
     let mut m = MotionState::facing(0.0);
     let goal = Vec3::new(-3.0, 0.0, -1.0);
     let d = m.advance(goal, goal.x.atan2(goal.z), Gait::Run, &snap, DT);
@@ -132,4 +133,33 @@ fn capped_trajectory_matches_the_simulation() {
             checked += 1;
         }
     }
+}
+
+/// First person: a reversal runs back along its own line, a turn to the side joins the new one at once; the body turns at its rates.
+#[test]
+fn going_straight_leaves_no_curve() {
+    let p = SpringParams { straight: true, ..capped() };
+    let dt = 1.0 / 60.0;
+    let (mut s, mut x, mut far) = (running_north(4.5), Vec3::ZERO, 0.0f32);
+    for _ in 0..40 {
+        x += s.advance(Vec3::NEG_Z * 4.5, 0.0, Gait::Run, &p, dt);
+        far = far.max(x.x.abs());
+    }
+    assert!(far < 1e-4, "a reversal stays on its line: {far}");
+    assert!((s.velocity.z + 4.5).abs() < 0.01 && x.z < 0.0, "and is over: {} {x}", s.velocity);
+
+    // To the side: what is left of the old way dies off as in a stop at the same half-life, no more and no less.
+    let (mut s, mut x) = (running_north(4.5), Vec3::ZERO);
+    let carried = stop_offset(&s, &SpringParams { halflife_brake: None, ..p }).z;
+    for _ in 0..60 {
+        x += s.advance(Vec3::X * 4.5, 0.0, Gait::Run, &p, dt);
+    }
+    assert!((x.z - carried).abs() < 1e-3 && s.velocity.z.abs() < 1e-3, "{} m along the old line, a stop takes {carried}", x.z);
+
+    let (mut a, mut b) = (running_north(4.5), running_north(4.5));
+    for _ in 0..5 {
+        a.advance(Vec3::X * 4.5, 1.5, Gait::Run, &p, dt);
+        b.advance(Vec3::X * 4.5, 1.5, Gait::Run, &capped(), dt);
+    }
+    assert_eq!(a.yaw.to_bits(), b.yaw.to_bits(), "the facing keeps its rates");
 }

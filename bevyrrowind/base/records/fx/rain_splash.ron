@@ -1,20 +1,21 @@
-// Where a drop meets the ground, a roof, a thing: a crown that opens and is gone, and the droplets it throws. Played around the eye
+// Where a drop meets the ground, a roof, a thing: a crown of water that opens, tears and falls back, and the droplets it throws. Played around the eye
 // by the rain (`effects` of `mw_precip/rain`, `weather/extra-presets.ron`), as much as it rains; the rates here are a cloudburst's.
 // `Landing`: where what falls from the sky lands within `half_m` of the eye, most of it near; under a roof nothing is born.
 // (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked;
-// at a third of these sizes nobody saw it from a standing eye (BG-576).
+// a real one is about 25 mm wide and gone in 20 ms (fire-2026-12-26.md): nobody would see it from a standing eye (BG-576).
 [
   define(kind: "sf.fx.effect", id: "rain_splash", value: (
     max_distance_m: 60.0,
     emitters: [
-      // The crown: a small soft card just over the ground.
+      // The crown (`coronet`): a thin wall on a round foot (`size_m`), along the surface's normal. `tall`: how high its jets get, in widths
+      // of the foot; `flare`: how far it leans outward (1: 45 degrees); `teeth`: how many jets; `film`: how much the thin wall hides.
       (
         spawn: Rate(1400),
         shape: Landing(half_m: 14.0, on: Ground, angle_deg: 0.0),
-        speed: (0.1, 0.25),
-        life_s: (0.15, 0.3),
-        size_m: [(0.0, 0.03), (1.0, 0.11)],
-        color: [(0.0, (0.75, 0.8, 0.85, 0.7)), (1.0, (0.75, 0.8, 0.85, 0.0))],
+        life_s: (0.14, 0.28),
+        size_m: [(0.0, 0.015), (0.3, 0.04), (1.0, 0.06)],
+        color: [(0.0, (0.8, 0.85, 0.9, 0.9)), (0.6, (0.8, 0.85, 0.9, 0.8)), (1.0, (0.8, 0.85, 0.9, 0.0))],
+        coronet: (tall: 0.7, flare: 0.45, teeth: 9, film: 0.14),
         capacity: 432,
       ),
       // The droplets, away from the surface to all sides.

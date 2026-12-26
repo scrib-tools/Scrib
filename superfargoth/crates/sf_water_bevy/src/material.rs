@@ -80,7 +80,8 @@ pub struct WaterParams {
     /// SSPR (W-SSPR): (wave distortion; texel scale of the reflection image, 1 or 2, 0 = this
     /// surface does not use it; mirrored plane level, render-space Y; 1 = the second bounce, [`crate::WATER_REFLECTION_SECOND_BOUNCE`]).
     pub reflection: Vec4,
-    /// A sloping water's mirror ([`crate::WATER_REFLECTION_SLIP`]): (how far its image may slip, radians; 0 = a level surface; 0, 0, 0).
+    /// A sloping water's mirror ([`crate::WATER_REFLECTION_SLIP`]): (how far its image may slip, radians; 0 = a level surface;
+    /// the same for a level surface that does not lie in the mirrored plane, 0 = it does; 0, 0).
     pub mirror: Vec4,
     /// Shore waves (W-GERSTNER, `sf_water::ShoreWaves`): (ω of the three trains rad/s, the previous
     /// frame's time s, for the motion vectors).
@@ -423,6 +424,9 @@ pub(crate) fn ribbon_attribute(mesh: bool, layout: &MeshVertexBufferLayoutRef) -
 /// The shader def of a falling sheet ([`crate::WaterMeshSurface::falling`], `crate::fall`): a mesh body that carries its flow,
 /// normals, [`ATTRIBUTE_WATER_FALL`] and [`ATTRIBUTE_WATER_SHEET`].
 pub(crate) const WATER_FALL_DEF: &str = "WATER_FALL";
+/// The water widens its own highlight by how rough its waves are under a pixel: not once more by the view's
+/// `SpecularAntialiasing` (vendored `apply_pbr_lighting`), which it calls three times a pixel.
+pub(crate) const OWN_SPECULAR_AA_DEF: &str = "OWN_SPECULAR_AA";
 /// Bevy's own, for light that comes through white water from behind.
 pub(crate) const BACKLIT_DEF: &str = "STANDARD_MATERIAL_DIFFUSE_TRANSMISSION";
 /// The falling attributes' shader locations (`water_material.wesl` `WaterMeshVertex`), next to [`RIBBON_LOCATION`]. (Bevy gives
@@ -486,6 +490,7 @@ pub(crate) fn specialize_water(descriptor: &mut RenderPipelineDescriptor, layout
     // its own surface (`sf_render_order_bevy::RefractivePlanes`, filled by `drive`), BG-279.
     if let Some(fragment) = descriptor.fragment.as_mut() {
         fragment.shader_defs.push(sf_render_order_bevy::REFRACTIVE_DEF.into());
+        fragment.shader_defs.push(OWN_SPECULAR_AA_DEF.into());
     }
     // Waves show their back faces at grazing angles (and from below, W5).
     descriptor.primitive.cull_mode = None;

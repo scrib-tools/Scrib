@@ -233,7 +233,7 @@ impl Default for ScreenLabels {
             inventory_empty: s("Nothing here"),
             take_all: s("Take all"),
             take_all_owned: s("Steal all"),
-            container_owned: s("{name} (owned)"),
+            container_owned: s("{name} (not yours)"),
             verb_take: s("Take"),
             verb_put: s("Put"),
             container_other_side: s("Switch side"),

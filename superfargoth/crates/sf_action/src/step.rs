@@ -253,6 +253,8 @@ pub struct ActionOutput {
     pub started: bool,
     /// Sim owner: the mover's intent.
     pub intent: LocomotionIntent,
+    /// This tick's [`Command::straight`], for the mover's springs.
+    pub straight: bool,
     /// Vertical speed to set before the mover step, m/s.
     pub launch: Option<f32>,
     pub prompt: Option<Prompt>,
@@ -722,6 +724,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
         out.intent.desired_velocity *= f32::from(state.clock.rate) / f32::from(RATE_ONE);
     }
     // The load's speed scale (INV7): every gait, the approach walk and swimming too.
+    out.straight = cmd.straight;
     out.limit = sense.limit;
     out.intent.desired_velocity *= sense.limit.speed_scale.clamp(0.0, 1.0);
     let t0 = state.clock.elapsed;

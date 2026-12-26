@@ -82,6 +82,11 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `near_plane`, and `CameraSystems::Fov` in `sf_camera_bevy`; `PostUpdate`: `lag_arms` (after `AnimSystems::Evaluate`, before `Apply`), `fp_eye::anchor` and
   `fp_feel::foot_plants` (after `Apply`), then `CameraSystems::Rig` `update_rig` (layers added to the eye, then the wall probe,
   roll into the rotation). Spec `superfargoth/docs/specs/first-person-eye.md`; look level `level-first-person` (FP-4).
+- **First-person eye of its own** (`camera.fp.own_eye`, on in the game; spec `superfargoth/docs/specs/first-person-steady-eye.md`): `EyeRig::own` stands
+  straight above the drawn root at the upright body's head height; only sneaking, landings, the ground and a move with an `eye_follow` (climb, seat: over to the head)
+  move it. These eyes do not draw their own body. With it `face_view` sets `Command::straight`: `SpringParams::straight` springs the velocity as a vector, the turn
+  rates are for the facing alone, so a reversal stays on its line. Third person and NPCs never set it. How much steps and landings move the view and the hands is the player's
+  slider `camera.fp.motion` (`FeelParams::own_eye`): 0 nothing, 0.5 the hands and a little of the view, 1 a full step.
 - **Projectiles** (C8a): core `sf_combat/src/projectile.rs` (one swept segment a tick, one end per launch token; a world hit tells
   its surface and whether that can move, the record's `impact` says what is left of it there: vanish, break, drop, stick, bounce: `sf_combat/src/stuck.rs` `Flung`, the item then starts with that velocity and spin in its `physics` blob, `sf_shots_bevy/src/stick.rs`; only surfaces with a name, so test levels so far), shell
   `sf_combat_bevy/src/projectile.rs` (`SfProjectilePlugin<G>`, after `CombatSystems::Step`: `Launch`, `Targets`, `Delivery`). The game's
@@ -186,8 +191,11 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   **Difficulty** (C28, `sf_combat/src/difficulty.rs`, combat-difficulty.md): the combat step scales landed health damage by `damage_scale` (to / by a player only); a foe's swing runs up to its first hit row at the row's `startup_rate`, or slower against a player with `slow_windups` (`step.rs` `windup_rate`); the game's steps are its own `base/framework/combat/difficulty.ron` (`PlayerFiles::difficulty`, `combat::load_difficulty`); the options screen's Gameplay rows (`sf_combat_bevy/src/settings.rs`) set `CombatData.difficulty`, the player's `CombatAssists` and its early-buffer ticks the frame they change.
   **Knockdown** (C2c1, framework only): a reaction entry with `get_up` compiles to an `Owner::Physics` down move
   (`sf_combat/src/sheet.rs`): its start tick puts `ActionOutput::takeover` (the blow from `ActionState::push`, set by
-  `sf_combat` with the forced move), it holds invulnerable and latches nothing until `Sense::handed_back` takes its
-  `ExitOn::HandBack` exit into the get-up (i-frames to `roll_out`, Dodge from there); the shell sets it through
+  `sf_combat` with the forced move), it holds with i-frames and latches nothing until `Sense::handed_back` takes its
+  `ExitOn::HandBack` exit into the get-up (i-frames to `roll_out`, Dodge from there). **Those i-frames protect a player only**
+  (`combat.down.struck` on, `combat.down.struck_player` off; `sf_combat/src/down.rs` `Movesets::defence`, the one answer for blades,
+  shots and areas): anyone else who lies loses health and can die of it, without a reaction or poise loss (`Defence::Lying`). While
+  physics holds the body, `takeover.rs` `lay` tells combat its place and limbs (`Combatant::lying`); otherwise the clip poses it. The shell sets the hand-back through
   `sf_action_bevy::PhysicsHandBack`. In the game (C2c2, `mw_player_bevy/src/takeover.rs`) the sword's knockdown (and a
   death, which falls back to it) asks the walkers' takeover hook; it gets up on `mw_walkers_bevy::physics::HandedBack`, or,
   when nothing takes it (the player and the dummies: no walker mover), once Morrowind's `Knockdown` clip has played (a
@@ -311,7 +319,7 @@ Headless tests: ticks identical at 30/60/144 fps (`sf_action_bevy/src/tests.rs`)
   ([animation ledger](../../ledger/animation.md) 2026-11-12 audit).
 - The capsule turns at 720-1080 deg/s and the free-movement blend follows the local move direction, so sharp turns
   swing the lanes (audit cause 4, unmeasured).
-- No look-at, no offset root, no aim pitch layer; first-person eye is fixed.
+- No look-at, no offset root, no aim pitch layer.
 - Moving bases: yaw only (no pitch/roll), vertical ride unswept, no crush handling, kinematic bodies push (IN11c2a), dynamic
   ones don't; a mid-air save drops inherited momentum.
 - NPC walkers (ORCA) do not block the player; separation has no wall sweep ([combat ledger](../../ledger/combat-feel.md)).

@@ -65,7 +65,7 @@ impl Default for PoiseTuning {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PoiseSpec {
-    /// A break plays this tier (a boss's stance break: `Knockdown`); `None`: the hit's tier one up.
+    /// A break plays this tier (a boss's stance break: `Knockdown`); `None`: the hit's tier one up, at most `Large`.
     pub break_tier: Option<Tier>,
     /// Seconds after the last poise damage before regeneration.
     pub regen_delay: f32,
@@ -101,7 +101,8 @@ impl PoiseResult {
 }
 
 /// The escalation: `pool` before the hit, `damage` the hit's poise damage (positive), `row` its
-/// tier. A pool that ends at 0 or below breaks.
+/// tier. A pool that ends at 0 or below breaks. Only how far below it ends knocks down (`knockdown_overflow`), never the kind of
+/// attack: the step up stops at `Large` (owner 2026-12-26).
 pub fn escalate(pool: Option<Pool>, damage: f32, row: Tier, min_tier: Tier, spec: &PoiseSpec, tuning: &PoiseTuning) -> PoiseResult {
     let base = row.max(min_tier);
     let Some(pool) = pool else { return PoiseResult::NoPool(base) };
@@ -109,7 +110,7 @@ pub fn escalate(pool: Option<Pool>, damage: f32, row: Tier, min_tier: Tier, spec
     if pool.cur - damage > 0.0 {
         return PoiseResult::Held;
     }
-    let mut tier = spec.break_tier.unwrap_or_else(|| base.raise());
+    let mut tier = spec.break_tier.unwrap_or_else(|| base.raise().min(Tier::Large.max(base)));
     if damage - pool.cur > tuning.knockdown_overflow * pool.max {
         tier = tier.max(Tier::Knockdown);
     }
@@ -142,7 +143,8 @@ mod tests {
         // min_tier Small lifts an Additive row before the step.
         assert_eq!(esc(5.0, 10.0, Tier::Additive, None), PoiseResult::Broken(Tier::Medium));
         assert_eq!(esc(5.0, 10.0, Tier::Medium, None), PoiseResult::Broken(Tier::Large));
-        assert_eq!(esc(5.0, 10.0, Tier::Large, None), PoiseResult::Broken(Tier::Knockdown));
+        assert_eq!(esc(5.0, 10.0, Tier::Large, None), PoiseResult::Broken(Tier::Large), "a heavy that empties it staggers");
+        assert_eq!(esc(5.0, 25.5, Tier::Large, None), PoiseResult::Broken(Tier::Knockdown), "far below empty it knocks down");
         assert_eq!(esc(5.0, 10.0, Tier::Knockdown, None), PoiseResult::Broken(Tier::Knockdown));
     }
 

@@ -27,11 +27,13 @@ use bevy_transform::TransformSystems;
 use bevy_transform::components::GlobalTransform;
 use bevy_ui::widget::Text;
 use bevy_ui::{BackgroundColor, Display, FlexDirection, Node, PositionType, UiRect, UiScale, UiSystems, UiTargetCamera, Val};
+use sf_action_bevy::ActionBody;
 use sf_camera_bevy::PlayerCamera;
 use sf_ui_bevy::{HudPart, UiStyleRoot};
 
+use crate::Combatant;
 use crate::bars::{EnemyBars, EnemyBarsTuning, Taken, update_enemy_bars};
-use crate::lock::Lockable;
+use crate::lock::{Lockable, aim_over_root};
 use crate::marker::project_marker;
 
 /// Which bar a root node draws.
@@ -115,9 +117,8 @@ impl Default for EnemyBarStyle {
             track: Color::srgba(0.0, 0.0, 0.0, 0.6),
             trail: Color::srgb(0.95, 0.8, 0.35),
             health: Color::srgb(0.75, 0.1, 0.1),
-            // The poise strip's pale white: the nearest there is until the theme has a colour for it.
             taken: Color::srgb(0.95, 0.95, 0.85),
-            poise: Color::srgb(0.95, 0.95, 0.85),
+            poise: Color::srgb(0.95, 0.8, 0.15),
         }
     }
 }
@@ -213,13 +214,15 @@ fn style_bars(style: Res<EnemyBarStyle>, roots: Query<(Entity, &EnemyBarNode)>, 
 
 type RootQuery<'a> = (Entity, &'a EnemyBarNode, &'a mut Node, &'a mut Visibility, Option<&'a UiTargetCamera>);
 
+type TargetQuery = (&'static GlobalTransform, Option<&'static Lockable>, Option<&'static ActionBody>, Option<&'static Combatant>);
+
 /// Each frame: the bars from [`EnemyBars`] (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn draw_bars(
     mut commands: Commands,
     (bars, style, tuning): (Res<EnemyBars>, Res<EnemyBarStyle>, Res<EnemyBarsTuning>),
     cameras: Query<(Entity, &Camera, &GlobalTransform), With<PlayerCamera>>,
-    targets: Query<(&GlobalTransform, Option<&Lockable>)>,
+    targets: Query<TargetQuery>,
     mut roots: Query<RootQuery>,
     mut parts: Query<(&mut Node, &mut BackgroundColor, &mut BarColor), Without<EnemyBarNode>>,
     mut texts: Query<&mut Text>,
@@ -251,9 +254,9 @@ pub(crate) fn draw_bars(
         let shown = match bar.kind {
             BarKind::Target => bars.target.and_then(|t| {
                 let (cam, camera, view) = camera?;
-                let (at, lockable) = targets.get(t.entity).ok()?;
-                let height = lockable.copied().unwrap_or_default().aim_height + tuning.target.above_m;
-                let point = view.affine().inverse().transform_point3(at.translation() + Vec3::Y * height);
+                let (at, lockable, body, who) = targets.get(t.entity).ok()?;
+                let over = aim_over_root(body, lockable.copied().unwrap_or_default(), who) + Vec3::Y * tuning.target.above_m;
+                let point = view.affine().inverse().transform_point3(at.translation() + over);
                 let p = project_marker(camera.clip_from_view(), point, camera.logical_viewport_size()?)? / ui_scale;
                 let poise_h = if t.poise.is_some() { style.gap + style.poise_height } else { 0.0 };
                 let (left, top) = (Val::Px(p.x - style.target_width / 2.0), Val::Px(p.y - style.target_height - poise_h));

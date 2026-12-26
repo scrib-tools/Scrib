@@ -70,8 +70,13 @@ need at low priority. In play, compiles stay on Bevy's 4 async-compute threads.
 - **Catalog:** bake step `pipeline.catalog` (`superfargoth/crates/sf_model/src/catalog.rs:296` `load_catalog`;
   Morrowind enumeration `bevyrrowind/crates/mw_bake/src/catalog.rs`). `sf_world_bevy::CatalogWarmup`
   (`superfargoth/crates/sf_world_bevy/src/catalog_warm.rs:109`) loads one representative per entry through
-  streaming's own material cache, flags from `entry_flags` (`catalog_warm.rs:220`), and requests tag `catalog`;
-  the game starts it on `Loading` (`bevyrrowind/crates/mw_exterior_bevy/src/catalog_warm.rs:41`).
+  streaming's own material cache, flags from `entry_flags`, and requests tag `catalog`.
+- **Ahead of any play** (MS-1): a start with a main menu begins it with the first frame (`CatalogWarmup::start_ahead`, game side
+  `bevyrrowind/crates/mw_exterior_bevy/src/catalog_warm.rs` `add_start`) on `stream.warmup.ahead_share` of the compile pool
+  (`compile_pool.rs` `ahead_limit`). A pipeline is planned for a camera view and a menu has none, so a small off-screen camera
+  dressed like the game's stands in (`exterior.rs` `AheadView`, `dress_view`) until the catalog is through. `Loading` takes over
+  what is left and requests nothing again, unless the views' keys changed (`Precache::view_base`, the looks' bits left out): then a
+  precompiling hold requests the catalog once more, and compiled pipelines are hash hits. Terrain and water still wait for a world.
 
 ## Bevy features used
 
@@ -81,9 +86,9 @@ need at low priority. In play, compiles stay on Bevy's 4 async-compute threads.
 ## Switches and counters
 
 `--env BEVYRROWIND_COMPILE_THREADS=<n>` (0 = stock threads). Tunables `stream.warmup.precompile`,
-`stream.warmup.precompile_max_s`, `stream.warmup.play_in_flight`. Counters `pipelines/{compile,front,driver,wait,lock}_ms`,
+`stream.warmup.precompile_max_s`, `stream.warmup.ahead_share`, `stream.warmup.play_in_flight`. Counters `pipelines/{compile,front,driver,wait,lock}_ms`,
 `pipelines/after_reveal`, `draws/skipped_late`, `precache/{requested,hit,missed,pending_assets,throttled,outstanding,draw_waiting,limit}`.
-Log lines: `reveal: <kind> held ...`, `reveal: <kind> +10.0 s: after_reveal ...`, `warmup: catalog N specimens (B builtins),
+Log lines: `start: window ... menu usable ... to play ...` (`mw_exterior_bevy/src/start_times.rs`), `reveal: <kind> held ...`, `reveal: <kind> +10.0 s: after_reveal ...`, `warmup: catalog N specimens (B builtins),
 M resolved, P pipelines planned (L view looks), V view pipelines (<source> <n>, ...), T s ...`,
 `reveal: <kind> +<s> s: ... (cut short by the <kind> hold, "<place>")`, `warmup: view looks interior and exterior (<bits>): ...`,
 `warmup: reveal <kind> "<place>": resident N specimens (P pending [textures, not reported, assets, queued, compiling (not

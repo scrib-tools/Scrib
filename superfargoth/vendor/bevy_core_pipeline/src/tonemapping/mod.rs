@@ -46,6 +46,7 @@ pub struct TonemappingPlugin;
 impl Plugin for TonemappingPlugin {
     fn build(&self, app: &mut App) {
         load_shader_library!(app, "lut_bindings.wesl");
+        load_shader_library!(app, "night_vision.wesl"); // superfargoth patch (own, PA-14: night vision)
 
         embedded_asset!(app, "tonemapping_frag.wesl");
 

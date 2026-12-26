@@ -115,7 +115,7 @@ fn magnitude_rule_is_uniform_in_min_max() {
 }
 
 #[test]
-fn resist_rule_is_deterministic_and_clamped() {
+fn resist_rule_ends_at_full_resistance_and_weakness_has_no_end() {
     let r = |resist, weakness| resist_rule(&ResistIn { resist, weakness });
     assert_near(r(0.0, 0.0), 1.0);
     assert_near(r(50.0, 0.0), 0.5);
@@ -123,7 +123,9 @@ fn resist_rule_is_deterministic_and_clamped() {
     assert_near(r(150.0, 0.0), 0.0);
     assert_near(r(0.0, 25.0), 1.25);
     assert_near(r(20.0, 50.0), 1.3);
-    assert_near(r(0.0, 300.0), 2.0);
+    assert_near(r(0.0, 100.0), 2.0);
+    assert_near(r(0.0, 300.0), 4.0);
+    assert_near(r(150.0, 300.0), 2.5);
 }
 
 #[test]
@@ -275,6 +277,67 @@ fn standard_land_magnitude_and_resist() {
     // No sheet, or a def no stat resists: no resistance.
     assert_near(std_rules.resist(&ResistQuery { target: None, ..q }), 1.0);
     assert_near(std_rules.resist(&ResistQuery { def: heal, ..q }), 1.0);
+}
+
+/// Lands `effect` by `op` on a target with these bases, through the whole step: the magnitude that arrived, `None` = resisted.
+fn landed(effect: &str, op: impl Fn(EffectList) -> EffectOp, base: &[(StatIdx, f32)]) -> Option<f32> {
+    let (stats, rules) = (table(), TestModel::default().rules());
+    let mut hold = EffectDef::new("hold", Archetype::Request { kind: Tag::new("hold") });
+    hold.flags.no_magnitude = true;
+    hold.resisted_by = smallvec!["resist_fire".into()];
+    hold.weakened_by = smallvec!["weak_fire".into()];
+    let fire = defs().get(&"fire".into()).unwrap().clone();
+    let defs = EffectTable::new(vec![fire, hold]).unwrap();
+    let (sources, bundle) = (SourceTable::default(), EffectRules::from_model(&standard()));
+    let target = sheet(&stats, &rules, OWNER, base);
+    let env = EffectEnv::new(&defs, &stats, &sources, &bundle, Some(target.view(&stats)), GameMinutes::default());
+    let ten = EffectEntry { magnitude: (10.0, 10.0), ..entry(effect) };
+    let (mut set, mut ids, mut out) = (ActiveSet::new(), EffectIdAlloc::default(), EffectOut::default());
+    let mut ctx = EffectCtx { target: OWNER, tick: 1, dt: 0.25, ids: &mut ids };
+    apply_book(&env, &mut set, &mut SpellBook::new(), &[op(smallvec![ten])], &mut ctx, &mut out);
+    let applied = out.events.iter().find_map(|e| if let EffectEvent::Applied { magnitude, .. } = e { Some(*magnitude) } else { None });
+    let resisted = out.events.iter().any(|e| matches!(e, EffectEvent::Resisted { .. }));
+    assert_ne!(applied.is_some(), resisted, "one of the two: {:?}", out.events);
+    applied
+}
+
+#[test]
+fn whatever_lands_meets_the_targets_own_resistance() {
+    let by = |class, caster, depth| {
+        move |entries| {
+            let source = SourceRef { record: RecordId::new("firebolt"), item: None };
+            let (flags, rolls) = (InstanceFlags::default(), RollSeed(7));
+            if depth == 0 {
+                EffectOp::Inflict { source, class, caster, entries, flags, rolls }
+            } else {
+                EffectOp::Land { source, class, caster, entries, flags, rolls, depth }
+            }
+        }
+    };
+    let ways: [(&str, SourceClass, Option<StatOwner>, u8); 5] = [
+        ("a bolt or a burst", SourceClass::Cast, Some(CASTER), 0),
+        ("a trigger's release", SourceClass::Cast, Some(CASTER), 1),
+        ("a strike", SourceClass::ItemCast, Some(CASTER), 0),
+        ("a potion", SourceClass::Consumable, Some(OWNER), 0),
+        ("a worn thing", SourceClass::ItemConstant, Some(OWNER), 0),
+    ];
+    for (way, class, caster, depth) in ways {
+        let fire = |base: &[(StatIdx, f32)]| landed("fire", by(class, caster, depth), base);
+        for (base, want) in [
+            (&[][..], Some(10.0)),
+            (&[(RESIST_FIRE, 40.0)], Some(6.0)),
+            (&[(RESIST_FIRE, 100.0)], None),
+            (&[(RESIST_FIRE, 150.0)], None),
+            (&[(WEAK_FIRE, 50.0)], Some(15.0)),
+            (&[(WEAK_FIRE, 300.0)], Some(40.0)),
+        ] {
+            let got = fire(base);
+            assert!(got.is_some() == want.is_some() && near(got.unwrap_or(0.0), want.unwrap_or(0.0)), "{way}, {base:?}: {got:?}");
+        }
+    }
+    // Without a magnitude it is all or nothing: resistance is the chance to shake it off, a weakness never helps.
+    let hold = |base: &[(StatIdx, f32)]| landed("hold", by(SourceClass::Cast, Some(CASTER), 0), base).is_some();
+    assert!(hold(&[]) && hold(&[(WEAK_FIRE, 300.0)]) && !hold(&[(RESIST_FIRE, 100.0)]));
 }
 
 #[test]

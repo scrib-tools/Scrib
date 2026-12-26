@@ -6,12 +6,12 @@
 <p>At your 2560x1440, full screen, plugged in. Your targets are in brackets.</p>
 <table>
 <tr><th>Scene</th><th>Typical frame</th><th>Slowest 1 %</th></tr>
-<tr><td>Balmora, walking, High</td><td>14.0 and 14.3 ms, 70 fps (16.7: met on version 12)</td><td>19.1 and 21.7 ms (20: missed on one of two)</td></tr>
-<tr><td>Balmora, walking, Medium, new interface</td><td>12.4 and 12.0 ms, 81 to 83 fps (11.1: missed)</td><td>18.6 and 16.9 ms (13.3: missed)</td></tr>
-<tr><td>Balmora, standing, High</td><td>16.6 and 16.7 ms, 60 fps (16.7: at the limit on version 12)</td><td>18.7 and 19.1 ms (20: met)</td></tr>
+<tr><td>Balmora, walking, High, your fourth build</td><td>14.8 ms, 68 fps (16.7: under it, one run)</td><td>22.1 ms (20: missed)</td></tr>
+<tr><td>Balmora, walking, Medium, your fourth build</td><td>12.3 ms, 81 fps (11.1: missed)</td><td>17.0 ms (13.3: missed)</td></tr>
+<tr><td>Balmora, standing, High, version 12</td><td>16.6 and 16.7 ms, 60 fps (16.7: at the limit)</td><td>18.7 and 19.1 ms (20: met)</td></tr>
 <tr><td>Balmora, standing, Medium, new interface</td><td>13.0 ms, 77 fps (11.1: missed)</td><td>16.1 and 14.7 ms (13.3: missed)</td></tr>
 </table>
-<p>Two runs each. High is version 12, 24 December; Medium a trial build of the new interface, 25 December. No frame of today's own builds was measured yet.</p>
+<p>Walking: one run each, tonight. Standing: two runs each, 24 and 25 December. A trial that lets idle parts of the game rest gained nothing and will be switched off.</p>
 <p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. The slowest frames come when a street's textures and models arrive. Four changes to the picture wait for your look: together 0.8 ms on Medium, 0.95 on High.</p>
 
 <h2>Going on without agents</h2>
@@ -22,7 +22,7 @@
 <li>Play: the same line without <code>-- bake</code>. This uses your real saves and settings. Your two builds of today use a copy.</li>
 <li>After each later <code>git pull</code>: steps 2 and 3 again.</li>
 </ol>
-<p>What to look at first: <code>docs/reviews/sitting-2026-12-24.md</code>, rows 5 and 6 (play), then 3 (the speed-ups that wait for your look). The start commands in <code>target/night</code> exist on this laptop only and are not in the project: do not delete that folder while you use them.</p>
+<p>What to look at first: <code>docs/reviews/sitting-2026-12-24.md</code>, rows 5 and 6 (play), then 3 (the speed-ups that wait for your look). The start commands in <code>target/night</code> exist on this laptop only: do not delete that folder while you use them.</p>
 
 <h2>What you can do now</h2>
 <p>Seen in the running game, unless a line says otherwise.</p>
@@ -46,7 +46,7 @@
 <li>People follow you or attack when a quest says so.</li>
 </ul>
 <h2>New today, after version 1</h2>
-<p>In the second and third build: step sounds by the ground, spells made of words, people who settle their feet and catch themselves when pushed, a river from its spring to the sea, skin and eyes that answer to light, a break-in from start to end. A script opened each place once, without an error. Nothing in them was played, judged or measured.</p>
+<p>In today's builds: step sounds by the ground, spells made of words, people who settle their feet and catch themselves when pushed, a river from its spring to the sea, skin and eyes that answer to light, a break-in from start to end. New in the fourth: moss, two peoples with their own build and skin, a river that foams around your legs, an evening sea. A script opened each place once, without an error. Nothing in them was played, judged or measured.</p>
 <ul>
 <li><b>The shore:</b> its simulated square moves beside the frame instead of stalling it, wet sand reaches under the waves, and a river keeps its own colour down to the sea.</li>
 <li><b>A generated world to walk in</b>, with trees, shrubs and rocks. It takes about 80 seconds to fill.</li>
@@ -78,8 +78,8 @@
 </ul>
 <h2>Still wrong</h2>
 <ul>
-<li><b>The real human body wears broken clothes:</b> the shirt's collar and the lower edges of shirt and cuirass stand out in spikes, and the sliders of the face do nothing yet. Only in its test place.</li>
-<li>In your first two builds the scripts of things and people get no dice and no spells (BG-593). The third's log no longer reports it; no such script was tried.</li>
+<li><b>The real human body's clothes are not whole yet:</b> on the heavier person the shirt shows through the cuirass. The spikes at the edges are gone in the fourth build. The sliders of the face are repaired; nobody has moved one yet. Only in its test place.</li>
+<li>In your first two builds scripts get no dice and no spells (BG-593). Later logs no longer report it; no such script was tried.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
 <li><b>The smugglers' cave is hard, and nobody has played it with today's rules.</b> As you asked, no milder numbers: people strike with the weapon they really hold, with their own strength and skill, and a new character starts with empty hands. The nearest weapon, an iron dagger that belongs to nobody, lies in the Census and Excise Office beside the start. If it is too hard: Options, Gameplay, Difficulty, Story (nobody played on it yet).</li>
 <li><b>The fourth milestone is not passed:</b> ten lessons cost about 3,600 gold and the scripted run earned about 100, so no level is in it.</li>
@@ -93,8 +93,8 @@
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Where it stands</h2>
-<p>Version 20 is on <code>main</code> since 20:03, every test green. The last version of today is being tested, due about 21:45. The tools that make worlds from text files are on their own <code>main</code> since 18:39, tests green. <b>Your third build is ready</b> since 19:40: <code>bash target/night/owner_ow17.sh</code>. A script opened its main menu, without an error. New Game, a fight and the frame rate are not tried in it. The river and sea place stands still for 12 seconds after it opens (BG-589). The second build still works: <code>bash target/night/owner_ow16.sh</code>. A fourth and last build follows tonight. Your saves stay untouched by all of them.</p>
+<p>Version 20 is on <code>main</code> since 20:03, with one repaired test since 23:21 (BG-598), all green before that merge. The last version of today, the code of your fourth build, is <b>not</b> on <code>main</code>: one of its test programs crashed on GitHub's machine, a fault seen there before (BG-452), and no test failed. That part is being repeated tonight; if it is green in the morning, merge it with the button on <code>github.com/scrib-tools/Scrib/pull/45</code>. It is kept on <code>claude/after</code>. It leaves out 17 side branches and the work after 20:10: the approved sounds switched on, names over heads, the sun glare option. The world tools are on their own <code>main</code> since 18:39. <b>Your fourth and last build is ready</b> since 20:33: <code>bash target/night/owner_ow18.sh</code>. A script opened its main menu, without an error. New Game and a fight are not tried in it. The river and sea place stands still for 12 seconds after it opens (BG-589). The third still works: <code>bash target/night/owner_ow17.sh</code>. Your saves stay untouched by all of them.</p>
 <p><b>Start them only with these commands:</b> each puts its own prepared game data in place. Started another way, on data that does not fit, everybody stands without movement (BG-590; repair written, not yet tried in the game).</p>
-<p>Tried on version 18 by a script: "I am stuck" in the pause menu freed the player at the strider port's archway, and a save from a place whose mod is gone brings you to the main menu with a line that says why (BG-561). If you add a mod, use "Prepare the world again" in the main menu's Options.</p>
-<p>In a scripted hour nothing crashed, but memory rose by 0.4 GB in 20 minutes, twice (BG-574, cause not known).</p>
+<p>Tried on version 18 by a script: "I am stuck" in the pause menu frees you at the strider port's archway; a save whose mod is gone brings you to the main menu with the reason (BG-561). After adding a mod: "Prepare the world again" in Options.</p>
+<p>In a scripted hour nothing crashed, but memory rose by 0.4 GB in 20 minutes, twice (BG-574). Tonight, 20 minutes on foot through Balmora showed no leak: what grew was the measuring tool's own record. The other places are not checked.</p>
 </body></html>

@@ -101,7 +101,14 @@ struct Statuses(Vec<RevealStatus>);
 #[derive(Resource)]
 struct ClientPrecompiles;
 
-fn client(mut reveal: RevealCheck, mut seen: ResMut<Statuses>, precompile: Option<Res<ClientPrecompiles>>) {
+/// No reveal runs (a main menu).
+#[derive(Resource)]
+struct NothingLoads;
+
+fn client(mut reveal: RevealCheck, mut seen: ResMut<Statuses>, precompile: Option<Res<ClientPrecompiles>>, idle: Option<Res<NothingLoads>>) {
+    if idle.is_some() {
+        return;
+    }
     let precompile = precompile.is_some();
     let status = reveal.step(RevealAsk { kind: "loading", place: "census", focus: None, cells: true, gated: false, give_up: false, precompile });
     seen.0.push(status);
@@ -241,6 +248,60 @@ fn the_gate_does_not_wait_for_the_catalog() {
     let world = app.world();
     assert_eq!(world.resource::<CatalogWarmup>().pending(world.get_resource::<Precache>()), 0);
     assert!(world.resource::<CatalogWarmup>().is_resolved());
+}
+
+/// MS-1: started ahead (a main menu, no reveal), the whole catalog is requested and settles there; the loading screen
+/// that follows requests nothing again and waits for nothing of it. Only views whose settings changed since, for some
+/// frames running, have it planned once more, and the loading screen waits for that.
+#[test]
+fn started_ahead_the_loading_screen_starts_nothing_again() {
+    let Fixture { mut app, .. } = fixture(&[]);
+    app.insert_resource(NothingLoads);
+    app.world_mut().resource_mut::<CatalogWarmup>().start_ahead();
+    let precache = app.world().resource::<Precache>().clone();
+    precache.report_view_base(Some(1));
+    app.update();
+    assert!(app.world().resource::<CatalogWarmup>().runs_ahead());
+    assert_eq!(sent(&app).len(), 3, "requested with no reveal in sight");
+    for _ in 0..4 {
+        app.update();
+    }
+    precache.report(vec![PrecacheStatus { ready: 3, ..PrecacheStatus::default() }]);
+    app.update();
+    assert!(app.world().resource::<CatalogWarmup>().is_resolved());
+    assert!(!app.world().resource::<CatalogWarmup>().runs_ahead(), "done: the threads are given back");
+
+    // Into the game with the same view: the reveal opens as soon as its own terms are clear.
+    app.world_mut().resource_mut::<CatalogWarmup>().end_ahead();
+    app.world_mut().remove_resource::<NothingLoads>();
+    app.insert_resource(ClientPrecompiles);
+    for _ in 0..=SETTLE_FRAMES {
+        app.update();
+    }
+    assert!(sent(&app).is_empty(), "nothing is requested again");
+    assert!(app.world().resource::<Statuses>().0.iter().any(|s| s.open), "and nothing is waited for");
+
+    // Back in the menu a setting changes; the next loading screen plans the catalog for it, once.
+    app.insert_resource(NothingLoads);
+    precache.report_view_base(Some(2));
+    app.update();
+    assert!(sent(&app).is_empty(), "not before something loads");
+    app.world_mut().resource_mut::<Statuses>().0.clear();
+    app.world_mut().remove_resource::<NothingLoads>();
+    let mut again = 0;
+    for _ in 0..12 {
+        app.update();
+        let (inbox, releases) = precache.take();
+        assert_eq!(releases.is_empty(), inbox.is_empty(), "the old plan is let go with the new request");
+        again += inbox.len();
+    }
+    assert_eq!(again, 3, "the whole catalog, once");
+    assert!(app.world().resource::<Statuses>().0.iter().all(|s| !s.open), "the loading screen waits for it");
+    precache.report(vec![PrecacheStatus { ready: 3, ..PrecacheStatus::default() }]);
+    for _ in 0..=SETTLE_FRAMES {
+        app.update();
+    }
+    assert!(app.world().resource::<Statuses>().0.iter().any(|s| s.open));
 }
 
 #[derive(Resource)]

@@ -2249,6 +2249,9 @@ mod errand_reach_tests;
 mod sight_tests;
 
 #[cfg(test)]
+#[path = "arrest_walk_tests.rs"]
+mod arrest_walk_tests;
+#[cfg(test)]
 #[path = "search_tests.rs"]
 mod search_tests;
 

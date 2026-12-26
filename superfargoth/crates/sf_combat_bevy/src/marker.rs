@@ -4,7 +4,7 @@
 //!
 //! - **What.** One Bevy UI node ([`LockMarker`], spawned hidden at startup). Each frame the first
 //!   active [`PlayerCamera`] whose followed character has a `LockOn` places it on that target's
-//!   [`Lockable::aim_height`] above the target's root, and targets that camera
+//!   [`Lockable::aim_height`] above the target's root (the middle of a body that lies), and targets that camera
 //!   (`UiTargetCamera`), so the pixel position is in that camera's viewport.
 //! - **Look.** [`LockMarkerStyle`]: by default a small white dot with a thin dark rim. A host with
 //!   its own screen-centre crosshair tags that node [`LockMarkerTemplate`] and the marker copies
@@ -26,10 +26,12 @@ use bevy_math::{Mat4, Vec2, Vec3};
 use bevy_transform::TransformSystems;
 use bevy_transform::components::GlobalTransform;
 use bevy_ui::{BackgroundColor, BorderColor, BorderRadius, Node, PositionType, UiRect, UiScale, UiSystems, UiTargetCamera, Val};
+use sf_action_bevy::ActionBody;
 use sf_camera_bevy::PlayerCamera;
 use sf_ui_bevy::HudPart;
 
-use crate::lock::{LockOn, Lockable};
+use crate::Combatant;
+use crate::lock::{LockOn, Lockable, aim_over_root};
 
 /// The default marker's diameter, rim included, logical px.
 pub const MARKER_SIZE: f32 = 8.0;
@@ -163,7 +165,7 @@ pub(crate) fn place_marker(
     // cameras: all (the player's, by its component)
     cameras: Query<(Entity, &Camera, &GlobalTransform, &PlayerCamera)>,
     owners: Query<&LockOn>,
-    targets: Query<(&GlobalTransform, &Lockable)>,
+    targets: Query<(&GlobalTransform, &Lockable, Option<&ActionBody>, Option<&Combatant>)>,
     mut markers: Query<MarkerQuery, With<LockMarker>>,
     mut shown: ResMut<LockMarkerShown>,
     ui_scale: Option<Res<UiScale>>,
@@ -171,8 +173,8 @@ pub(crate) fn place_marker(
     // `Val::Px` is scaled by it, the projected point is not.
     let ui_scale = ui_scale.map_or(1.0, |s| s.0);
     let placed = cameras.iter().filter(|c| c.1.is_active).find_map(|(e, camera, view, player)| {
-        let (target, lockable) = targets.get(owners.get(player.follow).ok()?.0).ok()?;
-        let aim = target.translation() + Vec3::Y * lockable.aim_height;
+        let (target, lockable, body, who) = targets.get(owners.get(player.follow).ok()?.0).ok()?;
+        let aim = target.translation() + aim_over_root(body, *lockable, who);
         let view_point = view.affine().inverse().transform_point3(aim);
         project_marker(camera.clip_from_view(), view_point, camera.logical_viewport_size()?).map(|p| (e, p / ui_scale))
     });

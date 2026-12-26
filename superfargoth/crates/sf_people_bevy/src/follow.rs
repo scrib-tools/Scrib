@@ -251,12 +251,12 @@ fn turn(f: &mut Following, s: &Step<'_>, leader: &Leader) {
 }
 
 /// `FixedUpdate`, after the corridor (which writes an idle intent without a goal): the followers that stand turn to their
-/// leader.
+/// leader, and who came up to somebody turns to them ([`DirectiveDrive::faces`]).
 #[allow(clippy::type_complexity)]
 pub fn face_leaders(mut followers: Query<(&DirectiveDrive, &WalkerBody, Has<AiWalks>, &mut MoveIntent), (Without<Dormant>, Without<Held>)>) {
     for (drive, body, fighter, mut intent) in &mut followers {
         // What a walker was at says nothing of the fighter it became.
-        if let Some(yaw) = drive.following().and_then(|f| f.facing).filter(|_| fighter || body.taken(Part::Walk, Channel::Pose).is_none()) {
+        if let Some(yaw) = drive.following().map_or_else(|| drive.faces(), |f| f.facing).filter(|_| fighter || body.taken(Part::Walk, Channel::Pose).is_none()) {
             intent.0 = LocomotionIntent { desired_facing: Some(yaw), ..LocomotionIntent::IDLE };
         }
     }

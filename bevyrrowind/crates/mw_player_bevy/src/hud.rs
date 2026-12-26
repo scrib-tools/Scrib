@@ -617,7 +617,7 @@ mod tests {
         };
         assert_eq!(said(&target("carry", "Take", true)), ["Carry", "Steal"]);
         assert_eq!(said(&target("Take", "carry", false)), ["Take", "Carry"]);
-        assert_eq!(said(&target("Open", "Sit", true)), ["Open (owned)", "Sit"]);
+        assert_eq!(said(&target("Open", "Sit", true)), ["Open (not yours)", "Sit"]);
         assert_eq!(said(&target("Open", "Sit", false)), ["Open", "Sit"]);
     }
 

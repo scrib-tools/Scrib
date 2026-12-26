@@ -3,6 +3,10 @@
 Slices 2-6 built, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
 `sf_water_fx_bevy/src/`, `R/` = `mw_rpg_bevy/src/cast/`. Presentation only.
 
+## Owner
+2026-12-25: flames and smoke "should look realistic". 2026-12-26: of the sheets "very very... crude"; flames with depth chosen from a page of four ways, the cost to be
+measured, white-hot or orange to be seen first (section "Flames with depth").
+
 ## Reuse check
 - **bevy_hanabi**: kept (owner). Its RON loader (`H/asset.rs:1105`) takes any registered modifier, but expressions are numbered
   (`"#1"`) and modifiers full type paths (`examples/effects/init/*.effect`): not for hands.
@@ -41,6 +45,61 @@ cards of 2026-12-24 give way to pictures of a simulated fire.
   texels a pixel covers. PNG has no levels, and a tool's plain averages would mix neighbours and slow the edges.
 - **The candle** is drawn, not simulated (`kind: wick`): at that calm our grid gave a spike, and a drop that sways is what a wick's flame is.
 - Left: more than one light at a time, the look and the cost.
+
+## Flames with depth (`volume`; built 2026-12-26, off; the owner passed the look 2026-12-26, the cost is not measured)
+**Owner**, 2026-12-26. On the sheets of 2026-12-25: "very very... crude, like no thought at all"; not bright, see-through, all alike, a splash is "just a circle". From a
+page of four ways (`docs/reviews/sheet-fire-2026-12-26.html`): "go for all recommended, we'll measure the costs", "for the look of the fire, we'll see later". So: a flame
+looked through step by step on the card; pictures of it for far ones only if the measured cost asks for them; white-hot or orange stays open, so both are numbers.
+
+- **Industry comparison** (sources: `docs/research/fire-2026-12-26.md`). Shipped games mostly play sheets, several layers with motion vectors; a volume of noise is the way of
+  Fuller 2007 and of today's shader demos. It gives what a sheet cannot: no two alike, no loop, right from every side, logs and walls inside it. Its price is pixels.
+- **Reuse check.** hanabi 0.20 has no such modifier; it binds 3D textures (`H/lib.rs:852`), so the noise is a small tiling texture and nothing is patched. Bevy's own
+  volumetric fog marches one box a view, lit by lights, not glowing. Unity's CC0 sheets (61 MB, on the laptop, not in the repo) are for comparison and for smoke.
+- **Word** `volume: (steps: 32, rise_per_s: 5.2, calm: 1.0, fat: 1.0, thick: 0.55, nits: 40, on_screen: 6.0)`: how finely it is looked through; how fast the noise climbs (3.4
+  is the flame's own height a second); how much it tears (candle 0.1, campfire 1.15); how wide; how much it hides; its light where it is hottest, in place of `light`.
+  `color` is its cool edge, `core` its hot middle, both as they are half way through a life. Not with `erode` or `in_water`. The emitter's other words stay what is drawn
+  while `fx.flame.volume` is off, so the switch is live and the far pictures need no new word.
+- **One flame, one card, for good.** Births go round the seats and `fx.amount` thins them, so a stream of single cards leaves gaps. `EffectDef::with_depth` makes the emitter one
+  that stays (`Spawn::Stays`, no word of the files): born once a seat, going with its emitter, its noise from its place and the clock. hanabi drops the births of a frame in
+  which the view has not the instance, so a birth that may be lost is tried again (`Group::retry`).
+- **Only what stands.** An effect asked for once (`FxRequest`) draws the sheet. A model's own flames, replaced by record (`sf.fx.stand_in`), do stand.
+- **The card** encloses the flame's box and faces the eye, so it holds from above too (an `Upright` one vanishes there). The way through the box is reckoned from the pixel;
+  it ends at `SceneDepth`, so a log hides what is behind it. First step moved by noise a pixel. Leans by `lean`, at most 0.8 of its height.
+- **Brightness.** On screen `on_screen + nits x exposure` times white: the files' 6 and 40 give 6.3 at EV 12 and 7.5 at EV 4.5, where the sheet's 0.25 and 115.2 gave 0.27 and 4.5.
+  The sheet, and the emitter class `flame` of the models' own fires, are not touched.
+- **Noise**: one 64 x 64 x 64 picture of a byte a texel, tiling, made at start (`noise.rs`).
+- **Tunables** (Effects, live, `Guess`): `fx.flame.volume` (off), `fx.flame.steps` (share of the file's steps), `fx.flame.bright` (share of the file's light).
+- **Limits**: a flame carried over a cube of `fx.share_m` gets other noise there; the grain changes each frame (for DLSS and TAA to average, as IO's Smolder, SIGGRAPH 2026), so without them it crawls; one flame is one tongue, a campfire is one wide one.
+
+Slices, each seen in `level-fire`: (1) `volume`, the torch, campfire, candle, brightness: the owner looks. (2) Smoke that hides more, thinning as the puff widens; a
+splash's crown (built, next section). (3) Lamp and flame from one signal, a closed form of place and clock, on both sides; lamps for the hundred torches.
+(4) Lamps on falling rain from the view's clusters (bound for the fragment stage only, `vendor/bevy_pbr/src/render/mesh_view_bindings.rs:276`). (5) Cost: `ab fx.flame.volume` and
+`sweep fx.flame.steps`, near one torch, a campfire that fills the view, the hundred; then the far pictures or not.
+
+**Tests** (slice 1): `sf_fx` `a_volume_stays_where_it_stands`; `flame_tests.rs`: the switch changes what is drawn and back; on the real renderer (CPU adapters too): something glows inside the
+box and nothing outside it, a solid in the middle hides the far half, two places differ, a view from right above still shows it; it is there however the eye turns and with fewer particles asked for; carried, it is never out.
+
+**What answers which fault.** BG-608 not bright: slice 1 (`on_screen`), 3 (lamps for the hundred). BG-609 see-through: slice 1 (`thick`), 2 (smoke). BG-610 all alike: slice 1 (noise from the
+place). BG-611 the round splash: slice 2. BG-612 rain takes no lamp light: slice 4.
+
+## A drop's splash (`coronet`; built 2026-12-26, with `weather.precip.landing` off; nobody has seen it)
+**Owner**, 2026-12-26: "the impact of the drop on the ground is just a circle??" (BG-611), and after the flames passed: "how about rain impacts?"
+
+- **Industry comparison** (sources: `docs/research/fire-2026-12-26.md` "Splashes"). ToyShop: cards of one filmed drop, brighter with a light behind. Remember Me: an animated crown mesh and
+  a droplet card, few at once, near the camera. Splashes of Storms: along the surface's normal, droplets under gravity. Here: the crown's shape as in the second, along the normal as in
+  the third, droplets as before.
+- **Reuse check.** No crown sheet that is surely CC0. hanabi takes a mesh a particle, but by asset path, and a mesh this small would have edges thinner than a pixel. So a card on which
+  each pixel meets a cone exactly (a square root, no steps): right from every side, the far wall through the near one, edges soft by the pixel's size.
+- **Word** `coronet: (tall: 0.7, flare: 0.45, teeth: 9, film: 0.14)`: height in widths of the foot (`size_m`), lean outward, jets, how much the thin wall hides from its front. It opens by
+  `size_m`, is highest at a third of its life, tears into jets, beads leave them. Alone with `size_m`, `color`, `light`.
+- **Size.** A real one is 25 mm wide for 20 ms; ours 15 to 60 mm for 140 to 280 ms, since nobody saw smaller ones (BG-576). `Guess`.
+- **Lamps, each particle for itself** (`Lamps`): what lands and is `Lit` is spread over 28 m, so one light for all of it was wrong by a lamp. Now the instance gets the far light and
+  the eight lamps strongest at the eye, and the update pass adds them up at each particle, by the same rule as `lamp_light`. No shadows: a lamp behind a wall counts too.
+- **The falling drops too** (BG-612; `PrecipLamps`, `weather.precip.lamps`, off): the same eight lamps, once a drop in the vertex stage, brightest with the lamp behind the drop (NVIDIA's and
+  ToyShop's "cheapest first", `fire-2026-12-26.md`). So the view's light clusters, bound for pixels only, need no patch. Slice 4 is thereby built.
+- **Tunables** (Effects, live, `Guess`): `fx.coronet.size`, `fx.coronet.opacity`.
+- **Limits**: the same crown on dry stone, mud and water film; droplets are born on their own, not from a crown's jets.
+- **Tests**: `sf_fx` `a_coronet_stands_alone`; `coronet_tests.rs` on a card: it stands on its foot along the way it left, a ring from above; what lands by a lamp is lit, what is far from it not.
 
 ## File
 (D) Own RON, record kind `sf.fx.effect` (readable, patchable), a file each in `records/fx/` (`sf_mods/src/adapter.rs:149`).

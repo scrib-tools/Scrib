@@ -10,6 +10,7 @@
 // a drop shows while rank < intensity.
 
 import sf_render_order_bevy::translucent_fog::{view_fog, view_fog_apply, FOG_BLEND};
+import sf_render_order_bevy::lamp_light::lamp_on;
 import bevy_pbr::render::{
     mesh_view_bindings::view,
     view_transformations::position_world_to_clip,
@@ -32,6 +33,14 @@ struct PrecipParams {
     clip: vec4<f32>,
 }
 
+// `PrecipLamps`: the lamps nearest the eye. at: where from the eye, m, w: range; candela: rgb, zero for none; tint: rgb of a drop, w: how
+// many there are.
+struct PrecipLamps {
+    at: array<vec4<f32>, 8>,
+    candela: array<vec4<f32>, 8>,
+    tint: vec4<f32>,
+}
+
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> precip: PrecipParams;
 // `TranslucentFog`: (near, far, slices, enabled), the integrated volume.
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> fog_params: vec4<f32>;
@@ -46,6 +55,7 @@ struct PrecipParams {
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var occ_map: texture_depth_2d;
 // `TranslucentMedium`: the medium the view is in (water-translucents.md; NONE = the froxel fog).
 @group(constants::MATERIAL_BIND_GROUP) @binding(7) var fog_medium: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(8) var<uniform> lamps: PrecipLamps;
 
 // True when something in the map is upstream of `p` (under a roof or a
 // tree, in the lee of a wall or a hill).
@@ -87,6 +97,8 @@ struct VertexOutput {
     @location(1) @interpolate(flat) alpha: f32,
     @location(2) dist: f32,
     @location(3) world_position: vec3<f32>,
+    // Luminance, nits: the sky's and the lamps'.
+    @location(4) @interpolate(flat) light: vec3<f32>,
 }
 
 fn max3(v: vec3<f32>) -> f32 {
@@ -98,6 +110,7 @@ fn vertex(v: Vertex) -> VertexOutput {
     var out: VertexOutput;
     out.corner = v.corner;
     out.alpha = 0.0;
+    out.light = precip.color.rgb;
     // Off: a degenerate position, nothing rasterizes.
     out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     if v.drop.x >= precip.look.z {
@@ -130,6 +143,10 @@ fn vertex(v: Vertex) -> VertexOutput {
     let dist = length(to_cam);
     fade *= smoothstep(0.3, 1.0, dist);
     let f = to_cam / max(dist, 1e-3);
+    // One light for the whole drop, at its middle; a lamp behind it shines through it.
+    for (var i = 0; i < i32(lamps.tint.w); i += 1) {
+        out.light += lamps.tint.rgb * lamp_on(lamps.at[i], lamps.candela[i].rgb, p - cam, f);
+    }
     let pixel = dist * 2.0 / (view.clip_from_view[1][1] * view.main_pass_viewport.w);
     let width0 = mix(precip.look.x, precip.look.y, v.drop.y);
     let width = max(width0, precip.look.w * pixel);
@@ -176,5 +193,5 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let uv = (in.position.xy - view.main_pass_viewport.xy) / view.main_pass_viewport.zw;
     let fog = view_fog(fog_volume, fog_sampler, fog_params, fog_medium, view.world_from_clip, uv, view.world_position, in.world_position, view.exposure);
     // Exposed like the scene: the drops darken and brighten with it as the eye adapts.
-    return view_fog_apply(vec4<f32>(precip.color.rgb * view.exposure, alpha), fog, FOG_BLEND);
+    return view_fog_apply(vec4<f32>(in.light * view.exposure, alpha), fog, FOG_BLEND);
 }

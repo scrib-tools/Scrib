@@ -27,12 +27,12 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::message::MessageCursor;
 use bevy_ecs::schedule::common_conditions::on_message;
 use sf_action::{CharacterId, HitMask, TICK_HZ};
-use sf_action_bevy::{ActionBody, ActionCharacter};
+use sf_action_bevy::{ActionBody, ActionCharacter, PlayerControls};
 use sf_combat::area::{self, Reach};
 use sf_combat::field::{self, Looks, Strike, Struck as InField};
 use sf_combat::lead::{ALLY_CLEAR_M, LOS_EVERY_TICKS};
 use sf_combat::projectile::{End, Ended, Launch, MAX_LIVE, ProjectileId, ProjectileSet, Target, WorldHit};
-use sf_combat::HurtShape;
+use sf_combat::{Defence, HurtShape};
 use sf_controller::{GroundHit, GroundProbe, ProbeQuery, TickPose};
 use sf_coords::WorldPos;
 use sf_tunables_bevy::TunablesAppExt;
@@ -265,6 +265,9 @@ fn world_hit(h: GroundHit) -> WorldHit {
     WorldHit { distance: h.distance, normal: h.normal, surface: h.surface.0, on_mover: h.body.is_some(), body: h.struck.map(|b| b.0) }
 }
 
+/// What may be struck: who it is, where, its fighter, and whether a player plays it.
+type Bodies = (Entity, &'static ActionCharacter, &'static ActionBody, Option<&'static Combatant>, Has<PlayerControls>);
+
 /// One tick of every flight.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn step<G: GroundProbe + Resource>(
@@ -274,27 +277,32 @@ pub(crate) fn step<G: GroundProbe + Resource>(
     (mut projectiles, mut fields): (ResMut<Projectiles>, ResMut<FieldsDue>),
     mut flights: ResMut<Struck>,
     mut others: ResMut<ProjectileTargets>,
-    bodies: Query<(Entity, &ActionCharacter, &ActionBody, Option<&Combatant>)>,
+    bodies: Query<Bodies>,
     (mut ended, mut struck_fields): (MessageWriter<ProjectileEnded>, MessageWriter<FieldStruck>),
 ) {
     let ProjectileTargets { extra, skip } = std::mem::take(&mut *others);
     let mut who: Vec<Entity> = Vec::new();
     let mut targets: Vec<Target> = Vec::new();
-    for (e, c, body, combatant) in &bodies {
+    for (e, c, body, combatant, player) in &bodies {
         if skip.contains(&e) || combatant.is_some_and(|k| k.fighter.dead()) {
             continue;
         }
-        let spec = data.as_ref().zip(combatant).and_then(|(d, k)| d.movesets.spec(k.fighter.moveset, c.state.mov));
-        let feet = body.loco.position;
+        // Flags are a melee row's: a projectile has none, so any open i-frame that counts lets it through.
+        let t = c.output.clock.1;
+        let defence = data.as_ref().zip(combatant).map_or(Defence::Open, |(d, k)| d.movesets.defence(k.fighter.moveset, c.state.mov, t, HitMask::NONE, player));
+        let (feet, yaw) = combatant.map_or((body.loco.position, body.loco.motion.yaw), |k| k.place(body));
+        let lies = combatant.is_some_and(|k| k.lying.is_some());
+        // Down without physics: the clip has it on the ground.
+        let clip = data.as_ref().zip(combatant).filter(|_| defence == Defence::Lying && !lies);
+        let clip = clip.and_then(|(d, k)| Some(sf_combat::laid(&k.fighter.hurt, &sf_combat::posed_limbs(&d.movesets, &d.sockets, &k.fighter, c.state.mov, t)?)));
         who.push(e);
         targets.push(Target {
             id: c.id,
             feet,
-            prev_feet: prev_feet(feet, body.poses()),
-            yaw: body.loco.motion.yaw,
-            hurt: combatant.map_or_else(|| HurtShape::from_capsule(body.params.radius, body.params.height), |k| k.fighter.hurt),
-            // Flags are a melee row's: a projectile has none, so any open i-frame lets it through.
-            evading: spec.is_some_and(|s| s.iframes_at(c.output.clock.1).covers(HitMask::NONE)),
+            prev_feet: if lies { feet } else { prev_feet(feet, body.poses()) },
+            yaw,
+            hurt: clip.unwrap_or_else(|| combatant.map_or_else(|| HurtShape::from_capsule(body.params.radius, body.params.height), Combatant::hurt)),
+            evading: defence == Defence::Evading,
         });
     }
     for t in extra {

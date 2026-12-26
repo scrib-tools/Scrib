@@ -30,22 +30,24 @@
 
 use bevy_app::{App, Plugin, Update};
 use bevy_asset::{Asset, Assets, Handle, RenderAssetUsages, embedded_asset};
-use bevy_camera::Exposure;
-use bevy_camera::visibility::{NoFrustumCulling, Visibility};
+use bevy_camera::visibility::{InheritedVisibility, NoFrustumCulling, Visibility};
+use bevy_camera::{Camera, Exposure};
 use bevy_ecs::prelude::*;
-use bevy_light::NotShadowCaster;
+use bevy_light::{NotShadowCaster, PointLight};
 use bevy_material::AlphaMode;
 use bevy_math::{Vec2, Vec3, Vec4};
 use bevy_mesh::{Indices, Mesh, Mesh3d, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexFormat};
 use bevy_pbr::{Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin, MeshMaterial3d};
 use bevy_reflect::TypePath;
-use sf_render_order_bevy::{DrawBand, RenderOrderPlugin, TranslucentFog, TranslucentMedium};
+use sf_render_order_bevy::{DrawBand, Lamp, RenderOrderPlugin, TranslucentFog, TranslucentMedium, strongest};
 use bevy_render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy_shader::ShaderRef;
 use bevy_time::Time;
+use bevy_transform::components::GlobalTransform;
 use sf_sky_bevy::{CurrentSky, SkySystems};
 use sf_tunables::{AnyDef, Cost, Def, Effect, FeatureSwitch, Group, Source, def};
 use sf_tunables_bevy::TunablesAppExt;
+use sf_view_bevy::{GameView, Offscreen};
 
 mod occlusion;
 pub use occlusion::{NoPrecipOcclusion, PrecipOcclusion, PrecipOcclusionConfig, PrecipOcclusionStats};
@@ -82,8 +84,15 @@ pub const PRECIP: FeatureSwitch = FeatureSwitch::new(&PRECIP_ENABLED)
     .cost(&[Cost::Cpu("sf_precip_bevy::update_layers"), Cost::Cpu("sf_precip_bevy::occlusion::update")])
     .at(file!(), line!());
 
+// spec: superfargoth/docs/specs/particles.md
+/// `weather.precip.lamps`.
+pub const PRECIP_LAMPS: Def<bool> = def!(bool "weather.precip.lamps" = false)
+    .help("Rain, snow and ash in the air take the light of the lamps and torches near you, brightest with one behind them (off until the owner passed its look and its cost)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
 /// This crate's tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&PRECIP_ENABLED];
+pub const TUNABLES: &[&dyn AnyDef] = &[&PRECIP_ENABLED, &PRECIP_LAMPS];
 
 /// [`PRECIP_ENABLED`] as the systems read it. [`Precip::enabled`] is the host's: is one outdoors.
 #[derive(Resource, Clone, Copy, Debug)]
@@ -93,6 +102,28 @@ impl Default for Drawn {
     fn default() -> Self {
         Self(PRECIP_ENABLED.default_value())
     }
+}
+
+/// [`PRECIP_LAMPS`] as the systems read it.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+struct ByLamps(bool);
+
+/// Looks for the lamps near the eye, while something falls. Lamps and eye both as they were drawn last.
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+fn find_lamps(
+    on: Res<ByLamps>,
+    precip: Res<Precip>,
+    eyes: Query<(&Camera, &GlobalTransform), GameView>,
+    lights: Query<(&PointLight, &GlobalTransform, Option<&InheritedVisibility>), Without<Offscreen>>,
+    mut lamps: ResMut<PrecipLamps>,
+) {
+    let falls = on.0 && precip.enabled && precip.slots.iter().flatten().any(|s| s.intensity > 0.0);
+    let eye = eyes.iter().filter(|_| falls).max_by_key(|(camera, _)| camera.is_active).map(|(_, at)| at.translation());
+    let found = eye.map_or_else(PrecipLamps::default, |eye| {
+        let shown = lights.iter().filter(|(.., shown)| shown.is_none_or(|v| v.get()));
+        PrecipLamps::of(&shown.filter_map(|(light, at, _)| Lamp::of(light, at.translation() - eye)).collect::<Vec<_>>())
+    });
+    lamps.set_if_neq(found);
 }
 
 /// Run condition: what falls is drawn.
@@ -184,6 +215,34 @@ pub struct PrecipParams {
     pub clip: Vec4,
 }
 
+/// The most lamps the drops look at.
+const LAMPS: usize = 8; // tunables: const (format: the shader's lamps)
+
+/// `precip.wesl`'s `PrecipLamps`: the lamps that light the eye's place most. All zero: none.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, ShaderType)]
+pub struct PrecipLamps {
+    /// Where from the eye, metres; its range.
+    pub at: [Vec4; LAMPS],
+    /// Colour times candela.
+    pub candela: [Vec4; LAMPS],
+    /// The kind's own colour, linear, set for each box; how many lamps there are.
+    pub tint: Vec4,
+}
+
+impl PrecipLamps {
+    #[expect(clippy::cast_precision_loss, reason = "at most eight")]
+    fn of(lamps: &[Lamp]) -> Self {
+        let mut of = Self::default();
+        let near = strongest(lamps, Vec3::ZERO, LAMPS);
+        of.tint.w = near.len() as f32;
+        for (i, lamp) in near.into_iter().enumerate() {
+            of.at[i] = lamp.at.extend(lamp.range_m);
+            of.candela[i] = lamp.candela.extend(0.0);
+        }
+        of
+    }
+}
+
 /// One nested box of one kind.
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
 pub struct PrecipMaterial {
@@ -208,6 +267,9 @@ pub struct PrecipMaterial {
     /// [`TranslucentMedium::texels`]: the water's fog under water (water-translucents.md, WT-4a).
     #[texture(7, sample_type = "float", filterable = false)]
     pub fog_medium: Handle<bevy_image::Image>,
+    /// The lamps near the eye, in the colour of this kind.
+    #[uniform(8)]
+    pub lamps: PrecipLamps,
 }
 
 impl Material for PrecipMaterial {
@@ -272,6 +334,7 @@ impl Plugin for PrecipPlugin {
         app.add_plugins(MaterialPlugin::<PrecipMaterial>::default())
             .init_resource::<Precip>()
             .init_resource::<PrecipStats>()
+            .init_resource::<PrecipLamps>()
             .add_systems(bevy_app::Startup, spawn_layers.after(occlusion::setup));
         add_update(app);
     }
@@ -280,12 +343,13 @@ impl Plugin for PrecipPlugin {
 fn add_switch(app: &mut App) {
     app.init_resource::<Drawn>().register_tunables(TUNABLES).add_feature_switch(&PRECIP);
     let _bound = app.add_tunable(&PRECIP_ENABLED).bind_resource(|on: &mut Drawn, v| on.0 = v);
+    let _lamps = app.init_resource::<ByLamps>().add_tunable(&PRECIP_LAMPS).bind_resource(|on: &mut ByLamps, v| on.0 = v);
 }
 
 /// After the sky: its exposure of this frame, or one frame of a skipped night would show the day's rain.
 fn add_update(app: &mut App) {
     let switched_off = resource_changed::<Drawn>.and_then(not(drawn));
-    app.init_resource::<Drawn>().add_systems(Update, (update_layers.run_if(drawn), rest.run_if(switched_off)).in_set(PrecipSystems).after(SkySystems::Apply));
+    app.init_resource::<Drawn>().init_resource::<ByLamps>().init_resource::<PrecipLamps>().add_systems(Update, ((find_lamps, update_layers).chain().run_if(drawn), rest.run_if(switched_off)).in_set(PrecipSystems).after(SkySystems::Apply));
 }
 
 /// Switched off: the boxes are hidden, the map is empty and asked for no more. The systems that would do so do not run.
@@ -387,7 +451,7 @@ fn spawn_layers(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ma
         #[expect(clippy::cast_possible_truncation, reason = "three layers")]
         let mesh = meshes.add(drop_mesh(*count, layer as u32 + 1));
         for slot in 0..SLOTS {
-            let material = materials.add(PrecipMaterial { params: PrecipParams::default(), fog_params: fog.params, fog_volume: fog.volume.clone(), occ_clip: occ.clip_from_world, occ_params: occ.params, occ_map: occ.image.clone(), fog_medium: medium.texels.clone() });
+            let material = materials.add(PrecipMaterial { params: PrecipParams::default(), fog_params: fog.params, fog_volume: fog.volume.clone(), occ_clip: occ.clip_from_world, occ_params: occ.params, occ_map: occ.image.clone(), fog_medium: medium.texels.clone(), lamps: PrecipLamps::default() });
             commands.spawn((
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(material),
@@ -415,6 +479,7 @@ pub fn update_layers(
     fog: Res<TranslucentFog>,
     occ: Res<PrecipOcclusion>,
     sky: Option<Res<CurrentSky>>,
+    lamps: Res<PrecipLamps>,
 ) {
     let ev100 = sky.map_or(Exposure::default().ev100, |s| s.0.ev100);
     let dt = time.delta_secs().min(0.25);
@@ -435,8 +500,9 @@ pub fn update_layers(
         let shown = count as f32 * slot.intensity.clamp(0.0, 1.0);
         drops += shown;
         let params = layer_params(&slot, l.layer, &precip, ev100, l.offset, t);
+        let lamps = PrecipLamps { tint: slot.color.truncate().extend(lamps.tint.w), ..*lamps };
         let id: &Handle<PrecipMaterial> = &handle.0;
-        if materials.get(id).is_some_and(|m| m.params != params || m.fog_params != fog.params || m.fog_volume != fog.volume || m.occ_clip != occ.clip_from_world || m.occ_params != occ.params || m.occ_map != occ.image)
+        if materials.get(id).is_some_and(|m| m.params != params || m.fog_params != fog.params || m.fog_volume != fog.volume || m.occ_clip != occ.clip_from_world || m.occ_params != occ.params || m.occ_map != occ.image || m.lamps != lamps)
             && let Some(mut m) = materials.get_mut(id)
         {
             m.params = params;
@@ -445,6 +511,7 @@ pub fn update_layers(
             m.occ_clip = occ.clip_from_world;
             m.occ_params = occ.params;
             m.occ_map.clone_from(&occ.image);
+            m.lamps = lamps;
         }
     }
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a drop count")]

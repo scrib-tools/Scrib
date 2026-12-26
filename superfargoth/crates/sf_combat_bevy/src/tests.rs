@@ -68,6 +68,8 @@ const CLIPS: &[(&str, f32)] = &[
     ("react.app.small.front", 0.4),
     ("react.app.medium.front", 0.6),
     ("dodge.app.roll", 1.0),
+    ("react.app.down", 1.0),
+    ("react.app.up", 1.2),
     ("shoot.app.draw", 1.0),
     ("shoot.app.hold", 1.0),
     ("shoot.app.loose", 1.0),

@@ -37,6 +37,7 @@ pub mod lodge;
 pub mod npc;
 pub mod npc_react;
 mod packet;
+pub mod down;
 pub mod poise;
 pub mod projectile;
 mod react;
@@ -62,6 +63,7 @@ pub use lean::{Lean, LeanDef, LeanRules, leaned};
 pub use load::LoadTiers;
 pub use lock::{LockEvent, LockInput, lock_key, update_lock};
 pub use packet::{BUILDUPS, BuildupPacket, DAMAGE_TYPES, DEALT_CAP, DamagePacket, DamageSplit, DamageType, Dealt, SplitFixes, StatusId, add_capped, packet_sum};
+pub use down::{Defence, DownTuning, Lying, laid, posed_limbs};
 pub use poise::{PoiseResult, PoiseSpec, PoiseTuning, escalate};
 
 /// Every tunable this crate declares (tunables spec "Compile time"): the game catalog lists it and
@@ -71,6 +73,7 @@ pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &aim::REACH_M, &aim::CONE_DEG, &aim::WINDOW_S,
     &area::LOS, &area::LOS_LIFT_M, &area::MAX_CANDIDATES,
     &creature::LUNGE_M,
+    &down::STRUCK, &down::STRUCK_PLAYER,
     &difficulty::WINDUP_RATE, &difficulty::PARRY_SCALE, &difficulty::PERFECT_DODGE_SCALE, &difficulty::BUFFER_EARLY_S, &difficulty::EARLY_BUFFER,
     &feel::STOP_SMALL, &feel::STOP_MEDIUM, &feel::STOP_LARGE, &feel::WEIGHT_LIGHT, &feel::WEIGHT_HEAVY, &feel::WEIGHT_UNARMED, &feel::GUARDED_SCALE, &feel::STOP_MAX, &feel::TRAUMA_SMALL, &feel::TRAUMA_MEDIUM, &feel::TRAUMA_LARGE, &feel::DEFENDER_SCALE, &feel::KICK_DEG, &feel::KICK_S, &feel::RUMBLE_STRONG, &feel::RUMBLE_WEAK, &feel::ENABLED, &feel::RUMBLE_S, &feel::RUMBLE_ON, &feel::THUD_STRONG, &feel::THUD_WEAK, &feel::THUD_S, &feel::THUD_FALL_MPS,
     &flinch::ENABLED, &flinch::IN_S, &flinch::OUT_S, &flinch::STRENGTH, &flinch::SWING_SHARE, &flinch::VIEW_DEG,

@@ -2,9 +2,10 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
+use sf_controller::sf_tunables::Def;
 
-use crate::feel::widened;
+use crate::feel::{MOTION, widened};
 use crate::{ArmsLag, FeelEvents, FeelInput, FeelOffset, FeelParams, FeelRig, Look, Stride};
 
 const AHEAD: Look = Look::new(0.0, 0.0);
@@ -40,6 +41,7 @@ fn params() -> FeelParams {
         arms: 0.05,
         arms_halflife: 0.05,
         arms_dip: 0.25,
+        hands_step: 0.0,
     }
 }
 
@@ -78,6 +80,30 @@ fn zero_strength_changes_nothing() {
         assert_eq!(widened(1.2, rig.widening()).to_bits(), 1.2f32.to_bits());
         assert_eq!(arms.update(look, true, &p, 1.0 / 60.0), Look::default());
     }
+}
+
+/// The player's slider over an eye of its own: nothing at 0, a landing and living hands in the middle, more of the view after it.
+#[test]
+fn the_motion_slider_goes_from_a_still_eye_to_a_full_step() {
+    let at = |motion: f32| FeelParams::own_eye(|d: &Def<f32>| if d.name() == MOTION.name() { motion } else { d.default_value() });
+    let stride = Some(Stride { phase: 0.5, side: 1.0, share: 0.5 });
+    // The most a run's stride and a plain jump's landing give: view up, view angle, landing down, hands.
+    let most = |motion: f32| {
+        let p = at(motion);
+        let run = FeelInput { velocity: Vec3::Z * p.run, events: FeelEvents { landing: 0.0, stride }, ..FeelInput::default() };
+        let (rig, out) = play(&run, &run, &p, 240, 1.0 / 60.0);
+        let (_, down) = play(&landing(6.0), &FeelInput::default(), &p, 8, 1.0 / 60.0);
+        ([out.eye.y, out.pitch.abs() + out.roll.abs(), -down.eye.y], rig.hands())
+    };
+    assert_eq!(most(0.0), ([0.0; 3], Vec2::ZERO));
+    let (quarter, middle, full) = (most(0.25), most(0.5), most(1.0));
+    assert!(middle.0[2] > 0.03, "a jump's landing is felt in the middle: {middle:?}");
+    assert!(middle.0[1] < 1e-6 && full.0[1] > 0.0, "angles only past the middle: {middle:?} {full:?}");
+    assert!(middle.1.x > 0.0 && middle.1.y > 0.0, "the hands go over the planted foot and up: {middle:?}");
+    for i in [0, 2] {
+        assert!(0.0 < quarter.0[i] && quarter.0[i] < middle.0[i] && middle.0[i] < full.0[i], "grows along the slider: {quarter:?} {middle:?} {full:?}");
+    }
+    assert!((full.1 - middle.1).length() < 1e-6, "the hands are whole from the middle on");
 }
 
 #[test]

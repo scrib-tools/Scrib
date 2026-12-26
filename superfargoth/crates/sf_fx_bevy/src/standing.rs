@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use bevy_asset::{Assets, Handle};
 use bevy_camera::primitives::{Aabb, Frustum, Sphere};
-use bevy_camera::visibility::{InheritedVisibility, Visibility};
+use bevy_camera::visibility::{InheritedVisibility, ViewVisibility, Visibility};
 use bevy_ecs::prelude::*;
 use bevy_hanabi::{CompiledParticleEffect, EffectAsset, EffectMaterial, EffectProperties, EffectSpawner, SpawnerSettings};
 use bevy_image::Image;
@@ -16,7 +16,7 @@ use bevy_math::{I64Vec3, Quat, Vec3, Vec3A, Vec4};
 use bevy_time::Time;
 use bevy_transform::components::{GlobalTransform, Transform};
 use sf_coords::WorldPos;
-use sf_fx::{Budget, EffectDef, EmitterDef, FxSource, Light, Load, Spawn, StandingFx};
+use sf_fx::{Budget, EffectDef, EmitterDef, FlameSettings, FxSource, Light, Load, Spawn, StandingFx};
 use sf_render_order_bevy::DrawBand;
 use sf_world_bevy::big_space::grid::cell::CellCoord;
 use sf_world_bevy::to_grid;
@@ -51,6 +51,9 @@ pub struct StandingStats {
     pub looked: u64,
     pub written: u64,
 }
+
+/// How long the flame of one that stays ([`Spawn::Stays`]) burns on where it left, until the next instance has it, seconds.
+const HAND_OVER_S: f32 = 0.05; // tunables: const (maths: latency, the frames an instance needs)
 
 /// Births on top of the stream's, in the frame it is written: those that already burn.
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -108,6 +111,8 @@ struct Group {
     stands: (CellCoord, Transform),
     rate: f32,
     shown: bool,
+    /// Seats of ones that stay, told to be born in the last frame: whether the view had them then is known now.
+    tried: u32,
 }
 
 impl Group {
@@ -133,7 +138,26 @@ impl Group {
         }
         // The next one is told all of it.
         (self.sent, self.numbers) = (Seats::default(), Numbers::of(self.def(), Vec3::Y, Vec3::ONE, 1.0));
-        (self.rate, self.shown, self.moved) = (0.0, false, true);
+        (self.rate, self.shown, self.moved, self.tried) = (0.0, false, true, 0);
+    }
+
+    /// Hanabi drops the births of a frame in which the view does not have the instance. A stream comes back by itself; one that stays is
+    /// born once, so it tries again.
+    fn retry(&mut self, seen: bool) {
+        for (i, seat) in self.seats.iter_mut().enumerate() {
+            if !seen && (self.tried >> i) & 1 == 1 && *seat == (Seat::Live { fresh: false }) {
+                *seat = Seat::Live { fresh: true };
+            }
+        }
+        self.tried = 0;
+    }
+
+    /// Where it is in the world, as a number from 0 to 1.
+    #[allow(clippy::cast_precision_loss)] // 16 bits
+    fn own(&self) -> f32 {
+        let I64Vec3 { x, y, z } = self.cube;
+        let mixed = [x, y, z].into_iter().fold(0_u64, |h, v| (h ^ v.cast_unsigned()).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29));
+        (mixed >> 48) as f32 / 65536.0
     }
 
     fn put(&mut self, seat: usize, place: Place) {
@@ -174,6 +198,9 @@ pub(crate) struct Standing {
     looked: u64,
     written: u64,
     said: HashSet<String>,
+    /// Effects with flames with depth ([`EffectDef::with_depth`]), as asked for and as drawn; and the settings they were made with.
+    deep: Vec<(Arc<EffectDef>, Arc<EffectDef>)>,
+    flame: Option<FlameSettings>,
 }
 
 /// Why an entity leaves its seats.
@@ -196,6 +223,20 @@ impl Standing {
         self.groups.clear();
         self.on.clear();
         self.came.clear();
+        self.deep.clear();
+    }
+
+    /// `effect` as it is drawn.
+    fn drawn(&mut self, effect: &Arc<EffectDef>, flame: &FlameSettings) -> Arc<EffectDef> {
+        if !flame.volume || effect.emitters.iter().all(|e| e.volume.is_none()) {
+            return effect.clone();
+        }
+        if let Some((_, drawn)) = self.deep.iter().find(|(asked, _)| Arc::ptr_eq(asked, effect) || asked == effect) {
+            return drawn.clone();
+        }
+        let drawn = effect.with_depth(flame).map_or_else(|| effect.clone(), Arc::new);
+        self.deep.push((effect.clone(), drawn.clone()));
+        drawn
     }
 
     fn leave(&mut self, entity: Entity, how: Leaves) {
@@ -203,6 +244,7 @@ impl Standing {
             let Some(group) = self.groups.get_mut(&id) else { continue };
             group.seats[seat] = match how {
                 _ if group.entity.is_none() => Seat::Free,
+                Leaves::Walks if group.def().spawn == Spawn::Stays => Seat::Left(HAND_OVER_S),
                 Leaves::Walks if !group.def().clings => Seat::Left(group.def().life_s.1),
                 _ => Seat::Empty(0),
             };
@@ -215,7 +257,7 @@ impl Standing {
     fn join(&mut self, entity: Entity, effect: &Arc<EffectDef>, place: Place, fresh: bool, pool: &mut Pool, around: &Around) {
         let settings = *around.settings;
         let mut sits = Sits::default();
-        for (emitter, def) in effect.emitters.iter().enumerate().filter(|(_, e)| matches!(e.spawn, Spawn::Rate(_)) && !e.shape.lands() && !e.in_water) {
+        for (emitter, def) in effect.emitters.iter().enumerate().filter(|(_, e)| matches!(e.spawn, Spawn::Rate(_) | Spawn::Stays) && !e.shape.lands() && !e.in_water) {
             let edge = f64::from(settings.share_m);
             let (cube, anchor) = if edge > 0.0 {
                 let cube = (place.at.to_f64() / edge).floor();
@@ -252,6 +294,7 @@ impl Standing {
                     stands: Default::default(),
                     rate: 0.0,
                     shown: false,
+                    tried: 0,
                 });
                 (self.next, 0)
             });
@@ -305,7 +348,7 @@ type Changes = (With<StandingFx>, Or<(Changed<StandingFx>, Changed<GlobalTransfo
 type Instances<'w, 's> = Query<
     'w,
     's,
-    (&'static mut Warm, &'static mut EffectProperties, &'static mut EffectSpawner, &'static mut Aabb, &'static mut Visibility, Option<&'static CompiledParticleEffect>),
+    (&'static mut Warm, &'static mut EffectProperties, &'static mut EffectSpawner, &'static mut Aabb, &'static mut Visibility, (Option<&'static CompiledParticleEffect>, Option<&'static ViewVisibility>)),
     Without<StandingFx>,
 >;
 
@@ -335,9 +378,9 @@ pub(crate) fn stand(
         stats.set_if_neq(StandingStats { looked: standing.looked, written: standing.written, ..StandingStats::default() });
         return;
     };
-    // Another world, fog volume (hanabi drops a live effect's properties with its material), sharing or set of records: all anew.
+    // Another world, way to draw flames, fog volume (hanabi drops a live effect's properties with its material), sharing or set of records: all anew.
     let records = standing.records != settings.enabled || settings.enabled && around.library.is_changed();
-    let anew = standing.root != Some(root) || standing.volume != around.fog.volume || (standing.share_m - settings.share_m).abs() > 0.0;
+    let anew = standing.root != Some(root) || standing.volume != around.fog.volume || standing.flame != Some(settings.flame) || (standing.share_m - settings.share_m).abs() > 0.0;
     let named = records && emitters.iter().any(|(s, ..)| matches!(s.effect, FxSource::Record(_)));
     let mut ripe: Vec<Entity> = std::mem::take(&mut standing.came);
     if anew || named {
@@ -345,6 +388,7 @@ pub(crate) fn stand(
         ripe = all.iter().collect();
     }
     (standing.root, standing.volume, standing.share_m, standing.records) = (Some(root), around.fog.volume.clone(), settings.share_m, settings.enabled);
+    standing.flame = Some(settings.flame);
 
     for entity in removed.read() {
         standing.leave(entity, Leaves::Gone);
@@ -365,6 +409,7 @@ pub(crate) fn stand(
             FxSource::Made(effect) => Some(effect.clone()),
             FxSource::Record(id) => around.library.0.get(id).filter(|_| settings.enabled).cloned(),
         };
+        let effect = effect.map(|e| standing.drawn(&e, &settings.flame));
         let (scale, turn, _) = global.to_scale_rotation_translation();
         let place = around
             .at
@@ -426,9 +471,11 @@ pub(crate) fn stand(
             now.instances += 1;
             continue;
         };
-        let Ok((mut warm, mut properties, mut spawner, mut aabb, mut visible, compiled)) = instances.get_mut(entity) else { continue };
+        let Ok((mut warm, mut properties, mut spawner, mut aabb, mut visible, (compiled, had))) = instances.get_mut(entity) else { continue };
         now.instances += 1;
         now.burning += group.live();
+        let seen = had.is_none_or(|v| v.get());
+        group.retry(seen);
         let sphere = Sphere {
             center: view.map_or(Vec3A::ZERO, |(eye_is, _)| eye_is.translation_vec3a()) + Vec3A::from(eye.pos.delta_f32(middle)) + group.bounds.center,
             radius: group.bounds.half_extents.length() + VIEW_SLACK_M,
@@ -446,20 +493,23 @@ pub(crate) fn stand(
         }
         let ready = card == Some(true) && compiled.is_some_and(CompiledParticleEffect::is_ready);
         let mut wrote = false;
+        // One that is born only once waits until the view has its instance: it may be long in the slack round it.
+        let births = ready && (seen || group.def().spawn != Spawn::Stays);
 
         // Who is new is born burning, once the instance can take it.
         let fresh = group.mask(|s| *s == Seat::Live { fresh: true });
         let told = Seats {
             live: group.mask(|s| matches!(s, Seat::Live { .. })),
-            fresh: if ready { fresh } else { 0 },
+            fresh: if births { fresh } else { 0 },
             kept: group.mask(|s| matches!(s, Seat::Live { .. } | Seat::Left(_))),
-            warm: if ready { warm_births(group.def(), settings.amount, fresh) } else { 0 },
+            warm: if births { warm_births(group.def(), settings.amount, fresh) } else { 0 },
             ..group.told
         };
         if ready {
+            group.tried = if births && group.def().spawn == Spawn::Stays { fresh } else { 0 };
             for seat in &mut group.seats {
                 *seat = match *seat {
-                    Seat::Live { .. } => Seat::Live { fresh: false },
+                    Seat::Live { fresh } => Seat::Live { fresh: fresh && !births },
                     Seat::Left(s) if s > 0.0 => Seat::Left(s - time.delta_secs()),
                     Seat::Empty(n) if n < EMPTY_FRAMES => Seat::Empty(n + 1),
                     Seat::Left(_) | Seat::Empty(_) | Seat::Free => Seat::Free,
@@ -490,7 +540,7 @@ pub(crate) fn stand(
         }
         let lit = lights.on(group.def(), middle, 0.5 * group.bounds.half_extents.length(), eye.pos);
         let key = lights.key(group.def(), lit, middle, 0.5 * group.bounds.half_extents.length(), eye.pos);
-        let numbers = Numbers { place: group.middle, fog: around.fog.params, ..Numbers::of(group.def(), Vec3::Y, Vec3::ONE, 1.0).lit(lit).keyed(key).in_wind(group.def(), wind) };
+        let numbers = Numbers { place: group.middle, fog: around.fog.params, ..Numbers::of(group.def(), Vec3::Y, Vec3::ONE, 1.0).among(group.own()).lit(lit).keyed(key).splashing(group.def(), around.settings.coronet).in_wind(group.def(), wind) };
         if numbers != group.numbers {
             numbers.write(properties.reborrow());
             group.numbers = numbers;
@@ -541,5 +591,6 @@ fn stream_rate(def: &EmitterDef) -> f32 {
 /// How many the emitters of `fresh` have alive, had they always burnt: the same for each.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // counts of thousands
 fn warm_births(def: &EmitterDef, amount: f32, fresh: u32) -> u32 {
-    (def.steady() * amount.max(0.0)).round() as u32 * fresh.count_ones()
+    let each = if def.spawn == Spawn::Stays { 1 } else { (def.steady() * amount.max(0.0)).round() as u32 };
+    each * fresh.count_ones()
 }

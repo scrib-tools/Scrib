@@ -678,3 +678,65 @@ fn nobody_noticed_is_not_stepped_and_nothing_of_theirs_is_marked() {
     assert_eq!(app.world().get::<Reaction>(guard).unwrap().phase(), Phase::Routine);
     still(&mut app, "it is over");
 }
+
+/// The player's body `offset` from `e`'s feet, and a talk with `e`.
+fn talk_with(app: &mut App, e: bevy_ecs::entity::Entity, offset: Vec3) {
+    use sf_action_bevy::ActionBody;
+    let at = app.world().get::<Mover>(e).unwrap().loco.position.offset(offset);
+    let body = ActionBody::new(sf_controller::Locomotion::new(at, 0.0), MoverParams::default(), WorldPos::ORIGIN);
+    app.world_mut().spawn((mw_game_core::player::PlayerBody, body));
+    app.world_mut().entity_mut(e).insert(sf_ai_bevy::AiPin(sf_ai::Pin::Dialogue));
+}
+
+/// BG-625: a guard on post, in `phase` of a reaction, is talked to for 10 s: he stands and faces the player. Then he goes on
+/// with it and ends on his post.
+fn a_talk_holds_a_guard_in(phase: Phase) {
+    let mut app = app(true);
+    let e = spawn_stationary(&mut app, 0.5, false);
+    for _ in 0..30 {
+        app.update();
+    }
+    let post = app.world().get::<Mover>(e).unwrap().loco.position;
+    raise(&mut app, e, AwarenessBand::Searching);
+    let feet = |app: &App| app.world().get::<Mover>(e).unwrap().loco.position;
+    let walks = |app: &App| app.world().get::<Mover>(e).unwrap().loco.motion.velocity.with_y(0.0).length() > 0.5;
+    if phase == Phase::Return {
+        assert!((0..20 * HZ).any(|_| { app.update(); planar(feet(&app), post) > 3.0 }), "never went to look");
+        clear(&mut app, e);
+    }
+    let there = |app: &App| app.world().get::<Reaction>(e).unwrap().phase() == phase && walks(app) && planar(feet(app), post) > 1.0;
+    assert!((0..20 * HZ).any(|_| { app.update(); there(&app) }), "{phase:?}: never on the way");
+
+    talk_with(&mut app, e, Vec3::Z * 1.5);
+    // Two seconds to come to a stop.
+    for _ in 0..2 * HZ {
+        app.update();
+    }
+    let at = feet(&app);
+    let mut farthest = 0.0_f32;
+    for _ in 0..10 * HZ {
+        app.update();
+        farthest = farthest.max(planar(feet(&app), at));
+    }
+    assert!(farthest < 0.05, "{phase:?}: he walked {farthest} m in a talk");
+    let yaw = app.world().get::<Mover>(e).unwrap().loco.motion.yaw;
+    assert!(wrap(yaw).abs() < 0.4, "{phase:?}: he does not face the player: {yaw}");
+
+    // The talk is over: he searches on or walks back, and is on his post in the end.
+    app.world_mut().entity_mut(e).remove::<sf_ai_bevy::AiPin>();
+    let searches = (0..HZ).any(|_| { app.update(); app.world().get::<Searcher>(e).unwrap().is_searching() });
+    assert_eq!(searches, phase == Phase::Search, "{phase:?}: what he did goes on");
+    clear(&mut app, e);
+    let back = |app: &App| app.world().get::<Reaction>(e).unwrap().phase() == Phase::Routine && planar(feet(app), post) < 0.5;
+    assert!((0..40 * HZ).any(|_| { app.update(); back(&app) }), "{phase:?}: he stayed {} m off his post", planar(feet(&app), post));
+}
+
+#[test]
+fn a_talk_holds_a_guard_who_searches() {
+    a_talk_holds_a_guard_in(Phase::Search);
+}
+
+#[test]
+fn a_talk_holds_a_guard_on_the_way_back_from_a_search() {
+    a_talk_holds_a_guard_in(Phase::Return);
+}

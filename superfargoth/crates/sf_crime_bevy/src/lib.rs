@@ -71,6 +71,8 @@ pub use arrest::{
     ARREST_TUNABLES, ArrestEvent, ArrestRequest, CrimeArrestSettings, CrimeArrests, CrimeJurisdictions, LawQuery,
     advance_arrests,
 };
+/// The rules this host runs.
+pub use sf_crime;
 pub use concern::{
     CONCERN_TUNABLES, Concern, ConcernChanged, CrimeConcernSettings, CrimeConcerns, JurisdictionEntered, update_concerns,
 };

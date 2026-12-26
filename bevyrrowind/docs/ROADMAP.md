@@ -158,6 +158,12 @@ The player can: loot, sell, buy gear, train, level up, and feel it in the next f
   Merged with batch 9, off until the owner's look: spells as sentences of words (`magic.words.enabled`, CB-WORDS), soul trap and recharging (`magic.souls.enabled`): `superfargoth/docs/specs/magic.md`.
 - [~] 2.2c **Inventory** (step 15): INV-3 waits; left: P1c prebaked pictures, BG-308 worn armour protects. Reading books and scrolls built 2026-12-22 (plain page; skill books teach since 2026-12-23; page sounds left).
   `superfargoth/docs/specs/inventory.md`. [p] later: a tired or hurt idle in the Character view (owner 2026-12-16).
+- [p] **Magic and weapon interface** (owner 2026-12-26: a lane of its own, later, research first): a better way to pick spells and weapons than going through a list one by one, icons for spells, a cast bar, a spell maker that looks like a game (BG-648, BG-650); spell effects that differ and show on who is struck (BG-614, 615, 649).
+- [ ] **No placeholder shapes left** (later, owner 2026-12-26 at the thunderstorm's ground fog, BG-673): "we'll have to do a wide research on all the placeholder shapes like that, everywhere in the code. it's outrageous to leave something like that": list every sphere, box, plain dot and stand-in that a player can meet in the game (test levels aside), each with its real replacement; starts with the storm's fog, the leg splashes (BG-659) and the drawn lock (BG-651).
+- [ ] **Prettier snow** (later, owner 2026-12-26 at `level-foot-shapes`): "one more pass on the snow to make it prettier : better particles, better "lip" with normals, higher resolution of the snow mesh / terrain mesh next to the camera (we already have that actually), etc." Starts from what the fine ground near the camera does today; research and options first.
+- [ ] **Wet clothes** (later, owner 2026-12-26 at `level-wade`): "we should have wetness for the character's clothes too": who wades, swims or stands in rain gets dark, shiny clothes up to the water's line, dries slowly and drips (superfargoth `docs/WISHLIST.md` "Characters carry their own wetness").
+- [ ] **Full IK for every four-legged body** (later, owner 2026-12-26 at `level-wildlife`): "we'll need full IK for all the quadrupeds": feet on the ground on slopes and steps, spine and head follow, turning steps; wild animals, mounts and creatures alike.
+- [ ] **Humanoit people as an optional download** (later, owner 2026-12-26: "click to install dependency in the launcher like the rest"; "for Morrowind, it would be the OG assets. if people want to upgrade to Humanoit, it's optional. Humanoit is better than google's"): the original bodies stay the default, Humanoit is the upgrade and the target instead of Google's GNM. Its data (MetaHuman, Epic's terms, about 83 MB) is never in our repo or files; terms shown first (`docs/specs/setup.md`). First: who may host the files; a reader for its format (its code is MIT); only slider values are shared, never the finished body.
 - [~] 2.7 **Services and rules** (step 16): barter, training, travel built (owner: PUI-SV3, PUI-SV4, TV-1, HD-2). Repair and spell sellers merged 2026-12-23.
   Merged 2026-12-23, off: A6 (worn, cast on use, on strike), alchemy (AL-1), spellmaking, gear wear (WR-1),
   repair by the player (SR-1). Merchants sell their levelled lists. Left: owned chests and shelf wares (BG-504); travel's followers and save section. `superfargoth/docs/specs/services.md`, `crafting.md`.
@@ -177,7 +183,7 @@ The player can: two hours without a crash, a dead end or the console, 60 fps on 
 
 - [~] CHAIN-6 **Gamepad parity** (step 19): ready weapon, zoom, journal, scrolling and every stock screen work by pad, headless (KM-2 to KM-6 awaiting owner); left: cast, rest, the live check (BG-46).
 - [~] 2.6 **Sound**: AU-3..5 wait; battle and death music (AU-7), script voices (AU-8) merged 2026-12-23, off; left: UI sounds, voice line of sight and barks, modern beds.
-- [~] 3.4b **First person** (step 5): camera feel and arms; FP-1, FP-1b, FP-2 wait, FP-5 failed; next FP-2c, FP-3.
+- [~] 3.4b **First person** (step 5): camera feel and arms; FP-1, FP-1b, FP-2 wait, FP-5 failed; a still eye of its own (`first-person-steady-eye.md`, FP-6 passed) with its slider (FP-7 waits), then legs and arms of the own body (BG-644).
   `superfargoth/docs/specs/first-person.md`.
 - [~] 3.4c **Locomotion rebuild** (step 4; waits on clips): gait set A3 built (WALK-0, LOCO-2 wait); then starts, stops, pivots, turns.
   Full row; wiki `locomotion-and-action.md`.
@@ -241,11 +247,30 @@ seam, shore last (owner). Swimming is built. MWSE-water-volumes is one of the re
 - [~] GI probe volumes (verification pending, `superfargoth/docs/specs/gi.md`). [~] Albedo de-lighting at bake (TX-delight waits). [ ] Light
   rules L-E, L-F. Bloom and foliage light built (RO-14, RO-15 wait).
 
+### Picked from the papers (owner 2026-12-26)
+
+"Add to the todolist right now". What each is and its sources: `superfargoth/docs/research/papers-*-2026-12-26.md`. Not picked: rapids, sound behind walls, hands in a talk, camera and thin posts.
+
+- [~] PA-1 **Mouths move with the voice**: built, off (`audio.mouth.enabled`), awaiting the look AU-12.
+- [ ] PA-2 **Enemies who wait circle you**, take places and change sides (`superfargoth/docs/specs/ai-combat.md`, ring). Medium.
+- [ ] PA-3 **Dark room and bright window both readable**: local exposure (`superfargoth/docs/specs/exposure-tonemap.md`). Medium.
+- [~] PA-4 **Rain seen beside a lamp** (BG-612): in the fire and rain session.
+- [ ] PA-5 **Storm sea**: foam that spreads and softens, rough short waves, spray off the crests; part of the storm plan. Medium.
+- [ ] PA-6 **Legs follow the walking direction**: orientation warping is built, no character uses it. Small; look at BG-640 first.
+- [~] PA-7 **Less glitter** on wet stone and metal: built, off (`render.specular_aa.enabled`), awaiting the look GLIT-1.
+- [ ] PA-8 **New faces**: light through ears and hair, shade in the eyes; first one look at the faces scene. Small.
+- [ ] PA-11 **Bounced light keeps up with a carried torch**, no leaks at walls (`superfargoth/docs/specs/gi.md`). Medium.
+- [~] PA-13 **Cloth with a soft edge**: built, off (`cloth.sheen.enabled`), awaiting the look CLO-2. [~] PA-14 **Moonlight that feels like night**: built, off (`render.night_vision.enabled`), awaiting the look NV-1.
+- [ ] PA-16 **People mind walls when they step aside**. Small.
+- [ ] PA-17 **No lamp glow through walls in fog**. [ ] PA-18 **Wet ground mirrors wall and lamp**: cost measured before anyone decides. Both medium.
+
 ### Characters and the living world
 
 - [~] 3.1 **Traversal**: vault hiccup, run and Ctrl slide (AL-11 waits). `superfargoth/docs/specs/action.md`.
 - [~] 3.2, 3.2b, 3.2c **Delirium, the body-reaction system**: next D5-D13; knockout rule; BG-35. `specs/delirium-reactions.md`.
 - [~] 3.3 **Physics follow-ups**: PH-11, PH-18 wait; slice 13. `specs/physics-fix-plan.md`.
+- [ ] PH-20 **Simple proxy shapes for collision** (owner 2026-12-26: "later"): a static without a collision mesh of its own collides with every triangle
+  of its model; loose items have hulls already. First measure what the full meshes cost in time and memory. Wiki `physics.md`.
 - [~] 3.4 **Character checks**: CH-1, CH-3, SB-5, AL-9, PL-3 wait; player IK P-IK3, P-IK4, P-IK6 after 3.4c.
 - [~] 3.8 **Clip factory**: no generation for now (owner: logic before more clips). `docs/roadmaps/anim.md`.
 - [~] 3.11 **World interactivity**: IN0 core. `superfargoth/docs/specs/interaction.md`. **Priority (owner 2026-12-23): a weapon breaks a crate**

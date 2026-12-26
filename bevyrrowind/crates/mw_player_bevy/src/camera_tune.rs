@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 use mw_combat::sf_tunables::{Def, Type};
 use sf_action::{SPRINT_ON_PRESS, TAP_HOLD_S, TapHold, VIEW_SPRINT_CONE_DEG, VIEW_TURN_LIMIT_DEG};
 use sf_action_bevy::{ActionCharacter, ActionSystems, PlayerInput};
-use sf_camera::eye::RIG;
+use sf_camera::eye::{OWN_EYE, RIG};
 use sf_camera::player::{INVERT_Y, ZOOM_STICK_RATE, ZOOM_TAP_S};
 use sf_camera::{AimParams, EyeParams, FeelParams, LookSpeed, TalkParams};
 use sf_camera_bevy::{CameraSystems, LookInput, PlayerCamera};
@@ -89,7 +89,9 @@ pub(crate) fn tune(
         look.set_if_neq(LookInput(LookSpeed::from_values(number, read(store, &INVERT_Y))));
     }
     let rig = read(store, &RIG);
-    let (eye, feel) = (rig.then(|| EyeParams::from_values(number)), rig.then(|| FeelParams::from_values(number)));
+    let own = read(store, &OWN_EYE);
+    let eye = rig.then(|| EyeParams { own, ..EyeParams::from_values(number) });
+    let feel = rig.then(|| if own { FeelParams::own_eye(number) } else { FeelParams::from_values(number) });
     let aim = AimParams::from_values(number);
     let talk = TalkParams::from_values(read(store, &sf_camera::talk::ON), number);
     let (fov, rate, tap) = (crate::player_view::fov_deg(store), number(&ZOOM_STICK_RATE), number(&ZOOM_TAP_S));

@@ -43,6 +43,7 @@ pub const TUNABLES: &[&dyn AnyDef] =
         &crate::park::PARK_SETTLE_S,
         &crate::warmup::PRECOMPILE,
         &crate::warmup::PRECOMPILE_MAX_S,
+        &crate::warmup::AHEAD_SHARE,
         &crate::warmup::PLAY_IN_FLIGHT,
         &crate::warmup::WORDS_AFTER_S,
         &crate::terrain_blend::TERRAIN_BLEND_MIN_HEIGHT_M,

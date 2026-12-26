@@ -35,6 +35,8 @@ struct ColorGrading {
     exposure: f32,
     hue: f32,
     post_saturation: f32,
+    // superfargoth patch (own, PA-14: night vision): `ColorGradingGlobal::night_vision`.
+    night_vision: vec4<f32>,
 }
 
 struct View {
@@ -103,6 +105,9 @@ struct View {
     // undithered (culling in `mesh_preprocess`, `get_visibility_range_dither_level`);
     // negative: off, ranges resolve from `lod_view_world_position` (stock).
     lod_fixed_distance: f32,
+    // superfargoth patch (own, PA-7: specular anti-aliasing): `SpecularAntialiasing` (view/mod.rs):
+    // variance, threshold. Variance 0: off.
+    specular_aa: vec2<f32>,
 };
 
 // superfargoth patch (bevyengine/bevy#26211)

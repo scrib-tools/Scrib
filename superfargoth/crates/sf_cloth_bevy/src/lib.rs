@@ -26,7 +26,11 @@ mod render_tests;
 #[cfg(test)]
 mod shader_tests;
 #[cfg(test)]
+mod sheen_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod through_tests;
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_asset::{AssetApp, Assets, Handle, embedded_asset, uuid_handle};

@@ -73,6 +73,21 @@ impl WaterLevels {
         self.tiles.iter().map(|t| [t.lo - edge, t.hi + edge]).reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])
     }
 
+    /// A square's side, metres.
+    #[must_use]
+    pub fn square(&self) -> f32 {
+        self.square
+    }
+
+    /// Hands `each` the places of the tiles that come within `reach` metres of `at` (from its origin), level with it.
+    pub fn points_near(&self, at: Vec3, reach: f32, mut each: impl FnMut(Vec3)) {
+        for t in &self.tiles {
+            if at.xz().distance(at.xz().clamp(t.lo.xz(), t.hi.xz())) <= reach {
+                t.points.iter().for_each(|p| each(p.at));
+            }
+        }
+    }
+
     #[must_use]
     pub fn points(&self) -> usize {
         self.tiles.iter().map(|t| t.points.len()).sum()

@@ -69,6 +69,8 @@ pub mod screen_edges_lab;
 #[cfg(test)]
 mod sun_glare_tests;
 #[cfg(test)]
+mod look_labs_tests;
+#[cfg(test)]
 mod fall_leaves_tests;
 #[cfg(test)]
 mod moss_tests;

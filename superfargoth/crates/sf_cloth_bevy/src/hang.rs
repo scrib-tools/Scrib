@@ -177,7 +177,7 @@ pub(crate) fn sheet(cloth: &Cloth, kind: &ClothKind) -> Option<ClothFit> {
 
 fn material(cloth: &Cloth, kind: &ClothKind, fit: &ClothFit, scale: f32, settings: &ClothSettings, [wind, slots]: [Handle<ShaderBuffer>; 2]) -> ClothMaterial {
     ClothMaterial {
-        base: material::base(cloth.look.color, cloth.look.texture.clone(), kind.light_through, settings),
+        base: material::base(cloth.look.color, cloth.look.texture.clone(), kind, settings),
         extension: ClothWind { hung: ClothUniform::new(kind, fit, scale, settings), wind, slots },
     }
 }

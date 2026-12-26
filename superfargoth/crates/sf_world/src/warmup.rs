@@ -25,6 +25,14 @@ pub const WORDS_AFTER_S: Def<f32> = def!(float "stream.fade.words_after_s" = 1.0
     .help("How long the screen stays black between two places before the loading words and the bar show; short holds show none")
     .source(Source::Guess);
 
+/// `stream.warmup.ahead_share`: the part of the compile threads the catalog gets while nothing is played yet and no
+/// loading screen stands (the main menu, `docs/specs/menu-scene.md` section 7).
+pub const AHEAD_SHARE: Def<f32> = def!(float "stream.warmup.ahead_share" = 0.5)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Share of the processor the main menu gives to preparing the game's shaders; more shortens the first loading screen, less keeps the menu cooler and smoother")
+    .source(Source::Guess);
+
 /// `stream.warmup.play_in_flight`: background (catalog) pipeline compiles in flight at once after
 /// the reveal, on Bevy's async-compute threads.
 pub const PLAY_IN_FLIGHT: Def<u32> = def!(count "stream.warmup.play_in_flight" = 1)

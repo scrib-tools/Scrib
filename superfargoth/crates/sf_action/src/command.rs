@@ -161,6 +161,7 @@ pub enum LockRequest {
 }
 
 /// One character's input for one fixed tick. Players, AI, scripts and the network all write it.
+#[allow(clippy::struct_excessive_bools)] // independent input bits, not a state
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Command {
     pub tick: Tick,
@@ -182,6 +183,10 @@ pub struct Command {
     /// view"): the stick strafes, a sprint inside a forward cone faces its run, and standing still
     /// the feet stay planted until the view is past a limit. Input, as [`Self::face_view`].
     pub turn_with_view: bool,
+    /// A change of direction goes straight from the old line to the new one, no curve between ([`sf_controller::SpringParams::straight`]):
+    /// a view that looks along its own way sees every curve nobody asked for. Input, as [`Self::face_view`].
+    #[serde(default)]
+    pub straight: bool,
     /// The point the player aims at (a lock's target, else what the camera's centre looks at): where a shot or a throw goes.
     /// `None`: along `view`. Input, as [`Self::face_view`].
     #[serde(default)]
@@ -324,6 +329,7 @@ pub struct InputSampler {
     lock: LockRequest,
     face_view: bool,
     turn_with_view: bool,
+    straight: bool,
     aim: Option<WorldPos>,
     aim_view: bool,
     swing_by_view: bool,
@@ -447,6 +453,11 @@ impl InputSampler {
         self.turn_with_view = turn_with_view;
     }
 
+    /// [`Command::straight`] from now on.
+    pub fn set_straight(&mut self, straight: bool) {
+        self.straight = straight;
+    }
+
     /// [`Command::aim`] from now on.
     pub fn set_aim(&mut self, aim: Option<WorldPos>) {
         self.aim = aim;
@@ -514,6 +525,7 @@ impl InputSampler {
             lock_request: self.lock,
             face_view: self.face_view,
             turn_with_view: self.turn_with_view,
+            straight: self.straight,
             aim: self.aim,
             aim_view: self.aim_view,
             swing_pitch: self.swing_by_view.then_some(self.view.pitch),

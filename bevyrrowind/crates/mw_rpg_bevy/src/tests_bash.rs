@@ -2,14 +2,14 @@
 //! player's `BashBlows` from Strength 50, readiness and the `CarriedRight` club (14 blunt drawn, 4
 //! hand sheathed or empty, 7 at half condition, `None` for an actor and with the switch off), and
 //! `InteractionBashRules` following a tunable change; `IN37c4` applying `Bashed` (a punch costs
-//! health but never kills, wear 1.4 takes one condition point and unequips at 0, fragile contents
+//! health down to the death, wear 1.4 takes one condition point and unequips at 0, fragile contents
 //! break by risk with the blow's seed, an actor's blow changes nothing).
 #![allow(clippy::float_cmp)] // the forces are exact in f32
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use bevy_app::App;
+use bevy_app::{App, Last};
 use bevy_ecs::prelude::*;
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use mw_game_core::player::{PlayerAvatar, PlayerCharacter};
@@ -23,8 +23,8 @@ use sf_interaction_bevy::sf_interaction::{self, BashResult, Blow, Tick, UserKey,
 use sf_interaction_bevy::{BashBlows, Bashed, InteractionBashRules};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{ActorKey, AttrValue, Attrs};
-use sf_stats_bevy::sf_stats::{Cause, CauseKind, StatOp};
-use sf_stats_bevy::{StatRules, Stats};
+use sf_stats_bevy::sf_stats::{Cause, CauseKind, StatEvent, StatOp};
+use sf_stats_bevy::{StatMessage, StatRules, Stats};
 use sf_tunables_bevy::{SetBy, Tunables, TunablesPlugin};
 use sf_world::PlacementId;
 use tes3::esp::{Alchemy, MiscItem, Weapon, WeaponType};
@@ -212,6 +212,16 @@ fn set_health(app: &mut App, value: f32) {
     assert_eq!(q.single_mut(world).expect("sheet").apply(&stats.table.table, &rules, &[op], cause, &mut Vec::new()), 0);
 }
 
+/// The times the player's health was told as depleted, by a cause `deaths` (`mw_player_bevy` `vitals.rs`) always takes.
+#[derive(Resource, Default)]
+struct Deaths(usize);
+
+fn count_deaths(mut told: MessageReader<StatMessage>, stats: Res<MwStats>, mut deaths: ResMut<Deaths>) {
+    let health = stats.table.idx.health;
+    let depleted = |e: &&StatMessage| matches!(&e.0, StatEvent::Depleted { pool, cause, .. } if *pool == health && cause.kind == CauseKind::Rules);
+    deaths.0 += told.read().filter(depleted).count();
+}
+
 fn condition(app: &App) -> Option<i32> {
     let pc = &app.world().resource::<Rpg>().state.pc;
     let stack = pc.loadout.slot(MwSlot::CarriedRight.id())?;
@@ -223,17 +233,23 @@ fn club_at(app: &mut App, condition: i64) {
 }
 
 #[test]
-fn a_punch_costs_health_but_never_kills() {
+fn a_punch_costs_health_and_the_last_of_it_kills() {
     let mut app = app(Readiness::Sheathed);
+    app.init_resource::<Deaths>().add_systems(Last, count_deaths);
+    let deaths = |app: &App| app.world().resource::<Deaths>().0;
     app.update();
     // The fixture's sheet has no attributes (max health 0): set the current by hand.
     set_health(&mut app, 10.0);
     let punch = BashResult { self_damage: 1.0, ..BashResult::default() };
     land(&mut app, PLAYER_USER, punch);
     assert_eq!(health(&mut app).1, 9.0);
+    assert_eq!(deaths(&app), 0);
     set_health(&mut app, 1.0);
     land(&mut app, PLAYER_USER, punch);
-    assert_eq!(health(&mut app).1, 1.0, "a punch never kills");
+    assert_eq!(health(&mut app).1, 0.0, "the last health goes too");
+    assert_eq!(deaths(&app), 1, "told as a death, by a cause combat does not answer for");
+    land(&mut app, PLAYER_USER, punch);
+    assert_eq!((health(&mut app).1, deaths(&app)), (0.0, 1), "the dead die once");
 }
 
 #[test]

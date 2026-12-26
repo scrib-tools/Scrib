@@ -165,8 +165,8 @@ fn flow_attribute_only_on_the_mesh_path() {
     assert_eq!(clipmap.vertex.buffers, before, "the clipmap's layout changed");
     let (v, f) = defs(&clipmap);
     // The clipmap gets the refractive layer of every water draw (BG-279, 10ba7a3f) and the map's flow look
-    // (J5), no mesh-body def.
-    assert!(v.is_empty() && f == [ShaderDefVal::from(WATER_MAP_FLOW_DEF), ShaderDefVal::from(sf_render_order_bevy::REFRACTIVE_DEF)], "{v:?} {f:?}");
+    // (J5), and the water's own widening of highlights (GLIT-1); no mesh-body def.
+    assert!(v.is_empty() && f == [ShaderDefVal::from(WATER_MAP_FLOW_DEF), ShaderDefVal::from(sf_render_order_bevy::REFRACTIVE_DEF), ShaderDefVal::from(crate::material::OWN_SPECULAR_AA_DEF)], "{v:?} {f:?}");
     // Both paths keep the water's double-sided, depth-writing draw.
     assert!(river.primitive.cull_mode.is_none() && clipmap.primitive.cull_mode.is_none());
 }
@@ -215,7 +215,7 @@ fn riverness_attribute_only_on_meshes_that_carry_it() {
     specialize_water(&mut clipmap, &both, false);
     assert_eq!(clipmap.vertex.buffers, before, "the clipmap's layout changed");
     let (v, f) = defs(&clipmap);
-    assert!(v.is_empty() && f == [ShaderDefVal::from(WATER_MAP_FLOW_DEF), ShaderDefVal::from(sf_render_order_bevy::REFRACTIVE_DEF)], "{v:?} {f:?}");
+    assert!(v.is_empty() && f == [ShaderDefVal::from(WATER_MAP_FLOW_DEF), ShaderDefVal::from(sf_render_order_bevy::REFRACTIVE_DEF), ShaderDefVal::from(crate::material::OWN_SPECULAR_AA_DEF)], "{v:?} {f:?}");
 }
 
 /// FL-2: the ribbon coordinates (`UV_0`) reach the shader only on a flowing mesh body that carries them.

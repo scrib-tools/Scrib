@@ -178,6 +178,8 @@ impl Plugin for ViewPlugin {
                 ExtractComponentPlugin::<OcclusionCulling>::default(),
                 // superfargoth patch (own, FLICKER-1: origin rebase)
                 ExtractComponentPlugin::<OriginRebase>::default(),
+                // superfargoth patch (own, PA-7: specular anti-aliasing)
+                ExtractComponentPlugin::<SpecularAntialiasing>::default(),
                 RenderVisibilityRangePlugin,
             ));
 
@@ -241,6 +243,33 @@ impl Plugin for ViewPlugin {
 #[reflect(Component, Default, PartialEq, Debug)]
 #[extract_app(RenderApp)]
 pub struct OriginRebase(pub Vec3);
+
+// superfargoth patch (own, PA-7: specular anti-aliasing)
+/// Widens the specular highlight where the shading normal turns faster than the pixels can show
+/// (small, curved or bumpy shiny things), so that it stops sparkling as the camera moves.
+///
+/// Tokuyoshi and Kaplanyan 2021, "Stable Geometric Specular Antialiasing with Projected-Space NDF
+/// Filtering" (JCGT 10/2), Listing 5. Forward lighting only (`apply_pbr_lighting`); a camera without
+/// the component, or with `variance` 0, lights as stock. WGSL: `View::specular_aa`.
+#[derive(Component, Clone, Copy, ExtractComponent, Reflect, PartialEq, Debug)]
+#[reflect(Component, Default, PartialEq, Debug)]
+#[extract_app(RenderApp)]
+pub struct SpecularAntialiasing {
+    /// Variance of the pixel filter, in pixels squared (the paper's sigma^2).
+    pub variance: f32,
+    /// The most that is added to the squared roughness (the paper's kappa).
+    pub threshold: f32,
+}
+
+impl Default for SpecularAntialiasing {
+    /// The paper's values.
+    fn default() -> Self {
+        Self {
+            variance: 0.159_154_94,
+            threshold: 0.18,
+        }
+    }
+}
 
 /// Component for configuring the number of samples for [Multi-Sample Anti-Aliasing](https://en.wikipedia.org/wiki/Multisample_anti-aliasing)
 /// for a [`Camera`].
@@ -580,6 +609,15 @@ pub struct ColorGradingGlobal {
     ///
     /// The default value is 0.2 to 0.7.
     pub midtones_range: Range<f32>,
+
+    // superfargoth patch (own, PA-14: night vision)
+    /// How the eye sees in the dark: what the rods add to the cones' colour, a blue-grey light
+    /// (`tonemapping/night_vision.wesl`).
+    ///
+    /// x: strength (0: off, no change). y: the light, in cd/m², that the model takes as its unit.
+    /// z, w: the exposure values (EV100) at which the effect is full and at which it is gone.
+    /// Views that tone map in the tone-mapping pass only (`Hdr`).
+    pub night_vision: Vec4,
 }
 
 /// The [`ColorGrading`] structure, packed into the most efficient form for the
@@ -596,6 +634,8 @@ pub struct ColorGradingUniform {
     pub exposure: f32,
     pub hue: f32,
     pub post_saturation: f32,
+    // superfargoth patch (own, PA-14: night vision)
+    pub night_vision: Vec4,
 }
 
 /// A section of color grading values that can be selectively applied to
@@ -664,6 +704,8 @@ impl Default for ColorGradingGlobal {
             hue: 0.0,
             post_saturation: 1.0,
             midtones_range: 0.2..0.7,
+            // superfargoth patch (own, PA-14: night vision)
+            night_vision: Vec4::ZERO,
         }
     }
 }
@@ -836,6 +878,9 @@ pub struct ViewUniform {
     /// this distance, undithered. Negative (`-1.0`): off, ranges resolve from
     /// `lod_view_world_position` as stock.
     pub lod_fixed_distance: f32,
+    // superfargoth patch (own, PA-7: specular anti-aliasing)
+    /// [`SpecularAntialiasing`] of this view's camera: variance, threshold (zero: off).
+    pub specular_aa: Vec2,
 }
 
 #[derive(Resource)]
@@ -962,6 +1007,8 @@ impl From<ColorGrading> for ColorGradingUniform {
             exposure: component.global.exposure,
             hue: component.global.hue,
             post_saturation: component.global.post_saturation,
+            // superfargoth patch (own, PA-14: night vision)
+            night_vision: component.global.night_vision,
         }
     }
 }
@@ -1276,6 +1323,8 @@ pub fn prepare_view_uniforms(
             Option<&MainPassResolutionOverride>,
             // superfargoth patch (own, FLICKER-1: origin rebase)
             Option<&OriginRebase>,
+            // superfargoth patch (own, PA-7: specular anti-aliasing)
+            Option<&SpecularAntialiasing>,
         ),
         // superfargoth patch (own: skip view preprocessing)
         Without<SkipRootViewRendering>,
@@ -1305,6 +1354,7 @@ pub fn prepare_view_uniforms(
         mip_bias,
         resolution_override,
         origin_rebase,
+        specular_aa,
     ) in &views
     {
         let viewport = extracted_view.viewport.as_vec4();
@@ -1373,7 +1423,7 @@ pub fn prepare_view_uniforms(
                     .auxiliary_entity
                     .and_then(|entity| views.get(*entity).ok())
                 {
-                    Some((_, _, camera_view, _, _, _, _, _)) => {
+                    Some((_, _, camera_view, _, _, _, _, _, _)) => {
                         camera_view.world_from_view.translation()
                     }
                     None => shadow_lod_origin.0,
@@ -1412,6 +1462,8 @@ pub fn prepare_view_uniforms(
                 origin_rebase: origin_rebase.map_or(Vec3::ZERO, |r| r.0),
                 // superfargoth patch (own, SW-5d: fixed per-view LOD distance)
                 lod_fixed_distance,
+                // superfargoth patch (own, PA-7: specular anti-aliasing)
+                specular_aa: specular_aa.map_or(Vec2::ZERO, |s| vec2(s.variance, s.threshold)),
             }),
         };
 

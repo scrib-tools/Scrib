@@ -17,6 +17,7 @@
         texture: "framework/fx/candle.png", flipbook: (columns: 8, rows: 8, per_s: 24, motion: 0.0195),
         core: (1.0, 0.82, 0.4),
         cover: 0.3,
+        volume: (steps: 16, rise_per_s: 1.7, calm: 0.1, thick: 0.4, nits: 40, on_screen: 6.0),
         light: Glow(nits: 115.2, on_screen: 0.25),
         capacity: 64,
         inherit_tint: false,

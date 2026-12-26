@@ -2507,3 +2507,4 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-24 (owner) Crafting: one general way for food, potions, arrows and bombs; mix freely with a notebook; learn by tasting and mixing; low skill weakens, never loses; anywhere, better at a good table.
 - 2026-12-25 (decided by the agents, owner to confirm) Rain's splashes and drips are born on the GPU from the rain's own shelter map, copied into a plain picture.
 - 2026-12-25 (decided by the agents, owner to confirm) Travelling weather: patch rates come from the climates' chances, made up for what drifts out to sea; wet ground under patches is worked out again, not saved; the weather map is a small crate of its own.
+- 2026-12-26: A push never takes a fighter over into full physics; only the poise gauge (combat) knocks one down (BG-645). Reverses BG-175 of 2026-12-03 for fighters; bodies that do not fight keep the old rule.

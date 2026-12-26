@@ -1521,7 +1521,7 @@ fn mover_params(player: bool) -> MoverParams {
         return MoverParams::default();
     }
     let turn = sf_controller::TurnRates { walk: 720f32.to_radians(), run: 1080f32.to_radians(), sprint: 480f32.to_radians(), sneak: 540f32.to_radians() };
-    let springs = sf_controller::SpringParams { halflife_velocity: 0.07, halflife_facing: 0.1, halflife_brake: Some(0.05), turn: Some(turn) };
+    let springs = sf_controller::SpringParams { halflife_velocity: 0.07, halflife_facing: 0.1, halflife_brake: Some(0.05), turn: Some(turn), ..Default::default() };
     MoverParams { springs, gravity: 18.0, ..MoverParams::default() }
 }
 

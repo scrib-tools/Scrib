@@ -1009,7 +1009,7 @@ mod tests {
         let text = mw_base::GAME.text("levels/caustics.kit.ron");
         let tunables = app.world().resource::<Tunables>();
         let bound: Vec<&str> = text.split("tunable: \"").skip(1).filter_map(|t| t.split('"').next()).collect();
-        assert_eq!(bound, ["water.caustics.depth_mode", "water.caustics.mip.plane_m", "water.caustics.mip.blend_m", "water.caustics"]);
+        assert_eq!(bound, ["water.caustics.sun_disc_deg", "water.caustics.sun_disc_deg", "water.caustics.depth_mode", "water.caustics.mip.plane_m", "water.caustics.mip.blend_m", "water.caustics"]);
         for name in bound {
             assert!(tunables.id(name).is_some(), "{name} not registered");
         }
@@ -1066,12 +1066,13 @@ mod tests {
         // The A/B arms reach the frame the render world draws: the per-corner raster, 2 of 3 planes a frame.
         assert_eq!((back.land_once, back.every_plane, back.planes_drawn(false).count_ones()), (false, false, 2));
         // The one-plane mode (HDRP's form) reaches the frame: one plane at plane_m, mips, and the slots' blend depth.
-        for (name, value) in [("water.caustics.depth_mode", "mip"), ("water.caustics.mip.plane_m", "3"), ("water.caustics.mip.blend_m", "2"), ("water.caustics.mip.downsample", "off")] {
+        for (name, value) in [("water.caustics.depth_mode", "mip"), ("water.caustics.mip.plane_m", "3"), ("water.caustics.mip.blend_m", "2"), ("water.caustics.mip.downsample", "off"), ("water.caustics.sun_disc_deg", "0.53")] {
             app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
         }
         app.update();
         let one = frame(&app).expect("on");
         assert_eq!((one.mode, one.dims.planes, one.dims.mips, one.depths[0]), (sf_water_bevy::CausticsDepthMode::Mip, 1, 3, 3.0));
+        assert_eq!(one.sun_disc_deg, 0.53, "the sun's size reaches the frame the render world draws (BG-297)");
         assert!(!one.mip_downsample, "the chain's debug arm reaches the frame the render world draws (BG-289)");
         assert_eq!(app.world().resource::<C>().look.mip_blend_m, 2.0);
         let switches = app.world().resource::<FeatureSwitches>();

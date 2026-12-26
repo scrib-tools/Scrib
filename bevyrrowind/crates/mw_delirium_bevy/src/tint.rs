@@ -3,9 +3,8 @@
 //!
 //! - **Capable**: human skeletons ([`crate::HUMAN_SKELETONS`]) except the player (owner 2026-11-26: no tint on the
 //!   player's own body before `AN42`) get `TintCapable` on their animated body; dummies and NPC fighters are in.
-//!   Every body breaks on Delirium's own rule (`partial::HARD_HIT`, a drift off the clip; owner 2026-12-03, BG-175:
-//!   the partial ragdoll until the hard hit, then the full takeover), action characters too (they were held on the
-//!   clip whatever the blow before).
+//!   A body breaks on Delirium's own rule (`partial::HARD_HIT`, a drift off the clip), but never one that fights: combat's
+//!   gauge alone knocks a fighter down (owner 2026-12-26, BG-645; before, a push did it without combat knowing).
 //! - **Hits** are Delirium's `applyImpulse` on the partial ragdoll (`TintAgent::hit`: the push at the struck part,
 //!   then `Partial::hit`), at Delirium's own upper-body hold: a `Stagger` never dips it (other kinds may).
 //! - **Promotion** (`Knocked`/`Stumbled`/`Fell`) carries the last blow into the takeover as a melee hit
@@ -41,6 +40,7 @@ use mw_delirium::delirium::prelude::Transform as Part;
 use mw_delirium::tint::{TintAgent, TintStep, part_region};
 use mw_delirium::{bones_to_parts, pose_to_bones};
 use mw_game_core::player::PlayerAvatar;
+use sf_action_bevy::ActionBody;
 use sf_anim::tint::{TintKind, TintRegions};
 use sf_anim_bevy::tint::{ActiveTint, PhysicsBodies, TakeoverStarted, TintCapable, TintConfig, TintFeedback, TintPlugin, TintSystems, TintTarget};
 use sf_anim_bevy::{AnimSystems, Animator, PhysicsPose};
@@ -189,6 +189,7 @@ fn provide(
     mut bodies: ResMut<PhysicsBodies>,
     tints: Query<(Entity, &ActiveTint, &TintTarget, &Animator, &TintBody)>,
     (frames, roots): (FrameQuery, Query<&WorldspaceRoot>),
+    (fighters, parents): (Query<(), With<ActionBody>>, Query<&ChildOf>),
     (mut feedback, mut claims): (MessageWriter<TintFeedback>, MessageWriter<TakeoverStarted>),
     mut commands: Commands,
 ) {
@@ -217,7 +218,9 @@ fn provide(
         };
         let sim = SimFrame::at(&frame);
         let parts = target_parts(&body.rig, animator, &target.0, &sim, &frame);
-        agent.start(&parts, None, body.breaks);
+        // The action body is on the root or, of a dressed avatar, its parent.
+        let fights = fighters.contains(body.root) || parents.get(body.root).is_ok_and(|p| fighters.contains(p.parent()));
+        agent.start(&parts, None, body.breaks && !fights);
         lives.taken += 1;
         // The real world around it, built off the frame (D4): the pool's flat floor at the feet until then.
         let mut ground = GroundFeed::default();

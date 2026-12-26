@@ -44,8 +44,32 @@
     color: var(--mw-dead);
 }
 
+/* What they offer (persuasion, barter, ...) and the way out each stand apart from what one can ask (owner 2026-12-26). */
+.sf-dialogue-actions {
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+    border-bottom-width: 1px;
+    border-color: var(--quiet-line);
+}
+
 .sf-dialogue-goodbye {
     justify-content: space-between;
+    margin-top: 8px;
+    border-top-width: 1px;
+    border-color: var(--quiet-line);
+    color: var(--mw-header);
+}
+
+.sf-dialogue-goodbye:hover {
+    color: var(--mw-normal-over);
+}
+
+.sf-dialogue-goodbye:focus-visible {
+    color: var(--quiet-accent);
+}
+
+.sf-dialogue-goodbye.disabled {
+    color: var(--mw-dead);
 }
 
 .sf-dialogue-notice {

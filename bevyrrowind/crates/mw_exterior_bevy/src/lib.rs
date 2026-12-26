@@ -39,6 +39,7 @@ pub mod rock_materials;
 pub mod main_menu;
 pub mod menu_backdrop;
 mod menu_saves;
+mod start_times;
 pub mod pause_menu;
 mod looks_option;
 pub mod prepare_again;

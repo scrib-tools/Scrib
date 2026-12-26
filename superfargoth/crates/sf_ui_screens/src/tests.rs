@@ -1698,7 +1698,7 @@ fn an_owned_container_says_so_and_offers_to_steal_all() {
     assert!(!pane && plain[1] == "Take all", "{plain:?}");
     ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().owned = true;
     ui.frames(2);
-    assert_eq!(said(&ui), ([format!("{} (owned)", plain[0]), "Steal all".into()], true));
+    assert_eq!(said(&ui), ([format!("{} (not yours)", plain[0]), "Steal all".into()], true));
     ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().owned = false;
     ui.frames(2);
     assert_eq!(said(&ui), (plain, false));

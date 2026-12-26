@@ -111,11 +111,20 @@ pub const MIP_BLEND_M: Def<f32> = look(
         .source(Source::Industry("Unity HDRP 17.7.0 WaterSurface.cs causticsPlaneBlendDistance, default 1 (Graphics 09e812d2)")),
 );
 
+/// `water.caustics.sun_disc_deg`: [`CausticsSettings::sun_disc_deg`].
+pub const SUN_DISC_DEG: Def<f32> = look(
+    def!(float "water.caustics.sun_disc_deg" = 0.53)
+        .range(0.0, 2.0)
+        .unit(Unit::Degrees)
+        .help("Caustics: how wide the sun is in the sky; its light spreads over a small disc on the bed, which softens the pattern more the deeper it is drawn (0.53 = the real sun and moon; 0 = a point, no softening)")
+        .source(Source::Industry("GPU Gems 1 ch. 2 (Guardado 2004): the sun disc covers 0.53 degrees; look passed 2026-12-26 (WA-52), +0.014 ms")),
+);
+
 /// The caustics tunables of this crate (the host registers and binds them with the caustics pass,
 /// U5b2; strength, planes, clamp, margin, the depth mode and the switch `water.caustics` live in
 /// `sf_water_bevy`).
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] =
-    &[&DEPTH_MIN_M, &DEPTH_MAX_M, &FADE_IN_M, &FADE_START_M, &VIEW_FADE_START_M, &VIEW_FADE_END_M, &MIP_PLANE_M, &MIP_BLEND_M];
+    &[&DEPTH_MIN_M, &DEPTH_MAX_M, &FADE_IN_M, &FADE_START_M, &VIEW_FADE_START_M, &VIEW_FADE_END_M, &MIP_PLANE_M, &MIP_BLEND_M, &SUN_DISC_DEG];
 
 /// The caustics settings this crate's maths reads (bound live from [`TUNABLES`] by the host).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -136,6 +145,8 @@ pub struct CausticsSettings {
     pub mip_plane_m: f32,
     /// One-plane mode: the receiver's blend depth, m ([`MIP_BLEND_M`]).
     pub mip_blend_m: f32,
+    /// The sun's angular diameter, degrees ([`SUN_DISC_DEG`]; 0 = a point).
+    pub sun_disc_deg: f32,
 }
 
 impl Default for CausticsSettings {
@@ -149,6 +160,7 @@ impl Default for CausticsSettings {
             view_fade_end_m: VIEW_FADE_END_M.default_value(),
             mip_plane_m: MIP_PLANE_M.default_value(),
             mip_blend_m: MIP_BLEND_M.default_value(),
+            sun_disc_deg: SUN_DISC_DEG.default_value(),
         }
     }
 }
@@ -211,6 +223,43 @@ pub fn landing_parts(disp: Vec3, normal: Vec3, to_sun: Vec3) -> (Vec2, Vec2) {
     let s = Vec2::new(t.x, t.z) / (-t.y).max(MIN_DESCENT);
     let f = Vec2::new(t0.x, t0.z) / (-t0.y).max(MIN_DESCENT);
     (Vec2::new(disp.x, disp.z) + s * disp.y, s - f)
+}
+
+/// Widest sun disc the resolve sums, texels of radius: `ceil(r + 0.5) − 1` rings of taps.
+pub const MAX_DISC_TEXELS: f32 = 8.0; // tunables: const (capacity: the resolve's tap count, 17² at most)
+
+/// Radius on the plane `z` metres down of the disc a sun `disc_deg` wide lights through one surface point, metres:
+/// half the angle, narrowed `n_w` times by the refraction (Snell's law for small angles), over the slant way down
+/// `z / (−t0.y)`. `t0` = [`flat_refracted`]. A circle: exact across the sun's bearing, and along it for a high sun.
+#[must_use]
+pub fn sun_disc_radius(disc_deg: f32, z: f32, t0: Vec3) -> f32 {
+    (0.5 * disc_deg.max(0.0)).to_radians() / WATER_IOR * z.max(0.0) / (-t0.y).max(MIN_DESCENT)
+}
+
+/// The share of the texel `offset` texels off that a disc of `radius` texels round a texel's centre covers, before
+/// normalising: 1 inside, 0 outside, a one-texel ramp at the rim. A disc of half a texel or less leaves the texel as it is.
+#[must_use]
+pub fn disc_weight(offset: Vec2, radius: f32) -> f32 {
+    (radius + 0.5 - offset.length()).clamp(0.0, 1.0)
+}
+
+/// The sun disc over one plane of an `n × n` tile (the resolve's sum in `water_caustics.wesl`): each texel the mean of
+/// the texels its disc covers, wrapped at the tile.
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+pub fn soften(plane: &[f32], n: usize, radius: f32) -> Vec<f32> {
+    let radius = radius.clamp(0.0, MAX_DISC_TEXELS);
+    if radius <= 0.5 {
+        return plane.to_vec();
+    }
+    let rings = (radius + 0.5).ceil() as i32 - 1;
+    let wrap = |i: usize, o: i32| (i as i32 + o).rem_euclid(n as i32) as usize;
+    let taps: Vec<(i32, i32, f32)> = (-rings..=rings)
+        .flat_map(|b| (-rings..=rings).map(move |a| (a, b, disc_weight(Vec2::new(a as f32, b as f32), radius))))
+        .filter(|t| t.2 > 0.0)
+        .collect();
+    let total: f32 = taps.iter().map(|t| t.2).sum();
+    (0..n * n).map(|k| taps.iter().map(|&(a, b, w)| w * plane[wrap(k / n, b) * n + wrap(k % n, a)]).sum::<f32>() / total).collect()
 }
 
 /// One cascade tile as the raster reads it: `n × n` texels over `size` metres, displacement

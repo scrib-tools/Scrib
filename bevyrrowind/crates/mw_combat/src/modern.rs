@@ -11,7 +11,7 @@
 //!   touches takes at least 1. 1 without both sheets.
 //! - **Armour** (physical only): absorb `.absorb_max × AR / (AR + .ar_half)` ([`armour_absorb`]); without
 //!   the defender's stats, its flat `defense.absorb` on every type as in `StandardRules`.
-//! - **Resistances** ([`resist_mult`]: `1 − clamp(resist − weakness, −100, 100) / 100`): Resist Normal
+//! - **Resistances** ([`resist_mult`]: `1 − min(resist − weakness, 100) / 100`, a weakness has no end): Resist Normal
 //!   Weapons on physical damage from a normal weapon (`OpenMW` `isNormalWeapon` / `resistNormalWeapon`,
 //!   `apps/openmw/mwmechanics/combat.cpp` 180-207); a typed entry's own resistance (fire, frost, ...). Silver
 //!   on a werewolf × `fWereWolfSilverWeaponDamageMult` (`combat.cpp` 209-222; [`ModernParams::silver_mult`],
@@ -313,10 +313,10 @@ pub fn armour_rating(pieces: &[(ArmourPart, f32)], unarmored: f32) -> f32 {
         .sum()
 }
 
-/// The damage multiplier of `points` of resistance (minus weakness): `1 − clamp(points, −100, 100) / 100`.
+/// The damage multiplier of `points` of resistance (minus weakness): `1 − min(points, 100) / 100`; a weakness has no end.
 #[must_use]
 pub fn resist_mult(points: f32) -> f32 {
-    1.0 - points.clamp(-100.0, 100.0) / 100.0
+    1.0 - points.min(100.0) / 100.0
 }
 
 /// The modern rules' values.
@@ -708,7 +708,7 @@ mod tests {
         assert!(close(str_term(50.0, 0.5, 0.1), 1.0));
         let p = ModernParams::default();
         assert!(close(p.armour_absorb(60.0), 0.4) && close(p.armour_absorb(0.0), 0.0));
-        assert!(close(resist_mult(150.0), 0.0) && close(resist_mult(-150.0), 2.0) && close(resist_mult(25.0), 0.75));
+        assert!(close(resist_mult(150.0), 0.0) && close(resist_mult(-150.0), 2.5) && close(resist_mult(25.0), 0.75));
     }
 
     /// Bare: the unarmored rating (shares sum to 1). A cuirass 40 and one gauntlet 10 over unarmored 2:

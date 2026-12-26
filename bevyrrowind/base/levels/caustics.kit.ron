@@ -1,9 +1,11 @@
 // The caustics check's controls (scene `wa-caustics`, its `kit:`; test-scene-kit.md; water-caustics.md "Depth modes").
-// No keys: Insert (pad L3+R3) opens the panel. The first row is the A/B (the scene line names the live side): the depth planes (the old default) or Unity HDRP's form, one plane and its mips (the default). The sliders are the one-plane mode's two values.
+// No keys: Insert (pad L3+R3) opens the panel. The first row is the sun's size (WA-52: a point, the old default, or its real 0.53 degrees, the default), with its slider. Then the depth A/B: the depth planes (the old default) or Unity HDRP's form, one plane and its mips (the default). The sliders are the one-plane mode's two values.
 Kit(
   title: "Caustics",
   sections: [
     ( name: "Caustics", rows: [
+      Ab( id: "sun", label: "The sun's light on the bed", tunable: "water.caustics.sun_disc_deg", a: ( value: "0", label: "sun = a point (the old default)" ), b: ( value: "0.53", label: "sun has its real size (default)" ) ),
+      Slider( id: "sun-size", label: "How big the sun is (real: 0.53)", tunable: "water.caustics.sun_disc_deg", min: 0, max: 2, step: 0.01, unit: "deg" ),
       Ab( id: "depth", label: "Caustics depth", tunable: "water.caustics.depth_mode", a: ( value: "planes", label: "planes (the old default)" ), b: ( value: "mip", label: "one plane + mips (default)" ) ),
       Slider( id: "plane", label: "One plane: its depth", tunable: "water.caustics.mip.plane_m", min: 0.5, max: 30, step: 0.5, unit: "m" ),
       Slider( id: "blend", label: "One plane: blur near the surface over", tunable: "water.caustics.mip.blend_m", min: 0.05, max: 10, step: 0.05, unit: "m" ),
@@ -11,6 +13,12 @@ Kit(
     ]),
   ],
   checks: [
+    ( id: "WA-52", look_for: "watch the bed for ~10 s as before, then switch the first row to the sun's real size and watch again; back and forth as you like; then Ctrl down ~1 m under and repeat", questions: [
+      "Is the fine white noise gone with the sun's real size?",
+      "Do the light lines move more calmly, or are they still too fast?",
+      "Are they still bright and sharp enough, or too soft now?",
+      "Keep the real sun as the default?",
+    ]),
     ( id: "WA-26", look_for: "from the start view watch the bed for ~10 s on planes, switch the first row to one plane + mips and watch again; then Ctrl down ~1 m under and repeat", questions: [
       "On one plane + mips, does the bed still show bright moving light lines that follow the waves?",
       "Are they as sharp and as bright as on planes, on the shallow shelf and on the deeper bed?",

@@ -19,6 +19,10 @@
         texture: "framework/fx/torch.png", flipbook: (columns: 8, rows: 8, per_s: 30, motion: 0.1525),
         core: (1.0, 0.79, 0.26),
         cover: 0.6,
+        // With `fx.flame.volume` on, in place of the sheet: one flame with depth. `steps`: how finely it is looked through; `rise_per_s`: how
+        // fast it climbs (3.4: its own height a second); `calm`: how much it tears (a candle 0.1); `fat`: how wide; `thick`: how much it hides;
+        // `nits`, `on_screen`: its light where it is hottest (1 on screen: white before the tone curve).
+        volume: (steps: 32, rise_per_s: 5.2, calm: 1.0, fat: 1.0, thick: 0.55, nits: 40, on_screen: 6.0),
         light: Glow(nits: 115.2, on_screen: 0.25),
         soft_m: 0.05,
         capacity: 64,

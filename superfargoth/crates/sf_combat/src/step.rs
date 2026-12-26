@@ -11,6 +11,7 @@ use sf_action::{ActionOutput, ActionState, CharacterId, ClassSet, ClockTime, For
 use sf_anim::{JointTracks, SocketTrack};
 use smallvec::SmallVec;
 
+use crate::down::Defence;
 use crate::difficulty::{AssistTuning, Assists, DifficultyRow, damage_scale, startup_rate};
 use crate::fighter::{FightState, Fighter, Probe, Reload, SwingState};
 use crate::hitstop::{HitStop, ticks};
@@ -241,14 +242,10 @@ fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::Le
     let going = |ahead: f32| facing * led(d.body.pos - u.body.pos, (other - own) * ahead, touch);
     let yaw = d.body.yaw - u.body.yaw;
     // The limbs around `d`'s own feet: the blade comes to them.
-    let limbs = ctx.sockets.limbs(d.fighter.moveset).map(|set| {
-        let mut pose = HurtPose::new();
-        hurt_pose(ctx.movesets, ctx.sockets, d.fighter.moveset, d.action.mov, d.output.clock.1, &mut pose);
-        let mut limbs = PosedLimbs::new();
-        set.pose(&pose, Vec3::ZERO, yaw, &mut limbs);
-        let scale = d.fighter.hurt.rig_scale.max(1e-3);
-        for (a, b, r) in &mut limbs {
-            (*a, *b, *r) = (*a * scale, *b * scale, *r * scale);
+    let posed = d.lying.map(PosedLimbs::from_slice).or_else(|| crate::posed_limbs(ctx.movesets, ctx.sockets, d.fighter, d.action.mov, d.output.clock.1));
+    let limbs = posed.map(|mut limbs| {
+        for (a, b, _) in &mut limbs {
+            (*a, *b) = (crate::down::turned(yaw, *a), crate::down::turned(yaw, *b));
         }
         limbs
     });
@@ -299,8 +296,11 @@ const LEAN_DEPTH: f32 = 1.0;
 
 /// A hurt volume's horizontal extent around its root (the limbs' bound when the rig has them),
 /// plus the root's travel this tick (m).
-fn hurt_bound(hurt: &HurtShape, limbs: Option<&HurtSet>, body: &Body) -> f32 {
+fn hurt_bound(hurt: &HurtShape, limbs: Option<&HurtSet>, lying: Option<&[(Vec3, Vec3, f32)]>, body: &Body) -> f32 {
     let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z).length();
+    if let Some(l) = lying {
+        return l.iter().map(|&(a, b, r)| flat(a).max(flat(b)) + r).fold(0.0, f32::max);
+    }
     let extent = limbs.map_or_else(|| (flat(hurt.bottom).max(flat(hurt.top)) + hurt.radius).max(flat(hurt.head) + hurt.head_radius), |s| s.bound.2 * hurt.rig_scale);
     extent + body.pos.distance(body.prev_pos)
 }
@@ -353,7 +353,10 @@ pub struct Unit<'a> {
     pub action: &'a mut ActionState,
     /// This tick's `sf_action::step` output.
     pub output: &'a ActionOutput,
+    /// Where it is; one that [`Self::lying`] places: where it lies.
     pub body: Body,
+    /// Its limbs around `body` while physics holds it ([`crate::Lying::limbs`]); `None`: its clip poses it.
+    pub lying: Option<&'a [(Vec3, Vec3, f32)]>,
     /// This tick's [`sf_action::Command::swing_pitch`].
     pub swing_pitch: Option<f32>,
     /// A player character (the difficulty's damage scales, C28).
@@ -710,6 +713,10 @@ const WHIFF_NEAR: f32 = 1.5;
 /// and, touching, the contact point.
 fn hurt_test(ctx: &CombatCtx<'_>, d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32) -> (f32, Option<u16>, Option<Vec3>) {
     let (pos, yaw) = d.body.lerp(f);
+    if let Some(limbs) = d.lying {
+        let within = |v: Vec3| crate::down::turned(-yaw, v - pos);
+        return HurtSet::nearest(limbs, within(p), within(q), r).map_or((f32::INFINITY, None, None), |(g, i, at)| (g, Some(i), (g <= 0.0).then(|| pos + crate::down::turned(yaw, at))));
+    }
     let Some(set) = ctx.sockets.limbs(d.fighter.moveset) else {
         let g = d.fighter.hurt.gap(pos, yaw, p, q, r);
         return (g, None, if g <= 0.0 { d.fighter.hurt.touch(pos, yaw, p, q, r) } else { None });
@@ -778,7 +785,7 @@ fn sweep(ctx: &CombatCtx<'_>, units: &[Unit<'_>], trails: &mut Vec<Trail>) -> (V
                     return None;
                 }
                 let dist = Vec3::new(d.body.pos.x - a.body.pos.x, 0.0, d.body.pos.z - a.body.pos.z).length();
-                let bound = reach.map_or(f32::INFINITY, |r| r + hurt_bound(&d.fighter.hurt, ctx.sockets.limbs(d.fighter.moveset), &d.body));
+                let bound = reach.map_or(f32::INFINITY, |r| r + hurt_bound(&d.fighter.hurt, ctx.sockets.limbs(d.fighter.moveset), d.lying, &d.body));
                 (dist <= bound + WHIFF_NEAR).then_some((dist, bound))
             })
             .collect();
@@ -1091,8 +1098,7 @@ fn resolve<R: CombatRules + ?Sized>(
     if d.fighter.dead() || a.fighter.dead() {
         return;
     }
-    let dspec = ctx.movesets.spec(d.fighter.moveset, d.action.mov);
-    if dspec.is_some_and(|s| s.iframes_at(d.output.clock.1).covers(p.row.flags)) {
+    if ctx.movesets.defence(d.fighter.moveset, d.action.mov, d.output.clock.1, p.row.flags, d.player) == Defence::Evading {
         out.events.push(CombatEvent::Evaded { attacker: aid, defender: did, hit: p.hit });
         return;
     }
@@ -1128,7 +1134,8 @@ fn resolve<R: CombatRules + ?Sized>(
 /// the rules, pools, tier and side, death, the forced reaction and hit-stop, on both sides for a blade and on the victim
 /// alone for a shot. A guarded hit ([`crate::Outcome::guarded`]) plays the guard reaction: held, tier `Additive` and the
 /// sheet's `guard_hit` move if any (the guard stays up otherwise); broken, the sheet's `guard_break` move (else the
-/// `Large` reaction), tier `Large`. The defender's `min_tier` clamps unguarded hits only.
+/// `Large` reaction), tier `Large`. The defender's `min_tier` clamps unguarded hits only. One that lies ([`Defence::Lying`]) loses
+/// health and may die of it; nothing else happens to it: no reaction, no poise.
 #[allow(clippy::too_many_lines)]
 fn land<R: CombatRules + ?Sized>(
     ctx: &CombatCtx<'_>,
@@ -1144,6 +1151,7 @@ fn land<R: CombatRules + ?Sized>(
         return;
     }
     let dspec = ctx.movesets.spec(d.fighter.moveset, d.action.mov);
+    let lying = ctx.movesets.defence(d.fighter.moveset, d.action.mov, d.output.clock.1, p.row.flags, d.player) == Defence::Lying;
     let toward = p.direction;
     let side = Side::of(d.body.yaw, -toward);
     let in_reaction = dspec.is_some_and(|s| s.category == sf_action::Category::Forced);
@@ -1194,6 +1202,9 @@ fn land<R: CombatRules + ?Sized>(
         out.events.push(CombatEvent::Missed { attacker: aid, defender: did, hit: p.hit });
         return;
     }
+    if lying {
+        outcome.defender.poise = 0.0;
+    }
     let victim = &mut units[p.defender];
     let poise_before = victim.fighter.vitals.poise;
     if victim.fight.keeps_health {
@@ -1211,7 +1222,7 @@ fn land<R: CombatRules + ?Sized>(
     if poise_damage > 0.0 {
         victim.fight.poise_hit = Some(ctx.tick);
     }
-    let poise = escalate(poise_before, poise_damage, p.row.tier, victim.fighter.min_tier, &victim.fighter.poise, &ctx.movesets.poise);
+    let poise = if lying { PoiseResult::Held } else { escalate(poise_before, poise_damage, p.row.tier, victim.fighter.min_tier, &victim.fighter.poise, &ctx.movesets.poise) };
     if guard == GuardResult::Unguarded
         && matches!(poise, PoiseResult::Broken(_))
         && let Some(pool) = &mut victim.fighter.vitals.poise
@@ -1220,6 +1231,7 @@ fn land<R: CombatRules + ?Sized>(
         victim.fight.poise_broken_until = Some(Tick(ctx.tick.0.wrapping_add(u32::from(ticks(ctx.movesets.poise.broken_s)))));
     }
     let mut tier = match guard {
+        _ if lying => Tier::Additive,
         GuardResult::Unguarded => outcome.tier_hint.map_or_else(|| poise.tier(), |h| h.max(victim.fighter.min_tier)),
         GuardResult::Held => outcome.tier_hint.unwrap_or(Tier::Additive),
         GuardResult::Broken => outcome.tier_hint.unwrap_or(Tier::Large),
@@ -1229,7 +1241,7 @@ fn land<R: CombatRules + ?Sized>(
         tier = Tier::Death;
     }
     let reactions = ctx.movesets.sheets.get(&victim.fighter.moveset).map(|s| &s.reactions);
-    let rule = reactions.and_then(|r| match guard {
+    let rule = reactions.filter(|_| killed || !lying).and_then(|r| match guard {
         GuardResult::Held if !killed => r.guard_hit,
         GuardResult::Broken if !killed => r.guard_break.or_else(|| r.lookup(tier, side)),
         _ => r.lookup(tier, side),

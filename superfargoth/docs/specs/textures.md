@@ -45,6 +45,30 @@
 Gaps logged in `industry-audit.md` row 23 (residency) remain open until S4; roughness folding of normal-map
 variance (Toksvig) and anisotropic filtering are §11 items.
 
+### Steady highlights (PA-7, 2026-12-26; built, off, awaiting the look)
+
+Small, thin or bumpy shiny things sparkle as the camera moves: the highlight is smaller than a pixel, so it is hit or missed. TAA and DLSS do not take it all away.
+
+**Method.** Where the shading normal turns within a pixel the surface counts as rougher: `alpha^2 += min(2 * variance * (|dN/dx|^2 + |dN/dy|^2), threshold)`, in
+`apply_pbr_lighting` (`vendor/bevy_pbr/src/render/pbr_functions.wesl`), for every light and mirror image. `SpecularAntialiasing { variance, threshold }` on the camera; without it, or at 0, the material's own
+roughness, bit for bit. Not in the deferred lighting pass (one triangle over the screen: the neighbour pixel may be another thing). Not on water, which has its own filter
+(def `OWN_SPECULAR_AA`). The coat of a clear-coated material keeps its roughness. The screen-space reflection pass reads the material's own.
+
+**Tunables** `render.specular_aa.{enabled, variance, threshold}` (`mw_environment_bevy/src/look.rs`): false, 0.159, 0.18, the paper's.
+
+| Who | What | Ours |
+|---|---|---|
+| [Tokuyoshi, Kaplanyan 2021](https://www.jcgt.org/published/0010/02/02/paper.pdf), Listing 5 | the formula, from the shading normal | match |
+| [Unity HDRP](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.core/ShaderLibrary/CommonMaterial.hlsl) @ 09e812d2cbd4, `GeometricNormalVariance`, `NormalFiltering` | the same, per material, off by default; variance at most 0.25; its threshold is squared before use | the same formula, for all materials by one switch; our threshold is not squared |
+| [Filament](https://github.com/google/filament/blob/main/shaders/src/surface_lighting.fs) @ e617d5e7de69, lines 103-118 | the same in forward shading, per material; also on clear coat and sheen | match, without those two |
+
+**Reuse.** Bevy 0.20 has no such term; a few lines from the paper, as a patch to our vendored `bevy_pbr`. It does not replace folding a normal map's spread into the roughness of its small mips at cook
+(Toksvig, §11): that one helps far away, this one near.
+
+**Proof.** `sf_sky_bevy/src/view_patch_tests.rs`: a small shiny ball's highlight gets wide and calm, a large one stays. Scene `level-glitter-lab`, check GLIT-1.
+
+**Owner.** Owner, 2026-12-26, choosing from the page `docs/reviews/papers-2026-12-26.html`: "to add to the todolist right now". Off in the game until its look (GLIT-1) and its cost passed.
+
 ## 4. Reuse check (CONTRIBUTING "How we decide" 0-2; detail in the research note §1-2)
 
 | Piece | Bevy 0.20 offers | Crates (version, licence, Bevy 0.20 fit, maintenance) | Decision |

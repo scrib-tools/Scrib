@@ -8,6 +8,16 @@ Kit(
       Slider( id: "strength", label: "How strongly it answers (1 = as in life)", tunable: "cloth.strength", min: 0, max: 3, step: 0.1, unit: "x" ),
       Readout( id: "load", label: "Hanging", action: "cloth-load" ),
     ]),
+    ( name: "Soft edge", rows: [
+      Toggle( id: "sheen", label: "Fuzz that shines from the side", tunable: "cloth.sheen.enabled" ),
+      Slider( id: "sheen-strength", label: "How bright", tunable: "cloth.sheen.strength", min: 0, max: 3, step: 0.1, unit: "x" ),
+    ]),
+    ( name: "Lights behind the cloth", rows: [
+      Toggle( id: "through", label: "They show in it: a glow, and the sun's disc", tunable: "cloth.through.enabled" ),
+      Slider( id: "through-sun", label: "How clear the sun's disc", tunable: "cloth.through.sun", min: 0, max: 3, step: 0.1, unit: "x" ),
+      Slider( id: "through-glow", label: "How strong the glow", tunable: "cloth.through.glow", min: 0, max: 3, step: 0.1, unit: "x" ),
+      Slider( id: "through-width", label: "How wide the glow", tunable: "cloth.through.width", min: 0.2, max: 2, step: 0.1, unit: "x" ),
+    ]),
     ( name: "Near the camera", rows: [
       // A button for each line of the level's `movers`.
       Choice( id: "send", label: "Send through the cloth", action: "mover-send", options_from: "movers" ),
@@ -29,6 +39,17 @@ Kit(
       "Does the low sun, and the lamp in the booth, shine through the cloth, and do the shadows move with it?",
       "Walk up to the flag and the banner and away again: can you not tell where one passes into the near cloth?",
       "Do ball, arrow and walker push the banner as you would expect, none passes without a trace, and it shows no holes?",
+    ]),
+    ( id: "CLO-2", look_for: "cameras banner edge (lit and shaded), tent edge, then sail and overview: switch the soft edge on and off", questions: [
+      "Seen from the side, does the cloth look more like woven stuff with it on?",
+      "Is the edge right for its kind: a glow on the wool banner, a thin line on the flag, little on the canvas?",
+      "Is it nowhere too bright, and is the cloth seen head on the same as before?",
+    ]),
+    ( id: "CLO-3", look_for: "cameras sun behind the flag, the banner, the sail, then tent wall and lamp: switch the lights behind the cloth on and off", questions: [
+      "Does the sun show in the flag as you wanted, its disc and a glow around it?",
+      "Is each right for its kind: clear in the flag, fainter in the sail, no disc in the canvas of the tent?",
+      "Does the lamp in the booth give a glow and no disc?",
+      "Is it still right when the cloth moves: no flicker, no smear?",
     ]),
   ],
 )

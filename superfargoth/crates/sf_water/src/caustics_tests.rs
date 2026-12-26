@@ -6,7 +6,7 @@ use glam::{Vec2, Vec3, Vec4};
 
 use crate::caustics::{
     CausticsSettings, CausticsSurface, MIP_PLANE_M, MipBlend, PlaneMix, fade, flat_refracted, key_light, landing, landing_parts, lookup_uv, mip_max_lod,
-    normal_from_slopes, plane_depths, splat, sun_share, view_fade,
+    MAX_DISC_TEXELS, disc_weight, normal_from_slopes, plane_depths, soften, splat, sun_disc_radius, sun_share, view_fade,
 };
 use crate::underwater::WATER_IOR;
 
@@ -274,5 +274,36 @@ fn measure_raster_fill_per_plane() {
                 100.0 * far as f64 / (n * n) as f64,
             );
         }
+    }
+}
+
+/// The sun disc's radius is Snell's small-angle law: half of 0.53 degrees over `n_w`, times the way down; a slanted sun
+/// has the longer way; a point sun or the surface itself has none.
+#[test]
+fn the_sun_disc_widens_with_depth() {
+    let down = flat_refracted(Vec3::Y);
+    let r = sun_disc_radius(0.53, 5.0, down);
+    assert!((r - 5.0 * 0.265_f32.to_radians() / WATER_IOR).abs() < 1e-6, "{r}");
+    assert!((sun_disc_radius(0.53, 10.0, down) - 2.0 * r).abs() < 1e-6);
+    assert!(sun_disc_radius(0.53, 5.0, flat_refracted(Vec3::new(1.0, 1.0, 0.0).normalize())) > r);
+    assert!(sun_disc_radius(0.0, 5.0, down).abs() < f32::EPSILON && sun_disc_radius(0.53, 0.0, down).abs() < f32::EPSILON);
+}
+
+/// Softening moves light, never makes or loses it: one bright texel at the tile's corner spreads round the wrap with the
+/// weights of `disc_weight` and keeps its sum; a flat plane stays flat; half a texel or less, and a point sun, change nothing.
+#[test]
+fn softening_keeps_the_light() {
+    const N: usize = 32;
+    let mut spot = vec![0.0; N * N];
+    spot[0] = 1.0;
+    for radius in [0.0, 0.5] {
+        assert_eq!(soften(&spot, N, radius), spot, "radius {radius}: unchanged");
+    }
+    for radius in [0.8, 1.16, 2.78, MAX_DISC_TEXELS] {
+        let soft = soften(&spot, N, radius);
+        assert!((soft.iter().sum::<f32>() - 1.0).abs() < 1e-4, "radius {radius}: the light stays");
+        let ratio = soft[N - 1] / soft[0];
+        assert!((ratio - disc_weight(Vec2::X, radius)).abs() < 1e-4, "radius {radius}: over the tile's edge");
+        assert!(soften(&vec![1.0; N * N], N, radius).iter().all(|v| (v - 1.0).abs() < 1e-5), "radius {radius}: flat stays flat");
     }
 }

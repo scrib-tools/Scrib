@@ -156,6 +156,22 @@ type LockQuery = (
     Option<&'static LockOn>,
 );
 
+/// Where `body` is aimed at: its height of aim over the feet, or the middle of the body where it lies.
+fn aim_point(body: &ActionBody, lockable: Lockable, who: Option<&Combatant>) -> WorldPos {
+    match who.filter(|k| k.lying.is_some()) {
+        Some(k) => k.place(body).0.offset(k.hurt().core(Vec3::ZERO, k.place(body).1)),
+        None => body.loco.position.offset(Vec3::Y * lockable.aim_height),
+    }
+}
+
+/// [`aim_point`] from the drawn root, which stays behind while physics holds the body: what the marker and the bar go by.
+pub(crate) fn aim_over_root(body: Option<&ActionBody>, lockable: Lockable, who: Option<&Combatant>) -> Vec3 {
+    match body.filter(|_| who.is_some_and(|k| k.lying.is_some())) {
+        Some(body) => body.loco.position.delta_f32(aim_point(body, lockable, who)),
+        None => Vec3::Y * lockable.aim_height,
+    }
+}
+
 /// One tick of every owner's lock (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn update_locks<G: GroundProbe + Resource>(
@@ -174,7 +190,7 @@ pub(crate) fn update_locks<G: GroundProbe + Resource>(
         .filter_map(|(e, c, body, lockable, combatant, ..)| {
             let lockable = lockable?;
             (!combatant.is_some_and(|k| k.fighter.dead()))
-                .then(|| (e, TargetId(c.id.0), body.loco.position.offset(Vec3::Y * lockable.aim_height), combatant.is_none_or(|k| k.fighter.hostile), combatant.map(|k| (k.fighter.hurt, k.fighter.moveset))))
+                .then(|| (e, TargetId(c.id.0), aim_point(body, *lockable, combatant), combatant.is_none_or(|k| k.fighter.hostile), combatant.map(|k| (k.fighter.hurt, k.fighter.moveset))))
         })
         .collect();
     let mut candidates = Vec::with_capacity(targets.len());

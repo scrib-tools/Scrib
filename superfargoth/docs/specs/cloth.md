@@ -64,6 +64,91 @@ prints how far apart they are at several wind speeds, and the bend's constants a
 `TransmittedShadowReceiver`, or a backlit cloth is lit through its own holder). Per object only a `MeshTag`: seed and slot. The slots' positions, now and
 last frame, are one storage buffer. The bounding box covers every reach of the cloth.
 
+## Soft edge (PA-13, 2026-12-26; built, off, awaiting the look)
+
+Woven stuff is covered with short fibres. Seen from the side they catch the light: a soft bright edge. Without it a wool banner looks like paper.
+
+**Method.** One lobe over the cloth: a cosine bent by a small matrix (a linearly transformed cosine), with the share of the light it takes. What it takes is
+gone from the cloth below, so nothing glows by itself. The fits are formulas: no texture. `vendor/bevy_pbr/src/render/pbr_sheen.wesl`, two fields of
+`StandardMaterial`: `sheen_color` (black: none, and no shader for it) and `sheen_roughness`. Any material may have it; garments are the next slice, after the look.
+
+**Whose.** The kind's file: `sheen` (0 silk, 1 velvet; none by default), `sheen_roughness` (small: a thin edge, 1: a glow all over), `sheen_tint` (0 white, 1 the cloth's
+colour). All values are guesses. Tunables `cloth.sheen.enabled` (false) and `cloth.sheen.strength`.
+
+**Numbers** (computed): the lobe gives back 1.00 of what it takes, for roughness 0.1 to 1. At roughness 0.5 it takes 0.03 of the light seen head on, 0.43 at a slant of
+78 degrees and 0.66 at the rim.
+
+**Known limits.** No sheen under rectangular lights and in the deferred pass (cloth is drawn forward). The sky's mirror image on the cloth is not dimmed below the fuzz: at 4 % of the light of a rough cloth
+too little to see. The tint takes the cloth's colour, not its picture: a banner with a texture and a white colour gets a white edge.
+
+### Industry comparison
+
+| Who | What | Ours |
+|---|---|---|
+| [Zeltner, Burley, Chiang 2022](https://tizianzeltner.com/projects/Zeltner2022Practical/sheen.pdf), used in Disney's films | the lobe above, from a volume of fibres, light bounced between them included | match, by formulas in place of the 32 x 32 table |
+| [MaterialX](https://github.com/AcademySoftwareFoundation/MaterialX/blob/main/libraries/pbrlib/genglsl/lib/mx_microfacet_sheen.glsl) @ 9c46eb27d3ec | the same lobe with fitted formulas | the formulas are these |
+| [glTF `KHR_materials_sheen`](https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_sheen/README.md) @ 748284ce8a88 | a colour and a roughness; the "Charlie" lobe of 2017; what is below is scaled by `1 - max3(colour) * E(NdotV)`, direct and indirect | the same two fields and the same scaling, another lobe; the mirror image of the sky is not scaled (above) |
+
+### Reuse check for the soft edge
+
+Bevy 0.20 has no sheen (no hit in its material or its lights) and no crate adds one. The formulas are MaterialX's, which takes them from `github.com/tizian/ltc-sheen` (both Apache-2.0,
+`THIRD_PARTY_NOTICES.md`). It goes where our skin already changes the answer to one light (`pbr_lighting.wesl`). Proof: `sf_cloth_bevy/src/sheen_tests.rs`, a CPU twin and a
+drawn sheet against it. Scene `level-cloth-lab`, check CLO-2.
+
+## Lights seen through cloth (BG-634, 2026-12-26; built, off, awaiting the look)
+
+The light that comes through was spread evenly, so nothing showed where the sun or a lamp stands. The research and its numbers:
+[cloth-light](../research/cloth-light-2026-12-26.md).
+
+**Method.** What comes through (`light_through`, unchanged in all) is split in three, for each light:
+
+1. **Straight on, through the gaps** (`gaps`): the sun's own disc, as large as the sky draws it and `gaps` times as bright, without the cloth's colour. The shader knows where the sun is, so the
+   cloth stays solid. **The sun only:** a directional light whose `SunDisk` shines. The moons have none, the lightning now neither, a lamp has no size.
+2. **Bent a little** (`glow`, of the rest): a lobe round the straight way, half as bright at `glow_deg`, for sun, moon and lamps. It is measured: it gives back what it takes.
+3. **Evenly:** what is left, as before. Light from all round (sky, probes) comes out as before.
+
+From a slant less comes through, `cos^B` with `B = max(-0.5 ln(max(share, 0.01)), 0.35)`. The shadow is the one the light through it always had, looked up behind the cloth.
+`vendor/bevy_pbr/src/render/pbr_through.wesl`, three fields of `StandardMaterial` (`through_gaps`, `through_glow`, `through_glow_angle`); both shares 0: no shader for it. Leaves and paper may have it too.
+
+**Whose.** The kind's file. Guesses, no source gives a width for a textile:
+
+| | gaps | glow | glow_deg | so |
+|---|---|---|---|---|
+| flag | 0.08 | 0.5 | 25 | a clear disc, a strong glow |
+| banner | 0.02 | 0.3 | 35 | a disc through the loose weave, little glow |
+| sail | 0.005 | 0.4 | 30 | a fainter disc, a soft glow |
+| tent wall | 0 | 0.1 | 45 | no disc, hardly a glow |
+
+Tunables: `cloth.through.enabled` (false), and three factors on the kinds' values: `.sun` (gaps), `.glow`, `.width`.
+
+**Known limits.** No glow under rectangular lights and in the deferred pass. The sun glare reads the depth, so cloth puts it out. A fold of two layers stands in its own shadow. A disc on moving
+cloth has the cloth's motion vector, not the sun's: whether that smears is a question of the look.
+
+### Industry comparison of the light through
+
+| Who | What | Ours |
+|---|---|---|
+| [Zhu and others 2023](https://sites.cs.ucsb.edu/~lingqi/publications/paper_sig23cloth.pdf) (offline) | gaps, a lobe and an even part, per thread | the same three, per cloth |
+| [Filament](https://github.com/google/filament/blob/main/shaders/src/surface_shading_model_subsurface.fs) | one lobe toward the light, not measured | the lobe, measured |
+| [Skyrim Community Shaders](https://github.com/doodlum/skyrim-community-shaders) (True PBR, `PBR.hlsli`) | the same lobe, half at about 23 degrees for all | a width per kind |
+| [EnergyPlus](https://github.com/NREL/EnergyPlus/blob/develop/src/EnergyPlus/WindowEquivalentLayer.cc) `FM_BEAM` | how fabrics let less through from a slant | its exponent |
+
+No shipped game was found that documents the disc.
+
+### Reuse check for the light through
+
+Bevy 0.20 has the even part (`diffuse_transmission`) and see-through glass (`specular_transmission`: another pass, blur for all of it), no lobe. Of the crates found (crates.io,
+2026-12-26), `bevy_feronia` 0.10.1 has a glow for leaves (`src/extension/fragment.wesl` `calc_sss_lighting`, after a GDC talk of 2011): a second loop over the lights and their shadows beside Bevy's, not
+measured, no disc. Ours adds to the loop that is there. The formulas are the sources' above; no code is taken. It goes where the soft edge went (`pbr_lighting.wesl`). Proof: `sf_cloth_bevy/src/through_tests.rs`, a CPU twin and a drawn sheet against it. Scene `level-cloth-lab`, check CLO-3.
+
+## Owner
+
+- Cloth: the choice at the top of this page (option B of [the sheet](../../../docs/reviews/sheet-cloth-2026-12-24.html)). Movement and pushing passed on 2026-12-26: "movement is good".
+- Soft edge: Owner, 2026-12-26, choosing from the page `docs/reviews/papers-2026-12-26.html`: "to add to the todolist right now". Off in the game until its look (CLO-2) and its cost passed.
+
+- Lights through cloth: Owner, 2026-12-26: "the sun disk doesn't show through the clothes at all, it should"; from the page `docs/reviews/cloth-light-2026-12-26.html`: "for the light through fabric :B. disk but
+  only the sun I think, not the other light sources". Off in the game until its look (CLO-3) and its cost passed.
+
 ## Tunables (`cloth.`)
 
 `enabled` (off in the game until the owner passed look and cost), `strength` (1 = as in life), `touch` (the near half), `touch_distance_m`, `touch_keep_m`,

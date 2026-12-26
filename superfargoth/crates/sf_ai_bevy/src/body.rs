@@ -13,6 +13,12 @@ use sf_controller_bevy::Mover;
 #[derive(bevy_ecs::component::Component, Clone, Copy, Debug, PartialEq)]
 pub struct AiHurry(pub f32);
 
+/// The actor has come up to whom its `Investigate` leads it to: it stands where it is and turns to this point instead of
+/// walking on. The host's directive drive reads it; whoever gives the reason keeps the point current and takes it off,
+/// and the walk goes on.
+#[derive(bevy_ecs::component::Component, Clone, Copy, Debug, PartialEq)]
+pub struct AiStandBefore(pub sf_coords::WorldPos);
+
 /// A walker's or a fighter's body (module docs).
 pub type AiBody = AnyOf<(&'static Mover, &'static ActionBody)>;
 

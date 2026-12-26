@@ -101,6 +101,28 @@ fn every_shader_of_the_new_words_draws() {
     }
 }
 
+/// BG-643: like effects share one dispatch, but each is drawn by its own distance: a covering card 6 m away hides the middle of a wide one
+/// 14 m away, whichever came first.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn the_nearer_of_two_like_ones_covers_the_farther() {
+    for far_first in [true, false] {
+        let mut stage = Stage::new(vec![("far".to_owned(), still(3.0, RED)), ("near".to_owned(), still(0.5, GREEN))]);
+        let cards = [("far", -14.0), ("near", -6.0)];
+        for (id, ahead) in if far_first { cards } else { [cards[1], cards[0]] } {
+            stage.play(id, FxPlace::World(WorldPos::from_f64(EYE + DVec3::new(0.0, 0.0, ahead))), Some(ahead.abs() as u64));
+        }
+        stage.wait(2);
+        stage.run(5);
+        let shot = stage.shoot();
+        let (middle, beside) = (shot.at(0.0, 0.0, 2), shot.at(0.7, 0.0, 2));
+        eprintln!("far first {far_first}: middle {middle:?}, beside {beside:?}");
+        assert!(beside[0] > 60 && beside[1] < 20, "the far one is not there: {beside:?}");
+        // (A plain card lets a third through.)
+        assert!(middle[1] > 60 && middle[0] < beside[0] / 2, "the far one is drawn over the near one: {middle:?}, far first {far_first}");
+    }
+}
+
 /// The middle of what is lit in the row `up` metres over the middle, metres to the right; `None`: nothing is.
 fn row(shot: &Shot, up: f32) -> Option<f32> {
     let y = (80.0 - up * 20.0) as usize;

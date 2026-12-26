@@ -32,6 +32,8 @@ mod clip_sounds;
 mod cue_records;
 mod events;
 mod impacts;
+#[cfg(feature = "dev")]
+mod mouths;
 mod music;
 mod script_sound;
 mod steps;
@@ -392,6 +394,10 @@ pub mod voices {
         pub level: f32,
     }
 
+    /// The lines of this frame: who says what, how loud ([`LipSync`]).
+    #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct VoiceSystems;
+
     #[derive(Resource)]
     struct VoiceContent {
         db: Arc<RecordDb>,
@@ -439,8 +445,9 @@ pub mod voices {
                 .add_message::<BarkCut>()
                 .add_systems(
                     Update,
-                    (add_speakers, npc_voices, present_lines, track_lines, end_lines, envelopes).chain().before(AudioSystems),
+                    (add_speakers, npc_voices, present_lines, track_lines, end_lines, envelopes).chain().in_set(VoiceSystems).before(AudioSystems),
                 );
+            crate::mouths::add(app);
         }
     }
 
@@ -670,6 +677,8 @@ pub mod voices {
 
 #[cfg(test)]
 mod counts;
+#[cfg(all(test, feature = "dev"))]
+mod mouths_tests;
 #[cfg(test)]
 mod music_tests;
 #[cfg(test)]

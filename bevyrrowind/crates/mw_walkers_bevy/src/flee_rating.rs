@@ -16,7 +16,7 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use mw_ai::settings::{FleeGmst, FleeInput, aggro_distance_units, flee_rating, wants_to_flee};
 use sf_action_bevy::ActionBody;
-use sf_ai_bevy::body::AiHurry;
+use sf_ai_bevy::body::{AiHurry, AiStandBefore};
 use sf_ai_bevy::combat::answer_hits;
 use sf_ai_bevy::flight::start_flights;
 use sf_ai_bevy::{
@@ -43,7 +43,7 @@ pub(crate) fn add(app: &mut App) {
 fn end_fights_of_the_dead(died: On<Add<Dead>>, pins: Query<Option<&AiPin>>, mut commands: Commands) {
     let Ok(mut e) = commands.get_entity(died.entity) else { return };
     end_fight(&mut e, pins.get(died.entity).ok().flatten());
-    e.try_remove::<(AiHurry, AiSeeks, AiWalks, AiFightsOnSight)>();
+    e.try_remove::<(AiHurry, AiStandBefore, AiSeeks, AiWalks, AiFightsOnSight)>();
 }
 
 /// The dead run from nobody: the flight goes (and with it what `sf_ai_bevy` put on the actor), and the corridor's goal.

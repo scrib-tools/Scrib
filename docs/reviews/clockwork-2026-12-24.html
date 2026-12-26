@@ -1,0 +1,103 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>New Clockwork renderer: what is in it for us</title>
+<style>
+:root{color-scheme:light dark;--bg:#fbfaf7;--fg:#1d1d1b;--mut:#63615b;--line:#d9d6cc;--card:#fff;--acc:#8a5a00}
+@media(prefers-color-scheme:dark){:root{--bg:#141413;--fg:#e8e6df;--mut:#a29f96;--line:#35342f;--card:#1d1d1b;--acc:#e0ac4c}}
+body{margin:0 auto;max-width:860px;padding:24px 18px;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
+h1{font-size:1.5em;margin:0 0 4px}h2{font-size:1.15em;margin:30px 0 8px}h3{font-size:1.02em;margin:0 0 6px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:12px 0}
+.c p{margin:5px 0}.m,small{color:var(--mut)}b.k{color:var(--acc)}code{font-size:.85em;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font-size:.94em}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+</style></head><body>
+<h1>The new Clockwork: what is in it for us</h1>
+<p class="m">Read on 2026-12-24 from the source, nothing built or run.</p>
+
+<h2>Short answer</h2>
+<p>Yes. It was rebuilt since our October read. The Vulkan renderer is now two: <b>HD</b> (compute lighting, optional ray tracing) and <b>SD</b> (for weak machines). HD brings a new kind of bounce light, ray-traced sun and lamp shadows, and ray-traced reflections. Three things deserve a look:</p>
+<ol>
+<li><b>Bounce light that works without ray tracing.</b> Our bounce light needs a ray-tracing card.</li>
+<li><b>Ray-traced shadows with a cheap softening pass</b>, below the full path-traced tier.</li>
+<li><b>Reflections that stop showing the open sky indoors.</b></li>
+</ol>
+<p><b>Not there:</b> a search for TAA, DLSS, FSR, XeSS and motion vectors in its Vulkan code, shaders and video/shader settings found nothing. Our upscaling stays ahead. <b>No cost is published for any of the three finds.</b></p>
+<p class="m">Versions: branch <code>clockwork-alpha</code>, now <code>768e79a2</code> (2026-12-24). We had read <code>c5e5a9a6</code> (2026-10-19). Since then: <code>01067363</code> (12-21, the restructure) and <code>768e79a2</code> (12-24, fixes). The <code>gpu-*</code> branches are older. <code>master</code> is plain OpenMW. <a href="https://gitlab.com/OursCodeur/openmw/-/commits/clockwork-alpha">Source</a>. Their paths below are at <code>768e79a2</code>; <code>sh/</code> means <code>files/shaders/vulkan/</code>.</p>
+<p class="m">Effort sizes are rough, for our agents: S under half a day, M 1 to 2 days, L 3 days or more.</p>
+
+<h2>Ranked</h2>
+
+<div class="c"><h3>1. Surface-patch bounce light <small>new</small></h3>
+<p><b class="k">You would see:</b> rooms and streets lit by light bouncing off walls and floors, taking their colour, on cards without ray tracing too.</p>
+<p><b class="k">Theirs:</b> when a cell loads, the graphics card cuts nearby surfaces into patches on a 32-unit grid (64 outdoors) and records which patches see each other (<code>sh/compute/gpuscene_bakevoxels.comp</code>, <code>gpuscene_bakelinks.comp:66-133</code>). Each frame, sun, lamps and glowing things light the patches and the light bounces twice along those links; lamp shadow maps or rays decide what is lit (<code>gpuscene_bakelight.comp</code>, <code>inject</code> and <code>gather</code>).</p>
+<p><b class="k">Ours:</b> ray-query light probes for High and Medium; Low and non-RT cards get none (<code>superfargoth/docs/specs/gi.md:52-57</code>). Probes are still awaiting verification (<code>bevyrrowind/docs/ROADMAP.md:241</code>).</p>
+<p><b class="k">Catches:</b> moving actors receive the light but neither block nor bounce it; beyond the grid there is none (<code>docs/source/reference/modding/settings/shaders.rst</code>, "indirect light"). Some of their lamps without shadow maps can leak through walls.</p>
+<p><b class="k">Effort:</b> L, a design of its own. <b>Cost:</b> none stated.</p></div>
+
+<div class="c"><h3>2. Ray-traced sun and lamp shadows, softened afterwards <small>new</small></h3>
+<p><b class="k">You would see:</b> sun shadows with no cascade borders or shadow-map grain, sharp at the foot and soft far from the caster; soft lamp shadows.</p>
+<p><b class="k">Theirs:</b> one ray per pixel toward the sun stores a blur width from the distance to the blocker, then a two-direction blur along the surface does the softening (<code>sh/hd/sun_soft.comp</code>). Lamps trace one ray at half resolution and blur the same way, for up to four lamps per pixel; dim lamps keep shadow maps (<code>sh/compute/gpuscene_lamptrace.comp</code>, <code>sh/lib/raytrace.glsl</code>, <code>shadows.rst</code> "ray traced shadows").</p>
+<p><b class="k">Ours:</b> cascades plus a lamp shadow atlas (<code>docs/wiki/engine/shadows.md</code>). The ray-tracing scene is already loaded for probes (<code>superfargoth/crates/sf_gi_bevy/src/lib.rs:5</code>).</p>
+<p><b class="k">Catches:</b> our Bevy marks every ray-traced mesh solid (<code>superfargoth/vendor/bevy_solari/src/scene/blas.rs:229</code>), so leaves would cast solid shadows until patched; theirs tests the leaf texture on each hit. Whether our scene can trace moving characters is unconfirmed. Leaves, glass and water stay harder for them too.</p>
+<p><b class="k">Effort:</b> L. <b>Cost:</b> none stated.</p></div>
+
+<div class="c"><h3>3. Reflections that know they are indoors <small>new</small></h3>
+<p><b class="k">You would see:</b> polished and wet things in a tomb or under a roof stop glinting with a bright sky; they reflect the dark or lit side of the room.</p>
+<p><b class="k">Theirs:</b> the bounce data gives a brightness per direction, and the reflection is scaled by how bright the mirrored direction is compared with the surface's own facing (<code>sh/hd/reflect.comp</code>, <code>sh/hd/light_gi.comp</code> <code>probeShape</code>). Very smooth surfaces trace one real ray instead (<code>reflect.comp</code> <code>tracedLight</code>).</p>
+<p><b class="k">Ours:</b> specular is the sky map plus occlusion; reflection probes were put out of scope (<code>gi.md</code>, "Goal").</p>
+<p><b class="k">Effort:</b> M on top of our probes. <b>Cost:</b> none stated.</p></div>
+
+<div class="c"><h3>4. Specular anti-aliasing <small>in October's list, not taken</small></h3>
+<p><b class="k">You would see:</b> less sparkle and crawling on shiny bumpy surfaces.</p>
+<p><b class="k">Theirs:</b> where the surface direction changes inside one pixel, the highlight is widened and dimmed. About 20 lines (<code>sh/lib/light/specularaa.glsl:4-22</code>).</p>
+<p><b class="k">Ours:</b> no match found in our shaders or Bevy 0.20's. <b>Effort:</b> S. <b>Cost:</b> they state about 0.06 ms (RTX 4090, 2560x1440).</p></div>
+
+<div class="c"><h3>5. Water reflections traced by rays <small>new</small></h3>
+<p><b class="k">You would see:</b> reflections of things off screen (the top of a cliff, what is behind you) instead of them vanishing at screen edges.</p>
+<p><b class="k">Theirs:</b> each water pixel traces one ray, reuses the on-screen colour when the hit is visible, and otherwise lights the hit with sun and ambient (<code>sh/hd/water.frag</code> <code>tracedReflection</code>).</p>
+<p><b class="k">Ours:</b> screen-space planar reflection falling back to the sky (<code>docs/wiki/engine/water-surface.md</code>). <b>Effort:</b> M if item 2's scene work is done. <b>Cost:</b> none stated.</p></div>
+
+<div class="c"><h3>6. Lightning that casts shadows</h3>
+<p><b class="k">You would see:</b> each flash throws hard shadows from the direction of the bolt.</p>
+<p><b class="k">Theirs:</b> no extra shadow maps: during a flash the sun's maps turn to the bolt, and they turn back while the light is dark so no shadow is seen sliding (<code>weather.rst</code>, lightning setting).</p>
+<p><b class="k">Ours:</b> lightning exists; shadows from flashes are parked (<code>ROADMAP.md:233</code>). <b>Effort:</b> S to M; our held cascades must refresh on the switch. <b>Cost:</b> none stated.</p></div>
+
+<div class="c"><h3>7. Softer lamp shadows from the size of the flame <small>partly known</small></h3>
+<p><b class="k">You would see:</b> lamp shadows sharp at the foot and soft far away, and a brazier's own bowl shading the floor.</p>
+<p><b class="k">Theirs:</b> each light has a source radius that sets the blur from the blocker distance (<code>sh/lib/light/worldfilter.glsl</code>); the fixture model shades its own light (<code>shadows.rst</code> "light fixture shadows").</p>
+<p><b class="k">Ours:</b> fixed-width filter on the atlas, fixture left out of its own light (<code>shadows.md</code>). <b>Effort:</b> M. <b>Cost:</b> their 0.06 to 0.24 ms (4090, 1080p) is for 8 shadowed lamps as a whole, not this filter.</p></div>
+
+<div class="c"><h3>8. Better stutter captures and a settings sweep <small>partly new</small></h3>
+<p><b class="k">You would see:</b> a key press after a stutter gives one file with the previous 600 frames, the pass that caused it and a small video of the moment.</p>
+<p><b class="k">Theirs:</b> F8 writes the file, and a script compares two captures (<code>diagnostics.rst</code>, <code>apps/openmw/mwrender/vulkan/DEBUGGING.md</code>). An automatic run also flips every live setting and counts pipelines compiled by it.</p>
+<p><b class="k">Ours:</b> a performance suite, a hitch threshold and crash reports (<code>docs/wiki/engine/app-and-dev-tools.md</code>). <b>Effort:</b> M for capture, S for the sweep. <b>Cost:</b> none stated.</p></div>
+
+<div class="c"><h3>9. Layered transparency <small>in October's list, still open</small></h3>
+<p><b class="k">You would see:</b> smoke, ash, glass and water sorted right from every angle.</p>
+<p><b class="k">Theirs:</b> each pixel keeps its nearest few transparent layers and sums the rest as haze (<code>sh/lib/core/layers.glsl</code>).</p>
+<p><b class="k">Ours:</b> draw order is still a hard problem (<code>bevyrrowind/docs/hard-problems.md:89-99</code>). <b>Effort:</b> L. <b>Cost:</b> none stated.</p></div>
+
+<div class="c"><h3>10. Small effects we lack</h3>
+<p><b>Rainbow:</b> a coloured ring 40.5 to 42.5 degrees opposite the sun during and after rain, a few lines (<code>sh/lib/skyweather.glsl</code> <code>rainbowLight</code>). We have none. S. No cost stated.</p>
+<p><b>Shade under actors:</b> the nearest actors darken the ground under them using three capsules (<code>sh/lib/light/capsules.glsl</code>). We found none by name. S. Their figure: 0.04 ms with 400 actors (4090, 1080p).</p></div>
+
+<h2>Weak for us</h2>
+<table><tr><th>What</th><th>Why it is low</th></tr>
+<tr><td>Edge smoothing without TAA (<code>sh/hd/edges.comp</code>, new)</td><td>Needs their visibility buffer (an image of which triangle is in each pixel). We use TAA/DLSS.</td></tr>
+<tr><td>Physically based option that guesses roughness from texture colour and name (<code>sh/lib/light/pbr.glsl</code> <code>estimateAlpha</code>, new)</td><td>We are physically based already. The guess could only help Morrowind's import layer.</td></tr>
+<tr><td>SD renderer for weak machines (<code>sh/sd/</code>, new)</td><td>A second renderer; we scale with presets.</td></tr>
+<tr><td>Visibility buffer, compute material pass (<code>sh/hd/visibility.frag</code>, <code>material.comp</code>, new)</td><td>Replacing Bevy's renderer is against our patch-don't-inject rule.</td></tr>
+<tr><td>Falling back to another renderer after a crash at start (<code>renderer.status</code>, new)</td><td>We have one renderer. Whether we should remember a failed start and lower settings is unconfirmed.</td></tr>
+<tr><td>Fog density sliders, fog height and wisps</td><td>We have our own fog, banks and storm fog.</td></tr>
+<tr><td>Caustics, underwater shafts, rain rings, surface weather</td><td>We have them or already ported theirs.</td></tr>
+<tr><td>Light through leaves</td><td>We have it (<code>bevyrrowind/crates/mw_assets/src/lib.rs:487-501</code>).</td></tr>
+<tr><td>Room "fill" light (October row 12)</td><td>Superseded by item 1; still a possible cheap stopgap.</td></tr>
+<tr><td>GPU culling and instance table</td><td>Same idea as October, design reference only. HD needs Vulkan 1.3.</td></tr></table>
+
+<h2>Licence</h2>
+<p>The repository is under OpenMW's GPL-3.0. A search for SPDX, copyright and licence lines in the new shader and renderer folders found none, so no file grants "or later" itself. Treat ported code as GPL-3.0: it can go into our GPL-3.0-or-later project with the source file and commit cited, as we already do, but that part stays version 3. Rewriting an idea in our own code carries no such tie. <code>sh/lib/light/pbr.glsl</code> uses formulas that look like published approximations without credit; write those from the original papers.</p>
+
+<h2>Already taken from it before</h2>
+<p>World-unit sun shadow softness, surface weather (wet, puddles, ash, snow) and rain rings. October's read: <code>superfargoth/docs/research/clockwork-code-2026-10-25.md</code>.</p>
+
+<h2>Not checked</h2>
+<p>Nothing was run, so none of the looks above were seen. The large C++ frame files were not read through. The restructure moved about 2000 files, so smaller changes may have been missed.</p>
+</body></html>

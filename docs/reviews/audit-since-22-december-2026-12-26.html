@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit of the work since 22 December 2026</title>
+<style>
+:root{--bg:#fbfaf7;--fg:#1d1d1b;--mute:#62605a;--line:#d9d6cd;--card:#fff;--keep:#1f7a44;--fin:#9a6400;--redo:#b3261e;--drop:#5b5b5b;--kbg:#e4f3ea;--fbg:#fbefd2;--rbg:#fbe1de;--dbg:#e9e9e6}
+@media(prefers-color-scheme:dark){:root{--bg:#15171a;--fg:#e7e5df;--mute:#a09d94;--line:#34373c;--card:#1d2024;--keep:#6fd198;--fin:#f0bd5a;--redo:#ff8f86;--drop:#b5b5b5;--kbg:#16311f;--fbg:#3a2c0c;--rbg:#40191a;--dbg:#2a2c2f}}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,"Segoe UI",sans-serif;max-width:1180px;margin:0 auto;padding:1.5rem 1.2rem 4rem}
+h1{font-size:1.7rem;margin:.2rem 0 .3rem}h2{font-size:1.25rem;margin:2.2rem 0 .6rem;border-bottom:1px solid var(--line);padding-bottom:.25rem}h3{font-size:1.05rem;margin:1.4rem 0 .4rem}
+p{margin:.5rem 0}.mute{color:var(--mute)}.small{font-size:.85rem}
+.answer{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--fin);padding:.9rem 1.1rem;border-radius:6px;font-size:1.05rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.7rem;margin:.8rem 0}
+.box{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.7rem .9rem}
+.box b{display:block;font-size:1.45rem;line-height:1.2}
+.bar{display:flex;height:26px;border-radius:5px;overflow:hidden;border:1px solid var(--line);margin:.6rem 0 .3rem}
+.bar span{display:block;font-size:.78rem;line-height:26px;text-align:center;white-space:nowrap;overflow:hidden}
+.k{background:var(--kbg);color:var(--keep)}.f{background:var(--fbg);color:var(--fin)}.r{background:var(--rbg);color:var(--redo)}.d{background:var(--dbg);color:var(--drop)}
+table{border-collapse:collapse;width:100%;margin:.5rem 0 1rem;background:var(--card)}
+th,td{border:1px solid var(--line);padding:.4rem .5rem;vertical-align:top;text-align:left}
+th{font-size:.85rem;background:var(--dbg)}
+td.ev{font-size:.76rem;color:var(--mute);max-width:250px;word-break:break-word}
+td.sz{white-space:nowrap;font-size:.85rem}
+.tag{display:inline-block;font-size:.72rem;padding:0 .4rem;border-radius:3px;border:1px solid var(--line);white-space:nowrap}
+.tag.c{background:var(--kbg)}.tag.doc{background:var(--dbg)}
+.vk{color:var(--keep);font-weight:600}.vf{color:var(--fin);font-weight:600}.vr{color:var(--redo);font-weight:600}.vd{color:var(--drop);font-weight:600}
+.wrap{overflow-x:auto}
+ol,ul{margin:.4rem 0 .6rem 1.3rem;padding:0}li{margin:.25rem 0}
+code{font-size:.85em}
+</style>
+</head>
+<body>
+<h1>Audit of the work since 22 December 2026</h1>
+<p class="mute">Written 26 December 2026, read only. Compared: the last commit of 21 December with the newest branch (25 December, 23:21), which holds the open pull request. Nothing was built, run or looked at. This page says what is in the files, not how it looks.</p>
+
+<h2>The answer</h2>
+<div class="answer">
+<p><b>No, the code is not slop.</b> Of about 377,000 new lines of our own Rust, 42 % are tests (4,779 new ones), the rules of the game are taken from OpenMW with their source named in 70 files, almost all content sits in text files, and a script played the game from New Game to the second smuggler.</p>
+<p><b>But what you see is thin, and you saw it right.</b> 54 new test scenes and 89 new looks were queued in four days. You looked at about fourteen of them and passed six. The two scenes of this morning show the pattern: the mechanism is finished and tested, the look is one generic stand-in (3 spell looks for every magic effect, 6 of 35 effect files with a picture, no sound, almost no light, animals and mounts drawn as blocks).</p>
+<p><b>In lines:</b> about a third can stay as it is, a little under half is a sound base whose visible half is missing, about 2 % needs a design before more code, and that 2 % is what you looked at this morning.</p>
+</div>
+
+<h2>The numbers</h2>
+<div class="grid">
+<div class="box"><b>516,000</b>lines added in 4,158 files and 5,115 commits. 490,000 of them are already on main. The open pull request adds only the last 28,000.</div>
+<div class="box"><b>377,000</b>lines of our own Rust. Another 69,000 are copies of graphics libraries kept in the repo, not our work.</div>
+<div class="box"><b>42 %</b>of the new Rust is in test files. Tests went from 9,345 to 14,124.</div>
+<div class="box"><b>96 to 182</b>looks that wait for you. 89 added, 3 taken off. The rule allows 8.</div>
+<div class="box"><b>6 of about 14</b>looks passed since 22 December. Passed: one water from river to sea, white caps, waves to the horizon, the sounds, the golden frames, the way of the new heads.</div>
+<div class="box"><b>62 and 41</b>new design documents and option pages. 14 documents say the makers' talks could not be opened from the cloud. 3 say the research came after the building.</div>
+<div class="box"><b>153</b>new on/off switches. 98 start off. 55 start on: 12 by your word, 23 by a guess, 10 with no reason written.</div>
+<div class="box"><b>657</b>new settings. 454 of them carry a guessed value (69 %).</div>
+<div class="box"><b>262</b>new bug numbers in four days (355 to 617). 278 are open.</div>
+<div class="box"><b>12.3 ms</b>Medium, walking through Balmora, one run (target 11.1). Slow frames 17.0 (target 13.3). High: 14.8 (target 16.7, met), slow frames 22.1 (target 20, missed).</div>
+</div>
+
+<h3>How the new code splits</h3>
+<div class="bar"><span class="k" style="width:34%">keep, about 129,000</span><span class="f" style="width:43%">finish, about 163,000</span><span class="r" style="width:2%"></span><span class="d" style="width:21%">not classed, about 80,000</span></div>
+<p class="small mute">Rough sums of added Rust lines per part, tests included. Red: redo, about 5,000 lines. Drop: under 1,000. Not classed: glue, the hosts of the test scenes and their tests, developer tools. A part often serves several features, so read these as shares, not as counts.</p>
+
+<h2>Why it happened</h2>
+<ol>
+<li><b>Nobody was looking, and the rules make you the only eye.</b> Agents may not judge a picture, which is right. But work arrived about ten times faster than you could look at it. The rule "no new visible work while more than 8 looks wait" exists and no script holds it. The list went from 96 to 182.</li>
+<li><b>"Done" meant: built, tests green, switched off.</b> 60 of the 240 changelog lines say "off", 78 say unseen, headless or not measured. A switch that starts off hides unfinished work from the game and from you. It made every lane look finished.</li>
+<li><b>The research rule was met on paper.</b> 62 design documents in four days. The cloud sessions could open code on GitHub but not the talks and articles of the studios, so the fire was compared with open source games on tile grids, not with Zelda or Far Cry, and the documents say so. The option pages asked you how a thing should behave. None asked what it should look like, and the visible half (light, sound, a burnt surface, a picture per effect) went under "Not in it" or "later".</li>
+<li><b>The order was breadth.</b> "All features today" and "every lane always has work" (24 and 25 December) outran "finish before starting", "the owner looks early" and "one building agent". The agents did what was asked.</li>
+<li><b>One real miss of "check the world first".</b> Morrowind's data names a model for the cast, the hit and the area of every magic effect. The game reads them and uses none: only the flying bolt takes its model from the data. The cast and the hit got generic dots.</li>
+</ol>
+<h3>Two changes that would prevent it</h3>
+<ol>
+<li><b>Make the limit of 8 a script, and change what "done" means.</b> The gate that already checks agent briefs refuses visible work while more than 8 looks wait. A lane that may not build takes failed looks and bugs. A visible feature is done when you passed it, not when its tests are green.</li>
+<li><b>A look sheet before visible code.</b> For anything a player sees: one reference from a shipped game, and the list of what the look needs (pictures, light, sound, timing with the move). The design may not put those under "later". If the session cannot open the studios' sources, the visible part waits for a session that can. Rules and mechanisms can go on in the cloud.</li>
+</ol>
+
+<h2>The pull request (#45)</h2>
+<p><b>Merge it whole, after one start of the game and one load of an old save.</b></p>
+<ul>
+<li>It is small beside what is already on main: 28,000 lines against 490,000. Holding it back protects nothing.</li>
+<li>It carries repairs of the playable game: quest scripts that throw dice and give spells (they never reached the game before), three save faults, a start that no longer plays without movements, a clear message for a typing mistake in the mod list.</li>
+<li><b>Is "off by default" true? For this pull request, mostly.</b> It adds 9 on/off switches: 7 start off, the glow round the sun starts on (meant to be today's look, value guessed), and the lit wave crests are on in the engine but switched off for the game. It also switches the three approved sound groups on.</li>
+<li><b>As a general claim it is not true.</b> Since 22 December 55 of 153 new switches start on, 23 of them by a guess (for example the line of keys at the bottom of menus, which the changelog calls off, the camera in talks, the hand gesture on a use). The whole interface changed its look to golden by default. Particle effects for blows are on by your word of 24 December, so the fire and hit effects you disliked are partly in the game now.</li>
+<li>Risks to check by hand: the crime part of a save has a new version, so load one save from before; the sun glow; the tests are reported green since midnight (not checked by this audit).</li>
+<li>After the merge: no new feature rows until the list of waiting looks is short.</li>
+</ul>
+
+<h2>Five things to finish first</h2>
+<ol>
+<li><b>Play the slice yourself, New Game to its end.</b> A script did it; in your last build "New Game and a fight are not tried". Fix only what stops or spoils that path.</li>
+<li><b>Fire, smoke, rain splashes and hit effects.</b> The engine part is good (pictures that play as a film, smoke lit from its sides). Missing: more than one flame picture, brightness, a light on every fire, a splash that is not a circle, sound. These are partly on in the game.</li>
+<li><b>Spell looks, with a design first.</b> One page of options for cast, flight, hit and a lasting spell. Start from Morrowind's own model per effect, which the game already reads. Then light on cast and hit, and the bolt leaving when the arm releases.</li>
+<li><b>One interface.</b> Golden on every screen, the talk screen redrawn, and the 191 hand-set sizes in 37 files replaced by the shared parts. Then one sitting through every screen.</li>
+<li><b>Frame time on Medium.</b> 12.3 against 11.1 ms, slow frames 17.0 against 13.3. Start with the four speed looks that wait since 23 December (0.75 ms Medium, 0.95 High measured).</li>
+</ol>
+
+<h2>What you should look at yourself</h2>
+<p>At most eight, best first.</p>
+<ol>
+<li>The real game by hand, New Game to the second smuggler: golden interface, sounds, a fight, a talk, trade.</li>
+<li>The four speed looks from 24 December (same picture, less time): they are the only measured gains and decide defaults.</li>
+<li><code>level-touch-lab</code>: lever, bell, ladder, things that break, the hand on a use. Seven waiting looks in one scene, faults of 23 December repaired.</li>
+<li><code>level-break-in</code>: a theft from sneaking in to the guard. Gameplay, the rules behind it are well tested.</li>
+<li><code>level-forest</code>: trees far away as pictures, light through leaves, wind. Large, never seen.</li>
+<li><code>level-cloth-lab</code>: flags, banners, a sail in the wind, and things that push them.</li>
+<li><code>level-upscale</code>: the picture sharpener for every graphics card. It has never run on a real card; your machine is its first.</li>
+<li><code>level-raised-water</code> and <code>level-wade</code>: water at any height and legs that wade. Raised water starts on in the engine.</li>
+</ol>
+<h3>Waiting looks that can come off the list without a look (about 30 of the 89 new ones)</h3>
+<ul>
+<li><b>Already looked at, the list was not updated:</b> the fire scene, the effects on stands, the world that reacts, fire on used things (same effects), travelling weather (faults logged), the river to the sea (passed).</li>
+<li><b>Same generic dots until the spell look is designed:</b> spells of words, spells that strike a shape, the spell in flight.</li>
+<li><b>The files say there is nothing to judge yet:</b> riding ("a plain block animal"), wild animals twice ("plain blocks"), the adjustable human as "square tubes", moss (a picture made from noise in two colours), foot prints (wait for the one wet ground you asked for), the made-up world's houses (you stopped them).</li>
+<li><b>Measured as no visible change:</b> clouds in the sky light (your "zero difference", confirmed at 1 of 255).</li>
+<li><b>Logic, not a look, a script can check them:</b> the four controller rows, save on quit, automatic saves, save titles, the damaged save, the crash notice, the display page.</li>
+<li><b>Heard already on the sounds page and switched on:</b> feet by ground, locks and chests, things that hit something.</li>
+<li><b>Same clips as the look that failed on 7 December:</b> the walk and run loops.</li>
+</ul>
+
+<h2>The table</h2>
+<p class="small mute">Size: added Rust lines of the parts that carry the feature, tests included, rounded. "Code read": code or data files were opened for this row. "Documents": changelog, design document and check list only.</p>
+
+<h3><span class="vr">Redo</span>: a design is owed before more code</h3>
+<div class="wrap"><table>
+<tr><th>Feature</th><th>What is in the files</th><th>Seen by you</th><th>Size</th><th>Checked</th><th>Evidence</th></tr>
+<tr><td>How a spell looks: cast, hit, lasting spell</td><td>Three looks for all magic effects: default, fire, frost. Small soft dots in the effect's colour, no picture, no sound. A lasting spell shows nothing. Only the flying bolt has a light. Morrowind's own cast, hit and area models are read and not used.</td><td>26 Dec: not passed</td><td class="sz">1,000<br>+ 8 files</td><td><span class="tag c">code read</span></td><td class="ev">records/spell_fx.ron, records/fx/spell_*.ron, mw_rpg_bevy cast/fx.rs, mw_effects mgef.rs:451-457 (cast_static, hit_static, area_static unused), BG-614 to 616</td></tr>
+<tr><td>What a burning, wet or frozen thing looks like</td><td>The rules are good and stay (see Keep). The look is one particle effect per state. No light, no sound, no burnt surface. The design names the burnt look under "later". Research was done after the building, on open source tile games only.</td><td>26 Dec: not passed</td><td class="sz">3,000</td><td><span class="tag c">code read</span></td><td class="ev">records/world_reacts.ron, sf_reactions_bevy, specs/reacting-world.md (status line and "Next" 3), BG-613, BG-616, BG-617</td></tr>
+<tr><td>Clouds change the light of an overcast day</td><td>A switch whose three settings differ by 1 of 255 in the picture. It is not known whether it reaches the light at all.</td><td>25 Dec: "zero difference"</td><td class="sz">1,000</td><td><span class="tag doc">documents</span></td><td class="ev">owner-answers-1800 item 38, specs/clouds-in-sky-light.md, ledger perf 25 Dec</td></tr>
+<tr><td>Wet ground, three times</td><td>Rain wetness, the shore's own wet sand, and foot prints each keep their own state. You asked for one generic wet ground. No design for it exists yet.</td><td>Your note of 25 Dec</td><td class="sz">part of 5,000</td><td><span class="tag doc">documents</span></td><td class="ev">owner-answers-1519 item 16, sf_surface, shore window (wiki water-shore.md)</td></tr>
+</table></div>
+
+<h3><span class="vf">Finish</span>: sound base, a named part is missing</h3>
+<div class="wrap"><table>
+<tr><th>Feature</th><th>What is in the files</th><th>Missing</th><th>Seen by you</th><th>Size</th><th>Checked</th><th>Evidence</th></tr>
+<tr><td>Particle effects from text files: fire, smoke, splashes, hits</td><td>A real effect format (curves, blending, light, pictures that play as a film with blending between frames, smoke lit from four sides). 35 effect files. Research cites Unity, Valve and Blender code by file.</td><td>29 of 35 files have no picture. Every torch plays one small film. Flames at a quarter of white. A hundred torches without a lamp. The rain splash is a round card. No sound.</td><td>26 Dec: not passed. No pop, no flicker: passed</td><td class="sz">9,500</td><td><span class="tag c">code read</span></td><td class="ev">records/fx/*.ron, sf_fx settings.rs, specs/particles.md, BG-608 to 612</td></tr>
+<tr><td>The interface: every screen full, one style, themes</td><td>20 screens stand on one shared layout. Themes and screen rows are files. Golden look is the default since 25 Dec.</td><td>191 hand-set sizes in 37 files against the style's own rule. The talk screen. Nobody has seen the golden look on all screens. 26 looks wait.</td><td>25 Dec: "hasty, nothing homogeneous", then golden chosen</td><td class="sz">47,000</td><td><span class="tag c">code read</span></td><td class="ev">sf_ui_screens (kit.rs users, Val::Px count), specs/ui-style.md, ui-golden.md, records/screens.ron</td></tr>
+<tr><td>The ready-made human with sliders</td><td>21 named sliders, ten ready people, clothes and hair hooks. Research on Google's and Meta's open bodies. The way of the heads passed on a page.</td><td>No game uses it. The scene shows figures of square tubes. The design says the real model file was never opened by this code.</td><td>Heads on a page: the way is right</td><td class="sz">13,500</td><td><span class="tag doc">documents</span></td><td class="ev">sf_human, sf_human_bevy, sf_skin_bevy, specs/parametric-human.md status, HUM-1</td></tr>
+<tr><td>Character creation as in Morrowind</td><td>Windows and order of the original, the body follows race and sex, records for classes and grants.</td><td>Your look. Tests are many (about 3,000 lines).</td><td>Not found</td><td class="sz">8,000</td><td><span class="tag doc">documents</span></td><td class="ev">mw_rpg_bevy chargen*, sf_ui_screens chargen_*, specs/chargen-classic.md</td></tr>
+<tr><td>Trees far away as pictures, forest on the ground, falling leaves</td><td>Far pictures take light, shade and wetness; wind moves both. Off.</td><td>Your look and its frame cost in the game.</td><td>No</td><td class="sz">10,000</td><td><span class="tag doc">documents</span></td><td class="ev">sf_bigworld_bevy, sf_bigworld, sf_scatter_bevy, level-forest</td></tr>
+<tr><td>Things you use: levers, bells, ladders, things that break, carrying</td><td>Uses are files. Breaking by material. Barrel falls into staves.</td><td>14 looks wait in one scene.</td><td>23 Dec: faults, repaired since</td><td class="sz">10,000</td><td><span class="tag doc">documents</span></td><td class="ev">sf_interaction(_bevy), mw_interaction_bevy, level-touch-lab, BG-525 to 528</td></tr>
+<tr><td>Made-up worlds on foot</td><td>Rivers, lakes, ground by climate, grass, hamlets.</td><td>Houses are grey blocks. You stopped that work on 25 Dec.</td><td>Pages only</td><td class="sz">8,000</td><td><span class="tag doc">documents</span></td><td class="ev">sf_worldgen, owner-answers-1800 item 44. The generator's own repo was not read.</td></tr>
+<tr><td>Cloth in the wind</td><td>A cheap far form and a simulated near one (the standard method, 240 steps a second), 66 tests, pushed by bodies.</td><td>Your look. Cost in the game "not measured, not seen" (its own design).</td><td>No</td><td class="sz">7,500</td><td><span class="tag c">code read</span></td><td class="ev">sf_cloth lib.rs, specs/cloth.md slices 5 and 6</td></tr>
+<tr><td>Spells made of words, casting ways</td><td>Words, spells and effects as records. Your brainstorm is the design.</td><td>An instant spell flies before the arm moves. Shares the generic dots.</td><td>26 Dec, inside the failed scene</td><td class="sz">6,000</td><td><span class="tag c">code read</span></td><td class="ev">records/world_reacts.ron (words, spells), mw_rpg_bevy cast/, BG-613</td></tr>
+<tr><td>Bows, crossbows, thrown weapons, enemies who shoot and take cover</td><td>Flight with drop, arrows that stick and bounce by material. Off.</td><td>Your look. Three scenes wait.</td><td>No</td><td class="sz">6,000</td><td><span class="tag doc">documents</span></td><td class="ev">sf_shots_bevy, mw_rpg_bevy shot*, sf_ai cover, CB-26, CB-28</td></tr>
+<tr><td>Brewing, spellmaking, repair, magic items, soul trap, gear that wears</td><td>Morrowind's rules with strong tests (a brew uses its ingredients, fails by chance, teaches only on success). All off.</td><td>Your look at four screens.</td><td>No</td><td class="sz">6,000</td><td><span class="tag c">code read</span></td><td class="ev">mw_rpg_bevy alchemy_tests.rs, AL-1, SR-1, SPM-1, WR-1</td></tr>
+<tr><td>Climbing, free run, stumble, knockdown, brushing past</td><td>Bodies block each other (on). Labs for the rest.</td><td>You said stumbling must come from the physical body system, not from clips: that part changes.</td><td>No</td><td class="sz">6,000</td><td><span class="tag doc">documents</span></td><td class="ev">sf_physics(_bevy), sf_controller, owner-answers-1800 item 25</td></tr>
+<tr><td>Weather that travels over the land</td><td>Showers, storms and fog drift with their own wet ground. Off.</td><td>No far rain on Medium. Soft cloud faces where weather cuts the clouds.</td><td>25 Dec: faults</td><td class="sz">5,000</td><td><span class="tag doc">documents</span></td><td class="ev">sf_weather, sf_weather_bevy, BG-305, BG-605, BG-606</td></tr>
+<tr><td>Sculpted clouds</td><td>New cloud shapes behind a switch, off.</td><td>A tuning pass.</td><td>25 Dec: "meh", not passed</td><td class="sz">small</td><td><span class="tag doc">documents</span></td><td class="ev">weather/clouds.ron, BG-607</td></tr>
+<tr><td>Moss, foot prints, ground snow, rain on the screen, sun glare</td><td>Moss is a picture made from noise between two colours, with a place to name a painted one. All off.</td><td>Real pictures. The one wet ground (see Redo).</td><td>Pages answered, scenes not seen</td><td class="sz">5,000</td><td><span class="tag c">code read</span></td><td class="ev">weather/surface-looks.ron, sf_surface(_bevy), SW-9, SW-10</td></tr>
+<tr><td>Wild animals, mounts, ships</td><td>Behaviour as text files: herds, fear, guarding, gaits, getting on. Honest notes in the code: "a plain stand-in", "not here: bodies in the physics, models, sounds; animals pass through trees and each other".</td><td>Bodies, movement clips, sound, collisions. Far from a player.</td><td>Pages answered</td><td class="sz">5,500</td><td><span class="tag c">code read</span></td><td class="ev">levels/wildlife.wildlife.toml, ride.mounts.toml, sf_wildlife_bevy stand_in.rs:58 (a cube), sf_mount_bevy lib.rs, sf_ship(_bevy)</td></tr>
+<tr><td>Storm sea, waves far out</td><td>Far waves, long swell, lit crests, all off in the game.</td><td>The storm drama you asked for (page answered 25 Dec).</td><td>Caps and horizon passed, storm not</td><td class="sz">2,000</td><td><span class="tag doc">documents</span></td><td class="ev">records/tunables.ron (5 water switches off), BG-325</td></tr>
+<tr><td>Picture sharpener for every graphics card (FSR)</td><td>A reuse of an existing open implementation, with its inputs wired. Careful design document.</td><td>Has run on a software device only. No look, no cost.</td><td>No</td><td class="sz">3,500</td><td><span class="tag c">code read</span></td><td class="ev">sf_upscale (file list), specs/upscaler.md status and "Cost, unmeasured"</td></tr>
+<tr><td>Map, journal and books held in the hands</td><td>A page in both hands instead of a screen. Off.</td><td>Your look.</td><td>No</td><td class="sz">3,000</td><td><span class="tag doc">documents</span></td><td class="ev">sf_held_page_bevy, IN-MAP-page, IN-JOURNAL-page</td></tr>
+<tr><td>Heat haze</td><td>Taken from an open Bevy project with its source named.</td><td>Your look and its cost.</td><td>No</td><td class="sz">1,400</td><td><span class="tag c">code read</span></td><td class="ev">sf_heat_bevy lib.rs (port of bevy_elements at a named commit)</td></tr>
+<tr><td>A visitor in the night, call-outs, first person feel</td><td>Visitors by a region's file. First person shake cut to a third after your "very wobbly".</td><td>Your look. The first person values are guesses.</td><td>23 Dec first person: wobbly</td><td class="sz">2,000</td><td><span class="tag c">code read</span></td><td class="ev">mw_rpg_bevy visitors.rs, records/visitors.ron, tunables.ron camera.fp.*</td></tr>
+</table></div>
+
+<h3><span class="vk">Keep</span></h3>
+<div class="wrap"><table>
+<tr><th>Feature</th><th>Why it stands</th><th>Seen by you</th><th>Size</th><th>Checked</th><th>Evidence</th></tr>
+<tr><td>The rules of the game in play: talk, trade, spell sellers, guilds, crime and witnesses, locks, books, kills for quests, quest scripts</td><td>Taken from OpenMW with file and commit named 112 times in 70 files. Tests assert what happens, not that the feature exists. Played by script through two milestones.</td><td>Partly, in play</td><td class="sz">30,000</td><td><span class="tag c">code read</span></td><td class="ev">mw_rpg_bevy dialogue/, cast/, mw_crime_bevy, mw_script, tools/play/m2.py, m4.py</td></tr>
+<tr><td>Rules of fire, water and frost on things and bodies</td><td>States and reactions are records; any game can add one. No name of a thing in the code.</td><td>The rules were not the complaint</td><td class="sz">3,000</td><td><span class="tag c">code read</span></td><td class="ev">records/world_reacts.ron, sf_effects world</td></tr>
+<tr><td>People who find their way: stairs, climbing after you, waiting for ground still being prepared</td><td>On in the game after a full scripted play with it.</td><td>Not as a look</td><td class="sz">16,500</td><td><span class="tag doc">documents</span></td><td class="ev">sf_nav_bevy, sf_ai(_bevy), BG-572</td></tr>
+<tr><td>Preparing the data, first start, mods, crash reports</td><td>Ends at once when nothing changed; a damaged file costs only itself; a clear message at the start.</td><td>Start seen</td><td class="sz">15,000</td><td><span class="tag doc">documents</span></td><td class="ev">mw_bake, sf_bake, mw_boot_bevy, sf_mods</td></tr>
+<tr><td>Fighting rules: the held weapon's damage and reach, creatures that attack on sight, lock-on</td><td>Agreed by you (weapon damage). The rat hunt was played to its end.</td><td>Partly</td><td class="sz">12,000</td><td><span class="tag doc">documents</span></td><td class="ev">sf_combat(_bevy), mw_combat</td></tr>
+<tr><td>Speed and memory repairs</td><td>Measured: Balmora 26.7 to 13.3 ms on 22 Dec, the slow-down over half an hour gone, the 8 GB card no longer full, no leak in a 20 minute walk.</td><td>Four looks still wait</td><td class="sz">about 10,000</td><td><span class="tag doc">documents</span></td><td class="ev">docs/ledger/perf.md 25 Dec, BG-542, BG-537, BG-574</td></tr>
+<tr><td>The test player and the scripted plays</td><td>The reason the game is known to be playable at all.</td><td>Not needed</td><td class="sz">8,000</td><td><span class="tag doc">documents</span></td><td class="ev">sf_playtest(_bevy), bevyrrowind/tools/play</td></tr>
+<tr><td>Saves</td><td>Damaged saves are passed over, saving on quit, saves named by place, effects kept over a load.</td><td>Six rows wait, a script can check them</td><td class="sz">7,000</td><td><span class="tag doc">documents</span></td><td class="ev">mw_saves_bevy, sf_save_bevy</td></tr>
+<tr><td>One water: spring, river, fall, sea, diving</td><td>Passed.</td><td>25 Dec: passed</td><td class="sz">7,000</td><td><span class="tag doc">documents</span></td><td class="ev">sf_water(_bevy), sf_water_host_bevy, sf_swim_bevy, WA-50, WA-47</td></tr>
+<tr><td>Sounds: steps by ground, landings, locks, chests, blows, menus</td><td>Approved and on.</td><td>25 Dec: "all very good"</td><td class="sz">5,000</td><td><span class="tag doc">documents</span></td><td class="ev">mw_audio_bevy, sf_audio(_bevy)</td></tr>
+<tr><td>The engine's own small sample game, with playing together</td><td>Shows the engine without Morrowind; 217 tests; everything in text files. Plain shapes by intent. Playing together is used by this sample only.</td><td>Sample quest chosen on a page</td><td class="sz">18,500</td><td><span class="tag c">code read</span></td><td class="ev">sf_sample lib.rs, sf_net lib.rs, sf_net_bevy</td></tr>
+<tr><td>Content as text files</td><td>In all the new code one content file is compiled in (the letters of the screen keyboard). The rest of the growth is shaders. The engine names no game.</td><td>Not needed</td><td class="sz">a rule</td><td><span class="tag c">code read</span></td><td class="ev">include_str count 97 to 158, of which content 4 to 5; sf_ui typing.rs</td></tr>
+</table></div>
+
+<h3><span class="vd">Drop or switch off</span></h3>
+<div class="wrap"><table>
+<tr><th>Feature</th><th>Why</th><th>Size</th><th>Checked</th><th>Evidence</th></tr>
+<tr><td>"Idle parts of the game rest" as a default</td><td>Measured on 25 Dec: no gain (0.06 ms, noise). It starts on by a guess and can make a system start late. By the speed rule it goes off.</td><td class="sz">small</td><td><span class="tag doc">documents</span></td><td class="ev">app.idle.rest, BG-591</td></tr>
+<tr><td>Houses of made-up worlds</td><td>Your word: placeholder, spend nothing on it. Parked, not deleted.</td><td class="sz">part of 8,000</td><td><span class="tag doc">documents</span></td><td class="ev">owner-answers-1800 item 44</td></tr>
+<tr><td>The first flame look of 24 December (cards eaten by noise)</td><td>Replaced on 25 December by the filmed flames after your "looks like shit". Whether its code is gone was not checked.</td><td class="sz">not known</td><td><span class="tag doc">documents</span></td><td class="ev">specs/particles.md "Flames and smoke from a sheet"</td></tr>
+</table></div>
+
+<h2>How this was checked, and what was not</h2>
+<ul>
+<li>Compared the commit of 21 December 22:49 with the newest branch by its files, sizes, changelog, design documents, level files, records and settings. Read your answers of 25 and 26 December and the bug list in the working folder.</li>
+<li>Code or data was opened for 14 rows (marked). The rest is classed from documents only.</li>
+<li>Sizes are sums of added Rust lines per part and overlap. About 80,000 lines of glue, scene hosts and tools are not classed.</li>
+<li><b>Not checked:</b> how anything looks or sounds. Whether the tests pass (nothing was run). The state of the pull request's checks. The frame cost of any single feature. Whether the sources named in the design documents say what the documents claim (no link was opened; they name files and commits, so it can be checked). The world generator's and the motion tool's own repos. The 17 side branches outside the pull request. The 32 night audits written during these days. Whether each new setting is wired and tested.</li>
+<li>The count of your looks (about fourteen, six passed) comes from the two answer files and the bug list. Looks you gave in other places may be missing.</li>
+</ul>
+</body>
+</html>

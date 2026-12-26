@@ -170,13 +170,13 @@ mod tests {
         for name in kit.tunables() {
             assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
         }
-        assert_eq!(kit.rows().next().map(Row::id), Some("rig"), "the first row is the old/new switch");
+        assert_eq!(kit.rows().next().map(Row::id), Some("motion"), "the first row is the player's slider");
         assert!(kit.rows().count() <= 14);
         assert!(kit.quick_keys().is_empty());
-        assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["FP-5"]);
+        assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["FP-7"]);
         assert!(super::find("first-person").is_ok_and(|k| k.is_some()), "the kit is found by its level's name");
         let scenes = mw_base::GAME.text("scenes.ron");
-        assert!(scenes.contains("level: \"first-person\"") && scenes.contains("checks: [\"FP-5\"]"));
+        assert!(scenes.contains("level: \"first-person\"") && scenes.contains("checks: [\"FP-7\"]"));
         // BG-569: it opens as the player on the ground, in first person, not as a flying view.
         let scene = scenes.split("name: \"level-first-person\"").nth(1).and_then(|s| s.split("checks:").next()).expect("the scene");
         assert!(!scene.contains("camera: \""), "a scene with a camera of its own starts as a flying view");

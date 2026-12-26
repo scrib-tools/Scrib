@@ -15,7 +15,7 @@
 //!
 //! **Applying `Bashed`** (`IN37c4`; `FixedUpdate`, after `BashSystems::Land`): each landed blow of
 //! the host player ([`apply_bashed`]; anyone else's changes nothing here) costs the player health
-//! (`self_damage`, never below 1), wears the `CarriedRight` weapon (`wear_points`; unequipped at 0)
+//! (`self_damage`; the last of it kills, as a fall does), wears the `CarriedRight` weapon (`wear_points`; unequipped at 0)
 //! and breaks fragile contents of a bashed container (each fragile stack keeps
 //! `kept_count(count, risk, spill_draw(seed, index, 0))`, broken pieces vanish). Lock hit points stay
 //! crime's. Nothing is saved here: health, condition and the store save with their owners.
@@ -197,7 +197,7 @@ fn apply_bashed(world: &mut World, reader: &mut SystemState<MessageReader<'stati
     }
 }
 
-/// The host player's health loss for blow `b`: `self_damage`, never below 1 health. Returns it.
+/// The host player's health loss for blow `b`: `self_damage`, down to 0, which is a death like any other. Returns it.
 fn hurt_player(world: &mut World, b: &sf_interaction::Bashed) -> f32 {
     let want = b.result.self_damage;
     if !want.is_finite() || want <= 0.0 {
@@ -212,12 +212,13 @@ fn hurt_player(world: &mut World, b: &sf_interaction::Bashed) -> f32 {
     let mut q = world.query::<(&PlayerCharacter, &mut Stats)>();
     let Some((_, mut sheet)) = q.iter_mut(world).find(|(p, _)| p.key == HOST_KEY) else { return 0.0 };
     let current = sheet.view(&stats.table.table).current(health);
-    let loss = want.min(current - 1.0).max(0.0);
+    let loss = want.min(current).max(0.0);
     if loss <= 0.0 {
         return 0.0;
     }
     let op = StatOp::PoolAdjust { pool: health, delta: -loss, below_zero: false, above_max: false };
-    let cause = Cause { kind: CauseKind::Combat, source: None, tick };
+    // Not `Combat`: nobody struck, so combat sends no death of its own and `mw_player_bevy` `deaths` has to.
+    let cause = Cause { kind: CauseKind::Rules, source: None, tick };
     let _ = sheet.apply(&stats.table.table, &rules, &[op], cause, &mut events);
     if let Some(mut pending) = world.get_resource_mut::<PendingStatEvents>() {
         pending.0.extend(events);

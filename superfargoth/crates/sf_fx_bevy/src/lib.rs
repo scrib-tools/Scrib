@@ -15,6 +15,7 @@
 
 mod effects;
 mod levels;
+mod noise;
 mod pool;
 mod ready;
 mod settings;
@@ -25,8 +26,8 @@ mod app_tests;
 #[cfg(test)]
 mod idle_tests;
 
-use bevy_app::{App, Plugin, PostUpdate, Update};
-use bevy_asset::AssetEvent;
+use bevy_app::{App, Plugin, PostUpdate, Startup, Update};
+use bevy_asset::{AssetEvent, Assets};
 use bevy_camera::visibility::VisibilitySystems;
 use bevy_ecs::prelude::*;
 use bevy_hanabi::{EffectSystems, HanabiPlugin};
@@ -105,6 +106,7 @@ fn add(app: &mut App) {
                 .before(VisibilitySystems::VisibilityPropagate)
                 .before(EffectSystems::CompileEffects),
         )
+        .add_systems(Startup, noise::make.run_if(resource_exists::<Assets<bevy_image::Image>>))
         .add_systems(Update, levels::fill.run_if(on_message::<AssetEvent<bevy_image::Image>>))
         .add_systems(PostUpdate, (
                 // The first two rest while nothing is asked for and nothing runs, the third while nothing stands.

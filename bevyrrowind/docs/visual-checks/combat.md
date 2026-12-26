@@ -59,8 +59,8 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   `behind`, F to draw); stand in the partner's reach. **Knockdown blow armed** (Fight tab, Alt+6) arms it (the switch reads ON, back to OFF
   once it lands); **Shift** tapped with no direction backsteps, with a direction rolls. Ask every question in third, then first person (Tab).
 - (1) I, then take the partner's next blow unguarded: does the player fall (Morrowind's knockdown clip), stay down a moment and get up
-  on its own, with no pop or slide? (2) While down and getting up, do the partner's blows pass without hitting, and can a
-  Shift press roll out of the get-up? (3) Does a neutral Shift tap step back out of a swing, quick and short, facing the partner?
+  on its own, with no pop or slide? (2) While you are down and getting up, do the partner's blows pass without hitting you (the player's protection; an enemy
+  that lies can be struck since 2026-12-26), and can a Shift press roll out of the get-up? (3) Does a neutral Shift tap step back out of a swing, quick and short, facing the partner?
 - Reachable: `mw_exterior_bevy` `the_knockdown_key_arms_the_blow_and_the_line_confirms_each` + `mw_player_bevy`
   `the_armed_knockdown_blow_lands_once_then_disarms`, `a_knocked_down_fighter_is_held_until_the_physics_layer_hands_it_back`,
   `a_neutral_dodge_tap_backsteps_and_a_directed_one_rolls` + `mw_bake` `the_sword_knockdown_and_backstep_play_baked_clips`. No physics
@@ -292,7 +292,7 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
   switch off). `real_install_the_gear_goes_on_worn_out` needs an install and has not run yet.
 - Not seen by the builder: no window and no Morrowind data on that machine. Status: awaiting owner.
 
-### CB-26: Bow, crossbow and throwing knives (C8b)
+### CB-26: Bow, crossbow and throwing knives (C8b) (looked at 2026-12-26: passed but for BG-666 to 668)
 
 - First `bevyrrowind bake` (each weapon's draw, hold and loose are new clip sections). Then `bevyrrowind scene level-archery` (12:00, clear, camera
   `range`; the scene turns `combat.ranged.enabled` and `magic.bolt.enabled` on, both stay off in the game). A bow and 200 arrows are equipped, a crossbow,
@@ -327,7 +327,7 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - Reach: `mw_exterior_bevy` `level/archery_tests.rs` with made-up records and clip lengths; the level's own ids only on an install
   (`real_install_the_ranges_ids_are_what_they_should_be`, ignored). Status: awaiting owner.
 
-### CB-28: An enemy who shoots (C8e)
+### CB-28: An enemy who shoots (C8e) (passed 2026-12-26)
 
 - First `bevyrrowind bake` (as CB-26). Then `bevyrrowind scene level-archer` (12:00, clear, camera `start`; the scene turns `combat.ranged.enabled` and
   `mw.combat.ranged.npc.enabled` on, both stay off in the game). A sparring partner with a bow and 60 arrows stands 15 m ahead, a wall 2 m ahead on the right.

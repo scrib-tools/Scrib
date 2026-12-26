@@ -17,7 +17,7 @@ use bevy_camera::visibility::{NoFrustumCulling, Visibility};
 use bevy_camera::Camera;
 use bevy_color::{Color, LinearRgba};
 use bevy_ecs::prelude::*;
-use bevy_light::DirectionalLight;
+use bevy_light::{DirectionalLight, SunDisk};
 use bevy_material::AlphaMode;
 use bevy_math::{DVec2, DVec3, Dir3, Vec3, Vec4};
 use bevy_mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology};
@@ -408,6 +408,8 @@ pub fn apply_lightning(
         commands.spawn((
             LightningLight,
             DirectionalLight { illuminance: 0.0, shadow_maps_enabled: false, ..DirectionalLight::default() },
+            // No disc of it, in the sky or through cloth (none given means the sun's).
+            SunDisk { intensity: 0.0, ..SunDisk::EARTH },
             Transform::IDENTITY,
             Visibility::Hidden,
             Name::new("weather/lightning"),

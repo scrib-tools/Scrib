@@ -264,6 +264,8 @@ struct Shared {
     views: ViewPipelineStatus,
     /// The app has no render world: nothing asked for is ever compiled.
     unrendered: bool,
+    /// What the live camera views' keys come to, as last reported.
+    view_base: Option<u64>,
 }
 
 /// The precache, main world (added by [`PrecachePlugin`]). Cheap to clone (shared with the render
@@ -410,6 +412,18 @@ impl Precache {
     #[must_use]
     pub fn planned_pipelines(&self) -> u32 {
         self.lock().planned
+    }
+
+    /// The live camera views' keys as one number, without what the registered looks plan both ways
+    /// ([`PipelinePrecache::view_base`]; `None`: no camera view yet). Specimens settled under another number were
+    /// planned for other views (a settings change).
+    #[must_use]
+    pub fn view_base(&self) -> Option<u64> {
+        self.lock().view_base
+    }
+
+    pub(crate) fn report_view_base(&self, base: Option<u64>) {
+        self.lock().view_base = base;
     }
 
     /// Plans the view pipelines (sky, clouds, fog volumes: `bevy_pbr::precache::ViewPipelinePlan`)
@@ -597,6 +611,7 @@ pub(crate) fn report_tags(
     let (per_tag, pending) =
         tag_report(tags, precache.waiting(), precache.resolved(), |tag| !precache.is_background(tag), pipeline);
     link.report_full(per_tag, pending, Some(u32::try_from(precache.planned_pipelines()).unwrap_or(u32::MAX)));
+    link.report_view_base(precache.view_base());
 }
 
 /// Per-tag status back to the main world, and the counters.

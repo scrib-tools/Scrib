@@ -688,6 +688,21 @@ fn the_shipped_values_start_the_game_without_the_new_sight_and_the_walk() {
     assert!(!app.world().resource::<sf_crime_bevy::CrimeWalkSettings>().walk);
 }
 
+/// BG-624: at a bounty of 3 a guard in reach speaks at once, with no silent warning, under the game's own values.
+#[test]
+fn at_the_shipped_values_a_guard_arrests_for_a_few_gold() {
+    let (mut app, _) = field();
+    let _ = start_with_the_shipped_values(&mut app);
+    app.world_mut().resource_mut::<Seen>().bounty = Some((PlayerId::HOST, law(), 3));
+    person(&mut app, GUARD, -1.5, true);
+    let opened = (1..=60).find(|_| {
+        run(&mut app, 1);
+        app.world().resource::<CrimeArrests>().session(PlayerId::HOST).is_some()
+    });
+    println!("bounty 3 at 1.5 m: the arrest opens after {opened:?} ticks");
+    assert!(opened.is_some());
+}
+
 /// A guard in the same shop is told instead of the street.
 #[test]
 fn a_guard_who_is_told_charges_the_thief() {

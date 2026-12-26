@@ -51,6 +51,22 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - Owner on the first half, 2026-12-17: sneaking height right; landing "okay", the arm clipped from very high; wider view "good but it's taking too long to start".
 - Status: awaiting owner.
 
+### FP-6: First person, a still eye (`bevyrrowind scene level-first-person`, noon, clear; superfargoth first-person-steady-eye.md)
+- Kind: test scene, player mode. You start in first person with the new view on; Insert = panel, its first row switches today's view and the new one live.
+- Look for: walk, run, sprint and stop on the open floor; quick looks round standing still; left to right and back; stairs; sneak; drops of 1, 2, 4 and 8 m.
+- Questions: (1) is the elastic band gone: stopping, starting, looking round, does the view stay where you put it? (2) does a change of direction go straight there? (3) is the wider view in a sprint right (12 %)?
+- Known: this first step has no step and no landing in the view, and no legs looking down: both are the next slices.
+- Reach: `an_eye_of_its_own_adds_nothing`, `the_first_person_panel_binds_the_game`.
+- Status: passed 2026-12-26: "1- yes, much better. I should have the slider to tweak the movement though. No feedback when I land from a jump too." 2 yes, 3 "yes at 0.15". Arms: BG-644.
+
+### FP-7: First person, how much the view moves (`bevyrrowind scene level-first-person`, noon, clear; first-person-steady-eye.md slice 2)
+- Kind: test scene, player mode, in first person. Insert = panel, its first row is the slider, live; in the game: Options, Graphics, Screen, "Head bob".
+- Look for: walk, run and jump on the open floor with the slider at 0, in the middle and at the end; the drops of 1, 2, 4 and 8 m.
+- Questions: (1) in the middle, do you feel the landing of a plain jump? (2) is the middle right for walking and running? (3) is the end of the slider strong enough?
+- Known: the arms in a sprint and the shoulders are as before (BG-644), no legs looking down; both come with the next slice.
+- Reach: `a_landing_is_felt_as_the_slider_says`, `the_first_person_panel_binds_the_game`.
+- Status: awaiting owner.
+
 ### FR-1: Screen edges: sprint, hurt, hidden (`bevyrrowind scene level-screen-edges`, noon, clear; first-person-eye.md "Screen edges")
 - Kind: test scene, player mode. F11 drops the player, Tab = first person, Insert = panel (four blows, health nearly dead / full, the three strengths, the hour).
 - Look for: sprint in first person (soft blur at the edges, none in third); the four blows (dark red on that side, under a second); health nearly dead (a faint ring that stays); sneak up behind the guard (darker, greyer edges), walk round into his sight (they lift), hide behind the wall (they come back as he loses you); the hour at 23, sneak again.
@@ -192,7 +208,7 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Reach: `sf_ui_screens` `tests_legend` (`every_stock_screen_names_its_buttons`), `mw_rpg_bevy` `an_override_turns_the_legend_off`.
 - Questions: (1) Does each button do what the line says? (2) Does the line cover anything you need?
 
-### SNK-1: An eye says whether the sneaking player is seen (`bevyrrowind scene level-sneak-eye`, noon, clear)
+### SNK-1: An eye says whether the sneaking player is seen (`bevyrrowind scene level-sneak-eye`, noon, clear) (passed 2026-12-26, the dark edges stay)
 - Kind: test level, awaiting owner (built 2026-12-23, "searched for" 2026-12-25, not run: no display). F11 drops the player at the start; Insert has the switch and the times.
 - Do: sneak. Right of the grey wall: behind the guard, round into his sight, then behind the orange wall and wait. Left: behind the other man,
   then in front of him, close and far (whoever sees you can witness a theft, so the eye is open at any distance). Draw a weapon

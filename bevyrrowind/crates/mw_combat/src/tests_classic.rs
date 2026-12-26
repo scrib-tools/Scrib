@@ -479,3 +479,53 @@ fn the_settings_come_from_the_records() {
     names.dedup();
     assert_eq!(names.len(), all);
 }
+
+/// The same shot at one that stands and at one the sheet's knockdown has on the ground, through the whole combat step: 20,
+/// then 20 x 1.5. Whether it may be struck at all is the flight's to say (`sf_combat_bevy`).
+#[test]
+fn a_shot_at_one_that_lies_takes_half_again_in_the_step() {
+    use sf_action::{ActionOutput, ActionState, Tick};
+    use sf_combat::{Body, CombatCtx, CombatOutput, FightState, Movesets, Shot, ShotContact, SocketTracks, Unit};
+    let sheet = sf_combat::load(&crate::SWORD_1H, &crate::tests::first_candidates).expect("sword_1h compiles");
+    let down = sheet.reactions.lookup(Tier::Knockdown, Side::Front).expect("the sheet has a knockdown");
+    let light = sheet.rule_key("light1");
+    let shot = Shot {
+        by: fighter(A),
+        player: false,
+        credit: None,
+        mov: light,
+        hit: 0,
+        row: sheet.moves.moves[&light].hits[0],
+        strength: 1.0,
+        power: ShotPower::new(20.0),
+        feel: sheet.feel,
+        ease: 0.0,
+        note: None,
+        token: None,
+    };
+    let shots = [ShotContact { shot, defender: D, point: Vec3::Y, direction: -Vec3::Z }];
+    let mut movesets = Movesets::default();
+    movesets.insert(sheet);
+    let rules = rules(PersonStats { skill: 200.0, ..person() }, person(), 0.0);
+    let lost = |mov: RuleKey, movesets: &Movesets| {
+        let (mut who, mut fight, mut action, output) = (fighter(D), FightState::default(), ActionState::new(mov), ActionOutput::default());
+        let mut unit = [Unit {
+            fighter: &mut who,
+            fight: &mut fight,
+            action: &mut action,
+            output: &output,
+            body: Body::at(Vec3::ZERO, 0.0),
+            lying: None,
+            swing_pitch: None,
+            player: false,
+            assists: sf_combat::difficulty::Assists::default(),
+            foe: None,
+        }];
+        let sockets = SocketTracks::default();
+        let ctx = CombatCtx { tick: Tick(100), movesets, sockets: &sockets, difficulty: None, assist: sf_combat::difficulty::AssistTuning::default(), shots: &shots, lean: sf_combat::LeanRules::default(), trace: false };
+        sf_combat::step(&ctx, &mut unit, &rules, &mut CombatOutput::default());
+        100.0 - who.vitals.health.cur
+    };
+    near(lost(RuleKey::of("loco"), &movesets), 20.0);
+    near(lost(down, &movesets), 30.0);
+}

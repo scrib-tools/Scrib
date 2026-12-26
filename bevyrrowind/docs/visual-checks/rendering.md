@@ -478,6 +478,25 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - **Reachable:** `level/cloth_tests.rs` (every cloth hangs, the shelter calms its flag, the panel binds, each thing sent meets its cloth and moves it, a body
   with a capsule too). Log: "level: 6 cloths", no "does not hang".
 
+### CLO-2: Cloth with a soft edge (PA-13, 2026-12-26)
+- Kind: test scene. Run: `bevyrrowind scene level-cloth-lab` (18:30, clear; the scene turns `cloth.sheen.enabled` on, it stays off in the game).
+- Do: Insert: Go to camera "banner edge, lit", "banner edge, shaded", "tent edge, lit", then sail and overview; "Fuzz that shines from the side" on / off; "How bright".
+- Questions: (1) Seen from the side, more like woven stuff with it on? (2) Right for its kind: a glow on the wool banner, a thin line on the flag, little on the
+  canvas? (3) Nowhere too bright, and head on the same as before?
+- Known: clothes do not have it yet.
+- Log: no shader error. Cost: console, camera still: `ab cloth.sheen.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/cloth_tests.rs`; drawn against its twin: `sf_cloth_bevy` `sheen_tests.rs`. Not proven: the look, the cost. Status: awaiting owner.
+
+### CLO-3: Lights behind cloth show in it (BG-634, 2026-12-26)
+- Kind: test scene. Run: `bevyrrowind scene level-cloth-lab` (18:30, clear; the scene turns `cloth.through.enabled` on, it stays off in the game).
+- Do: Insert: Go to camera "sun behind the flag", "sun behind the banner", "sun behind the sail", then "tent wall" and "lamp"; "They show in it: a glow, and the sun's
+  disc" on / off; the three sliders below it.
+- Questions: (1) Does the sun show in the flag as you wanted, disc and glow? (2) Right for its kind: clear in the flag, fainter in the sail, no disc in the canvas?
+  (3) The lamp in the booth: a glow and no disc? (4) Still right when the cloth moves: no flicker, no smear?
+- Known: the cloth stays solid, so nothing but lights shows through. The rays around the sun (sun glare) go out behind cloth.
+- Log: no shader error. Cost: console, camera still: `ab cloth.through.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/cloth_tests.rs`; drawn against its twin: `sf_cloth_bevy` `through_tests.rs`. Not proven: the look, the cost. Status: awaiting owner.
+
 ### FX-1: Every particle effect on its stand (CHAIN-2b, 2026-12-22)
 - Kind: test scene. Run: `bevyrrowind scene level-particles` (19:00, clear, camera `front`; the scene turns `fx.enabled` on, it stays off
   in the game). Every file in `records/fx/` has a stand with its name and plays every 2.5 s; trails go round a circle, then end.
@@ -487,6 +506,25 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
   drops fit the light? (4) Does each end softly, no popping or flicker?
 - Log: `level: <n> particle effects on stands`, no `particle effects:` warning or error. Cost: console, camera still: `ab fx.enabled false,true`.
 - Reachable (headless): `mw_exterior_bevy` `level/effects_tests.rs`. Not proven: the look. Status: awaiting owner.
+
+### FX-4: Rain that strikes the ground (2026-12-26)
+- Kind: test scene. Run: `bevyrrowind scene level-rain-lands` (21:00, rain, among the torches; the scene turns splashes, lamp light on the drops and flames with depth on, they
+  stay off in the game). Rough.
+- Do: Insert, first section "Rain": Weather "Drizzle", "Rain", "Thunderstorm"; "Falling rain takes the light" on and off. Look at the ground two or three steps ahead; crouch; look straight down; go close to a torch and away from it. Splashes
+  on and off; "How large a drop's splash is"; "How clearly it shows".
+- Questions: (1) Does a drop's impact read as water thrown up, not as a circle? (2) Right size and number? (3) By a torch: do the splashes and the falling drops near it take its light, those far away not?
+  (4) From right above and on the roof's edge: still right?
+- Known: the same splash on dry stone, mud and water film; lamps behind a wall count too. Log: no `particle effects:` error. Cost: `ab weather.precip.landing false,true`, `ab weather.precip.lamps false,true`, camera still.
+- Reachable (on the card): `sf_fx_bevy` `coronet_tests.rs`, `landing_tests.rs`; `sf_precip_bevy` `the_drops_know_the_lamps_near_the_eye`. Not proven: the look, the cost. Status: awaiting owner.
+
+### FX-3: Flames with depth (2026-12-26)
+- Kind: test scene. Run: `bevyrrowind scene level-fire` (19:00, clear, camera `torches`, then `front`, `hundred`), with `mw.particles.stand_ins=true` for the hundred. Rough.
+- Do: Insert, first section: "Flames with depth" on and off; "How bright"; walk round a torch, look at it from above, turn away and back.
+- Questions: (1) Does it look like fire, near and far? (2) Bright enough; white-hot, or more orange? (3) Does the camp fire read as a fire of logs or as one big torch?
+  (4) Are the torches different enough; does any vanish or jump?
+- Known: smoke, splashes and the lamps' flicker are as before (slices 2 to 4). Log: no `particle effects:` error. Cost: `ab fx.flame.volume false,true`, camera still.
+- Reachable (headless and on the card): `sf_fx_bevy` `flame_tests.rs`, `mw_exterior_bevy` `level::burning`. Status: the owner, 2026-12-26: (1) "yes", (2) "looks alright", (3) "like a fire of log I think",
+  (4) "yeah". Look passed; the cost is not measured, so off in the game.
 
 ### FX-2: Fire and smoke, the old way and on the graphics card (2026-12-24)
 - Kind: test scene. Run: `bevyrrowind scene level-fire` (19:00, clear, camera `front`; the scene turns `mw.particles.gpu` on, it stays off in
@@ -522,7 +560,7 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 
 ## Falling leaves (superfargoth `docs/specs/fall-leaves.md`)
 
-### LEAF-1: Leaves and needles fall from the trees (2026-12-25)
+### LEAF-1: Leaves and needles fall from the trees (2026-12-25) (FAILED 2026-12-26: no leaf is seen, BG-655)
 - Kind: test scene. Run: `bevyrrowind scene level-fall-leaves` (10:00, clear, camera `glade`; the scene turns `fx.leaves.enabled` on, it stays off in the game).
 - Do: Insert: Wind 0 to 15; Season autumn, winter; How many; Go to camera `ground`, `under`.
 - Questions: (1) Do they read as leaves and needles by how they rock, turn and drift? (2) Is a gust a flurry, and calm air about right? (3) Do they lie
@@ -541,9 +579,29 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - Log: no shader error. Cost: console, camera still: `ab sky.sun_glare.enabled false,true`.
 - Reachable (headless): `mw_exterior_bevy` `level/sun_glare_tests.rs`. Not proven: the look, a real card. Status: dropped, the owner kept today's look (2026-12-25).
 
+## Night vision and steady highlights (superfargoth `exposure-tonemap.md`, `textures.md`)
+
+### NV-1: Moonlight that feels like night (PA-14, 2026-12-26)
+- Kind: test scene. Run: `bevyrrowind scene level-night-colour` (1:00, clear, both moons full, camera `colours`; the scene turns `render.night_vision.enabled` on, it
+  stays off in the game).
+- Do: Insert: "Night as the eye sees it" on / off; Go to camera `lamp`, `both`, `moons`; "How much of it".
+- What it does: the night gets bluer and up to about a stop brighter; reds stay as they are, so they look darker beside the rest. Nothing gets darker in itself.
+- Questions: (1) On, does it look like night, and off more like a dim day? (2) Are red and orange still fine, or too dark? (3) Does the light round the lamp stay
+  warm? (4) Right strength?
+- Log: no shader error. Cost: console, camera still: `ab render.night_vision.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/look_labs_tests.rs`; drawn against its twin: `sf_sky_bevy` `view_patch_tests.rs`. Not proven: the look, the cost. Status: awaiting owner.
+
+### GLIT-1: Small shiny things stop glittering (PA-7, 2026-12-26)
+- Kind: test scene. Run: `bevyrrowind scene level-glitter-lab` (19:00, clear, camera `all`; the scene turns `render.specular_aa.enabled` on, it stays off in the game).
+- Do: move slowly sideways and forward; Insert: "Small shiny things stop glittering" on / off; Go to camera `near`, `far`, `large ball`.
+- Questions: (1) Do rods and small balls sparkle less, near and far? (2) Do they still look like polished metal? (3) Is the large ball the same on and off?
+- Later, in the game: wet stone and armour in rain.
+- Log: no shader error. Cost: console, camera still: `ab render.specular_aa.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/look_labs_tests.rs`; drawn: `sf_sky_bevy` `view_patch_tests.rs`. Not proven: the look, the cost. Status: awaiting owner.
+
 ## Wild animals (superfargoth `sf_wildlife`)
 
-### WILD-1: Animals that live by themselves (world-life, 2026-12-25)
+### WILD-1: Animals that live by themselves (world-life, 2026-12-25) (almost, 2026-12-26: BG-662 to 664)
 - Kind: test scene. Run: `bevyrrowind scene level-wildlife` (10:00, clear; the player stands south of a pond; the scene turns `wildlife.enabled`
   on, it stays off in the game). Seven large brown animals, six small light ones, a dark hunter: plain blocks with swinging legs.
 - Do: wait two or three minutes, then walk up to a herd. Insert: what they do now, on / off, how long they stand and drink.
@@ -552,7 +610,7 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - Log: `level: 3 herds of wild animals`, no `level:` error. Known: they pass through each other.
 - Reachable (headless): `mw_exterior_bevy` `level/wildlife_tests.rs`. Not proven: the look, a real card, the cost. Status: awaiting owner.
 
-### WILD-2: Big animals warn, then charge; hunters kill (owner's answer B, 2026-12-25)
+### WILD-2: Big animals warn, then charge; hunters kill (owner's answer B, 2026-12-25) (almost, 2026-12-26: BG-664)
 - Kind: test scene, the same one: `bevyrrowind scene level-wildlife`. The large brown ones no longer run from the player.
 - Do: walk up to one; the herd turns to you and rears. Go away once, the second time stay; then strike one. Insert: how long they warn, days until a killed one is back.
 - Questions: (1) Is the warning easy to see, and long enough to go? (2) Left alone when you go, one charge and one blow when you stay: fair?
