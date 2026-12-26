@@ -483,9 +483,19 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - Do: Insert: Go to camera "banner edge, lit", "banner edge, shaded", "tent edge, lit", then sail and overview; "Fuzz that shines from the side" on / off; "How bright".
 - Questions: (1) Seen from the side, more like woven stuff with it on? (2) Right for its kind: a glow on the wool banner, a thin line on the flag, little on the
   canvas? (3) Nowhere too bright, and head on the same as before?
-- Known: the sun's disc does not show through the cloth (BG-634, not this). Clothes do not have it yet.
+- Known: clothes do not have it yet.
 - Log: no shader error. Cost: console, camera still: `ab cloth.sheen.enabled false,true`.
 - Reachable (headless): `mw_exterior_bevy` `level/cloth_tests.rs`; drawn against its twin: `sf_cloth_bevy` `sheen_tests.rs`. Not proven: the look, the cost. Status: awaiting owner.
+
+### CLO-3: Lights behind cloth show in it (BG-634, 2026-12-26)
+- Kind: test scene. Run: `bevyrrowind scene level-cloth-lab` (18:30, clear; the scene turns `cloth.through.enabled` on, it stays off in the game).
+- Do: Insert: Go to camera "sun behind the flag", "sun behind the banner", "sun behind the sail", then "tent wall" and "lamp"; "They show in it: a glow, and the sun's
+  disc" on / off; the three sliders below it.
+- Questions: (1) Does the sun show in the flag as you wanted, disc and glow? (2) Right for its kind: clear in the flag, fainter in the sail, no disc in the canvas?
+  (3) The lamp in the booth: a glow and no disc? (4) Still right when the cloth moves: no flicker, no smear?
+- Known: the cloth stays solid, so nothing but lights shows through. The rays around the sun (sun glare) go out behind cloth.
+- Log: no shader error. Cost: console, camera still: `ab cloth.through.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/cloth_tests.rs`; drawn against its twin: `sf_cloth_bevy` `through_tests.rs`. Not proven: the look, the cost. Status: awaiting owner.
 
 ### FX-1: Every particle effect on its stand (CHAIN-2b, 2026-12-22)
 - Kind: test scene. Run: `bevyrrowind scene level-particles` (19:00, clear, camera `front`; the scene turns `fx.enabled` on, it stays off

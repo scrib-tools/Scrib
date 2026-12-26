@@ -194,6 +194,7 @@ impl Plugin for PbrPlugin {
         load_shader_library!(app, "render/utils.wesl");
         load_shader_library!(app, "render/clustered_forward.wesl");
         load_shader_library!(app, "render/pbr_sheen.wesl"); // superfargoth patch (own, PA-13: sheen)
+        load_shader_library!(app, "render/pbr_through.wesl"); // superfargoth patch (own, BG-634: light seen through)
         load_shader_library!(app, "render/pbr_lighting.wesl");
         load_shader_library!(app, "render/shadows.wesl");
         load_shader_library!(app, "deferred/types.wesl");

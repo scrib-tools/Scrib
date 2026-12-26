@@ -18,6 +18,10 @@
         (name: "banner edge, lit", eye: (-0.7, 1.8, 9.4), target: (0.0, 1.7, 6.4)),
         (name: "banner edge, shaded", eye: (0.7, 1.8, 9.4), target: (0.0, 1.7, 6.4)),
         (name: "tent edge, lit", eye: (-0.7, 1.5, -1.4), target: (0.0, 1.3, 1.6)),
+        // Straight at the sun of 18:30 behind each (CLO-3), through where the flag and the banner fly in this wind.
+        (name: "sun behind the flag", eye: (4.65, 2.1, 12.37), target: (0.56, 2.98, 10.72)),
+        (name: "sun behind the banner", eye: (3.23, 1.4, 7.6), target: (0.5, 1.99, 6.5)),
+        (name: "sun behind the sail", eye: (4.85, 2.02, -1.27), target: (0.3, 3.0, -3.1)),
         (name: "corner", eye: (6.5, 2.4, -19.0), target: (0.0, 3.0, -17.0)),
     ],
     spawns: [(name: "start", at: (9.0, 0.0, -3.0), yaw: 90.0)],

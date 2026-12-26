@@ -370,6 +370,7 @@ FX-4 | passed 2026-12-26 (splash size 0.6 wanted; BG-643) | [rendering](visual-c
 FX-3 | look passed 2026-12-26, cost not measured | [rendering](visual-checks/rendering.md) | Flames with depth: torch, camp fire, candle, by a switch on the panel (scene level-fire, 2026-12-26)
 FX-2 | not passed 2026-12-26, BG-608 to 612 | [rendering](visual-checks/rendering.md) | Torches, a fire, chimney smoke: the old way and on the graphics card, by a switch (scene level-fire, 2026-12-24)
 CLO-1 | movement and pushing passed 2026-12-26; light through cloth not, BG-634 | [rendering](visual-checks/rendering.md) | Cloth in the wind: flag, banner, tent wall, sail, lamp behind cloth, a sheltered flag (scene level-cloth-lab, 2026-12-24)
+CLO-3 | awaiting owner | [rendering](visual-checks/rendering.md) | The sun shows through thin cloth, its disc and a glow, a lamp a glow only, by a switch (scene level-cloth-lab, 2026-12-26)
 CLO-2 | awaiting owner | [rendering](visual-checks/rendering.md) | Cloth with a soft bright edge seen from the side, by a switch on the panel (scene level-cloth-lab, 2026-12-26)
 NV-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Moonlight that feels like night: bluer, reds dark beside the rest, warm round a lamp, by a switch (scene level-night-colour, 2026-12-26)
 GLIT-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Thin rods and small balls of metal stop glittering, a large ball stays shiny, by a switch (scene level-glitter-lab, 2026-12-26)

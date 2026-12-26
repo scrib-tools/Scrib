@@ -7,6 +7,7 @@ use sf_tunables_bevy::TunablesAppExt;
 
 /// What the player and the content set (bound from the tunables by the plugin).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
+#[expect(clippy::struct_excessive_bools, reason = "independent switches")]
 pub struct ClothSettings {
     pub enabled: bool,
     pub strength: f32,
@@ -15,6 +16,11 @@ pub struct ClothSettings {
     /// The soft bright edge, and how bright.
     pub sheen: bool,
     pub sheen_strength: f32,
+    /// Lights behind it show in it: the glow, how wide, and the sun's disc.
+    pub through: bool,
+    pub through_glow: f32,
+    pub through_width: f32,
+    pub through_sun: f32,
     pub bend: BendSettings,
     pub touch: bool,
     pub touch_distance_m: f32,
@@ -35,6 +41,10 @@ impl Default for ClothSettings {
             thickness_m: sf_cloth::THICKNESS_M.default_value(),
             sheen: sf_cloth::SHEEN.default_value(),
             sheen_strength: sf_cloth::SHEEN_STRENGTH.default_value(),
+            through: sf_cloth::THROUGH.default_value(),
+            through_glow: sf_cloth::THROUGH_GLOW.default_value(),
+            through_width: sf_cloth::THROUGH_WIDTH.default_value(),
+            through_sun: sf_cloth::THROUGH_SUN.default_value(),
             bend: BendSettings::default(),
             touch: sf_cloth::TOUCH.default_value(),
             touch_distance_m: sf_cloth::TOUCH_DISTANCE_M.default_value(),
@@ -56,11 +66,12 @@ pub(crate) fn bind(app: &mut App) {
     let _bound = app.add_tunable(&sf_cloth::ENABLED).bind_resource(|s: &mut S, v| s.enabled = v);
     let _bound = app.add_tunable(&sf_cloth::MAX_CELLS).bind_resource(|s: &mut S, v| s.bend.max_cells = v);
     let _bound = app.add_tunable(&sf_cloth::SHEEN).bind_resource(|s: &mut S, v| s.sheen = v);
+    let _bound = app.add_tunable(&sf_cloth::THROUGH).bind_resource(|s: &mut S, v| s.through = v);
     let _bound = app.add_tunable(&sf_cloth::TOUCH).bind_resource(|s: &mut S, v| s.touch = v);
     let _bound = app.add_tunable(&sf_cloth::MAX_NEAR).bind_resource(|s: &mut S, v| s.max_near = v);
     let _bound = app.add_tunable(&sf_cloth::MAX_STEPS).bind_resource(|s: &mut S, v| s.sim.max_steps = v);
     let _bound = app.add_tunable(&sf_cloth::SIM_PARTICLES).bind_resource(|s: &mut S, v| s.sim.max_particles = v);
-    let floats: [(_, Field); 38] = [
+    let floats: [(_, Field); 41] = [
         (&sf_cloth::TOUCH_DISTANCE_M, |s| &mut s.touch_distance_m),
         (&sf_cloth::TOUCH_KEEP_M, |s| &mut s.touch_keep_m),
         (&sf_cloth::BLEND_M, |s| &mut s.blend_m),
@@ -85,6 +96,9 @@ pub(crate) fn bind(app: &mut App) {
         (&sf_cloth::ROUGHNESS, |s| &mut s.roughness),
         (&sf_cloth::THICKNESS_M, |s| &mut s.thickness_m),
         (&sf_cloth::SHEEN_STRENGTH, |s| &mut s.sheen_strength),
+        (&sf_cloth::THROUGH_GLOW, |s| &mut s.through_glow),
+        (&sf_cloth::THROUGH_WIDTH, |s| &mut s.through_width),
+        (&sf_cloth::THROUGH_SUN, |s| &mut s.through_sun),
         (&sf_cloth::LIGHT_WIND_MPS, |s| &mut s.bend.light_wind_mps),
         (&sf_cloth::STRONG_WIND_MPS, |s| &mut s.bend.strong_wind_mps),
         (&sf_cloth::LIGHT_WAVES, |s| &mut s.bend.light_waves),

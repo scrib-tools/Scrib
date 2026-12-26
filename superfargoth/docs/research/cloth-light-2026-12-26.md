@@ -1,6 +1,6 @@
 # Light seen through cloth (BG-634), research of 2026-12-26
 
-**Status:** research done, options page `docs/reviews/cloth-light-2026-12-26.html`, waits for the owner's pick. Nothing is built.
+**Status:** research done, options page `docs/reviews/cloth-light-2026-12-26.html`, the owner picked B on 2026-12-26, with the disc of the sun only (lamps: the glow). Built: cloth.md "Lights seen through cloth".
 
 Owner, 2026-12-26 (`level-cloth-lab`, sun low behind the cloth): "the sun disk doesn't show through the clothes at all, it should"; later "yeah but first research how to do it".
 

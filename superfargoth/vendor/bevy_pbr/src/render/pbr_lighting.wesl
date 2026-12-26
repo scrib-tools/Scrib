@@ -45,6 +45,8 @@ import bevy_render::maths::{PI, orthonormalize, quat_rotate};
 import sf_skin_bevy::shaders::body_light::body_direct;
 @if(STANDARD_MATERIAL_SHEEN)
 import package::render::pbr_sheen::with_sheen; // superfargoth patch (own, PA-13: sheen)
+@if(STANDARD_MATERIAL_LIGHT_THROUGH)
+import package::render::pbr_through::{LightThrough, through_glow, through_sun}; // superfargoth patch (own, BG-634: light seen through)
 
 const LAYER_BASE: u32 = 0;
 const LAYER_CLEARCOAT: u32 = 1;
@@ -116,6 +118,11 @@ struct LightingInput {
     /// The fuzz of cloth: its colour times its share of the light at this NdotV, its roughness.
     @if(STANDARD_MATERIAL_SHEEN)
     sheen: vec4<f32>,
+
+    // superfargoth patch (own, BG-634: light seen through)
+    /// The glow and the sun of what comes through; zero on the side that the light falls on.
+    @if(STANDARD_MATERIAL_LIGHT_THROUGH)
+    through: LightThrough,
 }
 
 /// Values derived from the `LightingInput` for both diffuse and specular lights.
@@ -788,6 +795,12 @@ fn point_light(
     // superfargoth patch (own, PA-13: sheen)
 @if(STANDARD_MATERIAL_SHEEN)
     color_times_NdotL = with_sheen(color_times_NdotL, N, V, L, (*input).layers[LAYER_BASE].NdotV, (*input).sheen);
+    // superfargoth patch (own, BG-634: light seen through)
+@if(STANDARD_MATERIAL_LIGHT_THROUGH) {
+    if (enable_diffuse && (*input).through.sharpness > 0.0) {
+        color_times_NdotL += through_glow((*input).through, V, L, derived_input.NdotL);
+    }
+}
 
     var texture_sample = 1f;
 
@@ -921,6 +934,16 @@ fn directional_light(
     // superfargoth patch (own, PA-13: sheen)
 @if(STANDARD_MATERIAL_SHEEN)
     color = with_sheen(color, N, V, L, NdotV, (*input).sheen);
+    // superfargoth patch (own, BG-634: light seen through): and the disc of a sun.
+@if(STANDARD_MATERIAL_LIGHT_THROUGH) {
+    if (enable_diffuse && (*input).through.sharpness > 0.0) {
+        color += through_glow((*input).through, V, L, derived_input.NdotL);
+        if ((*light).sun_disk_intensity > 0.0 && (*light).sun_disk_angular_size > 0.0) {
+            color += vec3((*light).sun_disk_intensity
+                * through_sun((*input).through, V, L, derived_input.NdotL, (*light).sun_disk_angular_size));
+        }
+    }
+}
 
     var texture_sample = 1f;
 

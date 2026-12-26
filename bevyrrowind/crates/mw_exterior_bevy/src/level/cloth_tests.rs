@@ -142,6 +142,56 @@ fn the_sun_stands_low_behind_the_cloth() {
     assert!(sun.x < -0.8 && (0.1..0.35).contains(&sun.y), "{sun}");
 }
 
+/// CLO-3 is reachable: the scene has the lights behind the cloth on, the game off, and three cameras look through a cloth, as the wind has it,
+/// straight at the sun, with no post in the way.
+#[test]
+fn three_cameras_look_through_the_cloth_at_the_sun() {
+    let scenes = mw_base::GAME.text("scenes.ron");
+    let scene = &scenes[scenes.find("name: \"level-cloth-lab\"").expect("the scene")..];
+    let scene = &scene[..scene.find("\n        ),").expect("its end")];
+    assert!(scene.contains("\"cloth.through.enabled=true\"") && scene.contains("\"CLO-3\""));
+    assert!(!sf_cloth_bevy::sf_cloth::THROUGH.default_value(), "off in the game");
+    let sky = sf_sky_bevy::sf_sky::SkySettings::default();
+    let sun = sky.evaluate(&sf_sky_bevy::sf_sky::SkyClock::at(172.0, 18.5, &sky.calendar), &sf_sky_bevy::sf_sky::Weather::default()).sun.direction;
+    let level = level();
+    for name in ["flag", "banner", "sail"] {
+        let c = level.cameras.iter().find(|c| c.name == format!("sun behind the {name}")).expect("the camera");
+        let off = (c.target - c.eye).normalize().angle_between(sun).to_degrees();
+        println!("{name}: {off:.2} degrees beside the sun");
+        assert!(off < 3.0, "{name}: {off}");
+        // From the eye to the sun there is no post, bar or wall.
+        for step in 1..=400_u16 {
+            let at = c.eye + sun * (f32::from(step) * 0.05);
+            for o in level.objects.iter().filter(|o| !matches!(o.shape, sf_level::Shape::Ground { .. })) {
+                let (width, length) = o.shape.footprint();
+                let half = 0.5 * Vec3::new(width, o.shape.height(), length);
+                let from = o.rotation().inverse() * (at - o.at) - Vec3::Y * half.y;
+                assert!((from.abs() - half).max_element() > 0.0, "{name}: {:?} at {} stands before the sun", o.name, o.at);
+            }
+        }
+        // The sail is stretched: the line meets its sheet. The other two swing, and near the camera they are simulated.
+        if name == "sail" {
+            let cloth = level.cloths.iter().find(|c| c.name.as_deref() == Some(name)).expect(name);
+            let at = c.eye + sun * ((cloth.at.x - c.eye.x) / sun.x);
+            assert!((cloth.at.z - 3.5..cloth.at.z).contains(&at.z) && (cloth.at.y - 3.0..cloth.at.y).contains(&at.y), "past the sail: {at}");
+            continue;
+        }
+        let mut app = settled(&level, &c.name);
+        let hung = find_cloth(&mut app, name);
+        let mut frames = 0;
+        for _ in 0..600 {
+            app.update();
+            let (cloth, across) = points(&app, hung);
+            frames += usize::from((0..cloth.len() - across).filter(|i| (i + 1) % across != 0).any(|i| {
+                let square = [i, i + 1, i + across, i + across + 1].map(|k| cloth[k]);
+                [[square[0], square[1], square[2]], [square[1], square[3], square[2]]].into_iter().any(|t| through(c.eye, c.eye + sun * 20.0, t))
+            }));
+        }
+        println!("{name}: before the sun in {frames} frames of 600");
+        assert!(frames > 200, "{name}: {frames}");
+    }
+}
+
 fn find_cloth(app: &mut App, name: &str) -> (Entity, Vec3) {
     let world = app.world_mut();
     let i = world.resource::<Cloths>().0.iter().position(|c| c.name.as_deref() == Some(name)).expect(name);

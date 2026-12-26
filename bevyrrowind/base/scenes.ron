@@ -1334,8 +1334,8 @@
             hour: 18.5,
             description: "Greybox for cloth in the wind, with a low sun behind it: a flag, a banner, a tent wall, a sail, a booth with a lamp behind cloth, the same flag in a sheltered corner (cameras: overview, flag, banner, tent wall, sail, lamp, corner; Insert kit panel: on / off, strength, wind speed, gustiness, direction)",
             look_for: "the flag flies and flutters, the banner swings, the tent wall and the sail bulge; the sheltered flag hangs; light comes through the cloth and its shadows move; no wind lets all hang still",
-            flags: ["--weather", "clear", "--set", "cloth.enabled=true", "--set", "cloth.sheen.enabled=true"],
-            checks: ["CLO-1", "CLO-2"],
+            flags: ["--weather", "clear", "--set", "cloth.enabled=true", "--set", "cloth.sheen.enabled=true", "--set", "cloth.through.enabled=true"],
+            checks: ["CLO-1", "CLO-2", "CLO-3"],
         ),
         (
             name: "level-heat-haze",

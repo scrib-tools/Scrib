@@ -9,6 +9,9 @@
     air_grip: 1.2, // it stands across the wind
     flutter_deg: 18,
     light_through: 0.2,
+    gaps: 0.02, // a loose weave
+    glow: 0.3,
+    glow_deg: 35,
     sheen: 0.6, // wool
     sheen_roughness: 0.5,
     sheen_tint: 0.5,

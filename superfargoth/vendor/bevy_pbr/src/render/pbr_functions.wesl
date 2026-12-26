@@ -32,6 +32,7 @@ import bevy_render::view::apply_hdr_ceiling; // superfargoth patch (bevyengine/b
 
 @if(GI_PROBES) import package::render::gi_probes;
 @if(STANDARD_MATERIAL_SHEEN) import package::render::pbr_sheen::{sheen_albedo, sheen_cover}; // superfargoth patch (own, PA-13: sheen)
+@if(STANDARD_MATERIAL_LIGHT_THROUGH) import package::render::pbr_through::{light_through, evenly_through}; // superfargoth patch (own, BG-634: light seen through)
 
 @if(MESHLET_MESH_MATERIAL_PASS) import package::meshlet::visibility_buffer_resolve::VertexOutput;
 @elif(PREPASS_PIPELINE) import package::prepass::io::VertexOutput;
@@ -539,6 +540,19 @@ fn apply_pbr_lighting(
     // superfargoth patch (own, PA-13: sheen): none on the light that comes through.
     @if(STANDARD_MATERIAL_SHEEN)
     transmissive_lighting_input.sheen = vec4(0.0);
+    // superfargoth patch (own, BG-634: light seen through): a part of it straight on, a part in a glow. The light
+    // from all round comes out the same whatever way it took.
+@if(STANDARD_MATERIAL_LIGHT_THROUGH) {
+    transmissive_lighting_input.through = light_through(
+        output_color.rgb * (1.0 - metallic) * (1.0 - specular_transmission),
+        diffuse_transmission,
+        in.material.through_gaps,
+        in.material.through_glow,
+        in.material.through_sharpness,
+    );
+    transmissive_lighting_input.diffuse_color = diffuse_transmissive_color
+        * evenly_through(diffuse_transmission, in.material.through_gaps, in.material.through_glow);
+}
 @if(STANDARD_MATERIAL_CLEARCOAT) {
     transmissive_lighting_input.layers[LAYER_CLEARCOAT].NdotV = 0.0;
     transmissive_lighting_input.layers[LAYER_CLEARCOAT].N = vec3(0.0);
@@ -807,6 +821,10 @@ fn apply_pbr_lighting(
     }
 
 @if(AREA_LIGHT_LUTS) {
+    // superfargoth patch (own, BG-634: light seen through): no glow of these, all of it evenly.
+    @if(STANDARD_MATERIAL_DIFFUSE_TRANSMISSION && STANDARD_MATERIAL_LIGHT_THROUGH)
+    transmissive_lighting_input.diffuse_color = diffuse_transmissive_color;
+
     // Rect lights
     // This combines a clustered path if AVAILABLE_STORAGE_BUFFER_BINDINGS >= 3
     // and a non-clustered fallback for WebGL2.

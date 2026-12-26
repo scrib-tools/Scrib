@@ -251,6 +251,21 @@ pub struct StandardMaterial {
     #[dependency]
     pub diffuse_transmission_texture: Option<Handle<Image>>,
 
+    // superfargoth patch (own, BG-634: light seen through)
+    /// Share of the light that goes straight on through gaps in the surface, as between the threads of thin cloth: in it the disc of a
+    /// [`SunDisk`](bevy_light::SunDisk) that shines is seen, and of no other light. It is a part of [`StandardMaterial::diffuse_transmission`],
+    /// so more than that has no effect. 0: none, and no shader for it.
+    ///
+    /// The surface stays opaque: nothing else is seen through it (`render/pbr_through.wesl`). Forward shading.
+    pub through_gaps: f32,
+
+    /// Of the other light through it, the share that is turned only a little: a glow on the surface where a light stands behind it.
+    /// The rest is spread evenly, as without it. Point, spot and directional lights. 0: none, and no shader for it.
+    pub through_glow: f32,
+
+    /// The angle from straight on at which that glow is half as bright, in radians.
+    pub through_glow_angle: f32,
+
     /// The amount of light transmitted _specularly_ through the material (i.e. via refraction).
     ///
     /// - When set to `0.0` (the default) no light is transmitted.
@@ -957,6 +972,10 @@ impl Default for StandardMaterial {
             // superfargoth patch (own, PA-13: sheen)
             sheen_color: Color::BLACK,
             sheen_roughness: 0.5,
+            // superfargoth patch (own, BG-634: light seen through)
+            through_gaps: 0.0,
+            through_glow: 0.0,
+            through_glow_angle: 0.5,
             flip_normal_map_y: false,
             double_sided: false,
             cull_mode: Some(Face::Back),
@@ -1109,6 +1128,11 @@ pub struct StandardMaterialUniform {
     /// Linear [`StandardMaterial::sheen_color`].
     pub sheen_color: Vec3,
     pub sheen_roughness: f32,
+    // superfargoth patch (own, BG-634: light seen through)
+    pub through_gaps: f32,
+    pub through_glow: f32,
+    /// From [`StandardMaterial::through_glow_angle`]: the lobe's concentration, `ln 2 / (1 - cos(angle))`.
+    pub through_sharpness: f32,
 }
 
 impl AsBindGroupShaderType<StandardMaterialUniform> for StandardMaterial {
@@ -1279,6 +1303,11 @@ impl AsBindGroupShaderType<StandardMaterialUniform> for StandardMaterial {
             // superfargoth patch (own, PA-13: sheen)
             sheen_color: LinearRgba::from(self.sheen_color).to_vec3(),
             sheen_roughness: self.sheen_roughness,
+            // superfargoth patch (own, BG-634: light seen through)
+            through_gaps: self.through_gaps,
+            through_glow: self.through_glow,
+            through_sharpness: core::f32::consts::LN_2
+                / (1.0 - bevy_math::ops::cos(self.through_glow_angle.clamp(0.02, core::f32::consts::PI))),
         }
     }
 }
@@ -1313,6 +1342,8 @@ bitflags! {
         const SPECULAR_TINT_UV         = 0x400000;
         // superfargoth patch (own, PA-13: sheen)
         const SHEEN                    = 0x800000;
+        // superfargoth patch (own, BG-634: light seen through)
+        const LIGHT_THROUGH            = 0x1000000;
         const DEPTH_BIAS               = 0xffffffff_00000000;
     }
 }
@@ -1369,6 +1400,13 @@ impl From<&StandardMaterial> for StandardMaterialKey {
         key.set(
             StandardMaterialKey::SHEEN,
             LinearRgba::from(material.sheen_color).to_vec3().max_element() > 0.0,
+        );
+
+        // superfargoth patch (own, BG-634: light seen through)
+        key.set(
+            StandardMaterialKey::LIGHT_THROUGH,
+            material.diffuse_transmission > 0.0
+                && (material.through_gaps > 0.0 || material.through_glow > 0.0),
         );
 
         key.set(
@@ -1567,6 +1605,8 @@ impl Material for StandardMaterial {
                 ),
                 // superfargoth patch (own, PA-13: sheen)
                 (StandardMaterialKey::SHEEN, "STANDARD_MATERIAL_SHEEN"),
+                // superfargoth patch (own, BG-634: light seen through)
+                (StandardMaterialKey::LIGHT_THROUGH, "STANDARD_MATERIAL_LIGHT_THROUGH"),
                 (
                     StandardMaterialKey::BASE_COLOR_UV,
                     "STANDARD_MATERIAL_BASE_COLOR_UV_B",

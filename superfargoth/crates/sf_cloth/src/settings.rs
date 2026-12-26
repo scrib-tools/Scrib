@@ -164,8 +164,50 @@ pub const SHEEN_STRENGTH: Def<f32> = def!(float "cloth.sheen.strength" = 1.0)
     .source(Source::Guess)
     .group(Group::Effects);
 
+/// `cloth.through.enabled`.
+// spec: superfargoth/docs/specs/cloth.md
+pub const THROUGH: Def<bool> = def!(bool "cloth.through.enabled" = false)
+    .help("A light behind cloth shows in it: a glow where it stands, and in thin cloth the sun's disc, each kind its own; off = the cloth is lit evenly")
+    .source(Source::Industry("https://sites.cs.ucsb.edu/~lingqi/publications/paper_sig23cloth.pdf"))
+    .group(Group::Effects);
+
+/// `cloth.through.glow`.
+pub const THROUGH_GLOW: Def<f32> = def!(float "cloth.through.glow" = 1.0)
+    .range(0.0, 3.0)
+    .unit(Unit::Ratio)
+    .help("Cloth: how strong the glow of a light behind it is (1 = as its kind says)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `cloth.through.width`.
+pub const THROUGH_WIDTH: Def<f32> = def!(float "cloth.through.width" = 1.0)
+    .range(0.2, 2.0)
+    .unit(Unit::Ratio)
+    .help("Cloth: how wide that glow is (1 = as its kind says); narrower is brighter")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `cloth.through.sun`.
+pub const THROUGH_SUN: Def<f32> = def!(float "cloth.through.sun" = 1.0)
+    .range(0.0, 3.0)
+    .unit(Unit::Ratio)
+    .help("Cloth: how much of the sun's disc shows through thin cloth (1 = as its kind says, 0 = none)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
 /// The tunables of the drawing, bound by `sf_cloth_bevy`.
-pub const DRAWING_TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &STRENGTH, &ROUGHNESS, &THICKNESS_M, &SHEEN, &SHEEN_STRENGTH];
+pub const DRAWING_TUNABLES: &[&dyn AnyDef] = &[
+    &ENABLED,
+    &STRENGTH,
+    &ROUGHNESS,
+    &THICKNESS_M,
+    &SHEEN,
+    &SHEEN_STRENGTH,
+    &THROUGH,
+    &THROUGH_GLOW,
+    &THROUGH_WIDTH,
+    &THROUGH_SUN,
+];
 
 /// `cloth.touch`.
 pub const TOUCH: Def<bool> = def!(bool "cloth.touch" = true)

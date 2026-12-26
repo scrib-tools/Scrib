@@ -10,6 +10,9 @@
     flutter_deg: 6,
     billow: 0.1, // tight cloth only, the deepest there is: share of its shorter side
     light_through: 0.25,
+    gaps: 0.005,
+    glow: 0.4,
+    glow_deg: 30,
     sheen: 0.3, // canvas
     sheen_roughness: 0.4,
     sheen_tint: 0.3,
