@@ -6,13 +6,14 @@
 //! by loudness) and `Blink: Start`/`Blink: Stop`. The game picks a time on
 //! that timeline (observed in Morrowind; `OpenMW`'s head animation time does
 //! the same): blinking plays the blink segment after a random 2-8 s pause;
-//! talking maps the voice loudness (doubled, clamped to 1) onto the talk
-//! segment, and wins over blinking. The framework's `MorphCurvePlayer`
+//! talking maps the voice loudness (clamped to 1) onto the talk segment, and
+//! wins over blinking. `OpenMW` doubles the raw loudness, because most voices
+//! are not very loud; ours is already measured against the line's loudest. The framework's `MorphCurvePlayer`
 //! samples the head's curves at that time.
 //!
-//! **Scaffold "talk key"**: until dialogue and voice exist, `Y` toggles a fake
-//! loudness on every NPC. Removal: the dialogue system sets [`Talking`]
-//! loudness from the playing voice's envelope.
+//! Who speaks carries [`Talking`] (`mw_audio_bevy::mouths`, from the playing voice's envelope).
+//!
+//! **Scaffold "talk key"**: `Y` toggles a fake loudness on every NPC, in builds without voices. Removal: voices in every build.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -87,7 +88,7 @@ pub struct FaceState {
     seed: u32,
 }
 
-/// Voice loudness (0-1) while an NPC speaks.
+/// Voice loudness while an NPC speaks: 0 a shut mouth, 1 and more an open one.
 #[derive(Component, Debug, Default)]
 pub struct Talking(pub f32);
 
@@ -173,13 +174,13 @@ impl FaceState {
     /// `loudness`: a voice playing; `fake_talk`: the talk-key scaffold.
     fn step(&mut self, dt: f32, loudness: Option<f32>, fake_talk: bool) -> f32 {
         self.clock += dt;
-        // Fake syllables for the scaffold: two beating sines, 0-0.5.
+        // Fake syllables for the scaffold: two beating sines, 0-1.
         #[allow(clippy::cast_precision_loss)]
         let phase = (self.seed % 1000) as f32 * 0.01;
         let clock = self.clock;
-        let fake = || 0.25 * (1.0 + (clock * 19.0 + phase).sin()) * (0.5 + 0.5 * (clock * 4.4 + phase).sin());
+        let fake = || f32::midpoint(1.0, (clock * 19.0 + phase).sin()) * (0.5 + 0.5 * (clock * 4.4 + phase).sin());
         match (loudness.or_else(|| fake_talk.then(fake)), self.face.talk, self.face.blink) {
-            (Some(loud), Some((a, b)), _) => a + (b - a) * (loud * 2.0).clamp(0.0, 1.0),
+            (Some(loud), Some((a, b)), _) => a + (b - a) * loud.clamp(0.0, 1.0),
             (_, _, Some((a, b))) => {
                 self.blink += dt;
                 if self.blink > b - a {
@@ -226,8 +227,8 @@ mod tests {
             assert!((7..=30).contains(&blinks), "seed {seed}: {blinks} blinks a minute");
         }
         let mut st = state(5);
-        assert!((st.step(0.016, Some(0.25), false) - 0.6665).abs() < 1e-3, "loudness 0.25 opens half the talk segment");
-        assert!((st.step(0.016, Some(0.9), false) - 1.333).abs() < 1e-3, "loud voices clamp to talk stop");
+        assert!((st.step(0.016, Some(0.5), false) - 0.6665).abs() < 1e-3, "loudness 0.5 opens half the talk segment");
+        assert!((st.step(0.016, Some(1.4), false) - 1.333).abs() < 1e-3, "loud voices clamp to talk stop");
         let fake = st.step(0.016, None, true);
         assert!((0.0..=1.333).contains(&fake), "the talk key plays in the talk segment ({fake})");
     }

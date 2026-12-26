@@ -245,7 +245,7 @@ seam, shore last (owner). Swimming is built. MWSE-water-volumes is one of the re
 
 "Add to the todolist right now". What each is and its sources: `superfargoth/docs/research/papers-*-2026-12-26.md`. Not picked: rapids, sound behind walls, hands in a talk, camera and thin posts.
 
-- [ ] PA-1 **Mouths move with the voice**: loudness is known (`LipSync.level`), nobody hands it to `Talking`. Small.
+- [~] PA-1 **Mouths move with the voice**: built, off (`audio.mouth.enabled`), awaiting the look AU-12.
 - [ ] PA-2 **Enemies who wait circle you**, take places and change sides (`superfargoth/docs/specs/ai-combat.md`, ring). Medium.
 - [ ] PA-3 **Dark room and bright window both readable**: local exposure (`superfargoth/docs/specs/exposure-tonemap.md`). Medium.
 - [~] PA-4 **Rain seen beside a lamp** (BG-612): in the fire and rain session.

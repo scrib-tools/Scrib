@@ -5190,6 +5190,7 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "mw_actors",
+ "mw_actors_bevy",
  "mw_anim",
  "mw_audio",
  "mw_base",

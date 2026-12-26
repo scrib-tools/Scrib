@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-26 Mouths move with the voice, by a switch (`audio.mouth.enabled`, off; scene `level-talk-lab`, check AU-12). Not seen.
 - 2026-12-26 Spells, potions, enchantments and worn things meet the target's own resistances (they never did), and a weakness has no upper limit, as in Morrowind (BG-636). Headless; not played.
 - 2026-12-25 Moss has its look (`weather/surface-looks.ron`, drawn from noise) and a scene, `level-moss`; off in the game (`surface.moss.enabled`); a climate drawing can say how wide its borders are (`border_m`)
 - 2026-12-25 Relay: the golden look's window frames are our own drawing now, picked by the owner ("Redrawn", also in black and white; Options, Interface, Frames; Original stays in the list). Not seen in the game yet.

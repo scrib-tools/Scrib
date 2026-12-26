@@ -32,7 +32,7 @@ is an event and an `info!` line.
   (range bytes in metres via `fAudio*` GMSTs); `SNDG` creature cues `<creature>/<kind>`; door sounds; loop emitters
   from lights with a sound and the vanilla `PlayLoopSound3D` activator idiom (`loop_script`, a named scaffold until
   the script runtime plays them); the word for the boots' weight class (`Footwear::word`); a music folder's tracks via the VFS (`vfs_tracks`); NPC voices (`voice.rs`): INFO selection, idle chatter timing (quiet while a greeting is in progress),
-  lip-sync envelope. The greeting itself (when to say Hello, stop, turn) is the walkers'
+  lip-sync envelope, which moves the mouth (`mw_audio_bevy/src/mouths.rs`: `LipSync` x `audio.mouth.gain` -> `Talking` of `mw_actors_bevy/src/faces.rs`; `audio.mouth.enabled`, off). The greeting itself (when to say Hello, stop, turn) is the walkers'
   (`mw_walkers_bevy/src/greeting.rs`, MA4c2), not `voice.rs`.
 - **Game glue** (`mw_audio_bevy::add`, `lib.rs:84`, called at `mw_exterior_bevy/src/exterior.rs:288`): listener on the
   door-using camera; door open sound travels with the player through a load; `LoopEmitter` children spawned with the
