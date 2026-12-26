@@ -142,7 +142,7 @@ authors' hardware, not ours. No patent search was made.
 ## Blocked: open in Chrome
 
 - https://graphics.pixar.com/library/ApproxBSSRDF/paper.pdf (Burley, normalized diffusion; served an HTML page. Its method is taken here from Golubev's talk only)
-- https://www.iryoku.com/downloads/Next-Generation-Character-Rendering-v6.pptx (Jimenez GDC 2013; download did not open as a pptx)
+- (opened later the same day: Jimenez GDC 2013, see "Addendum")
 - https://www.cemyuksel.com/research/hairmeshes/ (hair meshes; the direct PDF link was wrong; the arXiv copy was downloaded, not read)
 - NOT OPENED, wanted: Toksvig "Mipmapping Normal Maps"; Oat "Animated Wrinkle Maps" (SIGGRAPH 2007); JALI (lip sync, SIGGRAPH 2016);
   https://github.com/NVIDIA/Audio2Face-3D (licence)
@@ -151,3 +151,16 @@ authors' hardware, not ours. No patent search was made.
 
 - Are §1 and §3 transmission really dark? One look at `level-looks` with the lamp behind the ear, shadows on and off.
 - Lid occlusion needs to know where the lids are on a skinned head: a mask in the model, or the eye joint?
+
+## Addendum: Jimenez, "Next-Generation Character Rendering" (Activision, GDC 2013), slides and notes read
+
+[pptx, 339 MB](https://www.iryoku.com/downloads/Next-Generation-Character-Rendering-v6.pptx). It gives §2's "occlusion first" its recipe:
+- Slides 93-100: with physically based sky light, occlusion is "crucial" for eyes and skin. Screen-space occlusion alone was not enough; they
+  add baked occlusion per vertex and take the smaller of the two (slide 101: baked for what is long-range and still, screen-space for moving lids).
+- Slides 102-108: shine is hidden by occlusion raised to a power (8 shown), and only at grazing angles: `lerp(pow(ao, 8), 1, saturate(-0.3 + NdotV^2))`.
+- Slide 115: coloured occlusion without a second pass: `pow(ao, 1 - strength)`, strength (0.4, 0.15, 0.13) for their head; "important for the eyes".
+- Slides 118-121: variable-penumbra shadows are "a key ingredient" for a face's shadow on itself.
+- Slides 60-67: fine bumps must turn into roughness with distance, else faces look sweaty from afar (same point as §6, specular anti-aliasing).
+
+Ours: Bevy derives a specular occlusion from its screen-space term in the forward path too
+(`vendor/bevy_pbr/src/render/pbr_fragment.wesl:544`). Neither the per-channel power nor a baked term for heads exists. **Small change**: slide 115's power on skin and eyes is one line.
