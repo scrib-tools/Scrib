@@ -27,47 +27,66 @@ section{padding:22px 0 6px;border-top:1px solid var(--line);margin-top:22px}
 </style></head><body><main>
 <h1>How much is left until the game is playable</h1>
 <p class="big" id="sum"></p>
-<p>The first milestone can be played from start to end. So can the first whole job of the second: a script with only keys and mouse goes from New Game to the payment with a normal new character, without a cheat. A hit now deals the damage of the weapon you hold.</p>
-<p>On 23 December three sets of finished work went in: at 11:11, at 14:05 and at 17:26. A script has now also played the third milestone through: the smugglers' cave with guarding, magic, a death, loading again, winning and leaving. Since this afternoon speed comes before new features. The plan is a version 1 on the evening of 25 December, after one look by you that afternoon.</p>
+<p>In the night to 25 December a script played the way from a new game through both smugglers of the first cave, the first job and the shop, without a cheat. Every screen of the new interface opened and closed in the real game.</p>
+<p>Your order of this morning: as many features as possible today, also those planned for after version 1, and world generation again. Long test plays are postponed. You test this afternoon.</p>
 <div class="key"><span><i class="D"></i>Works in the running game</span><span><i class="W"></i>Runs, but not complete</span><span><i class="P"></i>Built, never played in the game</span><span><i class="N"></i>Missing</span></div>
 <div id="over"></div>
-<p class="mute">Each block is one part, not an amount of work: some are a day, others a week. State of 23 December 2026, 17:30. "Works" means it was seen in the running game, not that you have approved how it looks. Where a part belongs is the coordinator's reading.</p>
-<h2>The shortest way to playable</h2>
+<p class="mute">Each block is one part, not an amount of work: some are a day, others a week. State of 25 December 2026, 10:10, on the trial build with the new interface. "Works" means it was seen in the running game, not that you have approved how it looks. Where a part belongs is the coordinator's reading.</p>
+<h2>Today</h2>
 <ol>
-<li><b>Make it faster.</b> Medium misses its limit by a wide margin. This comes first until midday on the 25th.</li>
-<li><b>Play the rest of milestones 4, 5 and 6.</b> Searching a body, selling and buying work in the game. Next: training and going up a level, then stealing, being caught and paying. That is checking and repairing, one thing at a time on this laptop.</li>
-<li><b>Shorten the first start.</b> It takes about 19 minutes; the aim is 2.</li>
-<li><b>Merge the last set,</b> in the night to the 25th: faster game systems, crates that break, the map and journal as real objects.</li>
-<li><b>Your sitting on the 25th.</b> New things that change the look or feel stay off until you have seen them, except a few that already have a switch to turn them off.</li>
+<li><b>Now:</b> the features from the side branches come together in one branch. Its first full test run is going.</li>
+<li><b>Until 13:30:</b> what is finished and passes the tests goes in.</li>
+<li><b>About 15:00: your build,</b> with a list before it: which scene, which switch, what to look for.</li>
+<li><b>Until 19:00</b> new pieces, <b>20:00</b> last merge into the main version, <b>22:00</b> everything saved online with notes, so that work can go on weeks later.</li>
+<li><b>Postponed:</b> the hour of play without a problem and long speed measurements.</li>
 </ol>
 <h2>The parts of each milestone</h2>
 <div id="lanes"></div>
 <h2>Frame rate</h2>
-<p>Balmora, your laptop, 1440p, measured today at about 16:45, one run each. The line is the most a frame may take.</p>
-<div class="ms"><b>High, walking: 14.9 ms</b><div class="track"><i style="width:74.5%"></i><u style="left:83.5%"></u></div><small>Limit 16.7 ms (60 fps): met. Its slowest frames take 21.5 ms where 20 are allowed.</small></div>
-<div class="ms"><b>High, standing: 17.1 ms</b><div class="track"><i style="width:85.5%"></i><u style="left:83.5%"></u></div><small>0.4 ms to win.</small></div>
-<div class="ms"><b>Medium, walking: 13.5 ms</b><div class="track"><i style="width:67.5%"></i><u style="left:55.5%"></u></div><small>Limit 11.1 ms (90 fps): 2.4 ms to win. Its slowest frames take 20.9 ms where 13.3 are allowed.</small></div>
-<div class="ms"><b>Medium, standing: 13.9 ms</b><div class="track"><i style="width:69.5%"></i><u style="left:55.5%"></u></div><small>2.8 ms to win.</small></div>
-<p>One cause of the stutter in towns is gone: the slow loading steps went from 87 in a walk to none. A second one, lamp shadows, has a fix that waits for your eyes, because it can make those shadows late.</p>
-<h2>Beside the game</h2>
+<p>Balmora, your laptop, 1440p. The line is the most a frame may take. Medium is the main version, measured this morning, two runs each; High is from the 24th.</p>
+<div class="ms"><b>High, walking: 14.2 ms</b><div class="track"><i style="width:71.0%"></i><u style="left:83.5%"></u></div><small>Limit 16.7 ms (60 fps): met. Slowest frames 19 to 22 ms, 20 are allowed.</small></div>
+<div class="ms"><b>High, standing: 16.6 ms</b><div class="track"><i style="width:83.0%"></i><u style="left:83.5%"></u></div><small>Met, just. It was 17.1 on the 23rd.</small></div>
+<div class="ms"><b>Medium, walking: 12.1 ms</b><div class="track"><i style="width:60.5%"></i><u style="left:55.5%"></u></div><small>Limit 11.1 ms (90 fps): 1 ms to win. It was 13.5 on the 23rd. Slowest frames about 17 ms, 13.3 are allowed.</small></div>
+<div class="ms"><b>Medium, standing: 13.0 ms</b><div class="track"><i style="width:65.0%"></i><u style="left:55.5%"></u></div><small>1.9 ms to win. It was 13.9 on the 23rd.</small></div>
+<p>The new interface costs nothing measurable on a typical frame. Two finished settings would save about 0.75 ms on Medium; they change the picture a little, so they wait for your eyes.</p>
+<h2>Built beside version 1</h2>
+<p>The cloud sessions build these at the same time. They are being put together for your build this afternoon. "Off" means a switch turns it on.</p>
 <div class="side">
-<b>Water</b><p>Your order, after milestone 2: water volumes, water hitting things, the river to ocean seam, then the shore.</p>
-<b>Generated world</b><p>Finished for now and merged: a test level where you can walk in it, among its own rocks and stand-in plants. Nobody has seen it yet.</p>
-<b>Forests to the horizon</b><p>Finished for now and merged, off in the game. A test level waits for your eyes.</p>
-<b>Particle effects</b><p>Finished for now and merged, off in the game. A test level waits for your eyes.</p>
-<b>Engine sample</b><p>Level, character, camera, a lamp, a door, items to carry and a person to talk to are in. So are a creature to fight, dying and coming back, saving, a job with a reward, and a main menu.</p>
+<b>Wind in the trees</b><p>Built, off. Trunk, branches and leaves move, near and far alike. Only tests have seen it; nobody has looked, and its cost is not measured.</p>
+<b>Local weather</b><p>Being built now, off. Rain and storms drift over the land, on the map and overhead, and can stay over one place. Only tests have seen it.</p>
+<b>Cloth in the wind</b><p>Built, off: banners, flags, tents and sails. Waits for your look. Not robes, as you decided.</p>
+<b>Soft bodies</b><p>Not planned, as you decided: only fabric in the wind.</p>
+<b>Rain, smoke and fire</b><p>Built, off, on the graphics card. Splashes and drips too.</p>
+<b>Sharper picture on every graphics card</b><p>Built, off: an upscaler for cards that are not from NVIDIA. Never run on a real card yet.</p>
+<b>Arrows that stick</b><p>Built, off: in walls, ground and bodies.</p>
+<b>Sea and shore</b><p>Two to five of six steps for a stormy sea are built, off. Repairs for the beach are built and wait for your look.</p>
+<b>Lamp shadows, heat haze</b><p>Built, off. No cost measured.</p>
+<b>Crafting</b><p>The four ordered parts are built, on a side branch.</p>
+<b>Setup screen</b><p>Built, off. It has never run over a real Morrowind.</p>
+<b>Engine without Morrowind</b><p>Large moves of code from the game into the engine, about 40,000 lines on side branches. The first of them are now together in one branch.</p>
+</div>
+<h3>Ordered this morning</h3>
+<p>Not finished, some not begun. What is not ready by the afternoon is not in your build.</p>
+<div class="side">
+<b>World generation</b><p>Rivers, roads and places, buildings, fields; grass and animals by climate.</p>
+<b>Magic that changes the world</b><p>Fire lights what burns, things get wet or freeze.</p>
+<b>Moving</b><p>Speed that builds up, a slide, long jumps with a roll, running along walls. Splashes when you wade.</p>
+<b>Water in any shape</b><p>At any height, and dry rooms under water.</p>
+<b>Nights outside</b><p>A visitor can break off your sleep.</p>
+<b>Voices in a fight</b><p>Enemies call out when they see, lose or fear you.</p>
+<b>Selecting objects</b><p>Click a thing with the console open, move, turn, copy or delete it, and save the result.</p>
 </div>
 <h2>Not counted here</h2>
 <p>The full Morrowind rule set (all quests, scripts and magic effects), sky and weather polish, shadows, and body reactions have no fixed finish line. Parked by you: co-op, ray tracing, ships, the enlarged map.</p>
 </main>
 <script>{
 const L=[
-["1. A life starts","Played through by the script. Left: trying the new face and hair choice, and the settings a new player looks for first.",["D|Main menu","D|Waking up in the world|no opening video","D|Walk, jog and sprint","D|Doors, in and out","D|Save, quit, come back|damaged saves too","W|Making a character|face and hair are in, not tried in the game","W|Settings|window and size work; mouse and field of view are in, not tried in the game"]],
-["2. A job, start to finish","One job played through by the script, without a cheat. Left: enough of the world answering you that other jobs work too.",["D|One whole job, to its payment|with a normal new character","W|Talking to people|they speak first when a quest says so; some known faults","W|Quests and journal|one quest seen end to end","W|World map|your own pins are in; placing one not tried","W|Reading|from the bag, as often as you like; a book on a shelf not tried","W|Looting|searching a body works; theft warning and weight limits not tried","W|Things that answer a use|levers, buttons and ladders seen; beds and quest objects not","P|The current task on screen","P|Followers who walk with you","N|Map, then books, in the hands|your order, right after this"]],
-["3. Danger","Played through by the script: the first cave, won after a death. Bows are in, off until seen.",["D|Spells on yourself and by touch","W|Sword fights|misses low enemies; swing feel failed your look","W|Guarding|softens blows; used to win the first cave","D|Dying and loading|also from the death screen","D|Enemies attack on sight","P|Spells that fly and burst|off until seen","W|Bows|off until seen; shot and hit in a test level","P|Blood, sparks, splashes|off until seen","P|Throwing and crossbows|off; animations are in, not tried","P|Enemies who shoot|off; animations are in, not tried"]],
-["4. Getting stronger","Begun: a script sold and bought things, with health and gold given to it. Training and levels are next.",["D|Bag, wearing, using items|you said yes","D|Trade|sold and bought in the game","P|Training","P|Level up","P|Rest and wait","D|Character window","D|Magic window","P|Repair|a smith offers it; no repair seen yet; wear is built, off","D|Buying spells|many spells for sale do nothing yet","P|Skill books","P|Alchemy|potions; off until seen","P|Making spells|off until seen","N|Enchanting"]],
-["5. Your own way","Stealing has consequences since this morning. Talking your way out and hiding are thinner.",["D|Theft, bounty, arrest|guards slow to notice","D|Picking locks and traps","W|Picking by hand|off; no lock opened with it yet","W|Sneaking|nothing shows if you are seen","W|Persuasion|odds now follow your skill, not seen in the game yet","W|People reacting to you","P|Weak people who flee|off until seen","N|A thief's trade"]],
-["6. One evening of play","Starts when the five above hold.",["W|Gamepad everywhere|not every screen, no map or spells","W|Sound|battle music and impact sounds built, off until heard; screen sounds missing","W|First person|feel failed your look","W|Starts, stops and turns|waits for clips","W|60 frames a second|High: met walking, 0.4 ms over standing","P|Footsteps of your own","P|People you can't walk through|tests only","P|A report when it crashes","N|Two hours without a problem"]]
+["1. A life starts","Played through by the script. Left: your look at the new screens.",["W|Main menu|no title or picture yet in the new look","D|Waking up in the world|no opening video","D|Walk, jog and sprint","D|Doors, in and out","D|Save, quit, come back|damaged saves too","W|Making a character|all eight steps open in the new look","W|Settings|five new pages open; not every row tried"]],
+["2. A job, start to finish","One job played through by the script, without a cheat. Left: enough of the world answering you that other jobs work too.",["D|One whole job, to its payment|with a normal new character","W|Talking to people|they speak first when a quest says so; some known faults","W|Quests and journal|one quest seen end to end","W|World map|new look; placing a pin not tried","W|Reading|new look; a book on a shelf not tried","W|Looting|new screen for chests and bodies; theft warning not tried","W|Things that answer a use|levers, buttons and ladders seen; beds and quest objects not","P|The current task on screen","P|Followers who walk with you","P|Map and books in the hands|the journal is built, off until seen"]],
+["3. Danger","The script won 9 of 11 fights against the smuggler in the first cave, each time with little health left. Your own view counts more: you found it too hard. Bows are in, off until seen.",["D|Spells on yourself and by touch","W|Sword fights|misses low enemies; swing feel failed your look","W|Guarding|softens blows; used to win the first cave","D|Dying and loading|also from the death screen","D|Enemies attack on sight|they now climb and drop after you","P|Spells that fly and burst|off until seen","W|Bows|off until seen; shot and hit in a test level","W|Blood, sparks, dust|sparks seen; dust on a wall not","P|Throwing and crossbows|off; animations are in, not tried","P|Enemies who shoot|off; animations are in, not tried"]],
+["4. Getting stronger","The script earns, sells, buys and wears a shield without a cheat. Lessons and a level with earned gold are not played yet.",["D|Bag, wearing, using items|you said yes","D|Trade|sold and bought in the game","W|Training|screen opens; no lesson bought with earned gold","W|Level up|new screen opens; not reached by playing","W|Rest and wait|new screen opens","D|Character window","D|Magic window","W|Repair|the screen opens; no repair seen yet","D|Buying spells|one that does nothing yet is refused and costs nothing","P|Skill books","P|Alchemy|potions; off until seen","P|Making spells|off until seen","N|Enchanting"]],
+["5. Your own way","Stealing has consequences since this morning. Talking your way out and hiding are thinner.",["D|Theft, bounty, arrest|guards slow to notice","D|Picking locks and traps","W|Picking by hand|off; no lock opened with it yet","W|Sneaking|nothing shows if you are seen","W|Persuasion|new page with the odds; opens in the game","W|People reacting to you","P|Weak people who flee|off until seen","N|A thief's trade"]],
+["6. One evening of play","The hour of play by the script was stopped on your order; it is postponed.",["W|Gamepad everywhere|not every screen, no map or spells","W|Sound|every hit, guard and miss has its own sound; screens have sounds; nobody has listened","W|First person|feel failed your look","W|Starts, stops and turns|waits for clips","W|60 frames a second|High: met; some slow frames","P|Footsteps of your own","P|People you can't walk through|tests only","P|A report when it crashes","N|Two hours without a problem|postponed on your order"]]
 ];
 const S="DWPN",names={D:"works in the game",W:"runs, not complete",P:"built, never played",N:"missing"},cnt=a=>Object.fromEntries([...S].map(s=>[s,a.filter(x=>x[0]==s).length]));
 const all=L.flatMap(l=>l[2]),c=cnt(all);

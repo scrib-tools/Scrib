@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The first start: decision sheet (2026-12-23)</title>
+<style>
+  :root { color-scheme: light dark; --ink:#1d1b18; --muted:#6b645a; --line:#ddd6cb; --bg:#faf7f2; --card:#fff; --accent:#7a3e1d; --pick:#2f5d3a; --head:#f1ebe1; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink:#ece6dc; --muted:#a89f92; --line:#443d34; --bg:#1a1815; --card:#24211d; --accent:#e0a37c; --pick:#8fc79c; --head:#2e2a24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 Georgia, "Iowan Old Style", serif; overflow-wrap: break-word; }
+  main { max-width: 880px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font-size: 29px; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 21px; margin: 38px 0 10px; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  h3 { font-size: 17px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; }
+  a { color: var(--accent); }
+  .lede, .note { color: var(--muted); }
+  .note { font-size: 14.5px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .card p { margin: 6px 0 0; font-size: 15.5px; }
+  .card.pick { border: 2px solid var(--pick); }
+  .tag { display:inline-block; font-size: 13px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 7px; margin-bottom: 10px; }
+  .rec { color: var(--pick); }
+  .facts { padding-left: 20px; margin: 0; }
+  .facts li { margin: 0 0 11px; }
+  .q { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; padding: 12px 16px; margin: 10px 0; }
+  .q .rec { font-size: 15px; margin-top: 4px; }
+  .wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; background: var(--card); font-size: 15.5px; }
+  th, td { border: 1px solid var(--line); padding: 8px 12px; text-align: left; vertical-align: top; }
+  th { background: var(--head); }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; }
+  .bar span { min-width: 74px; color: var(--muted); font-size: 14.5px; }
+  .bar button { font: inherit; font-size: 15px; color: var(--ink); background: var(--head); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; min-height: 40px; cursor: pointer; }
+  .bar button[aria-pressed="true"] { background: var(--pick); color: var(--bg); border-color: var(--pick); }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  /* the game's own screen: always dark, whatever the page's theme */
+  .screen { --i:#f1e8d2; --s:#b3a98f; --a:#c9a45c; position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-height: 470px; padding: 30px 34px; border-radius: 8px; color: var(--i);
+    background: linear-gradient(90deg, rgba(10,9,8,.86), rgba(10,9,8,.5) 45%, transparent 75%), radial-gradient(90% 80% at 78% 30%, #4a3d2d 0, #211d18 55%, #0f0e0c 100%); }
+  .screen h3 { font-size: 27px; font-weight: 400; margin: 0 0 8px; }
+  .screen p { max-width: 460px; color: var(--s); margin: 0 0 8px; }
+  .screen .e { display: block; font: inherit; font-size: 20px; line-height: 1.3; text-align: left; color: var(--s); background: none; border: 0; border-left: 3px solid transparent; padding: 7px 0 7px 14px; cursor: pointer; }
+  .screen .e small { display: block; font-size: 14.5px; }
+  .screen .e:hover, .screen .e:focus-visible, .screen .e.first { color: var(--i); border-left-color: var(--a); }
+  .screen .list { margin-top: 12px; }
+  .track { height: 5px; max-width: 460px; background: rgba(241,232,210,.18); margin: 12px 0 10px; }
+  .fill { height: 100%; width: 0; background: var(--a); }
+  .stages { list-style: none; padding: 0; margin: 0 0 6px; color: var(--s); font-size: 15.5px; }
+  .stages li::before { content: "\00b7"; display: inline-block; width: 20px; }
+  .stages li.now { color: var(--i); }
+  .stages li.now::before { content: "\203a"; }
+  .stages li.done::before { content: "\2713"; color: var(--a); }
+  .corner { position: absolute; right: 24px; top: 20px; max-width: 250px; text-align: right; font-size: 14.5px; color: var(--s); }
+</style>
+</head>
+<body>
+<main>
+<h1>The first start</h1>
+<p class="lede">What happens between opening the game for the first time and walking around in it. Today nothing helps you: you type a command into a console and wait 19 minutes. <b>The main choice is yours: may the game start before everything is prepared?</b></p>
+<p><span class="rec"><b>We recommend B, inside the game, without a separate launcher:</b></span> one screen finds Morrowind, prepares what the start needs, and finishes the rest of the world while you play. With the parts as they are today, that first wait is about 9 minutes. We aim for 5 to 6.</p>
+<p class="note"><b>Corrected on 23 December, 13:20.</b> The first version of this page promised 3 to 5 minutes for B and 10 to 12 for A. Those were estimates, and the measurement shows they were wrong.</p>
+
+<h2>Try the first screen</h2>
+<div class="bar" role="group" aria-label="Situation"><span>Situation</span>
+  <button type="button" data-sit="found">Morrowind found</button>
+  <button type="button" data-sit="none">Not found</button>
+  <button type="button" data-sit="wrong">Wrong folder</button>
+  <button type="button" data-sit="mod">Later: a mod was added</button>
+</div>
+<div class="bar" role="group" aria-label="Way"><span>Way</span>
+  <button type="button" data-way="A">A: All first</button>
+  <button type="button" data-way="B">B: The start first</button>
+  <button type="button" data-way="C">C: Play at once</button>
+</div>
+<div class="screen" id="screen"></div>
+<p class="note" style="margin-top:10px">A sketch of the layout; colours and lettering are stand-ins. The wait runs much faster here than in the game. The folders and the mod are made up; the minutes come from the table below.</p>
+
+<h2>Three ways to wait</h2>
+<span class="tag">Our opinion</span>
+<div class="grid">
+  <div class="card"><h3>A. Prepare everything, then play</h3>
+    <p><b>First wait:</b> about 18 minutes today.</p>
+    <p><b>Feels like:</b> installing a game. Long once, then nothing is left to do.</p>
+    <p><b>Cost:</b> small. It is what happens today, plus the screen.</p>
+    <p><b>Risk:</b> low for the game, high for a first impression.</p></div>
+  <div class="card pick"><h3>B. Prepare the start, finish while you play</h3>
+    <p><b>First wait:</b> about 9 minutes today. 5 to 6 if slow parts run side by side; an estimate, not tried.</p>
+    <p><b>Feels like:</b> a short setup. The start area is complete. The river and the far walking routes take another 10 to 20 minutes behind the game (a guess), and a small line in the menu says how far it is.</p>
+    <p><b>Cost:</b> medium. Working out walking routes during play is designed but not built.</p>
+    <p><b>Risk:</b> medium. The game may run a little slower until it is done. If you travel far at once, that loading screen takes a few seconds longer.</p></div>
+  <div class="card"><h3>C. Play almost at once</h3>
+    <p><b>First wait:</b> about 5 minutes today, a rough sum. The ground alone takes more than 2.</p>
+    <p><b>Feels like:</b> impatient. You are in sooner, but the first half hour looks rougher: textures change in front of you, the distance is empty at first, and it can stutter.</p>
+    <p><b>Cost:</b> large. Every part needs a stand-in and a clean switch to the real thing.</p>
+    <p><b>Risk:</b> high. The first half hour is when people judge the game.</p></div>
+</div>
+
+<h2>Where the time goes today</h2>
+<span class="tag">Measured on your laptop, 23 December, unless marked</span>
+<div class="wrap"><table>
+  <tr><th>What</th><th>How long</th><th>What we can do</th></tr>
+  <tr><td>One river, the Odai south of Balmora: how its water settles in its bed</td><td>6 min</td><td>B: do it while you play. Until then that river is drawn the older, simpler way</td></tr>
+  <tr><td>Where people can walk, in the whole world and every building</td><td>3 min 10 s</td><td>B: only the start area first, the rest while you play</td></tr>
+  <tr><td>The ground</td><td>2 min 20 s</td><td>Needed at the start. Most of it keeps only one part of the processor busy, so other work can run beside it</td></tr>
+  <tr><td>Textures</td><td>1 min 50 s</td><td>Run it beside the ground</td></tr>
+  <tr><td>Things that can fall or be pushed: their shapes, and how they lie</td><td>1 min 20 s</td><td>Run it beside the ground</td></tr>
+  <tr><td>The view into the distance</td><td>1 min 20 s</td><td>Run it beside the ground</td></tr>
+  <tr><td>Where very big creatures can walk</td><td>54 s</td><td>Leave it out. Nothing in the game uses it yet, so nothing is lost</td></tr>
+  <tr><td>Everything else: models, animations, scripts, buildings, the map</td><td>2 min 20 s</td><td>Some of it side by side</td></tr>
+  <tr><td><b>All of it, from nothing</b></td><td><b>19 min 16 s</b></td><td></td></tr>
+  <tr><td>Preparing again when nothing changed</td><td>44 s at most</td><td>Skip every part that did not change. Goal: seconds</td></tr>
+  <tr><td>Getting the graphics card ready at the very first launch</td><td>25 to 40 s (estimate)</td><td>Do it in the same wait, or behind the menu</td></tr>
+</table></div>
+<p class="note" style="margin-top:10px">One preparation from an empty folder, 12:46 to 13:05, with nothing else running. During it, 29 small pieces of one cave on Solstheim failed and it ended with an error; running it again repaired them. That has to be cured before a player sees this screen. The numbers in the first version of this page came from a slower test build of the program and from estimates.</p>
+
+<h2>What other games do</h2>
+<span class="tag">Facts, each read in the project linked, none of them run by us</span>
+<ul class="facts">
+  <li><b>Hookshot</b> (Ocarina of Time, the one you like): <a href="https://github.com/ItsNotRexed/Hookshot/blob/38b90dfe70abcd9e9a9c09d17b70808c16f0153d/readme.md">a separate window</a> that first builds the game and later starts it. It looks for your copy by itself and lists it under “Found on this PC”; if it is not listed, you browse or drop the file on the window. It checks the version before the long part. Building takes 10 to 45 minutes, and you can use the PC meanwhile. It once said a fixed “about 45 minutes”; a player whose PC took longer <a href="https://github.com/ItsNotRexed/Hookshot/blob/38b90dfe70abcd9e9a9c09d17b70808c16f0153d/builder/HookshotBuilder/ShaderStep.cs">thought it was stuck</a>. Now it counts down the time that is really left.</li>
+  <li><b>OpenMW</b>: a separate launcher. The first time, it offers <a href="https://github.com/OpenMW/openmw/blob/5ce1fd46087352ddd8d5425dc53005287799f647/apps/launcher/maindialog.cpp">“Run Installation Wizard” or “Skip”</a>. It works out walking routes <a href="https://github.com/OpenMW/openmw/blob/5ce1fd46087352ddd8d5425dc53005287799f647/files/settings-default.cfg">in the background while you play</a>, keeps them on disk, and holds the loading screen only until the area around you is done. That is our way B. Doing it all in advance is a button in the launcher.</li>
+  <li><b>Zelda 64: Recompiled</b> (Majora's Mask): inside the game. The first entry of its start screen is <a href="https://github.com/Zelda64Recomp/Zelda64Recomp/blob/b65c482ed672258eb684ab94a4e8c8aa662615ee/assets/launcher.rml">“Select ROM”</a>, and once the file is right the same entry reads “Start game”.</li>
+  <li><b>Ship of Harkinian</b> (the older Ocarina of Time port): inside the game, with plain question boxes: <a href="https://github.com/HarbourMasters/Shipwright/blob/426b6115476505916ba7a707e68aee3f6489d20d/soh/soh/OTRGlobals.cpp">“No O2R files found. Generate one now?”</a></li>
+  <li><b>Unleashed Recompiled</b> (Sonic): <a href="https://github.com/hedge-dev/UnleashedRecomp/blob/4d0ca156021e67ff9412d0ec3c1beb34bcee5b8a/UnleashedRecomp/ui/installer_wizard.cpp">a guided setup inside the game</a>, in its own style: language, game files, free space, install. You can open it again from the title screen, but <a href="https://github.com/hedge-dev/UnleashedRecomp/issues/706">leaving it there closes the whole game</a>, and a player asked for a way back.</li>
+</ul>
+
+<h2>Why no separate launcher</h2>
+<span class="tag">Our opinion</span>
+<p>Its one real job would be pointing at Morrowind's folder, and that is needed once, by the few people whose copy we do not find. The game already looks in Steam, GOG and the original installer's entry in Windows. A second program means a second look, a second set of settings and a second thing to update. The one advantage: a launcher can still open when the game's graphics cannot start. We would rather show a plain Windows message in that case.</p>
+
+<h2>What you get whichever you choose</h2>
+<ul class="facts">
+  <li>It finds Morrowind and shows the folder. If it does not, it says where it looked.</li>
+  <li>A wrong folder is refused at once, with the reason written on the screen.</li>
+  <li>One bar, the names of the steps, and the time that is really left.</li>
+  <li>You can stop, or close the game, and go on later. Finished work is kept.</li>
+  <li>The next start goes straight to the main menu. A new mod prepares only what it changes.</li>
+</ul>
+
+<h2>Three questions</h2>
+<div class="q"><b>1. Where does this happen: inside the game, or in a separate launcher?</b><div class="rec">We would say: inside the game.</div></div>
+<div class="q"><b>2. When may you start playing: A, B or C?</b><div class="rec">We would say: B. If it is not solid by tomorrow evening at 20:00, version 1 ships with A, and B comes after it.</div></div>
+<div class="q"><b>3. While it prepares, do you only see the progress, or can you already make your character?</b><div class="rec">We would say: only the progress in version 1. Making your character during the wait is the nicer idea, and we would do it after that.</div></div>
+</main>
+<script>
+(function () {
+  var sit = 'found', way = 'B', timer = null, kept = 0;
+  var box = document.getElementById('screen');
+  var WAY = {
+    A: { min: 18, stages: ['Models and land', 'Textures', 'The river', 'Where people can walk, everywhere', 'Your graphics card'], corner: '' },
+    B: { min: 9, stages: ['Models and land', 'Textures', 'Where people can walk, around the start', 'Your graphics card'], corner: 'Preparing the rest of the world: 2 %. You can play.' },
+    C: { min: 5, stages: ['Models and land', 'Your graphics card'], corner: 'Still preparing: textures, the distance, where people can walk. It looks rougher until then.' }
+  };
+  function el(tag, text, cls) { var n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; }
+  function page(title, lines, entries, corner, focus) {
+    clearInterval(timer);
+    box.replaceChildren();
+    if (corner) box.append(el('div', corner, 'corner'));
+    box.append(el('h3', title));
+    lines.forEach(function (l) { box.append(el('p', l)); });
+    var list = el('div', '', 'list');
+    entries.forEach(function (e, i) {
+      var b = el('button', e[0], 'e' + (i ? '' : ' first'));
+      b.type = 'button';
+      if (e[2]) b.append(el('small', e[2]));
+      b.addEventListener('click', e[1]);
+      list.append(b);
+    });
+    box.append(list);
+    if (focus) list.firstChild.focus({ preventScroll: true });
+  }
+  function minutes(m) { return m < 1 ? 'Less than a minute' : m < 1.45 ? 'About a minute' : 'About ' + Math.round(m) + ' minutes'; }
+  function quit() { page('The game closes', ['Next time it opens on the same screen, and finished work is kept.'], [['Open it again', function () { start(true); }]], '', true); }
+  function pick() { sit = 'found'; kept = 0; marks(); start(true); }
+  function start(focus) {
+    if (sit === 'none') return page('Where is Morrowind?', ['Not found. Looked in Steam, GOG and the list of installed games in Windows.', 'You need your own copy. Choose its folder, or drop the folder on this window.'],
+      [['Choose the folder', pick], ['Look again', function () { start(true); }], ['Quit', quit]], '', focus);
+    if (sit === 'wrong') return page('This is not Morrowind', ['D:\\Games\\Oblivion has no Morrowind.esm in it.', 'Choose the folder that has Morrowind.exe in it.'],
+      [['Choose another folder', pick], ['Quit', quit]], '', focus);
+    if (sit === 'mod') return work(true);
+    page('Morrowind is here', ['D:\\Games\\Morrowind', 'With Tribunal and Bloodmoon. No mods.'],
+      [[kept ? 'Go on preparing' : 'Prepare the game', function () { work(false); }, minutes(WAY[way].min * (1 - kept)) + (kept ? ' left.' : ', only once. You can use your computer meanwhile.')],
+       ['Choose another folder', function () { sit = 'none'; marks(); start(true); }], ['Quit', quit]], '', focus);
+  }
+  function menu() {
+    kept = 0;
+    page('Main menu', [], [['New Game', function () { page('You wake up in the world', [], [['Back to the menu', menu]], '', true); }],
+      ['Options', function () { page('Options', ['The first screen can be opened again from here: another folder, or prepare everything again.'], [['Back', menu]], '', true); }],
+      ['Quit', quit]], sit === 'mod' ? '' : WAY[way].corner, true);
+  }
+  function work(mod) {
+    var w = WAY[way], stages = mod ? ['What the mod changes'] : w.stages, done = mod ? 0 : kept;
+    page(mod ? 'A mod was added' : 'Preparing the game', [mod ? 'Better Rocks. Only what it changes is prepared again.' : 'Only once. You can use your computer meanwhile.'],
+      [['Stop for now', function () { if (mod) return quit(); kept = done; start(true); }, 'Finished work is kept.']], '', true);
+    var ul = el('ul', '', 'stages'), track = el('div', '', 'track'), fill = el('div', '', 'fill'), left = el('p');
+    stages.forEach(function (s) { ul.append(el('li', s)); });
+    track.append(fill);
+    var list = box.querySelector('.list');
+    box.insertBefore(ul, list); box.insertBefore(track, list); box.insertBefore(left, list);
+    function draw() {
+      fill.style.width = done * 100 + '%';
+      left.textContent = mod ? 'A few seconds left' : minutes(w.min * (1 - done)) + ' left';
+      var at = Math.floor(done * stages.length);
+      Array.prototype.forEach.call(ul.children, function (li, i) { li.className = i < at ? 'done' : i === at ? 'now' : ''; });
+    }
+    draw();
+    timer = setInterval(function () {
+      done += 0.1 / (mod ? 3 : 2.5 + w.min * 0.4);
+      if (done < 1) return draw();
+      menu();
+    }, 100);
+  }
+  function marks() {
+    document.querySelectorAll('[data-sit]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.sit === sit)); });
+    document.querySelectorAll('[data-way]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.way === way)); });
+  }
+  document.querySelectorAll('[data-sit]').forEach(function (b) { b.addEventListener('click', function () { sit = b.dataset.sit; kept = 0; marks(); start(false); }); });
+  document.querySelectorAll('[data-way]').forEach(function (b) { b.addEventListener('click', function () { way = b.dataset.way; kept = 0; sit = 'found'; marks(); start(false); }); });
+  marks(); start(false);
+}());
+</script>
+</body>
+</html>

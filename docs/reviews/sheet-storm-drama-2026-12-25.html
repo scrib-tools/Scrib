@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A storm with teeth: decision sheet (2026-12-25)</title>
+<style>
+:root{--bg:#f3f5f5;--ink:#17262b;--soft:#53666c;--line:#c8d2d4;--card:#fff;--acc:#0f6b6f}
+@media(prefers-color-scheme:dark){:root{--bg:#10191c;--ink:#e3ebec;--soft:#9db0b5;--line:#2c3c41;--card:#172327;--acc:#5fc4c4}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Georgia,serif}
+main{max-width:860px;margin:0 auto;padding:36px 18px 70px}h1{font-size:2rem;line-height:1.15;margin:0 0 12px}h2{font-size:1.3rem;margin:38px 0 8px}
+p{margin:0 0 12px;max-width:66ch}.soft,small{color:var(--soft)}canvas{display:block;width:100%;height:auto;border-radius:6px}
+table{border-collapse:collapse;width:100%;font-size:.95rem}td,th{text-align:left;vertical-align:top;padding:8px 10px 8px 0;border-bottom:1px solid var(--line)}
+.wrap{overflow-x:auto}label.o{display:block;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:8px 0;cursor:pointer}
+label.o:has(input:checked){border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}.r{color:var(--acc);font-weight:bold}
+.bar{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:10px 0}input[type=range]{width:220px;max-width:100%}
+button{font:inherit;background:var(--acc);color:var(--bg);border:0;border-radius:6px;padding:10px 18px;cursor:pointer}textarea{width:100%;font:inherit;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px}
+a{color:var(--acc)}
+</style></head><body><main>
+<h1>A storm with teeth</h1>
+<p>You passed the white caps and the waves to the horizon. The storm did not pass: more choppy, more small detail, spray, more drama. You are right, and the reasons are plain.</p>
+
+<h2>What you saw, and what is planned</h2>
+<div class="wrap"><table>
+<tr><th>What you saw</th><th>Why</th><th>What we do</th></tr>
+<tr><td>Not choppy enough</td><td>More wind makes only the long hills higher. From a breeze to your storm the sea grew more than five times higher, its short waves by about a seventh.</td><td>Short waves grow with the wind too. <b>Question 1</b></td></tr>
+<tr><td>Too little small detail</td><td>Medium leaves out every wave shorter than 2 m. High has them.</td><td>Medium gets them, if the cost allows. Not measured yet.</td></tr>
+<tr><td>No spray</td><td>Not built yet. You said yes to it already, after the foam.</td><td>First foam that spreads, then spray. <b>Question 2</b></td></tr>
+<tr><td>No drama</td><td>You saw the storm at ten in the morning under a clear sky. The slider moves only the sea.</td><td>A test scene with the storm's own sky, rain and lightning. <b>Question 3</b></td></tr>
+</table></div>
+<p class="soft">Settled and not asked again: lit crests with soft foam, waves of about 5 m in a thunderstorm out at sea, spray after the foam.</p>
+
+<h2>Try it</h2>
+<p class="soft">A sketch from the side, not a picture from the game. It follows your answers below.</p>
+<canvas id="c" width="860" height="330" role="img" aria-label="Moving sketch of a stormy sea that follows the answers below"></canvas>
+<div class="bar"><label for="w">Wind</label><input id="w" type="range" min="0" max="100" value="85"><span id="wt"></span>
+<label><input type="checkbox" id="now"> Show today's storm</label></div>
+
+<h2>1. How rough does the water get between the big waves?</h2>
+<label class="o"><input type="radio" name="q1" value="A"> <b>A: as measured at sea.</b> Clearly rougher than today, sober.</label>
+<label class="o"><input type="radio" name="q1" value="B" checked> <b>B: rougher than real.</b> Steep, broken, restless water in a storm, calm in a breeze. The big waves keep their height. <span class="r">We recommend this</span>: you asked for "even more extreme", and a slider can pull it back.</label>
+<label class="o"><input type="radio" name="q1" value="C"> <b>C: wild.</b> Waves cross from all sides. Risk: hard to read, and boats and swimmers get shaken.</label>
+
+<h2>2. What flies through the air?</h2>
+<label class="o"><input type="radio" name="q2" value="A"> <b>A: mist off the crests.</b> The wind tears a veil from breaking waves.</label>
+<label class="o"><input type="radio" name="q2" value="B" checked> <b>B: mist, and streaks low over the water.</b> Foam also draws out into long lines along the wind, so you see where it blows. <span class="r">We recommend this.</span></label>
+<label class="o"><input type="radio" name="q2" value="C"> <b>C: as B, and drops on the view</b> when a crest breaks close by. Risk: it gets in the way when you fight or swim.</label>
+
+<h2>3. What light does a storm at sea have?</h2>
+<label class="o"><input type="radio" name="q3" value="A" checked> <b>A: dark, with a gap of sun.</b> Our thunderstorm as it is on land. One bright patch makes the crests glow against a black sky. <span class="r">We recommend this</span>: it is built, and nobody has seen it over this sea yet.</label>
+<label class="o"><input type="radio" name="q3" value="B"> <b>B: nearly black.</b> No sun, lightning shows the waves for a moment. Risk: hard to see where you go.</label>
+<label class="o"><input type="radio" name="q3" value="C"> <b>C: grey and thick.</b> Rain and mist close in, the next wave comes out of nothing. Risk: hides the waves far out that you just passed.</label>
+
+<h2>How others do it</h2>
+<p><b>Sea of Thieves:</b> foam starts at the peaks, is blurred again and again so that it spreads, then mixed with drawn pictures. Wave tops let light through toward the sun. Its paper says nothing about spray. (<a href="https://history.siggraph.org/wp-content/uploads/2022/09/2018-Talks-Ang_The-Technical-Art-of-Sea-of-Thieves.pdf">Paper by its makers, 2018</a>)</p>
+<p><b>Crest</b>, a sea for Unity games: how sharp the crests are and how much waves cross are controls of their own, beside the wind. (<a href="https://github.com/wave-harmonic/crest/blob/03cad6837584918bfcc9c8cb54b8888b987178cc/docs/user/waves.rst">Its guide</a>)</p>
+<p><b>Your Godotwind:</b> everything hears the wind: small waves, shine, foam, light, spray. Its spray starts only on crests, flies with the wind and never sinks into the water. We take that idea, not its numbers.</p>
+
+<h2>Your answers</h2>
+<p><label for="n">Anything else</label></p><textarea id="n" rows="3"></textarea>
+<div class="bar"><button id="b">Copy my answers</button><span id="s" role="status"></span></div>
+<textarea id="out" rows="5" readonly hidden aria-label="Your answers as text"></textarea>
+</main><script>
+const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),W=860,H=330,still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const q=n=>document.querySelector(`input[name=${n}]:checked`).value,mix=(a,b,t)=>a+(b-a)*t;
+let drops=[],t=0,last=0;
+function sea(px,w,rough,d){const s=d?0.5:1;let y=Math.sin(px*.0085*(1+(d||0))-t*.9+(d||0)*2)*46*w*s;y+=Math.sin(px*.019-t*1.3+(d||0))*15*w*s;
+ const r=[[.052,2.1,6],[.093,2.9,4],[.17,3.8,2.4],[.31,5,1.4]];for(const[k,o,a]of r)y+=(1-2*Math.abs(Math.sin(px*k*.5-t*o*.5+(d||0))))*a*rough*s;
+ return y}
+function draw(ms){const dt=Math.min(.05,(ms-last)/1000||0);last=ms;if(!still)t+=dt;const now=$('now').checked,w=$('w').value/100,a=q('q1'),sp=q('q2'),sk=q('q3');
+ const rough=now?.35:mix(.3,{A:1.3,B:2.2,C:3.1}[a],w*w);const dark=now?0:w;
+ const top=now?[120,170,205]:{A:[34,42,50],B:[10,13,18],C:[92,101,106]}[sk],bot=now?[205,222,230]:{A:[104,116,118],B:[26,32,38],C:[134,141,143]}[sk];
+ const m=(p,s)=>`rgb(${p.map((v,i)=>Math.round(mix(s[i],v,now?1:dark)))})`;
+ const g=x.createLinearGradient(0,0,0,H*.65);g.addColorStop(0,m(top,[120,170,205]));g.addColorStop(1,m(bot,[205,222,230]));x.fillStyle=g;x.fillRect(0,0,W,H);
+ if(!now&&sk=='A'){const l=x.createRadialGradient(610,60,4,610,120,190);l.addColorStop(0,`rgba(255,238,190,${.75*w})`);l.addColorStop(1,'rgba(255,238,190,0)');x.fillStyle=l;x.fillRect(0,0,W,H)}
+ const flash=!now&&sk=='B'&&w>.5&&!still&&(t%5)<.14;if(flash){x.fillStyle='rgba(205,220,255,.55)';x.fillRect(0,0,W,H)}
+ for(const d of[1,0]){const base=d?170:220;x.beginPath();x.moveTo(0,H);for(let p=0;p<=W;p+=2)x.lineTo(p,base-sea(p,w,rough,d));x.lineTo(W,H);x.closePath();
+  const f=x.createLinearGradient(0,base-70,0,H),lit=!now&&sk=='A';f.addColorStop(0,d?(lit?'#3c6f70':'#4a6a72'):(lit?'#2e8580':'#2f626a'));f.addColorStop(1,now?'#1c4b59':'#0b2129');x.fillStyle=f;x.fill();
+  for(let p=0;p<W;p+=3){const y=sea(p,w,rough,d),lim=mix(75,34,w);if(y>lim*(d?.5:1)){x.fillStyle=`rgba(240,247,247,${Math.min(.9,(y-lim*(d?.5:1))/14)})`;x.fillRect(p,base-y-1,4,3+w*3);
+    if(!now&&!d&&w>.4&&!still&&Math.random()<.10*w)drops.push({x:p,y:base-y-3,u:90+120*w*Math.random(),v:-30-50*Math.random(),l:1,r:2+5*Math.random()})}}}
+ if(!now&&sp!='A'&&w>.45){x.strokeStyle=`rgba(235,244,245,${.4*(w-.3)})`;x.lineWidth=1.5;for(let i=0;i<26;i++){const p=((i*173+t*(170+i*9))%(W+120))-60,l=30+i%5*14;x.beginPath();for(let j=0;j<=l;j+=6)x[j?'lineTo':'moveTo'](p+j,220-sea(p+j,w,0,0)+4+(i*37)%60);x.stroke()}}
+ if(now)drops=[];drops=drops.filter(o=>(o.l-=dt*.9)>0);for(const o of drops){o.x+=o.u*dt;o.y+=o.v*dt;o.v+=70*dt;x.fillStyle=`rgba(238,246,247,${.35*o.l})`;x.beginPath();x.arc(o.x,o.y,o.r*(2-o.l),0,7);x.fill()}
+ if(!now&&w>.6){x.strokeStyle='rgba(215,228,232,.22)';x.lineWidth=1;for(let i=0;i<70;i++){const p=(i*97+t*260)%W,y=(i*61+t*640)%H;x.beginPath();x.moveTo(p,y);x.lineTo(p+5,y+13);x.stroke()}}
+ if(!now&&sk=='C'){const h=x.createLinearGradient(0,60,0,250);h.addColorStop(0,`rgba(150,158,160,${.8*w})`);h.addColorStop(1,'rgba(150,158,160,0)');x.fillStyle=h;x.fillRect(0,0,W,H)}
+ if(!now&&sp=='C'&&w>.6)for(let i=0;i<14;i++){x.fillStyle='rgba(225,238,242,.35)';x.beginPath();x.ellipse((i*131)%W,(i*89+t*9)%H,5+i%4*2,8+i%4*3,0,0,7);x.fill()}
+ $('wt').textContent=w<.25?'breeze':w<.6?'fresh wind':w<.85?'gale':'storm';if(!still)requestAnimationFrame(draw)}
+requestAnimationFrame(draw);if(still)document.addEventListener('input',()=>requestAnimationFrame(draw));
+$('b').onclick=async()=>{const s=`Storm at sea, my answers\n1. How rough: ${q('q1')}\n2. In the air: ${q('q2')}\n3. Light: ${q('q3')}`+($('n').value.trim()?`\nAlso: ${$('n').value.trim()}`:'');
+ const o=$('out');o.value=s;o.hidden=false;try{await navigator.clipboard.writeText(s);$('s').textContent='Copied'}catch(e){o.select();const ok=document.execCommand('copy');$('s').textContent=ok?'Copied':'Not copied. Select the text below and copy it.'}};
+</script></body></html>
