@@ -181,7 +181,7 @@ pub const BASH_THRESHOLD_STONE: Def<f32> = bash_threshold(def!(float "mw.rules.i
     .help("Force under which a blow does nothing to a stone door"));
 pub const BASH_SELF_PER_FORCE: Def<f32> = bashing(def!(float "mw.rules.interaction.bash_self_per_force" = 0.25)
     .range(0.0, 2.0)
-    .help("Health a bare-handed basher loses per unit of force (never below 1 health)"));
+    .help("Health a bare-handed basher loses per unit of force; it can kill"));
 pub const BASH_CONTENTS_RISK_PER_FORCE: Def<f32> =
     bashing(def!(float "mw.rules.interaction.bash_contents_risk_per_force" = 0.005)
         .range(0.0, 0.1)

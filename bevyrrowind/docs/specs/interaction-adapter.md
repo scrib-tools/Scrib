@@ -325,9 +325,9 @@ precedent: the game's RPG state lives there; `mw_interaction_bevy` does not depe
 the heaviest game crate on its build path; review: no cycle forbids it). Only `culprit == PLAYER_USER` blows. For the
 host player:
 - `self_damage > 0`: the player `Stats` (on `PlayerCharacter`) `Stats::apply` one `StatOp::PoolAdjust { pool: health,
-  delta: -min(self_damage, current - 1), below_zero: false, above_max: false }` with a `CauseKind::Combat` cause, its
-  events into `PendingStatEvents` (`sf_stats_bevy`; review: there is no `StatCommand` type): punching a door hurts,
-  never kills.
+  delta: -min(self_damage, current), below_zero: false, above_max: false }` with a `CauseKind::Rules` cause, its
+  events into `PendingStatEvents` (`sf_stats_bevy`): punching a door hurts and takes the last health too, a death as from
+  a fall (owner 2026-12-26; it stopped at 1 before).
 - `weapon_wear > 0`: the `CarriedRight` stack loses `wear_points(wear, condition) = min(max(1, floor(wear)), condition)`
   (OpenMW: `max(1, fWeaponDamageMult x damage)` truncated) through `RpgCommand::SetStackAttr` `mw.health`
   (`sf_rpg` `state.rs:43`, applied on `rpg.state.pc`); at 0 the slot is unequipped
