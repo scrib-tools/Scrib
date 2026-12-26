@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-26 The sun has its real size in the light lines on the bed, so their fine white noise is gone (`water.caustics.sun_disc_deg` 0.53, BG-297, WA-52 passed; +0.014 ms).
 - 2026-12-26 The water's mirror no longer snaps as one walks up to a river that lies over the sea's level: the sea counts only where it shows, and between two waters the mirrored level slides (BG-623, `water.reflection.blend`). Headless; not seen in the game.
 - 2026-12-26 A blow's push no longer throws a fighter down by itself: only the poise gauge knocks down, so aim dot and target bar go to the body that lies (BG-645); the poise strip is yellow; the sparring partner stands until the panel lets it fight. Headless; not played.
 - 2026-12-26 Passed by the owner and on in the game: shadows glide as the sun turns (`shadow.sun.anchor`, step 0, BG-522), mouths move with the voice (`audio.mouth.enabled`), smaller rain splashes (0.6). Fire on crates spreads after 5 s instead of 3.

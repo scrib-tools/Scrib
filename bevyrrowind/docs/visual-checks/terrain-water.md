@@ -593,9 +593,9 @@ half-way, a swimmer is carried), `the_river_panel_binds_the_flow`, `flow_tunable
 
 ### WA-52: Caustics under a sun with its real size (U5-S1; `scene wa-caustics`, `water-caustics.md` "The sun's size")
 
-Status: look passed (owner 2026-12-26: "yeah it fixes it. 0.53 works, but high values also work, they just produce softer results. hopefully it's not costly."). The speed (question 2) was not answered. Default stays 0 until the GPU cost is measured. For BG-297 (fine white noise) and BG-92 (too fast). Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-caustics` (WA-19's
-view: Seyda Neen docks, noon, clear, High). Panel (Insert), first row: "as before (sun = a point)" or "new (sun has its real size)"; the slider under it goes
-past the real size. Starts on "as before". Do: watch the bed ~10 s, switch, watch again; then the same from 1 m under.
+Status: passed, the default since 2026-12-26 (owner: "yeah it fixes it. 0.53 works, but high values also work, they just produce softer results. hopefully it's not costly."). The speed (question 2) was not answered. Cost +0.014 ms on the GPU. For BG-297 (fine white noise) and BG-92 (too fast). Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-caustics` (WA-19's
+view: Seyda Neen docks, noon, clear, High). Panel (Insert), first row: "sun = a point (the old default)" or "sun has its real size (default)"; the slider under it goes
+past the real size. Starts on the real size. Do: watch the bed ~10 s, switch, watch again; then the same from 1 m under.
 Yes/no: noise gone? calmer or still too fast? still bright and sharp enough? keep as the default?
 Reachable: WA-19's `scenes::caustics_reach_tests`; `the_caustics_kit_binds_registered_tunables`, `caustics_switch_and_tunables_live` (the value reaches the
 drawn frame), `each_plane_resolves_with_its_own_sun_disc`. Cost: `ab water.caustics.sun_disc_deg 0,0.53` in the running game.

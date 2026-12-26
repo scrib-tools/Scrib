@@ -113,11 +113,11 @@ pub const MIP_BLEND_M: Def<f32> = look(
 
 /// `water.caustics.sun_disc_deg`: [`CausticsSettings::sun_disc_deg`].
 pub const SUN_DISC_DEG: Def<f32> = look(
-    def!(float "water.caustics.sun_disc_deg" = 0.0)
+    def!(float "water.caustics.sun_disc_deg" = 0.53)
         .range(0.0, 2.0)
         .unit(Unit::Degrees)
         .help("Caustics: how wide the sun is in the sky; its light spreads over a small disc on the bed, which softens the pattern more the deeper it is drawn (0.53 = the real sun and moon; 0 = a point, no softening)")
-        .source(Source::Industry("GPU Gems 1 ch. 2 (Guardado 2004): the sun disc covers 0.53 degrees; off until the owner's look (WA-52)")),
+        .source(Source::Industry("GPU Gems 1 ch. 2 (Guardado 2004): the sun disc covers 0.53 degrees; look passed 2026-12-26 (WA-52), +0.014 ms")),
 );
 
 /// The caustics tunables of this crate (the host registers and binds them with the caustics pass,

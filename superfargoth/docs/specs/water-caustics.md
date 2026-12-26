@@ -195,12 +195,12 @@ Same rules as the parent's [Tunables](water-underwater.md#tunables): declared wi
 | `water.caustics.depth_mode` | choice | planes, mip | mip | Owner 2026-12-14 (HDRP's form beside the planes); 2026-12-15 default mip (measured -0.49 ms GPU) | U5-P2 |
 | `water.caustics.mip.plane_m` | m | 0.5-30 | 5 | Industry (Unity HDRP 17.7.0 `WaterSurface.cs` `virtualPlaneDistance`) | U5-P2 |
 | `water.caustics.mip.blend_m` | m | 0.05-10 | 1 | Industry (Unity HDRP 17.7.0 `WaterSurface.cs` `causticsPlaneBlendDistance`) | U5-P2 |
-| `water.caustics.sun_disc_deg` | deg | 0-2 | 0 | Industry (GPU Gems 1 ch. 2: 0.53); 0 until the owner's look, WA-52 | U5-S1 |
+| `water.caustics.sun_disc_deg` | deg | 0-2 | 0.53 | Industry (GPU Gems 1 ch. 2: 0.53); look WA-52 passed 2026-12-26, +0.014 ms | U5-S1 |
 | `water.caustics.mip.downsample` | bool | - | on | Industry (HDRP `GenerateMips` every frame); off = a debug arm, the lower mips keep what they hold (BG-289) | U5-P2 |
 
 ### The sun's size (U5-S1, 2026-12-26; BG-297, perhaps BG-92)
 
-`water.caustics.sun_disc_deg` (default 0 = a point sun, the picture until now; 0.53 = the real sun). The resolve makes each texel the
+`water.caustics.sun_disc_deg` (default 0.53 = the real sun, since 2026-12-26; 0 = a point sun, the picture before). The resolve makes each texel the
 mean of the texels the sun's disc covers on its plane: radius `θ/2 / n_w · z / (−t0.y)` (Snell for small angles, over the slant way
 down; 1.2 texels at 5 m on High), a one-texel ramp at the rim, wrapped at the tile. No extra pass; the twin is `soften`.
 
@@ -227,7 +227,7 @@ another thing: a coarser raster to save time (removed, ledger `perf.md`).
 
 #### Owner
 
-2026-12-26: "let's try the sun blur on caustics, I'll check the difference in a test scene". Check WA-52, same day: "yeah it fixes it. 0.53 works, but high values also work, they just produce softer results. hopefully it's not costly." Next: its GPU cost, then default 0.53.
+2026-12-26: "let's try the sun blur on caustics, I'll check the difference in a test scene". Check WA-52, same day: "yeah it fixes it. 0.53 works, but high values also work, they just produce softer results. hopefully it's not costly." Its GPU cost is +0.014 ms (`docs/ledger/perf.md`), so 0.53 is the default.
 
 ### Depth modes (U5-P2, 2026-12-14)
 
