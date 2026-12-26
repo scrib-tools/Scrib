@@ -67,7 +67,7 @@ mod tests {
         crate::inventory_ui::bind_camera_settings(&mut app);
         crate::feel::add(&mut app);
         // The player crate registers these in the game.
-        app.register_tunables(sf_camera::edges::TUNABLES).register_tunables(sf_camera::player::TUNABLES).register_tunables(sf_combat::ALL_TUNABLES).register_tunables(sf_save_bevy::TUNABLES)
+        app.register_tunables(sf_camera::edges::TUNABLES).register_tunables(sf_camera::player::TUNABLES).register_tunables(sf_camera::feel::TUNABLES).register_tunables(sf_combat::ALL_TUNABLES).register_tunables(sf_save_bevy::TUNABLES)
             .register_tunables(BACKDROP_TUNABLES)
             .register_tunables(MAIN_MENU_TUNABLES)
             .register_tunables(THEME_TUNABLES)

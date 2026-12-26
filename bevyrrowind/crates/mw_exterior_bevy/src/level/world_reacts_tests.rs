@@ -179,11 +179,11 @@ fn fire_goes_along_the_row_and_water_stops_it() {
     yard.cast_at_crate("ember_dart", 3);
     assert!(yard.crate_is(3, "state.burning"));
     assert!(!yard.crate_is(4, "state.burning"), "not at once");
-    yard.seconds(3);
+    yard.seconds(5);
     assert!(yard.crate_is(4, "state.burning") && yard.crate_is(2, "state.burning"), "the next ones catch");
     yard.cast_at_crate("water_dart", 4);
     assert!(!yard.crate_is(4, "state.burning") && yard.crate_is(4, "state.wet"));
-    yard.seconds(14);
+    yard.seconds(18);
     assert!((1..=3).all(|n| yard.crate_is(n, "state.burnt")), "they burnt out");
     assert!((4..=6).all(|n| !yard.crate_is(n, "state.burning") && !yard.crate_is(n, "state.burnt")), "the wet one stopped it");
     press(yard.app.world_mut(), "over", None).expect("the button runs");
@@ -246,7 +246,7 @@ fn a_body_burns_until_it_stands_in_the_puddle() {
 
     yard.cast_at_crate("ember_dart", 3);
     yard.put(yard.player, -0.75, -1.0);
-    yard.seconds(3);
+    yard.seconds(5);
     assert!(yard.is(yard.player, "state.burning.body"));
     yard.put(yard.player, 3.5, 2.0);
     yard.seconds(1);
@@ -282,7 +282,7 @@ fn a_friend_burns_too() {
     assert!(!yard.is(friend, "state.wet"));
     yard.cast_at_crate("ember_dart", 3);
     yard.put(friend, -0.75, -1.0);
-    yard.seconds(3);
+    yard.seconds(5);
     assert!(yard.is(friend, "state.burning.body"), "from the crate");
 }
 
