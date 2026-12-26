@@ -31,6 +31,9 @@ mod joins_tests;
 pub mod lens;
 #[cfg(test)]
 mod lens_tests;
+pub mod lens_rain;
+#[cfg(test)]
+mod lens_rain_tests;
 pub mod level_map;
 #[cfg(test)]
 mod level_map_draw_tests;

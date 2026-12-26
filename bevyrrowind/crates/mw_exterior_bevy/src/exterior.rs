@@ -926,6 +926,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     if !perf.off.has(Part::WaterRain) {
         app.add_systems(Update, water_rain);
     }
+    // Rain on the screen, `water.lens.rain.enabled` off until the owner passed it.
+    crate::lens_rain::add(&mut app);
     // WA-10: after the weather's apply, so the frame's first valid wind reaches the sea that frame.
     app.add_systems(Update, sea_wind.after(WeatherSystems::Apply));
     // MA21: the worldspace graph over the door links (pathgrid approach points, load-time locks).

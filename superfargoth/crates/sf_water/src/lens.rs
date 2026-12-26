@@ -14,6 +14,8 @@
 
 use sf_tunables::{Def, Group, Lifetime, Scope, Source, Unit, def};
 
+use crate::lens_rain::{self, LensRainSettings, LensSky};
+
 /// Look metadata shared by every lens tunable (dev scope, live, water group).
 const fn look(d: Def<f32>) -> Def<f32> {
     d.scope(Scope::Dev).lifetime(Lifetime::Live).group(Group::Water)
@@ -122,9 +124,22 @@ pub struct LensWetness {
     pub under_s: f32,
     /// Whether the camera is under water (from the last `underwater` cue).
     pub under: bool,
+    /// How wet the rain keeps the lens, 0 to 1 ([`crate::lens_rain`]), beside [`Self::wet`].
+    pub rain: f32,
 }
 
 impl LensWetness {
+    /// Steps the rain on the lens (after [`Self::update`]): towards what `sky` leaves on a lens looking along `forward`. None
+    /// under water; it dries as the dive's drops do.
+    pub fn step_rain(&mut self, sky: &LensSky, forward: glam::Vec3, dt: f32, settings: &LensSettings, rain: &LensRainSettings) -> f32 {
+        self.rain = if self.under || !settings.enabled || !rain.enabled {
+            0.0
+        } else {
+            lens_rain::step(self.rain, lens_rain::goal(sky, forward, rain), sky.busy, dt, settings.duration_s, rain)
+        };
+        self.rain
+    }
+
     /// Steps the lens by `dt` seconds given this frame's `underwater` cue (`Some(true)` went under,
     /// `Some(false)` came out, `None` no change) and returns the new wetness.
     ///

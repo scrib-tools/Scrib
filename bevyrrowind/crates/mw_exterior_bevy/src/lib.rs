@@ -76,6 +76,7 @@ mod swim_reach_tests;
 mod swing_contact_tests;
 mod trails;
 pub mod tree_models;
+mod lens_rain;
 pub mod reacts;
 mod weather_effects;
 pub mod worldgen;

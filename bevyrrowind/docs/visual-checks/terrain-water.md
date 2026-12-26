@@ -417,6 +417,16 @@ Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-wade-river`. Panel (
 Questions: on the panel's check WA-51. Reachable: `mw_exterior_bevy` `level::wade_tests::the_fast_stretch_foams...`. Not proven: look, cost.
 
 ### WA-48: Legs that wade splash, timing and place passed, the look not, 2026-12-26 (BG-659) (`scene level-wade`; particles.md "Who asks", `fx.wading.enabled`)
+### WA-53: Rain on the screen (`scene level-screen-rain`; screen-rain.md, `water.lens.rain.enabled`)
+
+Status: awaiting owner (built 2026-12-25; headless only, no GPU has drawn it; off in the game).
+Built: in heavy rain drops land near the edges of the picture, hold, let go and run down with a trail that thins. None in a drizzle, under a roof, or while you aim or fight.
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-screen-rain`. You start in the yard in a thunderstorm; porch on the right, tower with stairs on the left.
+Panel (Insert): switch, weather, cameras (yard, looking up, porch, its edge, tower), how many drops, clear middle, speed, trails, times.
+Questions: on the panel's check WA-53.
+Reachable: `mw_exterior_bevy` `level::screen_rain_tests::` (yard wet, porch dry, drizzle dry, gone while aiming, the panel binds). Not proven: look, cost, a fight.
+
+### WA-48: Legs that wade splash (`scene level-wade`; particles.md "Who asks", `fx.wading.enabled`)
 
 Status: awaiting owner (built 2026-12-25; headless only, off in the game).
 Built: each foot that goes into shallow water or comes out throws a ring of drops, deeper legs throw water ahead of them, a wet foot drips.

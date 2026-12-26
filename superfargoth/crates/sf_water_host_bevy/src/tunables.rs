@@ -129,6 +129,25 @@ pub fn bind_lens(app: &mut App) {
     let _refract = app.add_tunable(&REFRACT).bind_resource(|l: &mut L, v| l.refract = v);
     let _blur = app.add_tunable(&BLUR).bind_resource(|l: &mut L, v| l.blur = v);
     let _speed = app.add_tunable(&TRAIL_SPEED).bind_resource(|l: &mut L, v| l.trail_speed = v);
+    bind_lens_rain(app);
+}
+
+/// Rain on the screen (`screen-rain.md`): its live switch, the rule and the drops, live into `WaterLensSettings::rain`.
+fn bind_lens_rain(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water::lens_rain::{BUSY_FADE_S, CENTRE_CLEAR, FILL_S, FILM_S, FROM, FULL, RUN_SPEED, SIDE_SHARE, STRENGTH};
+    use sf_water_bevy::WaterLensSettings as L;
+    let _on = app.add_tunable(&sf_water_bevy::WATER_LENS_RAIN).bind_resource(|l: &mut L, v| l.rain.enabled = v);
+    app.add_feature_switch(&sf_water_bevy::LENS_RAIN);
+    let _strength = app.add_tunable(&STRENGTH).bind_resource(|l: &mut L, v| l.rain.strength = v);
+    let _from = app.add_tunable(&FROM).bind_resource(|l: &mut L, v| l.rain.from = v);
+    let _full = app.add_tunable(&FULL).bind_resource(|l: &mut L, v| l.rain.full = v);
+    let _side = app.add_tunable(&SIDE_SHARE).bind_resource(|l: &mut L, v| l.rain.side_share = v);
+    let _fill = app.add_tunable(&FILL_S).bind_resource(|l: &mut L, v| l.rain.fill_s = v);
+    let _busy = app.add_tunable(&BUSY_FADE_S).bind_resource(|l: &mut L, v| l.rain.busy_fade_s = v);
+    let _clear = app.add_tunable(&CENTRE_CLEAR).bind_resource(|l: &mut L, v| l.rain.centre_clear = v);
+    let _run = app.add_tunable(&RUN_SPEED).bind_resource(|l: &mut L, v| l.rain.run_speed = v);
+    let _film = app.add_tunable(&FILM_S).bind_resource(|l: &mut L, v| l.rain.film_s = v);
 }
 
 /// U5b2: the caustics raster (`sf_water_bevy::caustics`): `water.caustics` (live switch; `--off caustics`
