@@ -41,7 +41,7 @@ fn built(app: &App) -> bool {
     })
 }
 
-fn shoot(app: &mut App, target: &Handle<Image>) -> Vec<[u8; 4]> {
+pub(crate) fn shoot(app: &mut App, target: &Handle<Image>) -> Vec<[u8; 4]> {
     let got: Arc<Mutex<Vec<u8>>> = Arc::default();
     let sink = got.clone();
     let reader =
@@ -59,7 +59,7 @@ fn shoot(app: &mut App, target: &Handle<Image>) -> Vec<[u8; 4]> {
 
 /// The renderer on whatever adapter there is, with cloth on, one kind loaded and a wind along the picture's right, a little out of it.
 /// And what the camera at the front draws into.
-fn stage() -> (App, Handle<Image>, Entity) {
+pub(crate) fn stage() -> (App, Handle<Image>, Entity) {
     let mut app = App::new();
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let info = bevy::tasks::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter").get_info();
@@ -94,7 +94,7 @@ fn stage() -> (App, Handle<Image>, Entity) {
 }
 
 /// Runs until no pipeline has been waiting for ten frames.
-fn settle(app: &mut App) {
+pub(crate) fn settle(app: &mut App) {
     let begin = Instant::now();
     let mut quiet = 0;
     while quiet < 10 {

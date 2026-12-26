@@ -12,6 +12,9 @@ pub struct ClothSettings {
     pub strength: f32,
     pub roughness: f32,
     pub thickness_m: f32,
+    /// The soft bright edge, and how bright.
+    pub sheen: bool,
+    pub sheen_strength: f32,
     pub bend: BendSettings,
     pub touch: bool,
     pub touch_distance_m: f32,
@@ -30,6 +33,8 @@ impl Default for ClothSettings {
             strength: sf_cloth::STRENGTH.default_value(),
             roughness: sf_cloth::ROUGHNESS.default_value(),
             thickness_m: sf_cloth::THICKNESS_M.default_value(),
+            sheen: sf_cloth::SHEEN.default_value(),
+            sheen_strength: sf_cloth::SHEEN_STRENGTH.default_value(),
             bend: BendSettings::default(),
             touch: sf_cloth::TOUCH.default_value(),
             touch_distance_m: sf_cloth::TOUCH_DISTANCE_M.default_value(),
@@ -50,11 +55,12 @@ pub(crate) fn bind(app: &mut App) {
     app.init_resource::<S>();
     let _bound = app.add_tunable(&sf_cloth::ENABLED).bind_resource(|s: &mut S, v| s.enabled = v);
     let _bound = app.add_tunable(&sf_cloth::MAX_CELLS).bind_resource(|s: &mut S, v| s.bend.max_cells = v);
+    let _bound = app.add_tunable(&sf_cloth::SHEEN).bind_resource(|s: &mut S, v| s.sheen = v);
     let _bound = app.add_tunable(&sf_cloth::TOUCH).bind_resource(|s: &mut S, v| s.touch = v);
     let _bound = app.add_tunable(&sf_cloth::MAX_NEAR).bind_resource(|s: &mut S, v| s.max_near = v);
     let _bound = app.add_tunable(&sf_cloth::MAX_STEPS).bind_resource(|s: &mut S, v| s.sim.max_steps = v);
     let _bound = app.add_tunable(&sf_cloth::SIM_PARTICLES).bind_resource(|s: &mut S, v| s.sim.max_particles = v);
-    let floats: [(_, Field); 37] = [
+    let floats: [(_, Field); 38] = [
         (&sf_cloth::TOUCH_DISTANCE_M, |s| &mut s.touch_distance_m),
         (&sf_cloth::TOUCH_KEEP_M, |s| &mut s.touch_keep_m),
         (&sf_cloth::BLEND_M, |s| &mut s.blend_m),
@@ -78,6 +84,7 @@ pub(crate) fn bind(app: &mut App) {
         (&sf_cloth::STRENGTH, |s| &mut s.strength),
         (&sf_cloth::ROUGHNESS, |s| &mut s.roughness),
         (&sf_cloth::THICKNESS_M, |s| &mut s.thickness_m),
+        (&sf_cloth::SHEEN_STRENGTH, |s| &mut s.sheen_strength),
         (&sf_cloth::LIGHT_WIND_MPS, |s| &mut s.bend.light_wind_mps),
         (&sf_cloth::STRONG_WIND_MPS, |s| &mut s.bend.strong_wind_mps),
         (&sf_cloth::LIGHT_WAVES, |s| &mut s.bend.light_waves),

@@ -19,7 +19,8 @@ const SAMPLE: &str = r#"
 "#;
 
 fn shapes() -> Vec<Shape> {
-    Level::parse(SAMPLE).expect("sample parses").objects.into_iter().map(|o| o.shape).collect()
+    let round = [Shape::Rod { radius: 0.02, height: 3.0 }, Shape::Ball { radius: 0.3 }];
+    Level::parse(SAMPLE).expect("sample parses").objects.into_iter().map(|o| o.shape).chain(round).collect()
 }
 
 #[test]
@@ -117,6 +118,21 @@ fn sizes_match_the_parameters() {
 
     let (lo, hi) = Shape::Cylinder { radius: 0.5, height: 3.0 }.mesh().bounds();
     assert!((hi.x - 0.5).abs() < 1e-5 && (lo.x + 0.5).abs() < 1e-5 && (hi.y - 3.0).abs() < 1e-6);
+}
+
+/// Neighbours of a rod's side and of a ball share their normals, so the light takes them for round; a cylinder's do not. Both stand on their place.
+#[test]
+fn rods_and_balls_are_shaded_round() {
+    let sides = |shape: Shape| {
+        let m = shape.mesh();
+        let side = |i: u32| Vec3::from_array(m.normals[i as usize]);
+        m.triangles().into_iter().map(|t| t.map(side)).filter(|n| n.iter().all(|n| n.y.abs() < 0.9)).all(|[a, b, c]| a.distance(b) + b.distance(c) > 0.05)
+    };
+    assert!(sides(Shape::Rod { radius: 0.01, height: 2.0 }) && sides(Shape::Ball { radius: 0.5 }));
+    assert!(!sides(Shape::Cylinder { radius: 0.01, height: 2.0 }));
+    let (lo, hi) = Shape::Ball { radius: 0.5 }.mesh().bounds();
+    assert!((lo + Vec3::new(0.5, 0.0, 0.5)).length() < 1e-5 && (hi - Vec3::new(0.5, 1.0, 0.5)).length() < 1e-5, "{lo} {hi}");
+    assert!(Shape::Ball { radius: 0.0 }.problem().is_some() && Shape::Rod { radius: 0.1, height: -1.0 }.problem().is_some());
 }
 
 #[test]
@@ -642,7 +658,7 @@ fn a_written_level_reads_back() {
 #[test]
 fn a_scaled_shape_keeps_its_form() {
     let ramp = Shape::Ramp { width: 2.0, rise: 1.0, angle: 30.0 };
-    for shape in [ramp, Shape::Stairs { width: 1.0, steps: 5, rise: 0.2, run: 0.3 }, Shape::Cylinder { radius: 0.5, height: 2.0 }] {
+    for shape in [ramp, Shape::Stairs { width: 1.0, steps: 5, rise: 0.2, run: 0.3 }, Shape::Cylinder { radius: 0.5, height: 2.0 }, Shape::Rod { radius: 0.5, height: 2.0 }, Shape::Ball { radius: 0.5 }] {
         let twice = shape.scaled(2.0);
         let near = |a: f32, b: f32| (a - 2.0 * b).abs() < 1e-5;
         assert!(near(twice.length(), shape.length()) && near(twice.height(), shape.height()) && near(twice.footprint().0, shape.footprint().0), "{twice:?}");

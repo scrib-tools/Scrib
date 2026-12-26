@@ -478,6 +478,15 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - **Reachable:** `level/cloth_tests.rs` (every cloth hangs, the shelter calms its flag, the panel binds, each thing sent meets its cloth and moves it, a body
   with a capsule too). Log: "level: 6 cloths", no "does not hang".
 
+### CLO-2: Cloth with a soft edge (PA-13, 2026-12-26)
+- Kind: test scene. Run: `bevyrrowind scene level-cloth-lab` (18:30, clear; the scene turns `cloth.sheen.enabled` on, it stays off in the game).
+- Do: Insert: Go to camera "banner edge, lit", "banner edge, shaded", "tent edge, lit", then sail and overview; "Fuzz that shines from the side" on / off; "How bright".
+- Questions: (1) Seen from the side, more like woven stuff with it on? (2) Right for its kind: a glow on the wool banner, a thin line on the flag, little on the
+  canvas? (3) Nowhere too bright, and head on the same as before?
+- Known: the sun's disc does not show through the cloth (BG-634, not this). Clothes do not have it yet.
+- Log: no shader error. Cost: console, camera still: `ab cloth.sheen.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/cloth_tests.rs`; drawn against its twin: `sf_cloth_bevy` `sheen_tests.rs`. Not proven: the look, the cost. Status: awaiting owner.
+
 ### FX-1: Every particle effect on its stand (CHAIN-2b, 2026-12-22)
 - Kind: test scene. Run: `bevyrrowind scene level-particles` (19:00, clear, camera `front`; the scene turns `fx.enabled` on, it stays off
   in the game). Every file in `records/fx/` has a stand with its name and plays every 2.5 s; trails go round a circle, then end.
@@ -559,6 +568,26 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
   (3) Is the wall free of it? (4) Right strength and reach?
 - Log: no shader error. Cost: console, camera still: `ab sky.sun_glare.enabled false,true`.
 - Reachable (headless): `mw_exterior_bevy` `level/sun_glare_tests.rs`. Not proven: the look, a real card. Status: dropped, the owner kept today's look (2026-12-25).
+
+## Night vision and steady highlights (superfargoth `exposure-tonemap.md`, `textures.md`)
+
+### NV-1: Moonlight that feels like night (PA-14, 2026-12-26)
+- Kind: test scene. Run: `bevyrrowind scene level-night-colour` (1:00, clear, both moons full, camera `colours`; the scene turns `render.night_vision.enabled` on, it
+  stays off in the game).
+- Do: Insert: "Night as the eye sees it" on / off; Go to camera `lamp`, `both`, `moons`; "How much of it".
+- What it does: the night gets bluer and up to about a stop brighter; reds stay as they are, so they look darker beside the rest. Nothing gets darker in itself.
+- Questions: (1) On, does it look like night, and off more like a dim day? (2) Are red and orange still fine, or too dark? (3) Does the light round the lamp stay
+  warm? (4) Right strength?
+- Log: no shader error. Cost: console, camera still: `ab render.night_vision.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/look_labs_tests.rs`; drawn against its twin: `sf_sky_bevy` `view_patch_tests.rs`. Not proven: the look, the cost. Status: awaiting owner.
+
+### GLIT-1: Small shiny things stop glittering (PA-7, 2026-12-26)
+- Kind: test scene. Run: `bevyrrowind scene level-glitter-lab` (19:00, clear, camera `all`; the scene turns `render.specular_aa.enabled` on, it stays off in the game).
+- Do: move slowly sideways and forward; Insert: "Small shiny things stop glittering" on / off; Go to camera `near`, `far`, `large ball`.
+- Questions: (1) Do rods and small balls sparkle less, near and far? (2) Do they still look like polished metal? (3) Is the large ball the same on and off?
+- Later, in the game: wet stone and armour in rain.
+- Log: no shader error. Cost: console, camera still: `ab render.specular_aa.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/look_labs_tests.rs`; drawn: `sf_sky_bevy` `view_patch_tests.rs`. Not proven: the look, the cost. Status: awaiting owner.
 
 ## Wild animals (superfargoth `sf_wildlife`)
 

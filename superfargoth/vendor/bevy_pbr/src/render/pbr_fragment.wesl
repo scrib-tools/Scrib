@@ -547,6 +547,17 @@ pbr_input.material.uv_transform = uv_transform;
         pbr_input.specular_occlusion = specular_occlusion;
 
         // N (normal vector)
+        // superfargoth patch (own, PA-13: sheen). Outside the normal's block below: a camera with a normal
+        // prepass leaves that out.
+@if(STANDARD_MATERIAL_SHEEN && BINDLESS) {
+        pbr_input.material.sheen_color = pbr_bindings::material_array[material_indices[slot].material].sheen_color;
+        pbr_input.material.sheen_roughness = pbr_bindings::material_array[material_indices[slot].material].sheen_roughness;
+}
+@if(STANDARD_MATERIAL_SHEEN && !BINDLESS) {
+        pbr_input.material.sheen_color = pbr_bindings::material.sheen_color;
+        pbr_input.material.sheen_roughness = pbr_bindings::material.sheen_roughness;
+}
+
 @if(!LOAD_PREPASS_NORMALS || STANDARD_MATERIAL_NORMAL_MAP) {
 
         pbr_input.N = normalize(pbr_input.world_normal);

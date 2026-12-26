@@ -64,6 +64,43 @@ prints how far apart they are at several wind speeds, and the bend's constants a
 `TransmittedShadowReceiver`, or a backlit cloth is lit through its own holder). Per object only a `MeshTag`: seed and slot. The slots' positions, now and
 last frame, are one storage buffer. The bounding box covers every reach of the cloth.
 
+## Soft edge (PA-13, 2026-12-26; built, off, awaiting the look)
+
+Woven stuff is covered with short fibres. Seen from the side they catch the light: a soft bright edge. Without it a wool banner looks like paper.
+
+**Method.** One lobe over the cloth: a cosine bent by a small matrix (a linearly transformed cosine), with the share of the light it takes. What it takes is
+gone from the cloth below, so nothing glows by itself. The fits are formulas: no texture. `vendor/bevy_pbr/src/render/pbr_sheen.wesl`, two fields of
+`StandardMaterial`: `sheen_color` (black: none, and no shader for it) and `sheen_roughness`. Any material may have it; garments are the next slice, after the look.
+
+**Whose.** The kind's file: `sheen` (0 silk, 1 velvet; none by default), `sheen_roughness` (small: a thin edge, 1: a glow all over), `sheen_tint` (0 white, 1 the cloth's
+colour). All values are guesses. Tunables `cloth.sheen.enabled` (false) and `cloth.sheen.strength`.
+
+**Numbers** (computed): the lobe gives back 1.00 of what it takes, for roughness 0.1 to 1. At roughness 0.5 it takes 0.03 of the light seen head on, 0.43 at a slant of
+78 degrees and 0.66 at the rim.
+
+**Known limits.** No sheen under rectangular lights and in the deferred pass (cloth is drawn forward). The sky's mirror image on the cloth is not dimmed below the fuzz: at 4 % of the light of a rough cloth
+too little to see. The tint takes the cloth's colour, not its picture: a banner with a texture and a white colour gets a white edge. No light that comes *through* the
+cloth (BG-634 is another thing: a bright spot where the sun stands behind).
+
+### Industry comparison
+
+| Who | What | Ours |
+|---|---|---|
+| [Zeltner, Burley, Chiang 2022](https://tizianzeltner.com/projects/Zeltner2022Practical/sheen.pdf), used in Disney's films | the lobe above, from a volume of fibres, light bounced between them included | match, by formulas in place of the 32 x 32 table |
+| [MaterialX](https://github.com/AcademySoftwareFoundation/MaterialX/blob/main/libraries/pbrlib/genglsl/lib/mx_microfacet_sheen.glsl) @ 9c46eb27d3ec | the same lobe with fitted formulas | the formulas are these |
+| [glTF `KHR_materials_sheen`](https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_sheen/README.md) @ 748284ce8a88 | a colour and a roughness; the "Charlie" lobe of 2017; what is below is scaled by `1 - max3(colour) * E(NdotV)`, direct and indirect | the same two fields and the same scaling, another lobe; the mirror image of the sky is not scaled (above) |
+
+### Reuse check for the soft edge
+
+Bevy 0.20 has no sheen (no hit in its material or its lights) and no crate adds one. The formulas are MaterialX's, which takes them from `github.com/tizian/ltc-sheen` (both Apache-2.0,
+`THIRD_PARTY_NOTICES.md`). It goes where our skin already changes the answer to one light (`pbr_lighting.wesl`). Proof: `sf_cloth_bevy/src/sheen_tests.rs`, a CPU twin and a
+drawn sheet against it. Scene `level-cloth-lab`, check CLO-2.
+
+## Owner
+
+- Cloth: the choice at the top of this page (option B of [the sheet](../../../docs/reviews/sheet-cloth-2026-12-24.html)). Movement and pushing passed on 2026-12-26: "movement is good".
+- Soft edge: Owner, 2026-12-26, choosing from the page `docs/reviews/papers-2026-12-26.html`: "to add to the todolist right now". Off in the game until its look (CLO-2) and its cost passed.
+
 ## Tunables (`cloth.`)
 
 `enabled` (off in the game until the owner passed look and cost), `strength` (1 = as in life), `touch` (the near half), `touch_distance_m`, `touch_keep_m`,

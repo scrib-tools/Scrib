@@ -1,0 +1,32 @@
+// Synthetic test level (docs/specs/test-levels.md): colours under two full moons, and the same beside a lamp (superfargoth
+// exposure-tonemap.md "Night vision"; visual check NV-1). Meters, y up, x east, z south. The moons stand in the north-west, so the cameras look
+// south at the sides they light. Open with `bevyrrowind scene level-night-colour`.
+(
+    name: "night-colour",
+    description: "blocks in seven colours before a grey wall in the moonlight, three of them again beside a lamp",
+    weather: Some("clear"),
+    cameras: [
+        (name: "colours", eye: (0.0, 1.7, -8.0), target: (0.0, 0.9, 0.0)),
+        (name: "both", eye: (11.0, 2.4, -15.0), target: (11.0, 0.8, 0.0)),
+        (name: "lamp", eye: (22.0, 1.7, -5.5), target: (22.0, 0.9, 0.0)),
+        (name: "moons", eye: (0.0, 1.7, -8.0), target: (-3.55, 11.9, -11.94)),
+    ],
+    spawns: [(name: "start", at: (0.0, 0.0, -9.0), yaw: 180.0)],
+    objects: [
+        (name: "floor", shape: Ground(size: (120.0, 120.0))),
+        (name: "wall", shape: Box(size: (15.0, 2.6, 0.3)), at: (0.0, 0.0, 2.5), material: Grey),
+        (name: "red", shape: Box(size: (1.2, 1.2, 1.2)), at: (6.0, 0.0, 0.0), material: Red),
+        (name: "orange", shape: Box(size: (1.2, 1.2, 1.2)), at: (4.0, 0.0, 0.0), material: Orange),
+        (name: "yellow", shape: Box(size: (1.2, 1.2, 1.2)), at: (2.0, 0.0, 0.0), material: Yellow),
+        (name: "green", shape: Box(size: (1.2, 1.2, 1.2)), at: (0.0, 0.0, 0.0), material: Green),
+        (name: "blue", shape: Box(size: (1.2, 1.2, 1.2)), at: (-2.0, 0.0, 0.0), material: Blue),
+        (name: "purple", shape: Box(size: (1.2, 1.2, 1.2)), at: (-4.0, 0.0, 0.0), material: Purple),
+        (name: "white", shape: Box(size: (1.2, 1.2, 1.2)), at: (-6.0, 0.0, 0.0), material: White),
+        // Beside the lamp: they must keep their colours.
+        (name: "lamp wall", shape: Box(size: (7.0, 2.6, 0.3)), at: (22.0, 0.0, 2.5), material: Grey),
+        (name: "lamp red", shape: Box(size: (1.2, 1.2, 1.2)), at: (24.0, 0.0, 0.0), material: Red),
+        (name: "lamp orange", shape: Box(size: (1.2, 1.2, 1.2)), at: (22.0, 0.0, 0.0), material: Orange),
+        (name: "lamp white", shape: Box(size: (1.2, 1.2, 1.2)), at: (20.0, 0.0, 0.0), material: White),
+    ],
+    lights: Some((count: 1, at: (22.0, 2.4, -1.6), radius: 4.0)),
+)

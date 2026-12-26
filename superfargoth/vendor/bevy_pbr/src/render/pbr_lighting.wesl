@@ -43,6 +43,8 @@ import bevy_render::maths::{PI, orthonormalize, quat_rotate};
 // superfargoth patch (own, BL): skin, eyes and hair (the module is sf_skin_bevy's; only its material sets the def).
 @if(BODY_LIGHT)
 import sf_skin_bevy::shaders::body_light::body_direct;
+@if(STANDARD_MATERIAL_SHEEN)
+import package::render::pbr_sheen::with_sheen; // superfargoth patch (own, PA-13: sheen)
 
 const LAYER_BASE: u32 = 0;
 const LAYER_CLEARCOAT: u32 = 1;
@@ -109,6 +111,11 @@ struct LightingInput {
     /// the tangent direction.
     @if(STANDARD_MATERIAL_ANISOTROPY)
     Ba: vec3<f32>,
+
+    // superfargoth patch (own, PA-13: sheen)
+    /// The fuzz of cloth: its colour times its share of the light at this NdotV, its roughness.
+    @if(STANDARD_MATERIAL_SHEEN)
+    sheen: vec4<f32>,
 }
 
 /// Values derived from the `LightingInput` for both diffuse and specular lights.
@@ -778,6 +785,9 @@ fn point_light(
     // superfargoth patch (own, BL)
 @if(BODY_LIGHT)
     color_times_NdotL = body_direct(N, V, L, L_spec, diffuse_color, (*input).F0_dielectric.x, brdf_roughness, specular_intensity);
+    // superfargoth patch (own, PA-13: sheen)
+@if(STANDARD_MATERIAL_SHEEN)
+    color_times_NdotL = with_sheen(color_times_NdotL, N, V, L, (*input).layers[LAYER_BASE].NdotV, (*input).sheen);
 
     var texture_sample = 1f;
 
@@ -908,6 +918,9 @@ fn directional_light(
     // superfargoth patch (own, BL)
 @if(BODY_LIGHT)
     color = body_direct(N, V, L, L, diffuse_color, (*input).F0_dielectric.x, roughness, 1.0);
+    // superfargoth patch (own, PA-13: sheen)
+@if(STANDARD_MATERIAL_SHEEN)
+    color = with_sheen(color, N, V, L, NdotV, (*input).sheen);
 
     var texture_sample = 1f;
 

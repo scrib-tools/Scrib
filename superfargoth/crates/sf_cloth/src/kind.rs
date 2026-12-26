@@ -39,11 +39,24 @@ pub struct ClothKind {
     /// Share of the light that comes through, 0-1.
     #[serde(default)]
     pub light_through: f32,
+    /// How much its fuzz of short fibres shines when it is seen from the side: 0 silk or leather, 1 velvet.
+    #[serde(default)]
+    pub sheen: f32,
+    /// How far the fibres stand up: small gives a thin bright edge, 1 a glow over all of it.
+    #[serde(default = "half")]
+    pub sheen_roughness: f32,
+    /// The colour of that shine: 0 white, 1 the cloth's own.
+    #[serde(default)]
+    pub sheen_tint: f32,
     /// Whether near the player it is simulated and can be touched.
     #[serde(default)]
     pub touch: bool,
     /// Height above the ground the wind is read at, metres (the wind is weaker near the ground).
     pub wind_height_m: f32,
+}
+
+fn half() -> f32 {
+    0.5
 }
 
 /// What holds the cloth: whole edges, single points, or both.
@@ -161,6 +174,9 @@ impl ClothKind {
         // Tight cloth gets longer when it bulges: at a tenth of its span by about 3 %.
         within("billow", self.billow, 0.0, 0.1)?;
         within("light_through", self.light_through, 0.0, 1.0)?;
+        within("sheen", self.sheen, 0.0, 1.0)?;
+        within("sheen_roughness", self.sheen_roughness, 0.05, 1.0)?;
+        within("sheen_tint", self.sheen_tint, 0.0, 1.0)?;
         within("wind_height_m", self.wind_height_m, 0.0, 1000.0)?;
         if hold != Hold::Tight && self.billow > 0.0 {
             return Err("billow is for tight cloth (held on several sides or corners); this one hangs free and swings".into());

@@ -3,7 +3,7 @@
 //! transform and its tag ([`tag`]).
 
 use bevy_asset::{Asset, Handle};
-use bevy_color::Color;
+use bevy_color::{Alpha, Color, LinearRgba, Mix};
 use bevy_image::Image;
 use bevy_material::OpaqueRendererMethod;
 use bevy_math::Vec4;
@@ -73,13 +73,17 @@ pub struct ClothWind {
 /// What cloth is drawn with.
 pub type ClothMaterial = ExtendedMaterial<StandardMaterial, ClothWind>;
 
-/// Both sides, light through it. Forward: a deferred pass has no light through things.
-pub(crate) fn base(color: Color, texture: Option<Handle<Image>>, light_through: f32, settings: &ClothSettings) -> StandardMaterial {
+/// Both sides, light through it, the kind's soft edge. Forward: a deferred pass has no light through things, and no soft edge.
+pub(crate) fn base(color: Color, texture: Option<Handle<Image>>, kind: &ClothKind, settings: &ClothSettings) -> StandardMaterial {
+    let sheen = if settings.sheen { (kind.sheen * settings.sheen_strength).clamp(0.0, 1.0) } else { 0.0 };
     StandardMaterial {
+        // Black when there is none: then the shader has nothing of it.
+        sheen_color: (LinearRgba::WHITE.mix(&color.to_linear(), kind.sheen_tint) * sheen).with_alpha(1.0).into(),
+        sheen_roughness: kind.sheen_roughness,
         base_color: color,
         base_color_texture: texture,
         perceptual_roughness: settings.roughness,
-        diffuse_transmission: light_through,
+        diffuse_transmission: kind.light_through,
         thickness: settings.thickness_m,
         double_sided: true,
         cull_mode: None,

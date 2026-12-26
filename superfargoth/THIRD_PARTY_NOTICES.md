@@ -764,6 +764,43 @@ THE SOFTWARE.
 - Licence: CC0 1.0 Universal (public domain dedication); credit is not asked for and gladly given.
 - Used as: `crates/sf_sample/base/assets/models/person.glb`, the figure and eight of its clips, cut down by `tools/make_sample_person.py`.
 
+## OpenGothic (night vision)
+
+- Source: https://github.com/Try/OpenGothic, commit `4e8de8717019`, `shader/lighting/purkinje_shift.glsl`: the two matrices.
+- Adapted into: `vendor/bevy_core_pipeline/src/tonemapping/night_vision.wesl` and its twin `crates/sf_sky_bevy/src/view_patch_tests.rs`.
+- Licence: MIT.
+
+```
+MIT License
+
+Copyright (c) 2019 Try
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## MaterialX and ltc-sheen (the soft edge of cloth)
+
+- Source: https://github.com/AcademySoftwareFoundation/MaterialX, commit `9c46eb27d3ec`, `libraries/pbrlib/genglsl/lib/mx_microfacet_sheen.glsl` (Copyright Contributors to the
+  MaterialX Project), which adapts https://github.com/tizian/ltc-sheen: the fitted formulas of the lobe and of its share of the light.
+- Adapted into: `vendor/bevy_pbr/src/render/pbr_sheen.wesl` and its twin `crates/sf_cloth_bevy/src/sheen_tests.rs`. Changed: WESL, the share kept within 0 and 1.
+- Licence: Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0), both.
+
 ## Community Shaders (skin and hair light)
 
 - Source: https://github.com/doodlum/skyrim-community-shaders, commit `dd2677fc4020db1da91b39cebef3dbfbe8913983`,

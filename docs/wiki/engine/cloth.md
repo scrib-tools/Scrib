@@ -40,6 +40,12 @@ the cloth (`superfargoth/crates/sf_level/src/movers.rs`, the game's `level/mover
 `superfargoth/crates/sf_weather_bevy/src/lib.rs`), term by term, against the weather; the clouds keep theirs. Any scene's kit may have the
 rows `wind.speed`, `wind.gustiness`, `wind.toward` (sliders) and `wind.own` (a button: back to the level's wind).
 
+### Soft edge
+
+The fuzz of woven stuff shines when it is seen from the side: `sheen`, `sheen_roughness`, `sheen_tint` in the kind's file -> `StandardMaterial::sheen_color` and `sheen_roughness` (our Bevy patch;
+`sf_cloth_bevy/src/material.rs` `base`), any material may have them. One lobe from formulas, no texture (`vendor/bevy_pbr/src/render/pbr_sheen.wesl`). It takes from the cloth what it gives. Black is no shader for it.
+Off: `cloth.sheen.enabled` (false), `cloth.sheen.strength`. Not under rectangular lights, not in the deferred pass.
+
 ## Bevy features used
 
 `ExtendedMaterial` over `StandardMaterial` with its own vertex, prepass and shadow stages; `MeshTag` for seed and slot.

@@ -94,6 +94,9 @@ fn kind(edge: Edge) -> ClothKind {
         flutter_deg: 30.0,
         billow: 0.0,
         light_through: 0.0,
+        sheen: 0.0,
+        sheen_roughness: 0.5,
+        sheen_tint: 0.0,
         touch: false,
         wind_height_m: 3.0,
     }

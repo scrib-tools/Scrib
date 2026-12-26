@@ -615,8 +615,12 @@ pub enum Shape {
     Ramp { width: f32, rise: f32, angle: f32 },
     /// Solid stairs climbing toward -z: `steps` steps of `rise` × `run`.
     Stairs { width: f32, steps: u32, rise: f32, run: f32 },
-    /// An upright cylinder (pole, pillar).
+    /// An upright cylinder (pole, pillar), flat-shaded.
     Cylinder { radius: f32, height: f32 },
+    /// An upright cylinder that the light takes for round.
+    Rod { radius: f32, height: f32 },
+    /// A ball that the light takes for round; it rests on `at`.
+    Ball { radius: f32 },
 }
 
 impl Shape {
@@ -628,7 +632,7 @@ impl Shape {
             Self::Ramp { rise, angle, .. } => rise / angle.to_radians().tan(),
             #[allow(clippy::cast_precision_loss)]
             Self::Stairs { steps, run, .. } => steps as f32 * run,
-            Self::Cylinder { radius, .. } => 2.0 * radius,
+            Self::Cylinder { radius, .. } | Self::Rod { radius, .. } | Self::Ball { radius } => 2.0 * radius,
         }
     }
 
@@ -638,7 +642,7 @@ impl Shape {
             Self::Ground { size } => size.0,
             Self::Box { size } => size.x,
             Self::Ramp { width, .. } | Self::Stairs { width, .. } => width,
-            Self::Cylinder { radius, .. } => 2.0 * radius,
+            Self::Cylinder { radius, .. } | Self::Rod { radius, .. } | Self::Ball { radius } => 2.0 * radius,
         };
         (width, self.length())
     }
@@ -651,7 +655,8 @@ impl Shape {
             Self::Ramp { rise, .. } => rise,
             #[allow(clippy::cast_precision_loss)]
             Self::Stairs { steps, rise, .. } => steps as f32 * rise,
-            Self::Cylinder { height, .. } => height,
+            Self::Cylinder { height, .. } | Self::Rod { height, .. } => height,
+            Self::Ball { radius } => 2.0 * radius,
         }
     }
 
@@ -664,10 +669,12 @@ impl Shape {
             Self::Ramp { width, rise, angle } => Self::Ramp { width: width * by, rise: rise * by, angle },
             Self::Stairs { width, steps, rise, run } => Self::Stairs { width: width * by, steps, rise: rise * by, run: run * by },
             Self::Cylinder { radius, height } => Self::Cylinder { radius: radius * by, height: height * by },
+            Self::Rod { radius, height } => Self::Rod { radius: radius * by, height: height * by },
+            Self::Ball { radius } => Self::Ball { radius: radius * by },
         }
     }
 
-    /// Flat-shaded triangles in the object's frame (render and collision).
+    /// Triangles in the object's frame (render and collision), flat-shaded but for `Rod` and `Ball`.
     pub fn mesh(&self) -> MeshData {
         mesh::build(self)
     }
@@ -1064,9 +1071,10 @@ impl Shape {
                     None
                 }
             }
-            Self::Cylinder { radius, height } if !(positive(radius) && positive(height)) => {
-                Some("cylinder radius and height must be > 0".into())
+            Self::Cylinder { radius, height } | Self::Rod { radius, height } if !(positive(radius) && positive(height)) => {
+                Some("cylinder or rod: radius and height must be > 0".into())
             }
+            Self::Ball { radius } if !positive(radius) => Some("ball radius must be > 0".into()),
             _ => None,
         }
     }

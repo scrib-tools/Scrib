@@ -58,6 +58,10 @@ get shadow maps (see [shadows](shadows.md)). Night readability comes from an amb
 - **Ray-traced path.** `PointLightProxy` turns point lights into emissive spheres for Solari
   (`sf_sky_bevy/src/proxy.rs`); GI reads a 64-light list (`sf_gi/src/lights.rs`).
 
+**Night vision** (off: `render.night_vision.enabled`; `mw_environment_bevy/src/look.rs`): in little light the picture turns bluer before the tone curve, as the eye sees it
+(`vendor/bevy_core_pipeline/src/tonemapping/night_vision.wesl`), and not at all once the eye is set for `none_ev`, so lamp-lit rooms keep their colours. **Steady highlights** (off:
+`render.specular_aa.enabled`): a surface whose normal turns within a pixel counts as rougher, in `apply_pbr_lighting`; water has its own (def `OWN_SPECULAR_AA`). Both are values of the view: no shader to compile when they turn on.
+
 ## Bevy features used
 
 `PointLight`, GPU clustering (`bevy_pbr` cluster passes), `GlobalAmbientLight`, `AmbientLight`, `Exposure`.

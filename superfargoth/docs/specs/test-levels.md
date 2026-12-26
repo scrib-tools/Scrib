@@ -48,6 +48,8 @@ footprint at its bottom; `yaw` turns about +y in degrees. Shapes:
 | `Ramp(width, rise, angle)` | angle in (0.5°, 89.5°) | wedge climbing toward local -z, run = rise / tan(angle), vertical back face |
 | `Stairs(width, steps, rise, run)` | 1..=500 steps | solid stairs climbing toward local -z, only visible faces |
 | `Cylinder(radius, height)` | | 24 sides |
+| `Rod(radius, height)` | | an upright cylinder of 48 sides, shaded round (its neighbours share their normals) |
+| `Ball(radius)` | | shaded round, rests on `at` |
 
 Materials: `Floor` (default), `Grey`, `Dark`, `White`, `Orange`, `Yellow`,
 `Green`, `Blue`, `Red`, `Purple`: flat colours the host multiplies over a

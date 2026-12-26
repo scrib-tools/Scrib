@@ -654,6 +654,19 @@ pub struct StandardMaterial {
     #[dependency]
     pub anisotropy_texture: Option<Handle<Image>>,
 
+    // superfargoth patch (own, PA-13: sheen)
+    /// The colour of the light that a fuzz of fine fibres over the surface sends on: the soft bright
+    /// edge of cloth. Black: none, and no shader for it.
+    ///
+    /// Zeltner, Burley and Chiang 2022, "Practical Multiple-Scattering Sheen Using Linearly
+    /// Transformed Cosines" (`render/pbr_sheen.wesl`). The names are those of glTF's
+    /// `KHR_materials_sheen`, whose lobe is another one. Forward shading, point, spot and directional
+    /// lights and all indirect light; not rectangular lights, not the deferred pass.
+    pub sheen_color: Color,
+
+    /// How far the fibres stand up: small gives a thin bright edge, 1 a glow over all of it.
+    pub sheen_roughness: f32,
+
     /// Support two-sided lighting by automatically flipping the normals for "back" faces
     /// within the PBR lighting shader.
     ///
@@ -941,6 +954,9 @@ impl Default for StandardMaterial {
             anisotropy_channel: UvChannel::Uv0,
             #[cfg(feature = "pbr_anisotropy_texture")]
             anisotropy_texture: None,
+            // superfargoth patch (own, PA-13: sheen)
+            sheen_color: Color::BLACK,
+            sheen_roughness: 0.5,
             flip_normal_map_y: false,
             double_sided: false,
             cull_mode: Some(Face::Back),
@@ -1089,6 +1105,10 @@ pub struct StandardMaterialUniform {
     pub max_relief_mapping_search_steps: u32,
     /// ID for specifying which deferred lighting pass should be used for rendering this material, if any.
     pub deferred_lighting_pass_id: u32,
+    // superfargoth patch (own, PA-13: sheen)
+    /// Linear [`StandardMaterial::sheen_color`].
+    pub sheen_color: Vec3,
+    pub sheen_roughness: f32,
 }
 
 impl AsBindGroupShaderType<StandardMaterialUniform> for StandardMaterial {
@@ -1256,6 +1276,9 @@ impl AsBindGroupShaderType<StandardMaterialUniform> for StandardMaterial {
             max_relief_mapping_search_steps: self.parallax_mapping_method.max_steps(),
             deferred_lighting_pass_id: self.deferred_lighting_pass_id as u32,
             uv_transform: self.uv_transform.into(),
+            // superfargoth patch (own, PA-13: sheen)
+            sheen_color: LinearRgba::from(self.sheen_color).to_vec3(),
+            sheen_roughness: self.sheen_roughness,
         }
     }
 }
@@ -1288,6 +1311,8 @@ bitflags! {
         const CLEARCOAT_NORMAL_UV      = 0x100000;
         const SPECULAR_UV              = 0x200000;
         const SPECULAR_TINT_UV         = 0x400000;
+        // superfargoth patch (own, PA-13: sheen)
+        const SHEEN                    = 0x800000;
         const DEPTH_BIAS               = 0xffffffff_00000000;
     }
 }
@@ -1338,6 +1363,12 @@ impl From<&StandardMaterial> for StandardMaterialKey {
         key.set(
             StandardMaterialKey::ANISOTROPY,
             material.anisotropy_strength > 0.0,
+        );
+
+        // superfargoth patch (own, PA-13: sheen)
+        key.set(
+            StandardMaterialKey::SHEEN,
+            LinearRgba::from(material.sheen_color).to_vec3().max_element() > 0.0,
         );
 
         key.set(
@@ -1534,6 +1565,8 @@ impl Material for StandardMaterial {
                     StandardMaterialKey::ANISOTROPY,
                     "STANDARD_MATERIAL_ANISOTROPY",
                 ),
+                // superfargoth patch (own, PA-13: sheen)
+                (StandardMaterialKey::SHEEN, "STANDARD_MATERIAL_SHEEN"),
                 (
                     StandardMaterialKey::BASE_COLOR_UV,
                     "STANDARD_MATERIAL_BASE_COLOR_UV_B",

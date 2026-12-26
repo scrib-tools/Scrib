@@ -9,6 +9,9 @@
     air_grip: 1.2, // it stands across the wind
     flutter_deg: 18,
     light_through: 0.2,
+    sheen: 0.6, // wool
+    sheen_roughness: 0.5,
+    sheen_tint: 0.5,
     touch: true,
     wind_height_m: 3,
   )),

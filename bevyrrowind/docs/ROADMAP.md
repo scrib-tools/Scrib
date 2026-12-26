@@ -252,10 +252,10 @@ seam, shore last (owner). Swimming is built. MWSE-water-volumes is one of the re
 - [~] PA-4 **Rain seen beside a lamp** (BG-612): in the fire and rain session.
 - [ ] PA-5 **Storm sea**: foam that spreads and softens, rough short waves, spray off the crests; part of the storm plan. Medium.
 - [ ] PA-6 **Legs follow the walking direction**: orientation warping is built, no character uses it. Small; look at BG-640 first.
-- [ ] PA-7 **Less glitter** on wet stone and metal (specular antialiasing for every material). Small.
+- [~] PA-7 **Less glitter** on wet stone and metal: built, off (`render.specular_aa.enabled`), awaiting the look GLIT-1.
 - [ ] PA-8 **New faces**: light through ears and hair, shade in the eyes; first one look at the faces scene. Small.
 - [ ] PA-11 **Bounced light keeps up with a carried torch**, no leaks at walls (`superfargoth/docs/specs/gi.md`). Medium.
-- [ ] PA-13 **Cloth with a soft edge**. [ ] PA-14 **Moonlight that feels like night**: by a switch, watch the reds. Both small.
+- [~] PA-13 **Cloth with a soft edge**: built, off (`cloth.sheen.enabled`), awaiting the look CLO-2. [~] PA-14 **Moonlight that feels like night**: built, off (`render.night_vision.enabled`), awaiting the look NV-1.
 - [ ] PA-16 **People mind walls when they step aside**. Small.
 - [ ] PA-17 **No lamp glow through walls in fog**. [ ] PA-18 **Wet ground mirrors wall and lamp**: cost measured before anyone decides. Both medium.
 

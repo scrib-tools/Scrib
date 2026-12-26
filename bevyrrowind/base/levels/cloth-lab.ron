@@ -14,6 +14,10 @@
         (name: "tent wall", eye: (4.0, 1.7, 0.5), target: (0.0, 1.3, 1.5)),
         (name: "sail", eye: (6.5, 1.8, -3.0), target: (0.0, 2.9, -4.0)),
         (name: "lamp", eye: (4.5, 1.7, -9.5), target: (0.0, 1.2, -10.5)),
+        // Along the cloth, on the side of the sun and on the other: its soft edge (CLO-2).
+        (name: "banner edge, lit", eye: (-0.7, 1.8, 9.4), target: (0.0, 1.7, 6.4)),
+        (name: "banner edge, shaded", eye: (0.7, 1.8, 9.4), target: (0.0, 1.7, 6.4)),
+        (name: "tent edge, lit", eye: (-0.7, 1.5, -1.4), target: (0.0, 1.3, 1.6)),
         (name: "corner", eye: (6.5, 2.4, -19.0), target: (0.0, 3.0, -17.0)),
     ],
     spawns: [(name: "start", at: (9.0, 0.0, -3.0), yaw: 90.0)],

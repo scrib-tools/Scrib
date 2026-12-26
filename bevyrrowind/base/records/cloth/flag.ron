@@ -9,6 +9,9 @@
     air_grip: 0.2,         // drag coefficient: a flag flies along the wind, so little
     flutter_deg: 35,
     light_through: 0.35,   // share of the light that comes through
+    sheen: 0.35,           // how much its fuzz shines when seen from the side: 0 silk, 1 velvet
+    sheen_roughness: 0.3,  // small: a thin bright edge, 1: a glow all over
+    sheen_tint: 0.5,       // that shine's colour: 0 white, 1 the cloth's own
     touch: true,           // near the camera it swings by itself and can be pushed
     wind_height_m: 4,      // how high over the ground its wind is read
   )),

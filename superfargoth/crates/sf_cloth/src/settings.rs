@@ -149,8 +149,23 @@ pub const THICKNESS_M: Def<f32> = def!(float "cloth.thickness_m" = 0.03)
     .source(Source::Guess)
     .group(Group::Effects);
 
+/// `cloth.sheen.enabled`.
+// spec: superfargoth/docs/specs/cloth.md
+pub const SHEEN: Def<bool> = def!(bool "cloth.sheen.enabled" = false)
+    .help("Cloth has the soft bright edge of woven stuff when it is seen from the side, each kind its own; off = it is plain and matt")
+    .source(Source::Industry("https://tizianzeltner.com/projects/Zeltner2022Practical/sheen.pdf"))
+    .group(Group::Effects);
+
+/// `cloth.sheen.strength`.
+pub const SHEEN_STRENGTH: Def<f32> = def!(float "cloth.sheen.strength" = 1.0)
+    .range(0.0, 3.0)
+    .unit(Unit::Ratio)
+    .help("Cloth: how bright that edge is (1 = as its kind says)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
 /// The tunables of the drawing, bound by `sf_cloth_bevy`.
-pub const DRAWING_TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &STRENGTH, &ROUGHNESS, &THICKNESS_M];
+pub const DRAWING_TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &STRENGTH, &ROUGHNESS, &THICKNESS_M, &SHEEN, &SHEEN_STRENGTH];
 
 /// `cloth.touch`.
 pub const TOUCH: Def<bool> = def!(bool "cloth.touch" = true)
