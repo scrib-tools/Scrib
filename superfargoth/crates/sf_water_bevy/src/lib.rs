@@ -117,7 +117,7 @@ use bevy_shader::load_shader_library;
 use bevy_transform::TransformSystems;
 use bevy_transform::components::GlobalTransform;
 use sf_tunables::{Def, Group, Scope, Source, def};
-use sf_water::{mirror_plane, nearest_plane, origin_phase, WaterLevels, Cascades, OpticsMap, PlaneCandidate, SeaTransition, SeaWind, ShoreField, ShoreSettings, ShoreWaves, SpectrumParams, WaterOptics, H0, REPEAT_PERIOD};
+use sf_water::{blended_level, mirror_plane, origin_phase, plane_distance, sea_distance, WaterLevels, Cascades, OpticsMap, PlaneCandidate, SeaTransition, SeaWind, ShoreField, ShoreSettings, ShoreWaves, SpectrumParams, WaterOptics, H0, REPEAT_PERIOD};
 use sf_water::level_map::LevelMapLayout;
 
 pub use material::{LocalSwellUniform, WaterExt, WaterKey, WaterMaterial, WaterParams};
@@ -164,6 +164,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_TRANSLUCENT_FOG,
     &WATER_REFLECTION_SECOND_BOUNCE,
     &WATER_REFLECTION_SLIP,
+    &WATER_REFLECTION_BLEND,
     &WATER_SHOW,
     &WATER_LENS,
     &sf_water::waterline::WATERLINE_GRID,
@@ -411,8 +412,8 @@ impl WaterCascades {
 
 /// Local reflections on the water (water.md "Water pass, refraction, reflections"): screen-space
 /// planar reflections (SSPR, Cichocki 2017) of the opaque snapshot in the plane of the nearest
-/// body below the camera ([`sf_water::reflection_plane`]); the environment map where SSPR misses
-/// (sky, off screen) and on surfaces at another level.
+/// body below the camera ([`sf_water::blended_level`]); the environment map where SSPR misses
+/// (sky, off screen) and on surfaces too far from that level.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct WaterReflections {
     /// SSPR on, where the [`WaterQuality`] tier has it; off: the environment map only.
@@ -423,9 +424,19 @@ pub struct WaterReflections {
     pub second_bounce: bool,
     /// [`WATER_REFLECTION_SLIP`].
     pub slip: f32,
+    /// [`WATER_REFLECTION_BLEND`].
+    pub blend: f32,
 }
 
-/// `water.reflection.slip`: on sloping water, how far (radians) a mirror image may lie from its place before the sky's image takes
+/// `water.reflection.blend`: the picture mirrors in one level a frame. Between two waters it slides from one level to the other
+/// while the farther one is at most this share farther away than the nearer.
+pub const WATER_REFLECTION_BLEND: Def<f32> = def!(float "water.reflection.blend" = 0.5)
+    .range(0.02, 2.0)
+    .help("Between two waters of different height: how gradually the mirror goes over from one to the other (low = at once, with a snap)")
+    .source(Source::Guess)
+    .group(Group::Water);
+
+/// `water.reflection.slip`: on sloping water, and on level water beside another level, how far (radians) a mirror image may lie from its place before the sky's image takes
 /// over; gone at three times this. 0.02 is 1.1 degrees, some 27 of 1440 lines at a 60 degree view: less than a ripple moves it.
 pub const WATER_REFLECTION_SLIP: Def<f32> = def!(float "water.reflection.slip" = 0.02)
     .range(0.002, 0.3)
@@ -465,7 +476,7 @@ impl WaterShow {
 
 impl Default for WaterReflections {
     fn default() -> Self {
-        Self { sspr: true, wave_distortion: 0.6, second_bounce: WATER_REFLECTION_SECOND_BOUNCE.default_value(), slip: WATER_REFLECTION_SLIP.default_value() }
+        Self { sspr: true, wave_distortion: 0.6, second_bounce: WATER_REFLECTION_SECOND_BOUNCE.default_value(), slip: WATER_REFLECTION_SLIP.default_value(), blend: WATER_REFLECTION_BLEND.default_value() }
     }
 }
 
@@ -1703,13 +1714,12 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
         reactive2: s.reactive[1],
         regions,
         reflection: match s.reflection {
-            // Only the level surface at the mirrored level reads the SSPR; others keep the environment map. Sloping water decides it
-            // for each pixel (`mirror`).
-            Some((plane, scale, distortion)) if slopes || (level - plane).abs() < 0.01 => Vec4::new(distortion, scale as f32, plane, 0.0),
-            _ => Vec4::ZERO,
+            // A level surface at the mirrored level reads all of the SSPR; any other decides it for each pixel (`mirror`).
+            Some((plane, scale, distortion)) => Vec4::new(distortion, scale as f32, plane, 0.0),
+            None => Vec4::ZERO,
         }
         .with_w(f32::from(u8::from(s.second_bounce))),
-        mirror: Vec4::new(if slopes || (ocean && map_on) { s.slip.max(1e-4) } else { 0.0 }, 0.0, 0.0, 0.0),
+        mirror: Vec4::new(if slopes || (ocean && map_on) { s.slip.max(1e-4) } else { 0.0 }, if !slopes && s.reflection.is_some_and(|(plane, ..)| (level - plane).abs() >= 0.01) { s.slip.max(1e-4) } else { 0.0 }, 0.0, 0.0),
         looks,
         chop_k,
         shore_frame: window.map_or(Vec4::ZERO, |l| {
@@ -1864,7 +1874,7 @@ fn drive(
     rest: Option<Res<RestBodies>>,
     mut surfaces: Query<(&MeshMaterial3d<WaterMaterial>, Option<&WaterSurface>, Has<OceanSurface>, BodyMesh, &mut Visibility, &bevy_camera::visibility::InheritedVisibility)>,
     mut materials: ResMut<Assets<WaterMaterial>>,
-    mut state: ResMut<render::WaterRender>,
+    (mut state, wet_tiles): (ResMut<render::WaterRender>, Res<gate::WetTilesCache>),
     mut clock: Local<(u64, Option<f64>)>,
     (mut last_time, mut shore_waves, mut fft_clock): (Local<Option<f64>>, Local<Option<(OceanSpectrum, ShoreSettings, [ShoreWaves; 2])>>, Local<gate::FftClock>),
     mut height: ResMut<WaterWaveHeight>,
@@ -1872,7 +1882,7 @@ fn drive(
 ) {
     let Some(images) = images else { return };
     let cascades = asked_cascades.count(*quality, spectrum.cascades.len());
-    // SSPR plane: the nearest shown body below the camera (sf_water::nearest_plane), a sloping water where it is seen best.
+    // SSPR plane: the nearest shown body below the camera, a sloping water where it is seen best, blended between (`blended_level`).
     let mut sloping: Vec<Sloping> = Vec::new();
     let candidates: Vec<PlaneCandidate> = surfaces
         .iter()
@@ -1909,13 +1919,25 @@ fn drive(
         add_rest_sloping(&mut sloping, &rest, frame.origin_cell);
     }
     let view = cameras.iter().next().map(|(c, ..)| *c);
-    let flat = view.and_then(|c| nearest_plane(c.translation(), &candidates));
     let slope = view.and_then(|c| Sloping::plane(&mut sloping, &c));
-    let plane = match (flat, slope) {
-        (Some((d, _)), Some(s)) if s.distance < d => Some(s.level),
-        (None, Some(s)) => Some(s.level),
-        (flat, _) => flat.map(|(_, level)| level),
-    };
+    let sea = PlaneCandidate { level: frame.level, bounds: None };
+    let plane = view.and_then(|c| {
+        let eye = c.translation();
+        let mut waters: Vec<(f32, f32)> = candidates.iter().filter(|b| **b != sea).filter_map(|b| Some((plane_distance(eye, b)?, b.level))).collect();
+        waters.extend(slope.map(|s| (s.distance, s.level)));
+        if candidates.contains(&sea) && frame.level < eye.y {
+            // The sea counts where it shows, not under land or a river; with no other water it is the plane anyway.
+            let distance = match shore.field.as_ref().filter(|_| !waters.is_empty()) {
+                Some(field) => {
+                    let shift = DVec2::new(f64::from(frame.origin_cell.x), f64::from(frame.origin_cell.z)) * f64::from(sf_coords::GRID_CELL);
+                    sea_distance(eye, frame.level, shift, field, wet_tiles.tiles.as_ref(), &sloping.iter().map(|s| (&*s.levels, s.at)).collect::<Vec<_>>())
+                }
+                None => eye.y - frame.level,
+            };
+            waters.push((distance, frame.level));
+        }
+        blended_level(&waters, reflections.blend)
+    });
     // The same shown bodies are the points the sky visibility gives the water (BG-279).
     let mut shown: Vec<RefractivePlane> = candidates.iter().map(|c| RefractivePlane { level: c.level, bounds: c.bounds }).collect();
     if let Some(c) = view.filter(|_| !sloping.is_empty()) {

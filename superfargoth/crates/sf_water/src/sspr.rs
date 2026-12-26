@@ -41,14 +41,30 @@ pub fn reflection_plane(camera: Vec3, bodies: &[PlaneCandidate]) -> Option<f32> 
 pub fn nearest_plane(camera: Vec3, bodies: &[PlaneCandidate]) -> Option<(f32, f32)> {
     bodies
         .iter()
-        .filter(|b| b.level < camera.y)
-        .map(|b| {
-            let xz = Vec2::new(camera.x, camera.z);
-            let nearest = b.bounds.map_or(xz, |[lo, hi]| xz.clamp(lo, hi));
-            let d = Vec3::new(nearest.x - xz.x, b.level - camera.y, nearest.y - xz.y).length();
-            (d, b.level)
-        })
+        .filter_map(|b| plane_distance(camera, b).map(|d| (d, b.level)))
         .min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// From the camera to a body's rectangle at its level; `None`: the camera is not above it.
+#[must_use]
+pub fn plane_distance(camera: Vec3, body: &PlaneCandidate) -> Option<f32> {
+    let xz = Vec2::new(camera.x, camera.z);
+    let nearest = body.bounds.map_or(xz, |[lo, hi]| xz.clamp(lo, hi));
+    (body.level < camera.y).then(|| Vec3::new(nearest.x - xz.x, body.level - camera.y, nearest.y - xz.y).length())
+}
+
+/// The level mirrored among waters at (distance, level): the nearest's to the bit while every other is farther by more than
+/// `band` of its distance; in between their mean, each counting less the farther it is, so that where one takes over from
+/// another the plane slides (BG-623). A function of place alone.
+#[must_use]
+pub fn blended_level(planes: &[(f32, f32)], band: f32) -> Option<f32> {
+    let nearest = planes.iter().copied().min_by(|a, b| a.0.total_cmp(&b.0))?;
+    let (sum, all) = planes.iter().fold((0.0, 0.0), |(sum, all), (d, level)| {
+        let t = ((d / nearest.0.max(MIN_HEIGHT) - 1.0) / band.max(1e-3)).clamp(0.0, 1.0);
+        let w = 1.0 - t * t * (3.0 - 2.0 * t);
+        (sum + w * (level - nearest.1), all + w)
+    });
+    Some(if all > 0.0 { nearest.1 + sum / all } else { nearest.1 })
 }
 
 /// `p` mirrored in the plane `y = level`.

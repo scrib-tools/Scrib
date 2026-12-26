@@ -92,10 +92,8 @@ pub(crate) struct WetTilesCache {
 }
 
 /// Rebuilds the tree when the field or the margin changes (the land margin threshold is `-margin`).
+/// Also with the gate off: the mirror plane asks how far the sea is (`sf_water::sea_distance`).
 pub(crate) fn update_tiles(settings: Res<WaterGateSettings>, shore: Res<WaterShoreInput>, mut cache: ResMut<WetTilesCache>) {
-    if !settings.enabled {
-        return;
-    }
     let key = shore.field.as_ref().map(|f| (Arc::as_ptr(f) as usize, settings.margin_m.to_bits()));
     if cache.key == key {
         return;

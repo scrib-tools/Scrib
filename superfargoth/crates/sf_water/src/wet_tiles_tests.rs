@@ -101,6 +101,19 @@ fn threshold_and_exterior() {
     assert!(!ext.iter().any(|r| x_inside(r, 10.0, 10.0)), "a strip overlaps the field");
 }
 
+/// The nearest wet place, against every rectangle and the four edges.
+#[test]
+fn nearest_is_the_nearest_rectangle_or_edge() {
+    let (t, _) = tiles(96, 96, |x, z| x > 60 && z > 70 || x < 9 && z < 20);
+    let rects = all(&t);
+    for i in 0..400_i16 {
+        let p = glam::Vec2::new(f32::from(i % 20) * 9.7, f32::from(i / 20) * 9.7);
+        let far = |r: &Rect| p.distance(p.clamp(glam::Vec2::new(r[0], r[1]), glam::Vec2::new(r[2], r[3])));
+        let brute = rects.iter().map(far).fold(p.x.min(p.y).min(192.0 - p.x).min(192.0 - p.y).max(0.0), f32::min);
+        assert_eq!(t.nearest(p), Some(brute), "{p}");
+    }
+}
+
 fn x_inside(r: &Rect, x: f32, z: f32) -> bool {
     x > r[0] && x < r[2] && z > r[1] && z < r[3]
 }

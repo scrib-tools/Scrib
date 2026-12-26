@@ -80,7 +80,8 @@ pub struct WaterParams {
     /// SSPR (W-SSPR): (wave distortion; texel scale of the reflection image, 1 or 2, 0 = this
     /// surface does not use it; mirrored plane level, render-space Y; 1 = the second bounce, [`crate::WATER_REFLECTION_SECOND_BOUNCE`]).
     pub reflection: Vec4,
-    /// A sloping water's mirror ([`crate::WATER_REFLECTION_SLIP`]): (how far its image may slip, radians; 0 = a level surface; 0, 0, 0).
+    /// A sloping water's mirror ([`crate::WATER_REFLECTION_SLIP`]): (how far its image may slip, radians; 0 = a level surface;
+    /// the same for a level surface that does not lie in the mirrored plane, 0 = it does; 0, 0).
     pub mirror: Vec4,
     /// Shore waves (W-GERSTNER, `sf_water::ShoreWaves`): (ω of the three trains rad/s, the previous
     /// frame's time s, for the motion vectors).

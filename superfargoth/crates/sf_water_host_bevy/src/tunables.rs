@@ -238,6 +238,7 @@ pub fn bind_flow(app: &mut App) {
     bind_reactive(app);
     // What a ripple that reflects downwards shows, on every water.
     let _slip = app.add_tunable(&sf_water_bevy::WATER_REFLECTION_SLIP).bind_resource(|r: &mut WaterReflections, v| r.slip = v);
+    let _blend = app.add_tunable(&sf_water_bevy::WATER_REFLECTION_BLEND).bind_resource(|r: &mut WaterReflections, v| r.blend = v);
     let _bounce = app.add_tunable(&sf_water_bevy::WATER_REFLECTION_SECOND_BOUNCE).bind_resource(|r: &mut WaterReflections, v| r.second_bounce = v);
     let _show = app.add_tunable(&sf_water_bevy::WATER_SHOW).bind_resource(|s: &mut sf_water_bevy::WaterShow, v| *s = sf_water_bevy::WaterShow::named(v));
 }

@@ -28,7 +28,8 @@ struct WaterParams {
     regions: vec4<f32>,
     // SSPR: (wave distortion; reflection texel scale, 0 = off for this surface; plane level; 1 = second bounce).
     reflection: vec4<f32>,
-    // A sloping water's mirror (RF-6): (how far its image may slip, radians; 0 = this surface is level: all of it mirrors; 0, 0, 0).
+    // A sloping water's mirror (RF-6): (how far its image may slip, radians; 0 = this surface is level;
+    // the same for a level surface that does not lie in the mirrored plane, 0 = it does and mirrors whole; 0, 0).
     mirror: vec4<f32>,
     // Shore waves (W-GERSTNER, `sf_water::ShoreWaves`): (ω per train rad/s ×3, previous frame's time s);
     // (offshore amplitude m, swash m, beach slope, band m); (land margin m, variation, noise origin
