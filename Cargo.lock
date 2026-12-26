@@ -5276,6 +5276,7 @@ dependencies = [
  "sf_combat",
  "sf_controller",
  "sf_coords",
+ "sf_damage",
  "sf_emitters",
  "sf_human",
  "sf_lod",

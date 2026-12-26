@@ -34,11 +34,15 @@ the cooked model, its fitted sliders, the files for looks (`human.ron`), parts, 
 Repaired: a wardrobe could ask for billions of `rounds` or `lifts` and never end (256 each at most, `fit/wardrobe.rs`); `inf` and `NaN` passed
 in a garment's colour, in the distances of `hands_together`, in a race's skin (`numbers.rs`), in a model's picture places and twist shares (`model.rs` `check`).
 
+**Covered, slice 5, ONLY ON `claude/after-broken-files`** (after the last cut; merges clean): the bake's own readers of pictures
+(`mw_bake/src/textures/tests_damage.rs`): uncompressed and palette DDS, KTX2, TGA, BMP, PNG. No crash found. Repaired: a small TGA, BMP or
+PNG that claims a size it cannot hold is refused before memory is taken for it (`textures.rs` `believable_size`; before, up to 512 MB each).
+
 **Not begun, in this order:**
 1. `sf_model`'s 64 MB (three files used 25 MB, reason unknown); the long run of `sf_records` to its end; the table above for slice 1.
 2. `sf_worldgen`: the baked files of a world (`layers.rs`, `water.rs`, `dem.rs`, `guide.rs` and others) are not tested.
 3. The converter of `sf_human` (`convert/`) and its solvers for old bodies and heads: tools, never run in the game.
-Then `mw_*` (first `mw_bake/src/textures.rs` `decode_dds`, `decode_ktx2`: the uncompressed ones; read on the 25th, no fault seen, no test yet) and the other Bevy loaders.
+Then the other readers of `mw_*` and the other Bevy loaders.
 
 **Read, not repaired:** a video that fails while it plays is named by its entity, not its file (`sf_video_bevy/src/lib.rs:404`, `:437`);
 the intro logs the path the line before.
@@ -49,6 +53,11 @@ the intro logs the path the line before.
 **Tested, slice 4 (25 December, 19:00 Bangkok, Linux):** clippy of `sf_human` with all targets; all its tests; the long runs of its readers to
 their end (3,000 to 20,000 copies each) and those of `sf_human_bevy`. Earlier slices: their crates' tests and clippy; BG-399 fails on Linux, known.
 `cargo hakari` and `cargo deny` are not on this box: slice 4 adds only `sf_damage` as a dev-dependency, both crates are in hakari's `final-excludes`.
-No `mw_*` crate was compiled or run. CI never ran on this branch; no real mod archive and no real `.sfhuman` was tried.
+CI never ran on this branch; no real mod archive and no real `.sfhuman` was tried.
 
-MERGED: `claude/after-broken-files` (slices 1 to 4).
+**Tested, slice 5 (20:25 Bangkok, Linux):** `mw_bake`'s `textures::` tests (17), its long run (50,000 copies of each of 8 files), clippy of `mw_bake`.
+With `claude/after` of 19:34 (87c4a500f) merged in, all tests of `mw_boot_bevy` (98), `sf_net_bevy` (7) and `sf_sample` `it` (194) are green.
+`mw_exterior_bevy` on the same state: 582 of 584 green (the walking people only after `git lfs pull` of their clips); red: the two of
+`come_back_tests` for `mw/talked`, whose repair came into `claude/after` afterwards (not run here again). The whole of `claude/after` as it is now was not built here.
+
+MERGED: `claude/after-broken-files` (slices 1 to 4). Not merged: slice 5.
