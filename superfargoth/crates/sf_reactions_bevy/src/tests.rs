@@ -15,7 +15,7 @@ use sf_world::WorldspaceId;
 
 use super::*;
 
-const CONTENT: &str = r#"[
+pub(crate) const CONTENT: &str = r#"[
   define(kind: "sf.effects.state", id: "glowing", value: (tag: "state.glowing", lasts_s: 4.0, leaves: "cinder", fx: "sparks", fx_m: 0.5, fx_up: 1.0,
     gives_off: (tags: ["heat"], reach_m: 0.6, after_s: 1.0, every_s: 0.5))),
   define(kind: "sf.effects.state", id: "cinder", value: (tag: "state.cinder")),
@@ -54,15 +54,21 @@ fn space() -> WorldspaceId {
     WorldspaceId::new("yard")
 }
 
-fn at(x: f32) -> WorldPos {
+pub(crate) fn at(x: f32) -> WorldPos {
     WorldPos::ORIGIN.offset(Vec3::X * x)
 }
 
 fn app(on: bool) -> App {
+    app_of(&[CONTENT], on)
+}
+
+pub(crate) fn app_of(files: &[&str], on: bool) -> App {
     let mut db = RecordDb::new();
     register_kinds(&mut db).unwrap();
     let source = db.add_source("test", &[]);
-    assert_eq!(apply_record_file(&mut db, source, CONTENT, RecordFormat::Ron).unwrap().errors, []);
+    for file in files {
+        assert_eq!(apply_record_file(&mut db, source, file, RecordFormat::Ron).unwrap().errors, []);
+    }
     let (rules, issues) = WorldRules::build(&db, |_| true);
     assert_eq!(issues, [], "{REACTION_RECORD}");
     let mut app = App::new();
@@ -78,17 +84,17 @@ fn app(on: bool) -> App {
     app
 }
 
-fn set(app: &mut App, id: &str, value: impl ToString) {
+pub(crate) fn set(app: &mut App, id: &str, value: impl ToString) {
     app.world_mut().write_message(SetTunable::new(id, value.to_string(), SetBy::Console));
     wait(app, 0.05);
 }
 
-fn wait(app: &mut App, seconds: f64) {
+pub(crate) fn wait(app: &mut App, seconds: f64) {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a few hundred")]
     (0..(seconds / DT).round() as u32).for_each(|_| app.update());
 }
 
-fn thing(app: &mut App, own: &[&str], x: f32) -> Entity {
+pub(crate) fn thing(app: &mut App, own: &[&str], x: f32) -> Entity {
     let own: Vec<Tag> = own.iter().map(|t| Tag::new(t)).collect();
     let made = app.world_mut().run_system_once(move |mut commands: Commands, mut registry: ResMut<WorldspaceRegistry>| {
         let (cell, transform) = to_grid(at(x));
@@ -99,18 +105,18 @@ fn thing(app: &mut App, own: &[&str], x: f32) -> Entity {
     made.unwrap()
 }
 
-fn body(app: &mut App, x: f32) -> Entity {
+pub(crate) fn body(app: &mut App, x: f32) -> Entity {
     let mover = Mover::new(at(x), 0.0, MoverParams::default(), WorldPos::ORIGIN);
     let reacts = Reacts { own: vec![Tag::new("body")], radius: 0.3, height: 1.8, foot: Vec3::ZERO, owner: Some(ME) };
     app.world_mut().spawn((mover, reacts)).id()
 }
 
-fn strike(app: &mut App, tag: &str, x: f32) {
+pub(crate) fn strike(app: &mut App, tag: &str, x: f32) {
     app.world_mut().write_message(Stimulus { tags: vec![Tag::new(tag)], at: at(x), radius: 0.0 });
     wait(app, 0.05);
 }
 
-fn on(app: &App, e: Entity) -> Vec<String> {
+pub(crate) fn on(app: &App, e: Entity) -> Vec<String> {
     let rules = &app.world().resource::<WorldRulesRes>().0;
     app.world().get::<Carrying>(e).unwrap().states().running().map(|s| rules.state_id(s).to_string()).collect()
 }

@@ -47,7 +47,7 @@ stage** with its own research pass, shared with water and weather"; "In co-op, s
 - **Slippery ground:** `MoverParams::grip`: velocity half-lives / grip, no rate-capped steering; the body still turns at its own pace.
 - **Slowing** is the state's own field, `pace` (`MoverParams::pace`: a share of the asked velocity), not an effect's: no stat has to exist for it.
 
-## Burning grass (IN40; designed 2026-12-25, not built)
+## Burning grass (IN40; built 2026-12-25 but for the blades; awaiting the owner's look)
 
 **Industry comparison** (opened 2026-12-25, commits as in the table above). Brogue CE `Globals.c` `tileCatalog`: grass is a layer of its own over
 the ground with a chance to catch fire (grass 15, dead grass 40, hay 50) and is used up by the fire (`TM_VANISHES_UPON_PROMOTION`). Luanti `fire/init.lua`: a flame
@@ -55,6 +55,10 @@ removes the flammable node beside it, plants are in the group `flammable`. Catac
 spreading against itself, unless it is weak or the place is sheltered. **Ours:** used up as in all three; grows back (a time in the record); no chance, as above; wind later.
 
 **Reuse check:** patches, states and reactions of this page carry it; `sf_groundcover` knows what grows where. Read in the code, not run:
+
+**As built:** cells `sf_reactions_bevy/src/turf.rs` (`Turf`, `TurfCell`; tunables `magic.world.turf_cell_m`, `turf_cells_max`); plants `sf_groundcover_bevy`
+`Cleared` (`residency.rs`); game `mw_exterior_bevy/src/reacts.rs` (`grow`, `wild`, `lawn`, `scorch`). Corrected on the way: a level's land has no layer map and is not
+the exterior worldspace, so no plants grow on a level; there a flat object tagged `place.turf` is ground that grows its other tags. Scorched ground lasts 90 s (a guess).
 
 - **Ground that burns** (`sf_reactions_bevy`): a host's hook answers for a point: height of the ground and tags of what grows there (`material.grass`).
   Today what a state gives off makes no patch (`step`: `bare` needs `from.is_none()`). New: where tags arrive and would do something else to ground *with* those tags than
@@ -67,11 +71,11 @@ spreading against itself, unless it is weak or the place is sheltered. **Ours:**
   scorched cell and the real slots when it ends; only touched tiles are written again, none is scattered anew (that would blink).
 - **Blades** (`blades.rs`): a field has a density image of 0.5 m cells. **Open:** whether `bevy_grass` takes a changed image without starting the field again (`edit.rs`, "density_map changes"). Generated worlds grow blades only.
 - **What grows here for the game:** `Scatterer::density_at` over `GroundcoverSource::ground`, summed over the species.
-- **Scene:** a level with `land` and `ground_layer: Some("ai_grass_02")`, as `foot-shapes.ron` has; that Morrowind's grass grows on such a level is a guess until tried. Each burning cell is one emitter: count them against `fx.max_instances`.
+- **Scene:** the lawn in `level-world-reacts` (flames, no plants); plants that go: outdoors in the game with the switch on. Each burning cell is one emitter: count them against `fx.max_instances`.
 - **Not in it:** scorched ground has no look of its own; wind; saves; towns.
 
 ## Next
 
-1. Burning grass, as above, in this order: cells with their tests on made-up ground; plants with a model; scene and switch; blades.
+1. Blades of grass that go where it is scorched (**Open** above); a scorched look for the ground.
 2. Later, by the owner's word: B (burning people run for water and light what they touch, wind drives fire), lakes that freeze.
 3. Lightning in water, states in saves, a look for ice and burnt surfaces.

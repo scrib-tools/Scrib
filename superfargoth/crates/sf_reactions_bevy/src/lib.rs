@@ -5,8 +5,9 @@
 //! - **[`Stimulus`]**: tags arrive at a place (a spell strikes). They meet every carrier within the radius, from outline to
 //!   outline (upright cylinders). A strike that meets no thing and no patch, with ground under it that would take a state, makes a
 //!   **patch**: a carrier that is ground and goes when it carries nothing. At most `magic.world.patches_max`, the oldest goes.
+//! - **Growth** ([`Turf`], [`turf`]): where grass grows, what arrives makes **cells** of it: fire goes over a meadow.
 //! - **Time**: only carriers in [`Awake`] are ticked: whose states end, give off or pulse. What a state gives off meets the
-//!   others near its carrier, never the carrier itself, and makes no patch.
+//!   others near its carrier, never the carrier itself, and makes no patch but cells.
 //! - **Characters** ([`Reacts::owner`]): a pulse is an [`EffectCommand`] on the owner, and the tags of the states that run
 //!   are in its [`Effects::tags`], so conditions can ask for them.
 //! - **Grip** ([`hold`]): a body on the ground within a slippery patch gets its [`MoverParams::grip`], and 1 again after.
@@ -45,13 +46,17 @@ use sf_fx::{FxSource, StandingFx};
 use sf_records::RecordId;
 use sf_stats_bevy::StatTick;
 use sf_tunables_bevy::TunablesAppExt;
-use sf_world_bevy::{ActiveWorldspace, WorldPosOf, WorldspaceRegistry, to_grid};
+use sf_world_bevy::{ActiveWorldspace, WorldPosOf, WorldspaceId, WorldspaceRegistry, to_grid};
 
 mod settings;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_turf;
+mod turf;
 
-pub use settings::{ENABLED, PATCHES_MAX, RAIN_EVERY_S, ReactionSettings, SKY_M, TOUCH_M, TUNABLES};
+pub use settings::{ENABLED, PATCHES_MAX, RAIN_EVERY_S, ReactionSettings, SKY_M, TOUCH_M, TUNABLES, TURF_CELL_M, TURF_CELLS_MAX};
+pub use turf::{CellKey, Growth, Turf, TurfCell};
 
 /// The tag that arrives with rain; like [`GROUND`] a word between the code and the records.
 pub const RAIN: &str = "weather.rain";
@@ -171,6 +176,7 @@ pub struct Awake {
     carriers: BTreeSet<Entity>,
     /// Oldest first.
     patches: VecDeque<Entity>,
+    cells: turf::Cells,
     slippery: Vec<Slippery>,
     /// Ground changed, came or went: `slippery` is to be read again.
     ground: bool,
@@ -190,6 +196,12 @@ impl Awake {
     #[must_use]
     pub fn patches(&self) -> usize {
         self.patches.len()
+    }
+
+    /// How many cells of growing ground carry a state.
+    #[must_use]
+    pub fn cells(&self) -> usize {
+        self.cells.len()
     }
 }
 
@@ -229,6 +241,8 @@ impl<G: GroundProbe + Resource> Plugin for SfReactionsPlugin<G> {
         let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut ReactionSettings, v| s.enabled = v);
         let _ = app.add_tunable(&TOUCH_M).bind_resource(|s: &mut ReactionSettings, v| s.touch_m = v);
         let _ = app.add_tunable(&PATCHES_MAX).bind_resource(|s: &mut ReactionSettings, v| s.patches_max = v);
+        let _ = app.add_tunable(&TURF_CELL_M).bind_resource(|s: &mut ReactionSettings, v| s.turf_cell_m = v);
+        let _ = app.add_tunable(&TURF_CELLS_MAX).bind_resource(|s: &mut ReactionSettings, v| s.turf_cells_max = v);
         let _ = app.add_tunable(&RAIN_EVERY_S).bind_resource(|s: &mut ReactionSettings, v| s.rain_every_s = v);
         let _ = app.add_tunable(&SKY_M).bind_resource(|s: &mut ReactionSettings, v| s.sky_m = v);
     }
@@ -274,10 +288,14 @@ fn come(
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn leave(remove: On<Remove<Reacts>>, carriers: Query<&Reacts>, mut awake: ResMut<Awake>) {
+fn leave(remove: On<Remove<Reacts>>, carriers: Query<(&Reacts, Option<&TurfCell>)>, mut awake: ResMut<Awake>) {
     awake.carriers.remove(&remove.entity);
     awake.patches.retain(|p| *p != remove.entity);
-    awake.ground |= carriers.get(remove.entity).is_ok_and(Reacts::is_ground);
+    let Ok((reacts, cell)) = carriers.get(remove.entity) else { return };
+    awake.ground |= reacts.is_ground();
+    if let Some(TurfCell(key)) = cell {
+        awake.cells.remove(*key, remove.entity);
+    }
 }
 
 /// Tags on their way to whoever is near.
@@ -358,7 +376,7 @@ struct Says<'w, 's> {
 fn step<G: GroundProbe + Resource>(
     mut commands: Commands,
     mut says: Says,
-    ground: Option<Res<G>>,
+    (ground, turf): (Option<Res<G>>, Option<Res<Turf>>),
     places: Places,
     mut registry: ResMut<WorldspaceRegistry>,
     mut awake: ResMut<Awake>,
@@ -372,6 +390,7 @@ fn step<G: GroundProbe + Resource>(
     let anew = says.over.read().count() > 0 || says.rules.is_changed() || (says.settings.is_changed() && (!settings.enabled || awake.carriers.is_empty()));
     if anew {
         awake.carriers.clear();
+        awake.cells.clear();
         for (entity, reacts, mut carrying, patch) in &mut carriers {
             // What is shown is named by the old rules' states.
             for (_, look) in carrying.shown.drain(..) {
@@ -479,8 +498,20 @@ fn step<G: GroundProbe + Resource>(
             let reached = near.iter().enumerate().filter(|(_, n)| a.from != Some(n.entity) && n.gap(a) <= a.reach).map(|(i, _)| i);
             let before = met.len();
             met.extend(reached.map(|i| (i, &a.tags[..])));
+            // What grows catches under things and bodies too.
+            let room = usize::try_from(settings.turf_cells_max).unwrap_or(0).saturating_sub(awake.cells.len());
+            let caught = turf.as_ref().zip(places.active.0.as_ref()).map(|(turf, ws)| {
+                (ws, awake.cells.caught(turf, rules, &a.tags, (a.at, a.radius + a.reach), settings.turf_cell_m, room))
+            });
+            let grows = caught.as_ref().is_some_and(|(_, cells)| !cells.is_empty());
+            for (ws, new) in caught.into_iter().flat_map(|(ws, cells)| cells.into_iter().map(move |c| (ws, c))) {
+                let reacts = Reacts { own: new.own, radius: settings.turf_cell_m / 2.0, height: PATCH_HEIGHT_M, foot: Vec3::ZERO, owner: None };
+                let cell = lay(&mut commands, &mut registry, (ws, new.at), reacts, new.states, rules);
+                commands.entity(cell).insert(TurfCell(new.key));
+                awake.cells.insert(new.key, cell);
+            }
             // Bodies do not cover the ground, things and patches do.
-            let bare = a.from.is_none() && met[before..].iter().all(|(i, _)| near[*i].body);
+            let bare = !grows && a.from.is_none() && met[before..].iter().all(|(i, _)| near[*i].body);
             let on = bare.then(|| probe.and_then(|p| ground_at(p, a.at))).flatten();
             let Some((at, ws)) = on.zip(places.active.0.as_ref()) else { continue };
             let own = vec![Tag::new(GROUND)];
@@ -488,13 +519,8 @@ fn step<G: GroundProbe + Resource>(
             rules.meet(&mut states, &a.tags);
             let radius = states.running().map(|s| rules.state(s).patch_m).fold(0.0, f32::max);
             if radius > 0.0 {
-                let (cell, transform) = to_grid(at);
-                let root = registry.ensure(&mut commands, ws).root;
                 let reacts = Reacts { own, radius, height: PATCH_HEIGHT_M, foot: Vec3::ZERO, owner: None };
-                let patch = commands.spawn((Patch, cell, transform, Visibility::Inherited, ChildOf(root))).id();
-                let shown = show(&mut commands, patch, &reacts, &states, rules, Vec::new());
-                commands.entity(patch).insert((Carrying { states, shown, told: Vec::new() }, reacts));
-                awake.patches.push_back(patch);
+                awake.patches.push_back(lay(&mut commands, &mut registry, (ws, at), reacts, states, rules));
             }
         }
         for (i, tags) in met {
@@ -545,6 +571,16 @@ fn step<G: GroundProbe + Resource>(
         let slippery = ground.map(|(e, reacts, c, _)| (e, reacts, rules.grip(&c.states))).filter(|(.., grip)| *grip < 1.0);
         awake.slippery = slippery.filter_map(|(e, reacts, grip)| places.near(e, reacts).map(|n| (n.at, n.radius, grip))).collect();
     }
+}
+
+/// A piece of ground at `at` that carries `states`.
+fn lay(commands: &mut Commands, registry: &mut WorldspaceRegistry, (ws, at): (&WorldspaceId, WorldPos), reacts: Reacts, states: WorldStates, rules: &WorldRules) -> Entity {
+    let (cell, transform) = to_grid(at);
+    let root = registry.ensure(commands, ws).root;
+    let patch = commands.spawn((Patch, cell, transform, Visibility::Inherited, ChildOf(root))).id();
+    let shown = show(commands, patch, &reacts, &states, rules, Vec::new());
+    commands.entity(patch).insert((Carrying { states, shown, told: Vec::new() }, reacts));
+    patch
 }
 
 /// The effects of the states that run on `carrier`, each a child of it; `shown`: those that are there.

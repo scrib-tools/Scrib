@@ -13,6 +13,8 @@
 //!   blocks, every ready batch open at its worst case, never closed) as an A/B arm.
 //! - **Tiles.** A scattered tile keeps its instances (36 B each) on the CPU: moving between the shadow and plain
 //!   batch, a model that resolves late, and a floating-origin shift all rewrite from the copy, never re-scatter.
+//! - **Cleared.** Squares where nothing stands for now ([`Cleared`]: burnt grass): the slots of the plants in them hold zeros.
+//!   Only the tiles under a square that came or went are written again, from the copy, so nothing is scattered anew.
 //! - **Reconcile.** Every frame each (tile, species) is placed in the batch it should be in; a move frees the old
 //!   block (zero-fill of its live slots) and writes the new one in one run. An origin shift rewrites every placed
 //!   block in place, in the shift frame (as `sf_scene_bevy::shift`).
@@ -329,6 +331,43 @@ pub struct ResidencyStats {
     pub written_slots: u64,
 }
 
+/// Squares of a lattice where no plant with a model stands, for as long as they are in it. The host's; blades are not cleared.
+#[derive(bevy_ecs::prelude::Resource, Clone, Debug, Default, PartialEq)]
+pub struct Cleared {
+    /// How wide a square is, meters.
+    pub size_m: f64,
+    /// Square `(x, z)` starts at `x * size_m`, `z * size_m`.
+    pub squares: BTreeSet<(i64, i64)>,
+}
+
+impl Cleared {
+    /// Whether the point (world XZ, meters) is in a square.
+    pub fn covers(&self, x: f64, z: f64) -> bool {
+        // Lattice places of points in the world.
+        #[allow(clippy::cast_possible_truncation)]
+        let at = |v: f64| (v / self.size_m).floor() as i64;
+        !self.squares.is_empty() && self.size_m > 0.0 && self.squares.contains(&(at(x), at(z)))
+    }
+
+    /// The tiles under the squares that only one of the two has.
+    fn tiles_changed(&self, other: &Self, tile_size_m: f32) -> BTreeSet<TileKey> {
+        let same = self.size_m.to_bits() == other.size_m.to_bits();
+        let mut out = BTreeSet::new();
+        for (one, two) in [(self, other), (other, self)] {
+            for &(x, z) in one.squares.iter().filter(|s| !same || !two.squares.contains(s)) {
+                // Lattice places, exact in f64; the last tile is that of the square's last point inside.
+                #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+                let span = |k: i64| {
+                    let (from, size) = (k as f64 * one.size_m, f64::from(tile_size_m));
+                    (from / size).floor() as i64..=((from + one.size_m) / size).ceil() as i64 - 1
+                };
+                out.extend(span(x).flat_map(|tx| span(z).map(move |tz| TileKey::new(tx, tz))));
+            }
+        }
+        out
+    }
+}
+
 /// Residency of one groundcover set (see the module docs).
 pub struct Residency {
     pub plan: Plan,
@@ -341,6 +380,9 @@ pub struct Residency {
     pools: Vec<Option<SlotPool>>,
     /// Origin of the last reconcile.
     origin: Option<DVec3>,
+    cleared: Cleared,
+    /// Tiles to write again: a square on them came or went.
+    touched: BTreeSet<TileKey>,
     writes: Vec<SlotWrite>,
     pub stats: ResidencyStats,
 }
@@ -358,6 +400,8 @@ impl Residency {
             ready,
             pools,
             origin: None,
+            cleared: Cleared::default(),
+            touched: BTreeSet::new(),
             writes: Vec::new(),
             stats: ResidencyStats::default(),
         }
@@ -454,6 +498,14 @@ impl Residency {
         true
     }
 
+    /// Nothing stands in the squares of `cleared` from the next reconcile on, and in the others again.
+    pub fn clear_squares(&mut self, cleared: &Cleared) {
+        if self.cleared != *cleared {
+            self.touched.extend(self.cleared.tiles_changed(cleared, self.settings.scatter.tile_size_m));
+            self.cleared.clone_from(cleared);
+        }
+    }
+
     pub fn is_ready(&self, b: usize) -> bool {
         self.ready.get(b).copied().unwrap_or(false)
     }
@@ -477,8 +529,10 @@ impl Residency {
         self.origin = Some(origin);
         let size = self.settings.scatter.tile_size_m;
         let mut stats = ResidencyStats { resident: u32_len(self.ring.len()), casting: u32_len(self.shadow.len()), ..Default::default() };
+        let touched = std::mem::take(&mut self.touched);
         for (&tile, data) in &mut self.tiles {
             stats.scattered += 1;
+            let again = shift || touched.contains(&tile);
             let casting_tile = self.shadow.contains(tile);
             for (sp, placed) in data.scatter.species.iter().zip(&mut data.placed) {
                 stats.capped += u32::from(sp.stats.capped);
@@ -492,8 +546,8 @@ impl Residency {
                     .filter(|&b| self.ready[b]);
                 let current = placed.map(|p| p.batch);
                 if current == want {
-                    if shift && let Some(p) = *placed {
-                        write_block(&mut self.writes, &mut self.pools, p, &sp.instances, tile, size, origin);
+                    if again && let Some(p) = *placed {
+                        write_block(&mut self.writes, &mut self.pools, p, &sp.instances, (tile, size, origin), &self.cleared);
                     }
                     continue;
                 }
@@ -508,7 +562,7 @@ impl Residency {
                     continue;
                 };
                 let p = Placement { batch: b, block };
-                write_block(&mut self.writes, &mut self.pools, p, &sp.instances, tile, size, origin);
+                write_block(&mut self.writes, &mut self.pools, p, &sp.instances, (tile, size, origin), &self.cleared);
                 *placed = Some(p);
             }
         }
@@ -539,20 +593,26 @@ fn push_zeros(writes: &mut Vec<SlotWrite>, batch: usize, range: Range<u32>) {
     }
 }
 
-/// One run for block `p`: the instances, then zeros over the block's previous live tail.
+/// One run for block `p`: the instances (zeros for those in a cleared square), then zeros over the block's previous live tail.
 fn write_block(
     writes: &mut Vec<SlotWrite>,
     pools: &mut [Option<SlotPool>],
     p: Placement,
     instances: &[Instance],
-    tile: TileKey,
-    size: f32,
-    origin: DVec3,
+    (tile, size, origin): (TileKey, f32, DVec3),
+    cleared: &Cleared,
 ) {
     let pool = pools[p.batch].as_mut().expect("a placed block's pool exists");
     let count = u32::try_from(instances.len()).unwrap_or(u32::MAX);
     let range = pool.set_live(p.block, count);
-    let mut slots: Vec<SlotWords> = instances.iter().take(range.len()).map(|i| slot_words(i, tile, size, origin)).collect();
+    let mut slots: Vec<SlotWords> = instances
+        .iter()
+        .take(range.len())
+        .map(|i| {
+            let at = i.world_position(tile, size);
+            if cleared.covers(at.x, at.z) { [0; 16] } else { slot_words(i, tile, size, origin) }
+        })
+        .collect();
     slots.resize(range.len(), [0; 16]);
     writes.push(SlotWrite { batch: p.batch, first_slot: range.start, slots });
 }
