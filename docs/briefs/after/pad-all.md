@@ -13,14 +13,12 @@ of the right stick; that list was read from the code, not pressed by this test).
 
 ## Typing a name with a pad (25 December, second run)
 
-**For the owner:** scene `level-spellmaking`, switch "Type with the controller" on its panel (on there, off in the game: `ui.typing.enabled`). Talk to the mage,
+**For the owner:** scene `level-spellmaking`, switch "Type with the controller" on its panel (on there and in the game: `ui.typing.enabled`). Talk to the mage,
 Spellmaking, go to the name with the controller, press A: a keyboard comes up. The page with the three ways: `docs/reviews/sheet-pad-typing-2026-12-25.html`,
-two questions, **not answered yet**. Spec: `superfargoth/docs/specs/pad-typing.md`. Works in every screen with a text field: creation, spell making, crafting.
+two questions, **answered on 25 December**: this way, on now, the order of letters a choice in Options (Controls, "On-screen keyboard"). Spec: `superfargoth/docs/specs/pad-typing.md`. Works in every screen with a text field: creation, spell making, crafting.
 
 ## Left
-1. **After the owner's answer:** switch it on in the game; if they want the order of letters in Options, a row that names `ui.typing.keys` (the way of
-   `ui.dialogue.layout`: `sf_ui_screens/src/talk_layout.rs` `offer`). The sample has no `sf.typing` record yet.
-   No theme styles `sf-type-*` by itself.
+1. The sample has no `sf.typing` record yet, so there Confirm on a field does what it did before. No theme styles `sf-type-*` by itself.
 2. Nothing checks that a new `ui.screen` record has a row in `STOCK` (`tests_legend.rs`): a new screen adds its own.
 3. BG-46's live check with a real pad: the owner's.
 
@@ -37,4 +35,14 @@ creation with a controller, the hints at the bottom.
 
 The creation's shaping step (`chargen_rows.rs`), whose value line was cut in the game's themes, is repaired: `docs/briefs/after/human-creator.md`.
 
-MERGED: `claude/after-pad-all`. Next: the owner's answer to the page, then Left, 1.
+**Fourth run (25 December, 20:20), the owner's answer:** "A (keyboard on the screen, ON now); letter order is a choice in Options". `ui.typing.enabled` is true by
+default, and Options, Controls has the row "On-screen keyboard" (QWERTY, AZERTY, ABC; each `ui.type_keys` record is a choice by its `label`).
+How to try: Options, Controls, pick an order; then character creation with a controller, A on the name.
+
+**NOT MERGED: this fourth run is only on `claude/after-pad-all`.** It was ready after the last cut (20:12), so tonight's `main` has the keyboard switched off
+and no row in Options; there `ui.typing.enabled` switches it on. The first three runs are in `claude/after`.
+**Next step:** merge `claude/after-pad-all` into `claude/after`; then the owner's look at the keyboard; then Left, 1.
+
+**What ran (fourth run), on the merge with `claude/after` of 20:03:** `sf_ui` `typing` (5); `sf_ui_screens` `tests_type` (6) and the size, creation, pad, legend, spell and crafting tests (119);
+`mw_rpg_bevy` options (6), creation and making (83); clippy of these three with all targets: nothing in them (two lints in `sf_sky_bevy`, repaired in `claude/after` since);
+the four censuses. Not run: `mw_mods` (its option page test), `mw_exterior_bevy`, CI. Nobody has seen it on a screen.

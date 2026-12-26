@@ -17,13 +17,17 @@ use bevy_ui::prelude::*;
 use bevy_ui_widgets::Activate;
 use sf_records::RecordDb;
 use sf_tunables_bevy::Tunables;
-use sf_ui::typing::{ENABLED, KEYS, TypeKeysDef, TypePage, TypeSpot, TypeVerb, Typist, type_keys};
-use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiPadTyping, UiRegistryRes, UiScreenRoot, UiTypeText};
+use sf_ui::typing::{ENABLED, KEYS, TYPE_KEYS_OPTIONS, TypeKeysDef, TypePage, TypeSpot, TypeVerb, Typist, type_keys};
+use sf_ui::{SettingOption, SettingValue};
+use sf_ui_bevy::{
+    ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiLocalizer, UiNavEvent, UiOwnsFocus, UiPadTyping, UiRegistryRes, UiScreenRoot, UiSettingsStore, UiTypeText,
+};
 
 use crate::chargen_screen::set_classes;
 use crate::kit::{GAP, KEYS_ROOM};
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
+use crate::theme::{missing, name};
 use crate::widgets::{ScreenColors, classes, label, part, part_as, relabel, role, set_label, spawn_framed_button, text_px};
 use crate::{is_target, on_target};
 
@@ -64,6 +68,29 @@ pub(crate) fn follow_choice(tunables: Res<Tunables>, mut keys: ResMut<TypeKeys>,
     }
     if let Some(id) = tunables.id(ENABLED.name()) {
         on.set_if_neq(UiPadTyping(tunables.flag(id)));
+    }
+}
+
+/// The letters as choices of the options screen, by `order`; a stored one that is gone stays, last.
+pub(crate) fn offer(keys: Res<TypeKeys>, localizer: Option<Res<UiLocalizer>>, store: Option<ResMut<UiSettingsStore>>) {
+    let Some(mut store) = store else { return };
+    if keys.keys.is_empty() {
+        return;
+    }
+    let words = localizer.as_ref().map(|l| &l.0);
+    let mut sorted: Vec<_> = keys.keys.iter().collect();
+    sorted.sort_by_key(|(_, def)| def.order);
+    let mut offered: Vec<_> =
+        sorted.into_iter().map(|(id, def)| SettingOption { id: id.clone(), label: name(if def.label.is_empty() { id } else { &def.label }, words) }).collect();
+    if let Some(SettingValue::Text(stored)) = store.0.get(KEYS.name())
+        && !keys.keys.contains_key(stored)
+    {
+        offered.push(SettingOption { id: stored.clone(), label: missing(stored, "hud-layout-not-installed", words) });
+    }
+    if store.0.offered(TYPE_KEYS_OPTIONS).unwrap_or_default() != offered {
+        for issue in store.0.offer_options(TYPE_KEYS_OPTIONS, offered) {
+            warn!("type keys: {issue}");
+        }
     }
 }
 

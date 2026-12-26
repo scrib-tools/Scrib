@@ -1328,6 +1328,7 @@ fn typing(w: &mut World, long: bool) -> Entity {
     }
     let rows = |rows: [&str; 3]| rows.map(str::to_owned).to_vec();
     let keys = TypeKeysDef {
+        label: String::new(),
         order: 0,
         small: rows(["abcdefghij", "klmnopqrst", "uvwxyzmwmw"]),
         capitals: rows(["ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZMWMW"]),

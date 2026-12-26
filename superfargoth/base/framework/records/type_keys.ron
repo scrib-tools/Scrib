@@ -1,20 +1,21 @@
 // The letters of the keyboard on the screen, for typing with a pad (superfargoth/docs/specs/pad-typing.md). One more alphabet or order is one
-// more `define` here or in a mod; `ui.typing.keys` names the one in use. Rows from the top; the three pages have rows of the same lengths.
+// more `define` here or in a mod; `ui.typing.keys` names the one in use, the player picks it
+// in Options, Controls. Rows from the top; the three pages have rows of the same lengths.
 [
   define(kind: "ui.type_keys", id: "qwerty", value: (
-    order: 10,
+    label: "QWERTY", order: 10,
     small: ["qwertyuiop", "asdfghjkl-", "zxcvbnm',."],
     capitals: ["QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM',."],
     symbols: ["1234567890", "àâäçéèêëîï", "ñôöùûüß:/\\"],
   )),
   define(kind: "ui.type_keys", id: "azerty", value: (
-    order: 20,
+    label: "AZERTY", order: 20,
     small: ["azertyuiop", "qsdfghjklm", "wxcvbn-',."],
     capitals: ["AZERTYUIOP", "QSDFGHJKLM", "WXCVBN-',."],
     symbols: ["1234567890", "àâäçéèêëîï", "ñôöùûüß:/\\"],
   )),
   define(kind: "ui.type_keys", id: "abc", value: (
-    order: 30,
+    label: "ABC", order: 30,
     small: ["abcdefghij", "klmnopqrst", "uvwxyz-',."],
     capitals: ["ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ-',."],
     symbols: ["1234567890", "àâäçéèêëîï", "ñôöùûüß:/\\"],
