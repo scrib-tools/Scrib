@@ -28,8 +28,9 @@ The order by masters and the names of missing masters were there already (`decla
 Third run, 25 December 18:22: all tests of `sf_mods`, `mw_mods` and `mw_records` pass on 4fe62f22d.
 Fourth run, 25 December 19:55 (the owner's answers): all tests of `sf_mods`, `mw_mods` and `sf_ui_screens` before the last merge, after it the start page's; clippy of the three
 and of `mw_boot_bevy`, `cargo deny`, hakari on the merged code. The rar reader was fed two archives its own writer made (RAR 2.9 and 5), 600 broken copies of each, a cut one and one volume.
-**Not run in the fourth run:** the tests of `mw_boot_bevy` (three crates an hour is the script's limit): CI's. A `.rar` packed by WinRAR.
-**Not tested:** a download from Nexus in this code, the running game, Windows, CI.
+Fifth run, 25 December 21:45: no new code; CI (`ci/after24`, Windows) passed `sf_mods`, `mw_mods`, `sf_ui_screens` and `mw_boot_bevy`.
+**Not run:** a `.rar` packed by WinRAR.
+**Not tested:** a download from Nexus in this code, the running game.
 **Red, not from here:** six `ui_theme::sizes_tests::*_small*` of `mw_boot_bevy`: the page "creation shape" (character creator, lane of `claude/after-human-creator`): a row's value
 is squeezed ("The weathered lantern ..." by 24 px at 100 %, "A tall one" by 3 px at 150 % on 1280x720).
 To build on a cloud machine: `apt-get update`, then `libwayland-dev libasound2-dev libudev-dev libxkbcommon-dev`.
