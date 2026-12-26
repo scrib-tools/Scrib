@@ -71,6 +71,7 @@ tick). The game asks in `mw_walkers_bevy/src/physics.rs` `knockdown`: a push the
 **Brush** (brush.md; off, `body.brush.enabled`): two bodies whose outlines touch push each other by the speed they met at
 (`sf_controller/src/brush.rs`). Host `sf_physics_bevy/src/brush.rs` after both kinds moved: `Brushed` for each of the two (the trunk,
 `mw_walkers_bevy/src/brushed.rs`), `Shove` for a mover's feet, once per touch; `Rooted` (a slot has the body) keeps its feet.
+An `ActionBody` (the player) takes a share as speed (`body.brush.steered`); whom the player runs into says `bark.hit` (`brushed.rs` `complain`).
 
 **Ragdolls**: `sf_ragdoll` cooks `RagdollDef` (`cook.rs`, `mw_bake/src/ragdoll.rs`: humanoids 75 kg), `RagdollInstance`
 (`instance.rs`), powered stable-PD drives (`powered.rs`), reaction machine (`react.rs`). Runtime `sf_physics_bevy/src/ragdoll.rs`;

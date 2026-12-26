@@ -23,7 +23,8 @@ use sf_ai::{ConcernFeeds, NoticeAct, Rung};
 use sf_ids::ActorKey;
 use sf_records::RecordId;
 pub use sf_rpg::barks::{BarkCue, BarkUrgency};
-use sf_rpg::rules::{DialogueTick, FactValue, event};
+pub use sf_rpg::rules::DialogueTick;
+use sf_rpg::rules::{FactValue, event};
 
 use crate::discovery::{AiDiscoverySystems, AiNoticed};
 use crate::AiConcernFeeds;
@@ -34,6 +35,9 @@ pub const NOTICE: &str = "bark.notice";
 pub const FLEE: &str = "bark.flee";
 /// Starting a fight (standard concept; sent by the combat drive, `AI15`).
 pub const ATTACK: &str = "bark.attack";
+
+/// Being hurt or run into (standard concept; the game's body code sends it for a push).
+pub const HIT: &str = "bark.hit";
 
 /// The cue step on `FixedUpdate`, after [`AiDiscoverySystems`].
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
