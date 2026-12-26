@@ -1833,6 +1833,17 @@
             flags: ["--weather", "clear", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.whitecaps=true", "--set", "water.sea_far_waves=true", "--set", "water.sea_long_swell=true", "--set", "water.crest_light=true", "--set", "water.sea_fetch_m=300000", "--set", "water.sea_wind_mps=20", "--set", "water.foam.style=cut"],
             checks: ["WA-47"],
         ),
+        (
+            name: "level-open-sea-storm",
+            level: "open-sea",
+            kit: "open-sea-storm",
+            camera: "storm",
+            hour: 15.0,
+            description: "The open sea in a thunderstorm (15:00, sea wind 16 m/s, waves of about 5 m): everything of the storm sea on at the start. Panel: Go to camera, the sea's wind, wave tiles, white caps, the storm's clouds and their gaps (cameras storm 9 m into the wind and the sun, across 9 m across the wind, high)",
+            look_for: "a dark, broken sea under a dark sky with sun through a gap; more wind makes it rougher at once, not only higher",
+            flags: ["--weather", "thunderstorm", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.whitecaps=true", "--set", "water.sea_far_waves=true", "--set", "water.sea_long_swell=true", "--set", "water.crest_light=true", "--set", "water.sea_fetch_m=300000", "--set", "water.sea_wind_mps=16", "--set", "water.foam.style=cut"],
+            checks: ["WA-54"],
+        ),
         // ---- life lab (levels/life-lab.ron, MQ19 capability scene) ----
         (
             name: "level-life",

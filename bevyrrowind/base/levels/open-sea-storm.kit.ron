@@ -1,0 +1,43 @@
+// The controls of the storm at sea (scene `level-open-sea-storm`, on the level `open-sea`). No keys: Insert (pad L3+R3) opens the
+// panel. Everything is on when the scene starts (its `--set`s in scenes.ron); the rows switch it live. The sky's sliders are the
+// Thunderstorm's own values, changed for this run only: find the cover that leaves one gap of sun, then set the cloud speed to 0.
+Kit(
+  title: "Storm at sea",
+  sections: [
+    ( name: "View", rows: [
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+    ]),
+    ( name: "Sea", rows: [
+      Slider( id: "sea-wind", label: "The sea's wind", tunable: "water.sea_wind_mps", min: 0, max: 30, step: 0.5, unit: "m/s" ),
+      Slider( id: "sea-fetch", label: "How far the wind has blown over open sea", tunable: "water.sea_fetch_m", min: 5000, max: 600000, step: 5000, unit: "m" ),
+      Slider( id: "choppiness", label: "Choppiness (how sharp the crests are)", tunable: "water.choppiness", min: 0, max: 1.5, step: 0.05, unit: "x" ),
+      Toggle( id: "far-waves", label: "Waves far out", tunable: "water.sea_far_waves" ),
+      Toggle( id: "long-swell", label: "Room for a storm", tunable: "water.sea_long_swell" ),
+    ]),
+    ( name: "Small waves", rows: [
+      Slider( id: "cascades", label: "Wave tiles drawn (0 = the quality's own, 4 = the ripples too)", tunable: "water.cascades", min: 0, max: 4, step: 1 ),
+    ]),
+    ( name: "Foam", rows: [
+      Toggle( id: "whitecaps-on", label: "White caps", tunable: "water.whitecaps" ),
+      Slider( id: "whitecaps-threshold", label: "How folded the water must be to break", tunable: "water.whitecaps.threshold", min: 0, max: 1, step: 0.01, unit: "" ),
+    ]),
+    ( name: "Light in the crests", rows: [
+      Toggle( id: "crest-light", label: "Sun shines through the crests", tunable: "water.crest_light" ),
+      Slider( id: "crest-strength", label: "How strongly", tunable: "water.crest_light.strength", min: 0, max: 10, step: 0.1, unit: "x" ),
+    ]),
+    ( name: "Sky", rows: [
+      Toggle( id: "gaps-on", label: "Sun comes through gaps in the clouds", tunable: "sky.breaks.enabled" ),
+      Slider( id: "gaps", label: "Cloud cover (lower = more gaps)", action: "storm-gaps", min: 0.45, max: 0.65, step: 0.005 ),
+      Slider( id: "speed", label: "Cloud speed (0 = still, to compare)", action: "storm-speed", min: 0, max: 120, step: 1 ),
+      Slider( id: "clouds", label: "Brightness of the clouds' underside", action: "storm-clouds", min: 0, max: 4, step: 0.05 ),
+      Slider( id: "shadow", label: "Darkness under the clouds", action: "storm-shadow", min: 0.7, max: 1, step: 0.01 ),
+      Slider( id: "eye", label: "Eye adapts to the dark (lower = darker)", action: "storm-eye", min: 0, max: 1, step: 0.05 ),
+    ]),
+  ],
+  checks: [
+    ( id: "WA-54", look_for: "The storm at sea: cameras storm and across (row Go to camera), then the wind from 8 to 25", questions: [
+      "Is the sky dark, with the sun on the water through a gap in the clouds?",
+      "Does the sea look like a storm now, dramatic and not only high?",
+    ]),
+  ],
+)

@@ -188,6 +188,8 @@ mod fire_things_tests;
 #[cfg(test)]
 mod open_sea_tests;
 #[cfg(test)]
+mod open_sea_storm_tests;
+#[cfg(test)]
 mod source_sea_tests;
 
 /// `view level:<name>`.
