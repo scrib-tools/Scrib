@@ -327,7 +327,7 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - Reach: `mw_exterior_bevy` `level/archery_tests.rs` with made-up records and clip lengths; the level's own ids only on an install
   (`real_install_the_ranges_ids_are_what_they_should_be`, ignored). Status: awaiting owner.
 
-### CB-28: An enemy who shoots (C8e)
+### CB-28: An enemy who shoots (C8e) (passed 2026-12-26)
 
 - First `bevyrrowind bake` (as CB-26). Then `bevyrrowind scene level-archer` (12:00, clear, camera `start`; the scene turns `combat.ranged.enabled` and
   `mw.combat.ranged.npc.enabled` on, both stay off in the game). A sparring partner with a bow and 60 arrows stands 15 m ahead, a wall 2 m ahead on the right.
